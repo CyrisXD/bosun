@@ -4,7 +4,7 @@ import type { ApprovalMode, CronPreview, Routine, Trigger } from '@bosun/client'
 import { UiButton } from '@bosun/ui'
 import { ref, watch } from 'vue'
 import { AREA, FIELD, LIST, WIDE } from '../../lib/botEdit'
-import { fullTime } from '../../lib/time'
+import { fullTime } from '@bosun/ui/lib/time'
 import type { HostConn } from '../../store'
 import SettingsRow from '../SettingsRow.vue'
 

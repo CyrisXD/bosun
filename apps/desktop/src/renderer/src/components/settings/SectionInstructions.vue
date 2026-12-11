@@ -3,8 +3,8 @@
 import type { Bot } from '@bosun/client'
 import { ref, watch } from 'vue'
 import { AREA, useBotEdit } from '../../lib/botEdit'
-import type { HostConn } from '../../store'
-import MarkdownText from '../MarkdownText.vue'
+import { MarkdownText } from '@bosun/ui'
+import { type HostConn, app } from '../../store'
 
 const props = defineProps<{ host: HostConn; bot: Bot }>()
 const { error, update } = useBotEdit(props)
@@ -30,7 +30,7 @@ watch(
       </div>
     </div>
     <div v-if="preview" class="selectable min-h-[320px] rounded-xl border border-border px-4 py-3" data-testid="instructions-preview">
-      <MarkdownText v-if="text.trim()" :text="text" />
+      <MarkdownText v-if="text.trim()" :text="text" :dark="app.theme === 'dark'" />
       <p v-else class="text-muted-foreground">Nothing written yet.</p>
     </div>
     <textarea

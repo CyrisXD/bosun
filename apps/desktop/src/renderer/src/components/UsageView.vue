@@ -5,7 +5,7 @@ import type { UsageBucket } from '@bosun/client'
 import { UiButton } from '@bosun/ui'
 import { computed, ref, watch } from 'vue'
 import { RANGES, exportCsv, loadUsage, mergeSummaries, pageHosts, tokens, usagePage, usd } from '../lib/usage'
-import { fullTime } from '../lib/time'
+import { fullTime } from '@bosun/ui/lib/time'
 import { app } from '../store'
 import ModalShell from './ModalShell.vue'
 

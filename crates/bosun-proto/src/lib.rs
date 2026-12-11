@@ -861,6 +861,25 @@ proto! {
         pub finished_at: Option<i64>,
     }
 
+    /// A card that waits for the owner, with the block the chat shows for it.
+    pub struct PendingCard {
+        pub card_id: String,
+        /// "decision", "approval", "vault", "trust" or "budget".
+        pub kind: String,
+        pub chat_id: String,
+        pub bot_id: String,
+        pub message_id: String,
+        pub created_at: i64,
+        pub expires_at: Option<i64>,
+        pub block: Option<Block>,
+    }
+
+    /// A file a client sent to the host, ready to attach to a message.
+    pub struct Uploaded {
+        pub name: String,
+        pub path: String,
+    }
+
     /// A client paired with this host: another machine's app, a phone, a CLI.
     pub struct Device {
         pub id: String,

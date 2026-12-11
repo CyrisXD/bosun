@@ -37,6 +37,8 @@ import type {
   ProjectPulls,
   ProjectStatus,
   ProjectUpdate,
+  PendingCard,
+  Uploaded,
   Routine,
   RoutineCreate,
   Run,
@@ -97,7 +99,7 @@ export interface Methods {
   'git.log': [GitScope & { skip?: number; limit?: number; all?: boolean; search?: string }, GitLog]
   'git.refs': [GitScope, GitRefs]
   'git.status': [GitScope, GitStatus]
-  'git.diff': [GitScope & { kind: 'worktree' | 'index' | 'commit' | 'range'; path?: string; commit?: string; from?: string; to?: string; context?: number }, GitDiff]
+  'git.diff': [GitScope & { kind: 'worktree' | 'index' | 'commit' | 'range' | 'base'; path?: string; commit?: string; from?: string; to?: string; context?: number }, GitDiff]
   'git.commit.show': [GitScope & { id: string }, GitCommitDetail]
   'git.stashes': [GitScope, GitStash[]]
   'git.stage': [GitScope & { paths: string[] }, null]
@@ -168,8 +170,11 @@ export interface Methods {
   'chat.subscribe': [{ chat_id: string }, null]
   'chat.unsubscribe': [{ chat_id: string }, null]
   'chat.cancel': [{ chat_id: string }, boolean]
-  'chat.seed': [{ chat_id: string; count: number }, number]
+  'chat.seed': [{ chat_id: string; count: number; rich?: boolean }, number]
   'card.answer': [{ card_id: string; answer: string }, null]
+  'card.pending': [void, PendingCard[]]
+  /** `data` is the file as base64, 8 MB at most. The result attaches to `chat.send`. */
+  'file.upload': [{ name: string; data: string }, Uploaded]
   'harness.list': [void, string[]]
   'approval.rules': [{ bot_id: string }, { tool: string; rule: string }[]]
   'approval.rule.set': [{ bot_id: string; tool: string; rule: string }, null]

@@ -2,7 +2,7 @@
 // The right panel in Source control: the selected commit and the files it changed.
 import { computed } from 'vue'
 import { showDiff, src } from '../../lib/source'
-import { fullTime } from '../../lib/time'
+import { fullTime } from '@bosun/ui/lib/time'
 import PanelSection from '../panel/PanelSection.vue'
 import RefPill from './RefPill.vue'
 

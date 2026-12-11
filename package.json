@@ -6,6 +6,7 @@
     "check": "sh scripts/check.sh",
     "test": "cargo test --workspace && pnpm -r test",
     "dev": "pnpm --filter desktop dev",
-    "e2e": "pnpm --filter desktop e2e"
+    "e2e": "pnpm --filter desktop e2e",
+    "e2e:mobile": "pnpm --filter mobile e2e"
   }
 }

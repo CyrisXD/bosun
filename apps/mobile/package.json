@@ -1,0 +1,39 @@
+{
+  "name": "mobile",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "vite",
+    "build": "vite build",
+    "preview": "vite preview --port 4317 --strictPort",
+    "typecheck": "vue-tsc --noEmit -p tsconfig.json",
+    "test": "vitest run --passWithNoTests --dir src",
+    "e2e": "vite build && playwright test",
+    "ios:sync": "vite build && cap sync ios",
+    "ios:build": "sh scripts/ios-build.sh"
+  },
+  "dependencies": {
+    "@bosun/client": "workspace:*",
+    "@bosun/ui": "workspace:*",
+    "@capacitor/barcode-scanner": "^4.0.1",
+    "@capacitor/core": "^9.1.1",
+    "@capacitor/ios": "^9.1.1",
+    "@capacitor/keyboard": "^9.0.0",
+    "capacitor-secure-storage-plugin": "^0.15.0",
+    "lucide-vue-next": "^1.0.0",
+    "vue": "^3.5.47"
+  },
+  "devDependencies": {
+    "@capacitor/cli": "^9.1.1",
+    "@playwright/test": "^1.66.0",
+    "@tailwindcss/vite": "^4.3.5",
+    "@types/node": "^24.0.0",
+    "@vitejs/plugin-vue": "^6.1.1",
+    "tailwindcss": "^4.3.5",
+    "typescript": "^6.0.3",
+    "vite": "^8.4.2",
+    "vitest": "^5.1.2",
+    "vue-tsc": "^3.4.1"
+  }
+}

@@ -1,7 +1,7 @@
 // Syntax colours for diffs, with shiki. The highlighter, its two themes and each language's
 // grammar are loaded the first time they are needed.
 import type { HighlighterCore } from 'shiki/core'
-import type { Token } from './diff'
+import type { Token } from '@bosun/ui/lib/diff'
 
 const THEMES = { dark: 'github-dark-default', light: 'github-light-default' } as const
 let core: Promise<HighlighterCore> | null = null

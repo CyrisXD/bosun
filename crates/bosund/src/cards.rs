@@ -45,7 +45,34 @@ impl Daemon {
         })?;
         self.push_block(&ctx.chat_id, &ctx.message_id, make(&id, expires_at))?;
         self.set_status(&ctx.bot_id, BotStatus::Waiting);
+        self.hub.changed("cards");
         Ok(id)
+    }
+
+    /// Every card that waits for the owner, oldest first, each with its block from the chat.
+    pub fn pending_card_list(&self) -> RpcResult<Vec<bosun_proto::PendingCard>> {
+        let mut cards = self.db.pending_cards()?;
+        cards.sort_by_key(|c| c.created_at);
+        Ok(cards
+            .into_iter()
+            .map(|c| {
+                let block = self.db.message(&c.message_id).ok().and_then(|m| {
+                    m.blocks.into_iter().find(|b| {
+                        serde_json::to_value(b).is_ok_and(|v| v["card_id"].as_str() == Some(c.id.as_str()))
+                    })
+                });
+                bosun_proto::PendingCard {
+                    card_id: c.id,
+                    kind: c.kind,
+                    chat_id: c.chat_id,
+                    bot_id: c.bot_id,
+                    message_id: c.message_id,
+                    created_at: c.created_at,
+                    expires_at: c.expires_at,
+                    block,
+                }
+            })
+            .collect())
     }
 
     /// Wait for the owner's answer to a card. Unattended cards give up at their expiry.
@@ -75,6 +102,7 @@ impl Daemon {
     }
 
     fn set_card_block(&self, card: &Card, value: &str) -> RpcResult<()> {
+        self.hub.changed("cards");
         let (id, value) = (card.id.clone(), value.to_string());
         self.edit_blocks(&card.chat_id, &card.message_id, move |b| match b {
             Block::Decision { card_id, answer, .. } if *card_id == id => *answer = Some(value.clone()),

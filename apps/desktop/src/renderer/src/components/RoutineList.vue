@@ -3,7 +3,7 @@
 import type { Routine, Trigger } from '@bosun/client'
 import { UiButton } from '@bosun/ui'
 import { computed, ref } from 'vue'
-import { fullTime, shortTime, untilTime } from '../lib/time'
+import { fullTime, shortTime, untilTime } from '@bosun/ui/lib/time'
 import { costLine, costShort, live } from '../lib/usage'
 import type { HostConn } from '../store'
 

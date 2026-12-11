@@ -1,10 +1,9 @@
 <script setup lang="ts">
 // Chat text as markdown. Manages its own DOM so find-in-chat marks and Mermaid diagrams survive.
 import { onMounted, ref, watch } from 'vue'
-import { renderMarkdown, renderMermaid } from '../lib/markdown'
-import { app } from '../store'
+import { renderMarkdown, renderMermaid } from './lib/markdown'
 
-const props = defineProps<{ text: string; streaming?: boolean; find?: string }>()
+const props = withDefaults(defineProps<{ text: string; streaming?: boolean; find?: string; dark?: boolean }>(), { dark: true })
 const el = ref<HTMLElement>()
 
 function mark(root: HTMLElement, query: string): void {
@@ -32,11 +31,11 @@ function draw(): void {
   root.innerHTML = renderMarkdown(props.text)
   if (props.find) mark(root, props.find)
   // Diagrams wait until the text has stopped changing.
-  if (!props.streaming) void renderMermaid(root, app.theme === 'dark')
+  if (!props.streaming) void renderMermaid(root, props.dark)
 }
 
 onMounted(draw)
-watch(() => [props.text, props.find, props.streaming], draw)
+watch(() => [props.text, props.find, props.streaming, props.dark], draw)
 </script>
 
 <template>

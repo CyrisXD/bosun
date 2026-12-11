@@ -395,6 +395,15 @@ export type Message = { id: string, chat_id: string, seq: number, role: Role, bo
 
 export type MessageStatus = "streaming" | "done" | "error";
 
+/**
+ * A card that waits for the owner, with the block the chat shows for it.
+ */
+export type PendingCard = { card_id: string, 
+/**
+ * "decision", "approval", "vault", "trust" or "budget".
+ */
+kind: string, chat_id: string, bot_id: string, message_id: string, created_at: number, expires_at: number | null, block: Block | null, };
+
 export type PrCheck = { name: string, 
 /**
  * "pass", "fail" or "pending".
@@ -570,6 +579,11 @@ export type ToolStep = { name: string, summary: string, };
  * When a routine runs.
  */
 export type Trigger = { "type": "cron", expr: string, } | { "type": "at", at: number, } | { "type": "deadline", at: number, } | { "type": "webhook", secret: string, } | { "type": "github", repo: string, events: Array<string>, } | { "type": "watch", command: string | null, file: string | null, every_secs: number, };
+
+/**
+ * A file a client sent to the host, ready to attach to a message.
+ */
+export type Uploaded = { name: string, path: string, };
 
 /**
  * Tokens and cost of one turn, or of one model within it.

@@ -83,6 +83,8 @@ export const METHODS = [
   'chat.cancel',
   'chat.seed',
   'card.answer',
+  'card.pending',
+  'file.upload',
   'harness.list',
   'approval.rules',
   'approval.rule.set',

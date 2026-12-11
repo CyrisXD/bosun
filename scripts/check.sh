@@ -9,4 +9,5 @@ step cargo clippy --workspace --all-targets -- -D warnings
 step cargo test --workspace
 step pnpm -r typecheck
 step pnpm -r test
+step pnpm --filter mobile build
 printf '\ncheck: all passed\n'

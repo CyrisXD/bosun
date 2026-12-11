@@ -1,0 +1,98 @@
+@import 'tailwindcss';
+@import '@bosun/ui/tokens.css';
+@import '@bosun/ui/content.css';
+@source '../../../packages/ui/src';
+
+html,
+body {
+  height: 100%;
+}
+
+/* The app is as tall as what is visible, so the composer sits on the keyboard (see main.ts). */
+#app {
+  height: var(--vvh, 100%);
+}
+
+body {
+  margin: 0;
+  overflow: hidden;
+  background: var(--background);
+  color: var(--foreground);
+  font:
+    16px/22px system-ui,
+    -apple-system,
+    sans-serif;
+  font-weight: 420;
+  -webkit-font-smoothing: antialiased;
+  -webkit-tap-highlight-color: transparent;
+  -webkit-text-size-adjust: 100%;
+  user-select: none;
+  -webkit-user-select: none;
+  -webkit-touch-callout: none;
+  overscroll-behavior: none;
+}
+
+@layer base {
+  * {
+    border-color: var(--border);
+  }
+}
+
+::selection {
+  background: rgb(77 155 255 / 0.35);
+}
+
+.selectable {
+  -webkit-user-select: text;
+}
+
+/* Lists scroll with momentum and never drag the page. */
+.scroll {
+  -webkit-overflow-scrolling: touch;
+  overscroll-behavior: contain;
+}
+
+.safe-top {
+  padding-top: env(safe-area-inset-top);
+}
+.safe-bottom {
+  padding-bottom: env(safe-area-inset-bottom);
+}
+.keyboard .safe-bottom {
+  padding-bottom: 0;
+}
+
+/* Cards from the shared UI were sized for a pointer. On a phone every button is a 44 pt target. */
+[data-block] button {
+  min-height: 44px;
+  font-size: 15px;
+}
+[data-block='decision'],
+[data-block='approval'],
+[data-block='budget'] {
+  width: 100%;
+  max-width: none;
+}
+
+/* Wide content scrolls inside itself, the chat never scrolls sideways. */
+.md table,
+.md pre {
+  display: block;
+  max-width: 100%;
+  overflow-x: auto;
+}
+[data-block='table'] {
+  max-width: 100%;
+  overflow-x: auto;
+}
+
+/* iOS zooms the page when a field's text is under 16px. */
+input,
+textarea,
+select {
+  font-size: 16px;
+}
+
+.press:active {
+  background: var(--accent);
+}

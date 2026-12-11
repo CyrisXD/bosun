@@ -6,7 +6,7 @@ import { useVirtualizer } from '@tanstack/vue-virtual'
 import { Search } from 'lucide-vue-next'
 import { computed, ref, watch } from 'vue'
 import { laneColour, loadLog, pick, resetLog, src } from '../../lib/source'
-import { fullTime, shortTime } from '../../lib/time'
+import { fullTime, shortTime } from '@bosun/ui/lib/time'
 import RefPill from './RefPill.vue'
 
 const ROW = 28

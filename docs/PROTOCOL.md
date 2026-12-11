@@ -36,9 +36,10 @@ re-read what they show:
 ```
 ← {"jsonrpc":"2.0","method":"changed","params":{"topic":"bots"}}
 ```
-Topics: `bots`, `projects`, `accounts`, `host`, `items`, `chat:<chat id>`, `memory:<bot id>`,
-`routines`, `runs`, `workers`, `vault`, `sandboxes`, `chats`. Topic `*` means "you missed signals,
-re-read everything". Reconnect is the catch-up: after connecting, read once.
+Topics: `bots`, `groups`, `projects`, `accounts`, `host`, `items`, `cards`, `chat:<chat id>`,
+`memory:<bot id>`, `routines`, `runs`, `workers`, `vault`, `approvals`, `computers`, `devices`,
+`usage`, `git:<project id>`. Topic `*` means "you missed signals, re-read everything". Reconnect is
+the catch-up: after connecting, read once.
 
 Live chat turns stream as events to clients that called `chat.subscribe {chat_id}`:
 ```
@@ -273,3 +274,81 @@ Every call takes `{project_id, worker_id?}`: the project's folder, or that worke
 - The API proxy: `ANY /proxy/<account id>/<path>` with the turn's token as `x-api-key` or a
   bearer token. Only a live turn's token is accepted (401 otherwise); the daemon forwards to the
   account's base URL with the real key and records usage from the answer.
+
+## What the phone app added (M17)
+- `card.pending` → `[{card_id, kind, chat_id, bot_id, message_id, created_at, expires_at, block}]`:
+  every card that waits for the owner, oldest first, each with the block its chat shows (so a
+  client can list "Needs you" without reading every chat). `changed {topic: "cards"}` when a card
+  is posted, answered or changed.
+- `file.upload {name, data}` → `{name, path}`. `data` is the file as base64, at most 8 MB decoded.
+  The daemon keeps it under `$BOSUN_HOME/uploads/<id>/<name>` (the name is reduced to its last
+  path part) and the answer goes straight into `chat.send {attachments: [{name, path}]}`.
+  Refused (`-32010`): not base64, empty, too large.
+- `git.diff {project_id, worker_id?, kind: "base"}`: everything since the branch left the
+  project's default branch (`merge-base <default> HEAD`), committed or not, with untracked files
+  added as new files. It is what "what did this worker change" means on a small screen.
+- `chat.seed {chat_id, count, rich?}` is a test helper (fake agent only): `rich` puts a table in
+  every tenth message and an answered decision in every twentieth.
+
+## Writing a client
+What a new client needs, in the order it needs it. The native iOS spike (`apps/ios-native`) was
+written from this section and the ones above; what it found missing is now here.
+
+**Connect.** Open `ws://<host>:<port>/rpc`. Text frames, one JSON object each. The first request
+is `pair {code, name}` (first time; the code comes from a link `bosun://pair/<host:port>?code=…`)
+or `auth {token}`. `pair` answers `{host, token, device}`: keep `token` somewhere safe (the
+Keychain) and use it from then on. `auth` answers `{host}`. `host` is `{id, name, tag, version,
+protocol}`. On `-32001` stop: do not retry, ask the owner to pair again. On a dropped socket,
+reconnect with a growing wait and read everything again.
+
+**Calls.** Requests carry a number `id`; the answer has the same `id` and either `result` or
+`error {code, message}`. A message without `id` is a push: `changed {topic}` or
+`chat.event {chat_id, event}`. Methods that take nothing accept `{}` or no `params`. Several
+answer `null` or `{}`; do not decode those. Unknown fields must be ignored: new ones are added.
+
+**Conventions.** Field names are snake_case. Times are Unix milliseconds. Ids are strings with a
+prefix (`bot_`, `chat_`, `msg_`, `card_`). Tagged unions (`Block`, `ChatEvent`) carry their kind
+in `type`, in snake_case. Colours are `#rrggbb`.
+
+**Home.** Read once after connecting and again on the matching signal:
+
+| Call | Signal | Fields a list needs |
+|---|---|---|
+| `bot.list` | `bots` | `id`, `name`, `colour`, `kind` (`project`, `personal`, `automation`), `project_id`, `chat_id`, `status` (`idle`, `thinking`, `working`, `coding`, `waiting`, `error`), `last_message`, `last_message_at` |
+| `project.list` | `projects` | `id`, `name`, `path`, `colour`. The project's manager is the bot whose `project_id` is its id |
+| `group.list` | `groups` | `id` (also the chat id), `name`, `bot_ids`, `last_message`, `last_message_at` |
+| `item.list {}` | `items` | `id`, `bot_id`, `title`, `status` (`needs_you`, `in_progress`, `waiting`, `done`), `updated_at` |
+| `card.pending` | `cards` | see above |
+| `worker.list {}` | `workers` | `id`, `project_id`, `name`, `branch`, `status` (`working`, `waiting`, `done`, `failed`, `stopped`) |
+
+"Needs you" is `card.pending` plus the items with status `needs_you`.
+
+**A chat.** A bot's chat is `bot.chat_id`; a group's chat is the group's `id`.
+1. `chat.subscribe {chat_id}` (answers `null`), then `chat.messages {chat_id, limit}`.
+2. `chat.messages` answers the newest `limit` messages (default 100, at most 1000), oldest first.
+   For older ones pass `before_seq` with the lowest `seq` you hold; fewer than `limit` back means
+   there are no more.
+3. A message is `{id, chat_id, seq, role, bot_id, blocks, status, created_at}`. `role` is `user`,
+   `bot` or `system`; `status` is `streaming`, `done` or `error`. Order by `seq`.
+4. `chat.send {chat_id, text, attachments?}` answers the owner's own message. The bot's reply
+   starts with the event `turn_started {message}` (an empty message with status `streaming`).
+5. Apply events to the message they name:
+   - `text {message_id, text}`: if the message's last block is a `text` block, append to it;
+     otherwise add a new `text` block (drop newlines at its start). Text comes in many small
+     pieces: collect them and draw once per frame.
+   - `block {message_id, index, block}`: put the block at `index` (replace, or append when
+     `index` is the length). Apply any collected text first.
+   - `tool_step {message_id, step}`: the first block becomes (or is) a `tools` block; add the step.
+   - `done {message, usage}`: replace the whole message with this one. `error {message_id, error}`.
+6. On `changed {topic: "chat:<id>"}` read `chat.messages` again and merge by `id`, but keep your
+   copy of a message while both copies are `streaming` (yours is ahead).
+
+**Blocks a first client should draw.**
+- `text {text}`: Markdown (CommonMark with tables and fenced code).
+- `table {title?, columns, rows}`: `rows` is a list of lists of strings, one per column.
+- `decision {card_id, question, options, answer?}`: buttons until `answer` is set. Answer with
+  `card.answer {card_id, answer: <the option's text>}`; the chat goes on either way.
+- `approval {card_id, tool, intent, …, decision?}`: answer `allow`, `always`, `deny` or `never`.
+- `tools {steps, duration_ms}`: fold to one line ("3 tools").
+- Any kind a client does not know: show a small placeholder, never fail the message.
+

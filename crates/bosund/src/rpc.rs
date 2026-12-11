@@ -110,6 +110,8 @@ pub const METHODS: &[&str] = &[
     "chat.cancel",
     "chat.seed",
     "card.answer",
+    "card.pending",
+    "file.upload",
     "harness.list",
     "approval.rules",
     "approval.rule.set",
@@ -688,8 +690,12 @@ pub async fn dispatch(
             struct P {
                 chat_id: String,
                 count: u32,
+                /// Also put a table in every tenth message and an answered decision in every
+                /// twentieth, for the phone trial's long chat.
+                #[serde(default)]
+                rich: bool,
             }
-            let P { chat_id, count } = p(params)?;
+            let P { chat_id, count, rich } = p(params)?;
             if d.config.fake_harness.is_none() {
                 return Err(RpcErr::refused("chat.seed is only for test daemons"));
             }
@@ -701,13 +707,38 @@ pub async fn dispatch(
                     "Seeded message {} of {count}. **Markdown** with `code` and a [link](https://example.com).",
                     i + 1
                 );
+                let mut blocks = vec![Block::Text { text }];
+                if rich && i % 2 == 1 && i % 10 == 9 {
+                    blocks.push(Block::Table {
+                        title: Some(format!("Builds, week {}", i / 10 + 1)),
+                        columns: ["Branch", "Checks", "Time", "Owner"].map(String::from).to_vec(),
+                        rows: (0..5)
+                            .map(|r| {
+                                vec![
+                                    format!("feature/seed-{i}-{r}"),
+                                    if r % 3 == 0 { "failing" } else { "passing" }.to_string(),
+                                    format!("{} min", 3 + r),
+                                    ["Ada", "Deck", "Mast"][r % 3].to_string(),
+                                ]
+                            })
+                            .collect(),
+                    });
+                }
+                if rich && i % 2 == 1 && i % 20 == 19 {
+                    blocks.push(Block::Decision {
+                        card_id: crate::db::new_id("card"),
+                        question: format!("Merge the seed-{i} branch?"),
+                        options: ["Merge", "Wait", "Close it"].map(String::from).to_vec(),
+                        answer: Some("Merge".into()),
+                    });
+                }
                 let mut m = Message {
                     id: crate::db::new_id("msg"),
                     chat_id: chat_id.clone(),
                     seq: 0,
                     role,
                     bot_id,
-                    blocks: vec![Block::Text { text }],
+                    blocks,
                     status: MessageStatus::Done,
                     created_at: d.now(),
                 };
@@ -726,6 +757,16 @@ pub async fn dispatch(
             }
             let P { card_id, answer } = p(params)?;
             ok(d.answer_card(&card_id, &answer)?)
+        }
+        "card.pending" => ok(d.pending_card_list()?),
+        "file.upload" => {
+            #[derive(Deserialize)]
+            struct P {
+                name: String,
+                data: String,
+            }
+            let P { name, data } = p(params)?;
+            ok(d.save_upload(&name, &data)?)
         }
         "harness.list" => ok(d.harness_names()),
         "approval.rules" => {

@@ -4,7 +4,7 @@
 import type { GitDiffFile } from '@bosun/client'
 import { ChevronRight } from 'lucide-vue-next'
 import { computed, ref, shallowRef, watch } from 'vue'
-import { type Token, hiddenAbove, langOf, marks, pieces, splitRows } from '../../lib/diff'
+import { type Token, hiddenAbove, langOf, marks, pieces, splitRows } from '@bosun/ui/lib/diff'
 import { tokenize } from '../../lib/highlight'
 
 const props = defineProps<{ file: GitDiffFile; split: boolean; theme: 'dark' | 'light' }>()

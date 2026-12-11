@@ -27,6 +27,7 @@ pub mod screens;
 pub mod term;
 pub mod trust;
 pub mod turns;
+pub mod uploads;
 pub mod usage;
 pub mod vault;
 pub mod workers;

@@ -5,7 +5,7 @@ import { UiButton } from '@bosun/ui'
 import { Plus } from 'lucide-vue-next'
 import { computed, ref, watch } from 'vue'
 import { LIST } from '../../lib/botEdit'
-import { fullTime, shortTime, untilTime } from '../../lib/time'
+import { fullTime, shortTime, untilTime } from '@bosun/ui/lib/time'
 import type { HostConn } from '../../store'
 import RoutineForm from './RoutineForm.vue'
 

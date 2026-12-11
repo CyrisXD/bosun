@@ -1,0 +1,148 @@
+/* What chat content looks like in every app: selectable text, quiet scrollbars, markdown, code. */
+.selectable {
+  user-select: text;
+  cursor: auto;
+}
+
+/* Thin, quiet scrollbars. */
+.scroll {
+  overflow-y: auto;
+  scrollbar-width: thin;
+  scrollbar-color: rgb(var(--ink) / 0.14) transparent;
+}
+
+/* Markdown in chat. */
+.md {
+  overflow-wrap: anywhere;
+}
+.md > :first-child {
+  margin-top: 0;
+}
+.md > :last-child {
+  margin-bottom: 0;
+}
+.md p,
+.md ul,
+.md ol,
+.md pre,
+.md table,
+.md blockquote {
+  margin: 0 0 8px;
+}
+.md h1,
+.md h2,
+.md h3 {
+  margin: 14px 0 6px;
+  font-weight: 600;
+  letter-spacing: -0.01em;
+}
+.md h1 {
+  font-size: 17px;
+  line-height: 24px;
+}
+.md h2 {
+  font-size: 15px;
+  line-height: 22px;
+}
+.md h3 {
+  font-size: 14px;
+}
+.md ul {
+  list-style: disc;
+  padding-left: 20px;
+}
+.md ol {
+  list-style: decimal;
+  padding-left: 20px;
+}
+.md li + li {
+  margin-top: 2px;
+}
+.md a {
+  color: var(--link);
+}
+.md a:hover {
+  text-decoration: underline;
+}
+.md code {
+  border-radius: 5px;
+  background: var(--secondary);
+  padding: 1px 5px;
+  font:
+    12.5px/18px ui-monospace,
+    'SF Mono',
+    Menlo,
+    monospace;
+}
+.md pre.code,
+.md pre.mermaid-src {
+  overflow-x: auto;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  background: var(--card);
+  padding: 10px 12px;
+}
+.md pre code {
+  background: none;
+  padding: 0;
+}
+.md table {
+  border-collapse: collapse;
+  font-size: 13px;
+  line-height: 18px;
+}
+.md th {
+  color: var(--muted-foreground);
+  font-weight: 420;
+  text-align: left;
+}
+.md th,
+.md td {
+  border-bottom: 1px solid var(--border);
+  padding: 5px 14px 5px 0;
+}
+.md blockquote {
+  border-left: 2px solid var(--border);
+  padding-left: 12px;
+  color: var(--muted-foreground);
+}
+.md .mermaid-out {
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  padding: 12px;
+}
+.md .mermaid-out svg {
+  max-width: 100%;
+  height: auto;
+}
+
+/* Code colours: ink and gray, plus the two status hues. */
+.hljs-comment,
+.hljs-quote {
+  color: var(--faint-foreground);
+}
+.hljs-keyword,
+.hljs-selector-tag,
+.hljs-built_in,
+.hljs-literal {
+  color: var(--link);
+}
+.hljs-string,
+.hljs-attr,
+.hljs-addition {
+  color: var(--success);
+}
+.hljs-number,
+.hljs-title,
+.hljs-type {
+  color: var(--warning);
+}
+.hljs-deletion {
+  color: var(--destructive);
+}
+
+mark.find {
+  border-radius: 3px;
+  background: rgb(226 160 63 / 0.35);
+  color: inherit;
+}

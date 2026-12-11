@@ -587,7 +587,8 @@ impl Daemon {
         })
     }
 
-    /// A diff: of edits not staged yet, of what is staged, of one commit, or between two commits.
+    /// A diff: of edits not staged yet, of what is staged, of one commit, between two commits, or
+    /// of everything since the folder left the default branch (`base`).
     pub async fn git_diff(&self, p: DiffP) -> RpcResult<GitDiff> {
         let dir = self.git_dir(&p.scope)?;
         let path = p.path.as_deref().filter(|x| !x.is_empty()).map(checked_path).transpose()?;
@@ -619,9 +620,18 @@ impl Daemon {
                 args.push("diff".into());
                 args.extend([from, to]);
             }
+            "base" => {
+                // Everything since this folder left the default branch, committed or not: the
+                // whole of a worker's change.
+                let project = self.db.project(&p.scope.project_id)?;
+                let base =
+                    git(&dir, &["merge-base", &project.default_branch, "HEAD"]).await.map_err(refused)?;
+                args.push("diff".into());
+                args.push(base.trim().to_string());
+            }
             other => return Err(RpcErr::invalid(format!("unknown kind of diff: {other}"))),
         }
-        let at = if p.kind == "commit" || p.kind == "range" {
+        let at = if matches!(p.kind.as_str(), "commit" | "range" | "base") {
             args.len() - if p.kind == "range" { 2 } else { 1 }
         } else {
             args.len()
@@ -641,7 +651,12 @@ impl Daemon {
         }
         let argv: Vec<&str> = args.iter().map(String::as_str).collect();
         let text = git_raw(&dir, &argv).await.map_err(refused)?;
-        let (files, truncated) = gitparse::parse_diff(&text, MAX_DIFF_LINES);
+        let (mut files, truncated) = gitparse::parse_diff(&text, MAX_DIFF_LINES);
+        // New files git does not track yet are part of the whole change too.
+        if p.kind == "base" && path.is_none() {
+            let others = git(&dir, &["ls-files", "--others", "--exclude-standard"]).await.unwrap_or_default();
+            files.extend(others.lines().filter(|l| !l.is_empty()).take(100).map(|l| new_file_diff(&dir, l)));
+        }
         Ok(GitDiff { files, truncated })
     }
 

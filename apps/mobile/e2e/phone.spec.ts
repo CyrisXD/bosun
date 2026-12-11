@@ -1,0 +1,221 @@
+import { expect, test } from '@playwright/test'
+import { execFileSync } from 'node:child_process'
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { daemon, say, shot } from './helpers'
+
+// A 1×1 PNG, as a "photo".
+const PNG = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==', 'base64')
+
+test('the phone pairs, shows what needs the owner, chats, answers cards, follows a worker and shows usage', async ({ page }) => {
+  const tmp = mkdtempSync(join(tmpdir(), 'bosun-e2e-phone-repo-'))
+  const repo = join(tmp, 'harbor')
+  mkdirSync(repo)
+  const git = (...args: string[]) =>
+    execFileSync('git', ['-C', repo, '-c', 'user.name=Test', '-c', 'user.email=test@example.invalid', ...args], { encoding: 'utf8' })
+  git('init', '-q', '-b', 'main')
+  writeFileSync(join(repo, 'README.md'), '# harbor\n')
+  writeFileSync(join(repo, '.gitignore'), '.bosun/\n')
+  git('add', '-A')
+  git('commit', '-q', '-m', 'first')
+
+  const host = await daemon('Studio')
+  const { rpc } = host
+  try {
+    const ada = rpc<{ id: string; chat_id: string }>('bot.create', { name: 'Ada', colour: '#44e3ff', kind: 'personal' })
+    const juno = rpc<{ id: string }>('bot.create', { name: 'Juno', colour: '#ff7ab6', kind: 'personal' })
+    const night = rpc<{ id: string; chat_id: string }>('bot.create', { name: 'Nightwatch', colour: '#2fd9c4', kind: 'automation' })
+    rpc('project.add', { path: repo, name: 'Harbor', colour: '#3d8bff', hello: false })
+    rpc('group.create', { name: 'Launch', bot_ids: [ada.id, juno.id] })
+    rpc('item.add', { bot_id: ada.id, title: 'Renew the domain', status: 'needs_you' })
+
+    // ---- pairing: a wrong link says why; the real one gives this phone its own access ----
+    await page.goto('/')
+    await expect(page.getByTestId('pair')).toBeVisible()
+    await expect(page.getByTestId('pair-add')).toBeDisabled()
+    await page.getByTestId('pair-link').fill('https://example.com/not-a-link')
+    await page.getByTestId('pair-add').tap()
+    await expect(page.getByTestId('pair-error')).toHaveText('That is not a Bosun pairing link.')
+    const link = host.link()
+    await page.getByTestId('pair-link').fill(link.replace(/code=.*/, `code=${'0'.repeat(64)}`))
+    await page.getByTestId('pair-add').tap()
+    await expect(page.getByTestId('pair-error')).toContainText('refused')
+    await page.getByTestId('pair-link').fill(link)
+    await page.getByTestId('pair-add').tap()
+    await expect(page.getByTestId('home')).toBeVisible()
+    const devices = rpc<{ name: string; online: boolean }[]>('device.list')
+    expect(devices.map((d) => [d.name, d.online])).toEqual([['Bosun on iPhone', true]])
+    // The token it keeps is its own, not the link's code.
+    const saved = await page.evaluate(() => JSON.parse(localStorage.getItem('bosun.hosts') ?? '[]') as { url: string; token: string }[])
+    expect(saved).toHaveLength(1)
+    expect(saved[0]!.token).toMatch(/^[A-Za-z0-9]{64}$/)
+    expect(link).not.toContain(saved[0]!.token)
+
+    // ---- Home ----
+    const home = page.getByTestId('home')
+    await expect(home.getByTestId('need')).toHaveCount(1)
+    await expect(home.getByTestId('need')).toContainText('Renew the domain')
+    await expect(page.getByTestId('badge')).toHaveText('1')
+    await expect(home.locator('[data-testid="project-row"][data-project="Harbor"]')).toBeVisible()
+    await expect(home.getByTestId('home-bots').getByTestId('bot-row')).toHaveText([/Ada/, /Juno/])
+    await expect(home.getByTestId('home-automations').getByTestId('bot-row')).toHaveText([/Nightwatch/])
+    await expect(home.locator('[data-testid="group-row"][data-group="Launch"]')).toBeVisible()
+    // Every row is a 44 pt touch target or more.
+    const heights = await home.locator('[data-testid="bot-row"], [data-testid="need"], [data-testid="project-row"]').evaluateAll((els) => els.map((e) => e.getBoundingClientRect().height))
+    expect(Math.min(...heights)).toBeGreaterThanOrEqual(44)
+
+    // ---- chat: a reply streams, with a table, a chart and a PR card ----
+    await home.locator('[data-testid="bot-row"][data-bot="Ada"]').tap()
+    await expect(page.getByTestId('chat')).toHaveAttribute('data-chat', 'Ada')
+    await say(page, 'Give me a status report')
+    const reply = page.locator('[data-role="bot"]').last()
+    await expect(reply).toHaveAttribute('data-status', 'streaming')
+    await expect(reply).toHaveAttribute('data-status', 'done')
+    await expect(reply).toContainText('Two of three tasks are moving')
+    await expect(reply.locator('[data-block="table"]')).toContainText('Sign-in flow')
+    await expect(reply.locator('[data-block="chart"]')).toBeVisible()
+    await expect(reply.locator('[data-block="pr"]')).toContainText('Add sign-in flow')
+    // Nothing makes the chat scroll sideways.
+    expect(await page.getByTestId('messages').evaluate((el) => el.scrollWidth <= el.clientWidth)).toBe(true)
+
+    // A decision card, answered with one tap.
+    await say(page, 'Should we ship?')
+    const decision = page.locator('[data-block="decision"]').last()
+    await expect(decision).toContainText('Ship the sign-in flow today?')
+    await expect(page.getByTestId('screen-subtitle')).toHaveText('Needs you')
+    await shot(page, 'm17-chat.png')
+    await decision.getByRole('button', { name: 'Ship it' }).tap()
+    await expect(decision).toHaveAttribute('data-answered', 'true')
+    await expect(page.locator('[data-role="bot"]').last()).toContainText('Going with "Ship it".')
+
+    // An approval card: the turn waits until the owner allows it.
+    await say(page, '[[permission:Bash {"command":"rm -rf build"}]]')
+    const approval = page.locator('[data-block="approval"]').last()
+    await expect(approval).toContainText('rm -rf build')
+    await approval.getByRole('button', { name: 'Allow once' }).tap()
+    await expect(approval).toHaveAttribute('data-decided', 'true')
+    await expect(page.locator('[data-role="bot"]').last()).toContainText('allowed')
+
+    // A photo from the library goes to the host and attaches to the message.
+    await page.getByTestId('attach-input').setInputFiles({ name: 'whiteboard.png', mimeType: 'image/png', buffer: PNG })
+    await expect(page.getByTestId('attached')).toContainText('whiteboard.png')
+    await say(page, 'What does this say?')
+    await expect(page.locator('[data-role="user"]').last().locator('[data-block="attachment"]')).toContainText('whiteboard.png')
+    const sent = rpc<{ role: string; blocks: { type: string; path?: string }[] }[]>('chat.messages', { chat_id: ada.chat_id }).filter((m) => m.role === 'user').pop()!
+    const kept = sent.blocks.find((b) => b.type === 'attachment')!.path!
+    expect(kept.startsWith(join(host.home, 'uploads'))).toBe(true)
+    expect(readFileSync(kept).equals(PNG)).toBe(true)
+    await expect(page.locator('[data-role="bot"]').last()).toHaveAttribute('data-status', 'done')
+
+    // ---- a card that arrives elsewhere: banner, badge, Needs you ----
+    await page.getByTestId('back').tap()
+    await expect(home).toBeVisible()
+    rpc('chat.send', { chat_id: night.chat_id, text: '[[do:card_ask {"question":"Restart the nightly build?","options":["Restart","Leave it"]}]]' })
+    const banner = page.getByTestId('banner')
+    await expect(banner).toContainText('Nightwatch needs you')
+    await expect(banner).toContainText('Restart the nightly build?')
+    await expect(page.getByTestId('badge')).toHaveText('2')
+    await expect(home.locator('[data-testid="need"][data-kind="card"]')).toContainText('Restart the nightly build?')
+    await expect(home.locator('[data-testid="bot-row"][data-bot="Nightwatch"]')).toHaveAttribute('data-status', 'waiting')
+    await shot(page, 'm17-banner.png')
+    await banner.tap()
+    await expect(page.getByTestId('chat')).toHaveAttribute('data-chat', 'Nightwatch')
+    await page.locator('[data-block="decision"]').getByRole('button', { name: 'Leave it' }).tap()
+    await expect(page.locator('[data-block="decision"]')).toHaveAttribute('data-answered', 'true')
+    await page.getByTestId('back').tap()
+    await expect(page.getByTestId('badge')).toHaveText('1')
+
+    // Pull to refresh reads everything again.
+    rpc('item.add', { bot_id: juno.id, title: 'Sign the lease', status: 'needs_you' })
+    await home.evaluate(async (el) => {
+      const touch = (type: string, y: number): void => {
+        const t = new Touch({ identifier: 1, target: el, clientX: 195, clientY: y })
+        el.dispatchEvent(new TouchEvent(type, { touches: type === 'touchend' ? [] : [t], changedTouches: [t], bubbles: true }))
+      }
+      touch('touchstart', 200)
+      for (let y = 220; y <= 420; y += 40) touch('touchmove', y)
+      touch('touchend', 420)
+    })
+    await expect(home).toHaveAttribute('data-refreshing', 'true')
+    await expect(home).toHaveAttribute('data-refreshing', 'false')
+    await expect(home.getByTestId('need')).toHaveCount(2)
+    await shot(page, 'm17-home.png')
+
+    // ---- a group: "@" offers its members ----
+    await home.locator('[data-testid="group-row"][data-group="Launch"]').tap()
+    await page.getByTestId('composer').pressSequentially('Ready? @')
+    await expect(page.getByTestId('mention')).toHaveText([/Ada/, /Juno/, /Everyone/])
+    await page.getByTestId('mention').filter({ hasText: 'Juno' }).tap()
+    await expect(page.getByTestId('composer')).toHaveValue('Ready? @Juno ')
+    await page.getByTestId('send').tap()
+    await expect(page.locator('[data-role="bot"]').last()).toContainText('Ready?')
+    await expect(page.locator('[data-role="bot"]').last()).toContainText('Juno')
+    await page.getByTestId('back').tap()
+
+    // ---- a project: its worker, the worker's changes and its terminal ----
+    await home.locator('[data-testid="project-row"][data-project="Harbor"]').tap()
+    const project = page.getByTestId('project')
+    await expect(project.getByTestId('project-workers')).toContainText('No workers')
+    await project.getByTestId('project-chat').tap()
+    await say(page, 'Start a worker to add release notes')
+    await expect(page.locator('[data-block="worker"]')).toHaveAttribute('data-status', 'working')
+    await page.getByTestId('chat').getByTestId('back').tap()
+    const worker = project.getByTestId('worker')
+    await expect(worker).toHaveAttribute('data-status', 'working')
+    await expect(worker).toContainText('bosun/add-release-notes')
+    await worker.getByTestId('worker-terminal').tap()
+    await expect(page.getByTestId('terminal')).toBeVisible()
+    await expect(page.getByTestId('terminal').getByTestId('screen-subtitle')).toContainText('Running')
+    await page.getByTestId('terminal').getByTestId('back').tap()
+    await expect(worker).toHaveAttribute('data-status', 'done', { timeout: 20_000 })
+    await expect(worker.getByTestId('worker-stat')).toContainText('1 not committed')
+    await shot(page, 'm17-project.png')
+    await worker.getByTestId('worker-diff').tap()
+    const diff = page.getByTestId('diff')
+    await expect(diff.locator('[data-testid="diff-file"][data-path="notes.txt"]')).toBeVisible()
+    await expect(diff.locator('[data-testid="diff-line"][data-kind="+"]')).toContainText('done')
+    await expect(diff.getByTestId('screen-subtitle')).toHaveText('1 file · +1 −0')
+    await shot(page, 'm17-diff.png')
+    await diff.getByTestId('back').tap()
+    await project.getByTestId('back').tap()
+    await expect(home).toBeVisible()
+
+    // ---- usage: this month, today, a budget bar ----
+    rpc('budget.set', { scope: 'bot', scope_id: ada.id, daily_usd: 2 })
+    rpc('chat.send', { chat_id: ada.chat_id, text: '[[do:usage_record {"provider":"speechco","what":"speech","cost_usd":1.7}]]' })
+    await page.getByTestId('tab-usage').tap()
+    const usage = page.getByTestId('usage')
+    await expect(usage.getByTestId('usage-month')).toHaveText('$1.70')
+    await expect(usage.getByTestId('usage-today')).toHaveText('$1.70')
+    const bar = usage.locator('[data-testid="usage-budget"][data-bot="Ada"]').getByTestId('usage-budget-bar')
+    await expect(bar).toHaveAttribute('data-state', 'warn')
+    await expect(bar).toContainText('$1.70 of $2.00')
+    await expect(usage.locator('[data-testid="usage-bot"][data-name="Ada"]')).toContainText('$1.70')
+    await shot(page, 'm17-usage.png')
+
+    // ---- settings: theme, and the host as this phone sees it ----
+    await page.getByTestId('tab-settings').tap()
+    await expect(page.locator('[data-testid="host-row"][data-host="Studio"]')).toHaveAttribute('data-state', 'open')
+    await page.getByTestId('theme-light').tap()
+    await expect(page.locator('html')).toHaveAttribute('data-theme', 'light')
+    await page.getByTestId('theme-dark').tap()
+
+    // The app comes back paired after a reload, without the link.
+    await page.reload()
+    await expect(page.getByTestId('home').locator('[data-testid="bot-row"][data-bot="Ada"]')).toBeVisible()
+
+    // Revoked on the host: the phone says so. Removing the host returns to pairing.
+    const device = rpc<{ id: string }[]>('device.list')[0]!
+    rpc('device.revoke', { id: device.id })
+    await expect(page.getByTestId('home-offline')).toContainText('no longer accepts this phone')
+    await page.getByTestId('tab-settings').tap()
+    await page.getByTestId('host-remove').tap()
+    await page.getByTestId('host-remove').tap()
+    await expect(page.getByTestId('pair')).toBeVisible()
+    expect(await page.evaluate(() => localStorage.getItem('bosun.hosts'))).toBe('[]')
+  } finally {
+    host.stop()
+    rmSync(tmp, { recursive: true, force: true })
+  }
+})

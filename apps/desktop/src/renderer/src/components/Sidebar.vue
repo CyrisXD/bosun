@@ -5,7 +5,7 @@ import { BotFace, faceForStatus } from '@bosun/ui'
 import { ChartNoAxesColumn, ChevronRight, Monitor, Plus, Search, Settings } from 'lucide-vue-next'
 import { DropdownMenuContent, DropdownMenuItem, DropdownMenuPortal, DropdownMenuRoot, DropdownMenuTrigger } from 'reka-ui'
 import { computed, ref } from 'vue'
-import { shortTime, untilTime } from '../lib/time'
+import { shortTime, untilTime } from '@bosun/ui/lib/time'
 import { RUNNING, app, openWorker, selectBot, selectGroup, toggleFolded } from '../store'
 
 const filter = ref('')

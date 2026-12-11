@@ -5,7 +5,7 @@ import { UiButton } from '@bosun/ui'
 import { X } from 'lucide-vue-next'
 import { computed, ref, watch } from 'vue'
 import { AREA, FIELD } from '../../lib/botEdit'
-import { shortTime } from '../../lib/time'
+import { shortTime } from '@bosun/ui/lib/time'
 import { type HostConn, app } from '../../store'
 
 const props = defineProps<{ host: HostConn; bot: Bot }>()

@@ -5,7 +5,9 @@
   "type": "module",
   "exports": {
     ".": "./src/index.ts",
-    "./tokens.css": "./src/tokens.css"
+    "./tokens.css": "./src/tokens.css",
+    "./content.css": "./src/content.css",
+    "./lib/*": "./src/lib/*.ts"
   },
   "scripts": {
     "typecheck": "vue-tsc --noEmit -p tsconfig.json",
@@ -26,6 +28,10 @@
   },
   "dependencies": {
     "@bosun/client": "workspace:*",
-    "lucide-vue-next": "^1.0.0"
+    "dompurify": "^3.5.1",
+    "highlight.js": "^11.12.0",
+    "lucide-vue-next": "^1.0.0",
+    "markdown-it": "^15.0.3",
+    "mermaid": "^12.4.1"
   }
 }

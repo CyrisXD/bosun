@@ -7,7 +7,7 @@ import { UiButton } from '@bosun/ui'
 import { X } from 'lucide-vue-next'
 import { computed, onBeforeUnmount, ref } from 'vue'
 import { qr } from '../lib/qr'
-import { shortTime } from '../lib/time'
+import { shortTime } from '@bosun/ui/lib/time'
 import { app, forgetHost, pairHost } from '../store'
 
 const link = ref('')

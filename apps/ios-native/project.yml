@@ -1,0 +1,38 @@
+# The native spike of the phone trial (docs/MOBILE-TRIAL.md). `xcodegen generate` writes the Xcode
+# project from this file; scripts/build.sh does that and builds for the simulator.
+name: BosunNative
+options:
+  bundleIdPrefix: dev.bosun
+  deploymentTarget:
+    iOS: "18.0"
+targets:
+  BosunNative:
+    type: application
+    platform: iOS
+    sources: [Sources]
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: dev.bosun.native
+        PRODUCT_NAME: BosunNative
+        SWIFT_VERSION: "5.0"
+        TARGETED_DEVICE_FAMILY: "1"
+        GENERATE_INFOPLIST_FILE: NO
+        CODE_SIGN_STYLE: Manual
+    info:
+      path: Info.plist
+      properties:
+        CFBundleDisplayName: Bosun Native
+        UILaunchScreen:
+          UIColorName: ""
+        UISupportedInterfaceOrientations: [UIInterfaceOrientationPortrait]
+        # Plain ws:// only to Tailscale addresses and names, and to this machine for the simulator.
+        # The same setting as the Capacitor app; see docs/DECISIONS.md.
+        NSAppTransportSecurity:
+          NSExceptionDomains:
+            100.64.0.0/10:
+              NSExceptionAllowsInsecureHTTPLoads: true
+            ts.net:
+              NSIncludesSubdomains: true
+              NSExceptionAllowsInsecureHTTPLoads: true
+            127.0.0.1:
+              NSExceptionAllowsInsecureHTTPLoads: true

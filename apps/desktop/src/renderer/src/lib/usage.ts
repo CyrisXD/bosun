@@ -3,9 +3,9 @@
 import type { AccountLimit, BotUsage, KeyBalance, PriceInfo, UsageRow, UsageSummary, UsageTotal } from '@bosun/client'
 import { reactive, watch } from 'vue'
 import { type HostConn, app, onChanged, selectedBot, selectedChatId, selectedHost } from '../store'
-import { type RangeKey, rangeBounds, usageCsv } from './cost'
+import { type RangeKey, rangeBounds, usageCsv } from '@bosun/ui/lib/cost'
 
-export * from './cost'
+export * from '@bosun/ui/lib/cost'
 
 // ---- the Usage page ----
 

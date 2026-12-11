@@ -1,5 +1,6 @@
 export { default as BotFace } from './BotFace.vue'
 export { default as UiButton } from './UiButton.vue'
+export { default as MarkdownText } from './MarkdownText.vue'
 export { default as BlockView } from './blocks/BlockView.vue'
 export { default as ToolSteps } from './blocks/ToolSteps.vue'
 export { default as DecisionCard } from './blocks/DecisionCard.vue'

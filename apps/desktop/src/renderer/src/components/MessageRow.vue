@@ -1,12 +1,11 @@
 <script setup lang="ts">
 import type { Bot, Message, UsageTotal } from '@bosun/client'
-import { BlockView, BotFace, ToolSteps, faceForStatus } from '@bosun/ui'
+import { BlockView, BotFace, MarkdownText, ToolSteps, faceForStatus } from '@bosun/ui'
 import { computed } from 'vue'
 import { reviewWorker } from '../lib/source'
-import { fullTime } from '../lib/time'
+import { fullTime } from '@bosun/ui/lib/time'
 import { costLine } from '../lib/usage'
 import { answerCard, app, imageUrl } from '../store'
-import MarkdownText from './MarkdownText.vue'
 
 const props = defineProps<{ message: Message; bot: Bot | null; showName?: boolean; find?: string; current?: boolean; usage?: UsageTotal }>()
 defineEmits<{ 'open-worker': [workerId: string] }>()
@@ -55,7 +54,7 @@ const openUrl = (url: string) => void window.bosunShell.openExternal(url)
       <template v-for="(b, i) in visible" :key="i">
         <BlockView :block="b" :accent="bot?.colour" @answer="answerCard" @open-url="openUrl" @open-worker="(w) => $emit('open-worker', w)" @review-worker="reviewWorker">
           <template #text="{ text }">
-            <MarkdownText :text="text" :streaming="streaming" :find="find" class="w-full max-w-[72ch]" />
+            <MarkdownText :text="text" :streaming="streaming" :find="find" :dark="app.theme === 'dark'" class="w-full max-w-[72ch]" />
           </template>
           <template #tools="{ steps, durationMs }">
             <ToolSteps :steps="steps" :duration-ms="durationMs" :live="streaming" />

@@ -1,10 +1,12 @@
 // App state. The daemon owns the truth; this is a cache of what the app shows, refreshed when the
 // daemon signals a change. Several hosts can be connected at once.
 import {
-  type Account, type Attachment, type Block, type Bot, BosunClient, type ChatEvent, type ConnState, type Device, type Group, type HostInfo, isOldPairLink,
-  type Item, type Loose, type BotCreate, type Message, type Methods, parsePairLink, type Project, type ProjectStatus, type Routine, RpcError, type Run, type Sandbox, UNAUTHORIZED, type VaultEntry, type Worker,
+  type Account, type Attachment, type Bot, BosunClient, type ChatEvent, type ChatState, chatEvents, type ConnState, type Device, type Group, type HostInfo, isOldPairLink,
+  type Item, type Loose, type BotCreate, type Methods, parsePairLink, type Project, type ProjectStatus, type Routine, RpcError, type Run, type Sandbox, UNAUTHORIZED, upsertMessage, type VaultEntry, type Worker,
 } from '@bosun/client'
 import { type Raw, computed, markRaw, reactive } from 'vue'
+
+export type { ChatState }
 
 export interface HostConn {
   /** Stable key in this app (not the daemon's id, which we only know once connected). */
@@ -28,13 +30,6 @@ export interface HostConn {
   harnesses: string[]
   /** Clients paired with this host. */
   devices: Device[]
-}
-
-export interface ChatState {
-  messages: Message[]
-  loaded: boolean
-  /** Older messages exist on the daemon. */
-  more: boolean
 }
 
 const PAGE = 80
@@ -292,19 +287,7 @@ async function reloadChat(host: HostConn, chatId: string): Promise<void> {
     chat.loaded = true
     return
   }
-  for (const m of fresh) upsert(chat, m)
-}
-
-function upsert(chat: ChatState, m: Message): void {
-  const i = chat.messages.findIndex((x) => x.id === m.id)
-  if (i >= 0) {
-    // A streaming message is ahead of the stored copy: don't let a re-read roll it back.
-    if (chat.messages[i]!.status === 'streaming' && m.status === 'streaming') return
-    chat.messages[i] = m
-  } else {
-    chat.messages.push(m)
-    chat.messages.sort((a, b) => a.seq - b.seq)
-  }
+  for (const m of fresh) upsertMessage(chat, m)
 }
 
 /** Load older messages of the selected chat. Returns how many arrived. */
@@ -324,63 +307,11 @@ export async function loadOlder(all = false): Promise<number> {
   return added
 }
 
-// Text arrives in many small pieces. Collect them and touch the DOM once per frame.
-const pendingText = new Map<string, { chat: ChatState; text: string }>()
-let flushQueued = false
-
-function flushText(): void {
-  flushQueued = false
-  for (const [id, { chat, text }] of pendingText) {
-    const m = chat.messages.find((x) => x.id === id)
-    if (!m) continue
-    const last = m.blocks[m.blocks.length - 1]
-    if (last?.type === 'text') last.text += text
-    else m.blocks.push({ type: 'text', text: text.replace(/^\n+/, '') })
-  }
-  pendingText.clear()
-}
+const live = chatEvents()
 
 function onChatEvent(host: HostConn, chatId: string, e: ChatEvent): void {
   const chat = app.chats[chatKey(host.key, chatId)]
-  if (!chat) return
-  switch (e.type) {
-    case 'turn_started':
-      upsert(chat, e.message)
-      break
-    case 'text': {
-      const p = pendingText.get(e.message_id)
-      if (p) p.text += e.text
-      else pendingText.set(e.message_id, { chat, text: e.text })
-      if (!flushQueued) {
-        flushQueued = true
-        requestAnimationFrame(flushText)
-      }
-      break
-    }
-    case 'tool_step': {
-      const m = chat.messages.find((x) => x.id === e.message_id)
-      if (!m) break
-      if (m.blocks[0]?.type !== 'tools') m.blocks.unshift({ type: 'tools', steps: [], duration_ms: 0 })
-      const tools = m.blocks[0] as Extract<Block, { type: 'tools' }>
-      tools.steps.push(e.step)
-      break
-    }
-    case 'block': {
-      flushText()
-      const m = chat.messages.find((x) => x.id === e.message_id)
-      if (m) m.blocks[e.index] = e.block
-      break
-    }
-    case 'done': {
-      pendingText.delete(e.message.id)
-      const i = chat.messages.findIndex((x) => x.id === e.message.id)
-      if (i >= 0) chat.messages[i] = e.message
-      else upsert(chat, e.message)
-      break
-    }
-    case 'error':
-      break
-  }
+  if (chat) live.apply(chat, e)
 }
 
 export async function selectBot(hostKey: string, botId: string): Promise<void> {
@@ -420,7 +351,7 @@ export async function send(text: string, attachments: Attachment[] = []): Promis
   const chatId = selectedChatId.value
   if (!host || !chatId) return
   const m = await host.client.call('chat.send', { chat_id: chatId, text, attachments })
-  upsert(chatState(host, chatId), m)
+  upsertMessage(chatState(host, chatId), m)
 }
 
 const SHOT = 'bosun-shot:'

@@ -24,7 +24,8 @@
   --secondary-foreground: var(--foreground);
   --primary: rgb(var(--ink));
   --primary-foreground: #0f1012;
-  --ring: #4d9bff;
+  /* Focus is a stronger border in ink, never a blue outline. */
+  --ring: rgb(var(--ink) / 0.4);
   --link: #74b3ff;
   --success: #37c978;
   --warning: #e2a03f;
@@ -48,7 +49,7 @@
   --accent: rgb(var(--ink) / 0.06);
   --secondary: rgb(var(--ink) / 0.05);
   --primary-foreground: #ffffff;
-  --ring: #1f7df5;
+  --ring: rgb(var(--ink) / 0.45);
   --link: #1a6fe0;
   --success: #12965a;
   --warning: #b96f00;

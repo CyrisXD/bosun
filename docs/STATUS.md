@@ -59,6 +59,16 @@ Found by using the app with a real project, a real Claude Code worker and a real
   dialog Claude Code shows before any hook runs (sign-in), and a worker the owner interrupts in
   its terminal (it stays "working" until its next turn ends). A worker started before this
   change keeps its old hooks until it is started again.
+- **The desktop layout changed after a day of use** (`feat/desktop-layout`). The chat is always
+  the middle column; Overview, Source control and Settings are tabs of the right panel beside
+  it (Info is what the panel showed before). Both side columns resize by their edge. The sidebar
+  has folders (per desktop), four sorts and right-click menus; a row that needs the owner shows
+  an amber confused face and "Needs you". App settings are a full page with tabs on the left.
+  Models are picked from a searched list (`model.list`, new on the daemon; an older daemon
+  still gets the short names). No blue focus ring; every dropdown has one chevron.
+  Checked by the desktop tests (`e2e/layout.spec.ts` and the older specs, 22 in all) and by
+  looking at their screenshots in dark and light. Not checked: the system Cut/Copy/Paste menu
+  on text fields (a native menu the tests cannot see), and dragging with a real mouse.
 
 ## Run it
 ```

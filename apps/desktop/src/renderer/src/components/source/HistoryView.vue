@@ -7,7 +7,19 @@ import { Search } from 'lucide-vue-next'
 import { computed, ref, watch } from 'vue'
 import { laneColour, loadLog, pick, resetLog, src } from '../../lib/source'
 import { fullTime, shortTime } from '@bosun/ui/lib/time'
+import { type MenuEntry, SEP, copyText } from '../../lib/menu'
+import RowMenu from '../RowMenu.vue'
 import RefPill from './RefPill.vue'
+
+function commitMenu(c: GitCommit): MenuEntry[] {
+  return [
+    { label: 'Show what it changed', id: 'commit-open', run: () => pick(c.id, false) },
+    { label: 'Compare with the selected commit', id: 'commit-compare', disabled: src.picked.length !== 1 || src.picked[0] === c.id, run: () => pick(c.id, true) },
+    SEP,
+    { label: 'Copy commit hash', id: 'commit-copy-hash', run: () => copyText(c.id) },
+    { label: 'Copy message', id: 'commit-copy-subject', run: () => copyText(c.subject) },
+  ]
+}
 
 const ROW = 28
 const COL = 14
@@ -93,8 +105,9 @@ const SEG = 'h-7 rounded-lg px-2.5 text-[13px]'
     <div ref="scroller" class="scroll min-h-0 flex-1" data-testid="history-rows">
       <p v-if="!src.commits.length && !src.loading" class="px-4 pt-6 text-center text-muted-foreground" data-testid="history-empty">{{ src.search.trim() ? 'No commit matches.' : 'No commits yet.' }}</p>
       <div class="relative w-full" :style="{ height: `${virt.getTotalSize()}px` }">
+        <RowMenu v-for="v in rows" :key="src.commits[v.index]!.id" :items="commitMenu(src.commits[v.index]!)">
         <div
-          v-for="v in rows" :key="src.commits[v.index]!.id" role="button" tabindex="0"
+          role="button" tabindex="0"
           class="absolute inset-x-0 top-0 flex items-center gap-2 pr-4 hover:bg-secondary focus-visible:bg-secondary focus-visible:outline-none" :class="src.picked.includes(src.commits[v.index]!.id) && 'bg-accent'"
           :style="{ height: `${ROW}px`, transform: `translateY(${v.start}px)` }" data-testid="commit-row" :data-id="src.commits[v.index]!.id" :data-lane="src.commits[v.index]!.lane"
           :aria-selected="src.picked.includes(src.commits[v.index]!.id)"
@@ -112,6 +125,7 @@ const SEG = 'h-7 rounded-lg px-2.5 text-[13px]'
           <span class="w-32 shrink-0 truncate text-[13px] text-muted-foreground">{{ src.commits[v.index]!.author }}</span>
           <span class="w-12 shrink-0 text-right text-xs text-faint-foreground" :title="fullTime(src.commits[v.index]!.time)">{{ shortTime(src.commits[v.index]!.time) }}</span>
         </div>
+        </RowMenu>
       </div>
     </div>
   </div>

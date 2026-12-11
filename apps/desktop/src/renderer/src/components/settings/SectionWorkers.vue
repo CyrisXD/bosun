@@ -4,6 +4,7 @@ import type { Bot } from '@bosun/client'
 import { ref, watch } from 'vue'
 import { FIELD, LIST, useBotEdit } from '../../lib/botEdit'
 import type { HostConn } from '../../store'
+import ModelPicker from '../ModelPicker.vue'
 import SettingsRow from '../SettingsRow.vue'
 
 const props = defineProps<{ host: HostConn; bot: Bot }>()
@@ -30,7 +31,7 @@ watch(
         </select>
       </SettingsRow>
       <SettingsRow label="Worker model">
-        <input v-model="model" placeholder="Default" :class="FIELD" aria-label="Worker model" data-testid="worker-model" @change="set({ worker_model: model.trim() })" />
+        <div class="flex w-full max-w-[280px]"><ModelPicker v-model="model" :host="host" :harness="bot.settings.worker_harness || bot.harness" label="Worker model" testid="worker-model" @change="(m) => set({ worker_model: m })" /></div>
       </SettingsRow>
       <SettingsRow label="Workers at once" hint="The manager waits when this many are running.">
         <input v-model.number="max" type="number" min="1" max="10" :class="FIELD" class="!w-20 text-right tabular-nums" aria-label="Workers at once" data-testid="max-workers" @change="set({ max_workers: Math.min(10, Math.max(1, Math.round(max) || 1)) })" />

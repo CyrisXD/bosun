@@ -1,4 +1,4 @@
-import { app, BrowserWindow, dialog, ipcMain, nativeTheme, shell } from 'electron'
+import { app, BrowserWindow, dialog, ipcMain, Menu, type MenuItemConstructorOptions, nativeTheme, shell } from 'electron'
 import { mkdirSync, writeFileSync } from 'node:fs'
 import { basename, join } from 'node:path'
 import icon from '../../resources/icon.png?asset'
@@ -24,6 +24,21 @@ function createWindow(): void {
   win.webContents.setWindowOpenHandler(({ url }) => {
     if (/^https?:/.test(url)) void shell.openExternal(url)
     return { action: 'deny' }
+  })
+  // Right-click in a text field, or on selected text, where the page has no menu of its own.
+  win.webContents.on('context-menu', (_event, at) => {
+    const items: MenuItemConstructorOptions[] = at.isEditable
+      ? [
+          { role: 'cut', enabled: at.editFlags.canCut },
+          { role: 'copy', enabled: at.editFlags.canCopy },
+          { role: 'paste', enabled: at.editFlags.canPaste },
+          { type: 'separator' },
+          { role: 'selectAll', enabled: at.editFlags.canSelectAll },
+        ]
+      : at.selectionText.trim()
+        ? [{ role: 'copy' }]
+        : []
+    if (items.length) Menu.buildFromTemplate(items).popup({ window: win })
   })
   if (process.env.ELECTRON_RENDERER_URL) void win.loadURL(process.env.ELECTRON_RENDERER_URL)
   else void win.loadFile(join(import.meta.dirname, '../renderer/index.html'))

@@ -49,6 +49,7 @@ test('a second host is added with a pairing link and both hosts chat', async () 
     await expect(page.locator('[data-testid="bot-row"][data-bot="Ada"]')).toBeVisible()
 
     await page.getByTestId('open-settings').click()
+    await page.locator('[data-settings-tab="hosts"]').click()
     await expect(page.getByTestId('host-row')).toHaveCount(1)
 
     // A link whose code is wrong is refused and nothing is added. So is a link from before
@@ -108,6 +109,7 @@ test('a second host is added with a pairing link and both hosts chat', async () 
     // Revoked on the other host: this app's connection drops and it says why.
     mini.rpc('device.revoke', { id: paired[0]!.id })
     await page.getByTestId('open-settings').click()
+    await page.locator('[data-settings-tab="hosts"]').click()
     await expect(page.locator('[data-testid="host-row"][data-host="Mini"]')).toHaveAttribute('data-state', 'unauthorized')
     await expect(page.locator('[data-testid="host-row"][data-host="Mini"]')).toContainText('Access was revoked there')
     expect(mini.rpc<unknown[]>('device.list')).toHaveLength(0)
@@ -152,6 +154,7 @@ test('a device pairs with this Mac from the QR code, and revoking it drops its c
     rpc('bot.create', { name: 'Ada', colour: '#44e3ff', kind: 'personal' })
     await expect(page.locator('[data-testid="bot-row"][data-bot="Ada"]')).toBeVisible()
     await page.getByTestId('open-settings').click()
+    await page.locator('[data-settings-tab="hosts"]').click()
     await expect(page.getByTestId('devices-empty')).toBeVisible()
     await page.getByTestId('pair-make').click()
     await expect(page.getByTestId('pair-expires')).toContainText('once, for the next 15 minutes')

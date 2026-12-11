@@ -738,3 +738,30 @@ Each entry: date, choice, why, how to change. Newest last.
   back to working, so a worker's card that came mid-turn lost the face within a second.
 - Left out: Codex workers, multi-select questions, plan mode, dialogs before hooks run. See
   STATUS.
+
+## 2026-12-12 The chat stays; the rest moved to the panel (first real use)
+- **One place for the chat.** The middle column used to swap between Chat, Overview, Source
+  control and Settings, so reading a diff meant losing the conversation. Now those are tabs of
+  the right panel and the chat never leaves. `app.view` kept its name and values; it is the
+  panel's tab now (`chat` is the Info tab), so the old test ids still work.
+- **A width per tab.** Info wants 320 px, a diff wants 700. Each tab remembers its own width;
+  the most a panel may take is the window less the sidebar and 380 px for the chat. The panel's
+  body is a CSS container, so Source control and Settings lay themselves out by the panel's
+  width, not the window's.
+- **Folders and sorts live in the desktop, not the daemon** (as in Orca's sidebar folders). They
+  only change how one screen lists things, so they are `localStorage` (`bosun.side`), keyed by
+  host and bot id. A folder holds rows of one host. The pure logic is in `lib/side.ts` with unit
+  tests.
+- **"Needs you" is worked out in the app** from what it already has: the bot waits, one of its
+  workers waits, or an item is marked `needs_you`. It works against a daemon that does not yet
+  set the bot's own state for a waiting worker. The face's `confused` state is amber whatever
+  the bot's colour: colour is the first thing seen in a list.
+- **The model list is a help, never a limit.** It comes from the host's price table plus the
+  agent's short names (`opus`, `sonnet`…). Any typed name is kept: new models appear before
+  price tables know them.
+- **No focus ring.** `--ring` is neutral ink now. A field in focus gets a stronger border; a
+  button reached with the keyboard gets a light tint laid over its own fill. The blue outline
+  on whatever happened to take focus when a page opened looked like a fault.
+- **App settings became a page.** A dialog with everything in one scroll does not grow. The page
+  covers the window, with tabs on the left; it is still a dialog underneath, so Esc and focus
+  work as before.

@@ -940,6 +940,11 @@ impl Daemon {
         PriceInfo { date: p.date.clone(), models: p.models.len() as u32, refreshed_at: p.refreshed_at }
     }
 
+    /// Every model the price table knows, as `provider/model`: what a model picker offers.
+    pub fn model_ids(&self) -> Vec<String> {
+        lock(&self.usage.prices).models.keys().cloned().collect()
+    }
+
     /// Fetch the public models list and take its prices. Needs no key.
     pub async fn refresh_prices(&self) -> RpcResult<PriceInfo> {
         let url = self

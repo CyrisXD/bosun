@@ -46,7 +46,11 @@ test('the right panel follows what is open, folds, resizes and remembers', async
     // A personal bot: face, status, Items, Routines.
     await page.locator('[data-testid="bot-row"][data-bot="Atlas"]').click()
     await expect(panel).toHaveAttribute('data-kind', 'personal')
+    // It has an item that waits for the owner, so it says so.
+    await expect(page.getByTestId('panel-status')).toHaveText('Needs you')
+    await page.locator('[data-testid="bot-row"][data-bot="Juno"]').click()
     await expect(page.getByTestId('panel-status')).toHaveText('Idle')
+    await page.locator('[data-testid="bot-row"][data-bot="Atlas"]').click()
     expect(await sections()).toEqual(['usage', 'items', 'routines'])
     await expect(section('items').getByTestId('item')).toHaveText('Renew the domain')
     await expect(panel.locator('textarea, input, select')).toHaveCount(0)
@@ -82,16 +86,20 @@ test('the right panel follows what is open, folds, resizes and remembers', async
     // The Overview tab: worktrees and what happened lately.
     await page.getByTestId('tab-overview').click()
     await expect(panel).toHaveAttribute('data-kind', 'overview')
-    expect(await sections()).toEqual(['worktrees', 'activity'])
-    await expect(panel.getByTestId('panel-worktree')).toHaveCount(2)
-    await expect(panel.locator('[data-testid="panel-worktree"][data-branch="bosun/notes"]')).toContainText('+2 −0')
+    expect(await sections()).toEqual(['activity'])
+    await expect(panel.getByTestId('overview-worktree')).toHaveCount(2)
+    await expect(panel.locator('[data-testid="overview-worktree"][data-branch="bosun/notes"]').getByTestId('worktree-diff')).toHaveText('+2 −0')
     await expect(panel.getByTestId('panel-activity').filter({ hasText: 'Worker notes started' })).toHaveCount(1)
     await expect(panel.getByTestId('panel-activity').filter({ hasText: 'Tracking Cut the release' })).toHaveCount(1)
-    // Source control has its own panel; Settings has none.
+    // Source control and Settings are tabs of the panel too; the chat stays beside them.
     await page.getByTestId('tab-source').click()
     await expect(panel).toHaveAttribute('data-kind', 'source')
+    await expect(panel.getByTestId('source-control')).toBeVisible()
     await page.getByTestId('tab-settings').click()
-    await expect(panel).toHaveCount(0)
+    await expect(panel).toHaveAttribute('data-kind', 'settings')
+    await expect(panel.getByTestId('project-settings')).toBeVisible()
+    await expect(page.getByTestId('composer')).toBeVisible()
+    await page.getByTestId('tab-chat').click()
 
     // A group: members, the memory they share, their items.
     await page.getByTestId('group-row').click()
@@ -110,9 +118,11 @@ test('the right panel follows what is open, folds, resizes and remembers', async
     await page.locator('[data-testid="project-row"][data-project="Harbor"]').click()
     await expect(section('items')).toHaveAttribute('data-collapsed', 'false')
 
-    // Resize by dragging its edge: 260 to 420 px.
+    // Resize by dragging its edge: from 260 px up to what leaves the chat its room.
     const width = async (): Promise<number> => Math.round((await panel.boundingBox())?.width ?? 0)
-    expect(await width()).toBe(300)
+    const widest = Number(await page.getByTestId('panel-resize').getAttribute('aria-valuemax'))
+    expect(widest).toBeGreaterThan(500)
+    expect(await width()).toBe(320)
     const drag = async (dx: number): Promise<void> => {
       const box = await page.getByTestId('panel-resize').boundingBox()
       if (!box) throw new Error('no resize handle')
@@ -124,10 +134,12 @@ test('the right panel follows what is open, folds, resizes and remembers', async
       await page.mouse.up()
     }
     await drag(-60)
-    expect(await width()).toBe(360)
-    await drag(-400)
-    expect(await width()).toBe(420)
-    await drag(700)
+    expect(await width()).toBe(380)
+    await drag(-900)
+    expect(await width()).toBe(widest)
+    // The chat keeps its room.
+    expect(Math.round((await page.getByTestId('chat').boundingBox())?.width ?? 0)).toBeGreaterThanOrEqual(380)
+    await drag(900)
     expect(await width()).toBe(260)
     await drag(-80)
     expect(await width()).toBe(340)

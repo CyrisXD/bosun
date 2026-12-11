@@ -40,7 +40,7 @@ function toggle(id: string, on: boolean): void {
       </template>
     </div>
     <p v-if="!host.vault.length" class="pt-2 text-[13px] text-muted-foreground">
-      The vault is empty. <button type="button" class="underline underline-offset-2 hover:text-foreground" @click="app.settingsOpen = true">Add entries in Settings.</button>
+      The vault is empty. <button type="button" class="underline underline-offset-2 hover:text-foreground" @click="((app.settingsTab = 'vault'), (app.settingsOpen = true))">Add entries in Settings.</button>
     </p>
     <p v-if="error" class="mt-2 text-[13px] text-destructive">{{ error }}</p>
   </div>

@@ -5,6 +5,7 @@ import {
   type Item, type Loose, type BotCreate, type Methods, parsePairLink, type Project, type ProjectStatus, type Routine, RpcError, type Run, type Sandbox, UNAUTHORIZED, upsertMessage, type VaultEntry, type Worker,
 } from '@bosun/client'
 import { type Raw, computed, markRaw, reactive } from 'vue'
+import { type SideSort, type SideState, addFolder, moveRow, normalizeSide, placeBefore, placeFolderBefore, removeFolder } from './lib/side'
 
 export type { ChatState }
 
@@ -43,11 +44,19 @@ export const app = reactive({
   /** What is open: a bot's chat, or a group (then `botId` is empty). */
   sel: null as { host: string; botId: string; groupId?: string } | null,
   chats: {} as Record<string, ChatState>,
-  /** What the main area shows for the selected bot. Projects have all four; other bots chat and settings. */
+  /** The right panel's tab. The chat itself is always in the middle; `chat` is the Info tab. Projects have all four; other bots Info and Settings. */
   view: 'chat' as MainView,
   panelOpen: localStorage.getItem('bosun.panel') !== '0',
-  /** Width of the right panel in px, 260 to 420. */
-  panelWidth: clampPanel(Number(localStorage.getItem('bosun.panelWidth')) || 300),
+  /** Width the owner gave the right panel, per tab: a diff wants more room than a status list. */
+  panelWidths: readJson<Partial<Record<MainView, number>>>('bosun.panelWidths', {}),
+  /** Width of the left column in px. */
+  sidebarWidth: clampSidebar(Number(localStorage.getItem('bosun.sidebarWidth')) || 272),
+  /** The window's width, to keep room for the chat between the two columns. */
+  winWidth: window.innerWidth,
+  /** Folders and sort of the left column (this desktop only). */
+  side: normalizeSide(readJson<unknown>('bosun.side', null)) as SideState,
+  /** The app's own settings page: closed, or the tab that is open. */
+  settingsTab: 'general',
   /** Panel sections folded away, as `<kind of view>:<section>`. */
   collapsed: JSON.parse(localStorage.getItem('bosun.collapsed') ?? '[]') as string[],
   /** Where each project's repo stands, by `host:project`. Read while a project is on screen. */
@@ -114,9 +123,74 @@ export function setShowTools(on: boolean): void {
   localStorage.setItem('bosun.tools', on ? '1' : '0')
 }
 
+/** Open a tab of the right panel (and the panel, if it was closed). */
 export function setView(view: MainView): void {
   app.view = view
-  app.findOpen = false
+  if (!app.panelOpen && !selectedGroup.value) togglePanel()
+}
+
+function readJson<T>(key: string, otherwise: T): T {
+  try {
+    const raw = localStorage.getItem(key)
+    return raw === null ? otherwise : (JSON.parse(raw) as T)
+  } catch {
+    return otherwise
+  }
+}
+
+// ---- the left column: its width, folders and sort ----
+
+export const SIDEBAR_MIN = 220
+export const SIDEBAR_MAX = 440
+function clampSidebar(px: number): number {
+  return Math.min(SIDEBAR_MAX, Math.max(SIDEBAR_MIN, Math.round(px)))
+}
+export function setSidebarWidth(px: number): void {
+  app.sidebarWidth = clampSidebar(px)
+  localStorage.setItem('bosun.sidebarWidth', String(app.sidebarWidth))
+}
+
+function saveSide(): void {
+  localStorage.setItem('bosun.side', JSON.stringify(app.side))
+}
+export function setSideSort(sort: SideSort): void {
+  app.side.sort = sort
+  saveSide()
+}
+export function newSideFolder(host: string, name: string, firstRow?: string): void {
+  const folder = addFolder(app.side, host, name)
+  if (firstRow) moveRow(app.side, firstRow, folder.id)
+  saveSide()
+}
+export function renameSideFolder(id: string, name: string): void {
+  const folder = app.side.folders.find((f) => f.id === id)
+  if (folder) folder.name = name.trim()
+  saveSide()
+}
+export function deleteSideFolder(id: string): void {
+  removeFolder(app.side, id)
+  saveSide()
+}
+export function moveSideRow(key: string, folderId: string | null): void {
+  moveRow(app.side, key, folderId)
+  saveSide()
+}
+export function orderSideRow(shown: string[], key: string, before: string | null): void {
+  placeBefore(app.side, shown, key, before)
+  saveSide()
+}
+export function orderSideFolder(id: string, before: string | null): void {
+  placeFolderBefore(app.side, id, before)
+  saveSide()
+}
+
+/** Does this bot wait for the owner: itself, one of its workers, or something it tracks. */
+export function needsYou(host: HostConn, bot: Bot): boolean {
+  return (
+    bot.status === 'waiting' ||
+    host.workers.some((w) => w.bot_id === bot.id && w.status === 'waiting') ||
+    host.items.some((i) => i.bot_id === bot.id && i.status === 'needs_you')
+  )
 }
 
 export function toggleFolded(projectId: string): void {
@@ -126,14 +200,23 @@ export function toggleFolded(projectId: string): void {
   localStorage.setItem('bosun.folded', JSON.stringify(app.folded))
 }
 
-function clampPanel(px: number): number {
-  return Math.min(420, Math.max(260, Math.round(px)))
-}
+// ---- the right panel's width ----
+
+export const PANEL_MIN = 260
+/** The chat keeps at least this much between the two columns. */
+const CHAT_MIN = 380
+const PANEL_DEFAULT: Record<MainView, number> = { chat: 320, overview: 460, source: 720, settings: 600 }
+/** The widest the right panel can be in this window. */
+export const panelMax = computed(() => Math.max(PANEL_MIN, app.winWidth - app.sidebarWidth - CHAT_MIN))
+/** The tab whose width applies: a group's panel is always the narrow one. */
+const widthKey = computed<MainView>(() => (selectedGroup.value ? 'chat' : app.view))
+export const panelWidth = computed(() => Math.min(panelMax.value, Math.max(PANEL_MIN, Math.round(app.panelWidths[widthKey.value] ?? PANEL_DEFAULT[widthKey.value]))))
 
 export function setPanelWidth(px: number): void {
-  app.panelWidth = clampPanel(px)
-  localStorage.setItem('bosun.panelWidth', String(app.panelWidth))
+  app.panelWidths[widthKey.value] = Math.min(panelMax.value, Math.max(PANEL_MIN, Math.round(px)))
+  localStorage.setItem('bosun.panelWidths', JSON.stringify(app.panelWidths))
 }
+window.addEventListener('resize', () => (app.winWidth = window.innerWidth))
 
 export function toggleCollapsed(key: string): void {
   const i = app.collapsed.indexOf(key)
@@ -319,7 +402,8 @@ export async function selectBot(hostKey: string, botId: string): Promise<void> {
   const bot = host?.bots.find((b) => b.id === botId)
   if (!host || !bot) return
   app.sel = { host: hostKey, botId }
-  app.view = 'chat'
+  // The panel keeps its tab when the next bot has it too.
+  if (!bot.project_id && (app.view === 'overview' || app.view === 'source')) app.view = 'chat'
   await openChat(host, bot.chat_id)
 }
 

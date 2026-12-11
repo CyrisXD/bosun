@@ -128,6 +128,14 @@ async fn claude_code_and_codex_turns_leave_usage_rows() {
     fixture_prices(&h);
     let c = client(&h).await;
 
+    // What a model picker offers: every id the price table has, and nothing else.
+    let models = c.call("model.list", json!({})).await.unwrap();
+    let models: Vec<&str> = models.as_array().unwrap().iter().filter_map(Value::as_str).collect();
+    let table: Value = serde_json::from_str(PRICES).unwrap();
+    assert!(!models.is_empty());
+    assert_eq!(models.len(), table["models"].as_object().unwrap().len(), "{models:?}");
+    assert!(models.iter().all(|m| m.contains('/')), "{models:?}");
+
     // Claude Code: the recorded result event, one row per model, each with the CLI's own cost.
     let bot = make_bot(&c, "Ada").await;
     let chat = bot["chat_id"].as_str().unwrap();

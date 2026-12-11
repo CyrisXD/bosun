@@ -6,6 +6,7 @@ import { computed, ref, watch } from 'vue'
 import { PROJECT_ICONS } from '../lib/icons'
 import { addProject, app } from '../store'
 import ModalShell from './ModalShell.vue'
+import ModelPicker from './ModelPicker.vue'
 
 const path = ref('')
 const name = ref('')
@@ -155,7 +156,7 @@ const LABEL = 'w-[92px] shrink-0 text-[13px] text-muted-foreground'
           <option value="">Default agent</option>
           <option v-for="h in host?.harnesses ?? []" :key="h" :value="h">{{ h }}</option>
         </select>
-        <input v-model="model" :class="FIELD" placeholder="Default model" aria-label="Model" data-testid="new-project-model" />
+        <ModelPicker v-model="model" :host="host" :harness="harness || host?.harnesses[0] || ''" placeholder="Default model" label="Model" testid="new-project-model" />
       </div>
       <div class="flex items-center gap-2">
         <span :class="LABEL">Approvals</span>

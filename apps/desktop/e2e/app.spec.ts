@@ -70,6 +70,7 @@ test('command palette, find and settings', async () => {
   await page.keyboard.press('Escape')
 
   await page.getByTestId('open-settings').click()
+  await page.locator('[data-settings-tab="appearance"]').click()
   await page.locator('[data-theme-choice="light"]').click()
   await expect(page.locator('html')).toHaveAttribute('data-theme', 'light')
   await shot(page, 'm3-light.png')

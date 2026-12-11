@@ -71,7 +71,7 @@ const AREA = 'selectable scroll w-full resize-y rounded-lg border border-input b
         </div>
       </SettingsRow>
       <SettingsRow label="Icon">
-        <div class="flex flex-wrap justify-end gap-1" role="radiogroup" aria-label="Icon">
+        <div class="flex flex-wrap gap-1 @[500px]:justify-end" role="radiogroup" aria-label="Icon">
           <button
             v-for="(icon, key) in PROJECT_ICONS" :key="key" type="button" role="radio" :aria-checked="project.icon === key" :aria-label="String(key)" :data-icon="key"
             class="grid size-8 place-items-center rounded-lg" :class="project.icon === key ? 'bg-accent text-foreground' : 'text-muted-foreground hover:bg-secondary'" @click="update({ icon: key })">

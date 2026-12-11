@@ -6,6 +6,7 @@ import { ArrowLeft, Bot, CalendarClock } from 'lucide-vue-next'
 import { computed, nextTick, ref, watch } from 'vue'
 import { app, createBot } from '../store'
 import ModalShell from './ModalShell.vue'
+import ModelPicker from './ModelPicker.vue'
 
 const KINDS = [
   { value: 'personal' as BotKind, label: 'Personal', icon: Bot, line: 'A bot of your own for questions, research and errands. You talk, it works.' },
@@ -71,7 +72,11 @@ async function pick(k: BotKind): Promise<void> {
   template.value = TEMPLATES[k][0].value
   step.value = 2
   await nextTick()
-  setTimeout(() => input.value?.focus(), 30)
+  // The name gets the focus, unless the owner is already in another field.
+  setTimeout(() => {
+    const at = document.activeElement
+    if (!(at instanceof HTMLInputElement || at instanceof HTMLSelectElement)) input.value?.focus()
+  }, 30)
 }
 
 async function create(): Promise<void> {
@@ -162,7 +167,7 @@ const SEG = 'h-7 flex-1 rounded-md px-2 text-[13px] whitespace-nowrap'
         </label>
         <label class="flex flex-col gap-1.5 text-[13px] text-muted-foreground">
           Model
-          <input v-model="model" placeholder="Default" aria-label="Model" data-testid="create-bot-model" :class="FIELD" class="text-sm text-foreground" />
+          <ModelPicker v-model="model" :host="host" :harness="harness || host?.harnesses[0] || ''" :provider="accounts.find((a) => a.id === account)?.provider" label="Model" testid="create-bot-model" class="text-sm text-foreground" />
         </label>
         <label v-if="accounts.length" class="col-span-2 flex flex-col gap-1.5 text-[13px] text-muted-foreground">
           Account

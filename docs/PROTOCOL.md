@@ -324,6 +324,8 @@ Every call takes `{project_id, worker_id?}`: the project's folder, or that worke
   `account.balance {id}` → `{account_id, label, usage_usd, limit_usd|null, remaining_usd|null,
   is_free_tier, checked_at, error|null}` (OpenRouter accounts; cached 10 minutes).
 - `prices.info` and `prices.refresh` → `{date, models, refreshed_at|null}`.
+- `model.list` → the ids of every model in the price table (`provider/model`), for a model
+  picker. A model that is not in the list can still be used: the list is a help, not a limit.
 - `changed {topic: "usage"}` is sent when a row or a budget changes.
 - A card of kind `budget` is a block `{type: "budget", card_id, scope, name, period: "today"|
   "this month", spent_usd, limit_usd, raise_to_usd, decision, expires_at}`. Answer it with

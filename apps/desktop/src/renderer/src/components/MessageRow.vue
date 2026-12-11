@@ -3,7 +3,7 @@ import type { Bot, Message } from '@bosun/client'
 import { BlockView, BotFace, ToolSteps, faceForStatus } from '@bosun/ui'
 import { computed } from 'vue'
 import { fullTime } from '../lib/time'
-import { answerCard, app } from '../store'
+import { answerCard, app, imageUrl } from '../store'
 import MarkdownText from './MarkdownText.vue'
 
 const props = defineProps<{ message: Message; bot: Bot | null; showName?: boolean; find?: string; current?: boolean }>()
@@ -14,7 +14,11 @@ const face = computed(() => {
   if (props.message.status === 'error') return 'error'
   return streaming.value ? faceForStatus(props.bot?.status === 'idle' ? 'thinking' : (props.bot?.status ?? 'thinking')) : 'idle'
 })
-const visible = computed(() => props.message.blocks.filter((b) => b.type !== 'tools' || app.showTools))
+const visible = computed(() =>
+  props.message.blocks
+    .filter((b) => b.type !== 'tools' || app.showTools)
+    .map((b) => (b.type === 'image' ? { ...b, url: imageUrl(b.url) } : b)),
+)
 const openUrl = (url: string) => void window.bosunShell.openExternal(url)
 </script>
 

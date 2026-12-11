@@ -234,3 +234,35 @@ Each entry: date, choice, why, how to change. Newest last.
 - Left out: Helium (its folder and Keychain names could not be checked: the web search for them
   was blocked by a safety filter and was not retried) and Safari (needs Full Disk Access and a
   different file format).
+
+## 2026-12-11 Computers are Docker containers driven over CDP
+- Choice: a `Sandbox` trait (create, start, stop, state, exec, read/write file, snapshot, destroy,
+  forwarded port) with a Docker provider that shells out to `docker`. One container and one named
+  volume per bot (`bosun-<bot id>`, disk at `/data`). The image (`docker/computer/Dockerfile`:
+  Debian, Chromium, curl, git, jq, python3) is built by the daemon on first use from the embedded
+  Dockerfile and tagged with the file's hash.
+- Chromium runs headless with DevTools on loopback inside the container; `socat` exposes it on a
+  port Docker publishes on `127.0.0.1` only. The daemon speaks CDP itself (`cdp.rs`, about 150
+  lines) instead of shipping Playwright in the image.
+- Known limit: the published DevTools port has no password. Any program on this Mac could reach
+  it while the computer runs. Bots' tools cannot: they only act on their own computer.
+- Not built: the Apple `container` provider (`container` is not installed here).
+
+## 2026-12-11 Who has a computer and when it runs
+- Choice: only automation bots. No tool takes a computer's name, so a bot can only ever touch its
+  own; other bots get "You have no computer". A computer is made and started the first time its
+  bot uses `computer_exec` or a `browser_*` tool, stopped after 10 idle minutes
+  (`BOSUN_COMPUTER_IDLE_SECS`), and removed with its disk when the bot is deleted.
+- Vault: `browser_use_cookies` and `browser_fill_login` need the same approval as `http_request`;
+  a login is only filled on its own site. One-time codes are made from the stored seed.
+
+## 2026-12-11 "Take control" is clicks and typing on a live picture
+- Choice: the bot panel shows the browser as a screenshot refreshed every 2 seconds. A click on
+  the picture is sent to the page at that spot and a text box types into it. No VNC, no
+  screencast stream.
+- Change: use CDP `Page.startScreencast` if the 2-second picture feels too slow.
+
+## 2026-12-11 Screenshots in chat are fetched over RPC
+- Choice: `browser_screenshot` stores a PNG under `$BOSUN_HOME/shots` and posts an image block
+  with the URL `bosun-shot:<id>`. Apps fetch it with `shot.get` from the bot's host, so it works
+  the same for a remote host and needs no extra HTTP route.

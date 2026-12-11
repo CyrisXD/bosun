@@ -39,6 +39,13 @@ pub const METHODS: &[&str] = &[
     "bot.create",
     "bot.update",
     "bot.delete",
+    "computer.list",
+    "computer.start",
+    "computer.stop",
+    "computer.destroy",
+    "computer.view",
+    "computer.input",
+    "shot.get",
     "vault.list",
     "vault.add",
     "vault.delete",
@@ -322,7 +329,36 @@ pub async fn dispatch(
         "bot.get" => ok(d.get_bot(&p::<IdP>(params)?.id)?),
         "bot.create" => ok(d.create_bot(p(params)?)?),
         "bot.update" => ok(d.update_bot(p(params)?)?),
-        "bot.delete" => ok(d.delete_bot(&p::<IdP>(params)?.id)?),
+        "bot.delete" => {
+            let id = p::<IdP>(params)?.id;
+            // The bot's computer and its disk go with it.
+            if d.db.sandbox_for(&id)?.is_some() {
+                d.computer_destroy(&id).await.map_err(RpcErr::refused)?;
+            }
+            ok(d.delete_bot(&id)?)
+        }
+        "computer.list" => ok(d.computers().await?),
+        "computer.start" => ok(d.computer_up(&p::<BotP>(params)?.bot_id).await.map_err(RpcErr::refused)?),
+        "computer.stop" => ok(d.computer_stop(&p::<BotP>(params)?.bot_id).await.map_err(RpcErr::refused)?),
+        "computer.destroy" => {
+            ok(d.computer_destroy(&p::<BotP>(params)?.bot_id).await.map_err(RpcErr::refused)?)
+        }
+        "computer.view" => ok(d.computer_view(&p::<BotP>(params)?.bot_id).await.map_err(RpcErr::refused)?),
+        "computer.input" => {
+            #[derive(Deserialize)]
+            struct P {
+                bot_id: String,
+                #[serde(default)]
+                x: Option<f64>,
+                #[serde(default)]
+                y: Option<f64>,
+                #[serde(default)]
+                text: Option<String>,
+            }
+            let P { bot_id, x, y, text } = p(params)?;
+            ok(d.computer_input(&bot_id, x.zip(y), text.as_deref()).await.map_err(RpcErr::refused)?)
+        }
+        "shot.get" => ok(d.shot(&p::<IdP>(params)?.id)?),
         "vault.list" => ok(d.vault_list()?),
         "vault.add" => ok(d.vault_add(p(params)?)?),
         "vault.delete" => ok(d.vault_delete(&p::<IdP>(params)?.id)?),

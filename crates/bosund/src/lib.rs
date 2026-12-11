@@ -1,6 +1,8 @@
 //! The Bosun daemon library. `main.rs` is a thin wrapper so tests can run a daemon in-process.
 
 pub mod cards;
+pub mod cdp;
+pub mod computers;
 pub mod config;
 pub mod cookies;
 pub mod db;
@@ -13,6 +15,7 @@ pub mod ops;
 pub mod prompt;
 pub mod routines;
 pub mod rpc;
+pub mod sandbox;
 pub mod term;
 pub mod turns;
 pub mod vault;
@@ -48,6 +51,9 @@ pub struct Daemon {
     /// Held while a scheduler pass runs.
     pub scheduler_lock: tokio::sync::Mutex<()>,
     pub vault: vault::VaultState,
+    /// Where automation bots' computers run.
+    pub sandbox: Arc<dyn sandbox::Sandbox>,
+    pub computer_locks: Mutex<HashMap<String, Arc<tokio::sync::Mutex<()>>>>,
     pub addr: std::sync::OnceLock<SocketAddr>,
     pub shutdown: CancellationToken,
 }
@@ -161,6 +167,13 @@ pub async fn start(config: Config) -> anyhow::Result<Handle> {
         terms: Mutex::new(HashMap::new()),
         scheduler_lock: tokio::sync::Mutex::new(()),
         vault: vault::VaultState::default(),
+        sandbox: config.sandbox.clone().unwrap_or_else(|| {
+            Arc::new(sandbox::DockerSandbox::new(
+                config.docker_bin.clone(),
+                config.home.display().to_string(),
+            ))
+        }),
+        computer_locks: Mutex::new(HashMap::new()),
         addr: std::sync::OnceLock::new(),
         shutdown: CancellationToken::new(),
     });
@@ -176,6 +189,7 @@ pub async fn start(config: Config) -> anyhow::Result<Handle> {
     if config.background {
         workers::spawn_pr_poller(daemon.clone());
         routines::spawn_scheduler(daemon.clone());
+        computers::spawn_idle_reaper(daemon.clone());
     }
     let app = rpc::router(daemon.clone());
     let shutdown = daemon.shutdown.clone();

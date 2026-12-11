@@ -14,6 +14,7 @@ import type {
   Routine,
   RoutineCreate,
   Run,
+  Sandbox,
   Trigger,
   VaultAdd,
   VaultEntry,
@@ -47,6 +48,13 @@ export interface Methods {
   'bot.create': [Loose<BotCreate>, Bot]
   'bot.update': [Loose<BotUpdate>, Bot]
   'bot.delete': [{ id: string }, null]
+  'computer.list': [void, Sandbox[]]
+  'computer.start': [{ bot_id: string }, string]
+  'computer.stop': [{ bot_id: string }, null]
+  'computer.destroy': [{ bot_id: string }, null]
+  'computer.view': [{ bot_id: string }, string]
+  'computer.input': [{ bot_id: string; x?: number; y?: number; text?: string }, null]
+  'shot.get': [{ id: string }, string]
   'vault.list': [void, VaultEntry[]]
   'vault.add': [Loose<VaultAdd>, VaultEntry]
   'vault.delete': [{ id: string }, null]

@@ -68,6 +68,12 @@ pub struct Config {
     /// The `gh` program. Tests point this at a script that prints recorded JSON.
     pub gh_bin: PathBuf,
     pub vault_key: VaultKey,
+    /// The `docker` program.
+    pub docker_bin: PathBuf,
+    /// A running computer nobody has used for this long is stopped.
+    pub computer_idle_ms: i64,
+    /// Tests: a sandbox provider to use instead of Docker.
+    pub sandbox: Option<Arc<dyn crate::sandbox::Sandbox>>,
     /// Where browsers keep their profiles (`~/Library/Application Support` on macOS).
     pub browser_root: PathBuf,
     /// Tests only: the browser's cookie password, instead of asking the Keychain for it.
@@ -89,6 +95,9 @@ impl Config {
             host_name: None,
             gh_bin: PathBuf::from("gh"),
             vault_key: VaultKey::File,
+            docker_bin: PathBuf::from("docker"),
+            computer_idle_ms: 10 * 60 * 1000,
+            sandbox: None,
             browser_root: std::env::var_os("HOME")
                 .map(PathBuf::from)
                 .unwrap_or_default()
@@ -98,7 +107,7 @@ impl Config {
     }
 
     /// Config from the environment: `BOSUN_HOME`, `BOSUN_PORT`, `BOSUN_BIND`, `BOSUN_FAKE_HARNESS`,
-    /// `BOSUN_HOST_NAME`, `BOSUN_GH`, `BOSUN_VAULT_KEY` (`keychain` or `file`; the Keychain is the
+    /// `BOSUN_HOST_NAME`, `BOSUN_GH`, `BOSUN_DOCKER`, `BOSUN_COMPUTER_IDLE_SECS`, `BOSUN_VAULT_KEY` (`keychain` or `file`; the Keychain is the
     /// default on macOS).
     pub fn from_env() -> Self {
         let home = std::env::var_os("BOSUN_HOME").map(PathBuf::from).unwrap_or_else(default_home);
@@ -109,6 +118,13 @@ impl Config {
         }
         c.fake_harness = std::env::var_os("BOSUN_FAKE_HARNESS").map(PathBuf::from);
         c.host_name = std::env::var("BOSUN_HOST_NAME").ok();
+        if let Some(docker) = std::env::var_os("BOSUN_DOCKER") {
+            c.docker_bin = PathBuf::from(docker);
+        }
+        if let Some(secs) = std::env::var("BOSUN_COMPUTER_IDLE_SECS").ok().and_then(|s| s.parse::<i64>().ok())
+        {
+            c.computer_idle_ms = secs * 1000;
+        }
         c.vault_key = match std::env::var("BOSUN_VAULT_KEY").as_deref() {
             Ok("file") => VaultKey::File,
             Ok("keychain") => VaultKey::Keychain,

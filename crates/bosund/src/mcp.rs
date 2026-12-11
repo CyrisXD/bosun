@@ -130,6 +130,44 @@ pub fn tool_defs() -> Vec<Value> {
         ),
         tool("worker_list", "List your workers with their status.", json!({}), &[]),
         tool(
+            "computer_exec",
+            "Run a shell command in your computer (a Linux sandbox with curl, git, jq and python3). Files under /data stay.",
+            json!({ "command": s("The command."), "timeout_secs": { "type": "integer", "description": "Default 60, at most 600." } }),
+            &["command"],
+        ),
+        tool(
+            "browser_open",
+            "Open a URL in your computer's browser. Returns the page's title and text.",
+            json!({ "url": s("Full URL.") }),
+            &["url"],
+        ),
+        tool("browser_read", "Read the page your browser is on: URL, title and text.", json!({}), &[]),
+        tool(
+            "browser_click",
+            "Click something on the page: a CSS selector, or the exact text of a link or button.",
+            json!({ "target": s("CSS selector or visible text.") }),
+            &["target"],
+        ),
+        tool(
+            "browser_type",
+            "Type into a field on the page.",
+            json!({ "selector": s("CSS selector of the field."), "text": s("What to type.") }),
+            &["selector", "text"],
+        ),
+        tool("browser_screenshot", "Post a screenshot of your browser in the chat.", json!({}), &[]),
+        tool(
+            "browser_use_cookies",
+            "Load a vault entry's cookies into your browser (after `vault_request` was approved), so sites see the owner as signed in.",
+            json!({ "vault": s("Entry name.") }),
+            &["vault"],
+        ),
+        tool(
+            "browser_fill_login",
+            "Fill a vault login into the sign-in form your browser is on (after `vault_request` was approved). Works only on the login's site.",
+            json!({ "vault": s("Entry name.") }),
+            &["vault"],
+        ),
+        tool(
             "vault_list",
             "List the vault's entries: names, kinds and the sites they are for. Never the values.",
             json!({}),
@@ -250,6 +288,17 @@ fn find_item(d: &Daemon, bot_id: &str, key: &str) -> Result<Item, String> {
 /// Run a tool for the bot behind `ctx`. `Err` is a message the agent sees as a tool error.
 pub async fn call_tool(d: &Arc<Daemon>, ctx: &TurnCtx, name: &str, args: Value) -> Result<String, String> {
     match name {
+        "computer_exec" => {
+            let secs = args.get("timeout_secs").and_then(Value::as_u64).unwrap_or(60);
+            d.computer_exec(&ctx.bot_id, arg(&args, "command")?, secs).await
+        }
+        "browser_open" => d.browser_open(&ctx.bot_id, arg(&args, "url")?).await,
+        "browser_read" => d.browser_read(&ctx.bot_id).await,
+        "browser_click" => d.browser_click(&ctx.bot_id, arg(&args, "target")?).await,
+        "browser_type" => d.browser_type(&ctx.bot_id, arg(&args, "selector")?, arg(&args, "text")?).await,
+        "browser_screenshot" => d.browser_screenshot(ctx).await,
+        "browser_use_cookies" => d.browser_use_cookies(&ctx.bot_id, arg(&args, "vault")?).await,
+        "browser_fill_login" => d.browser_fill_login(&ctx.bot_id, arg(&args, "vault")?).await,
         "vault_list" => {
             let entries = d.vault_list().map_err(err)?;
             if entries.is_empty() {

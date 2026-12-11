@@ -116,3 +116,12 @@ answer), `http_request {url, vault, method?, headers?, body?}`.
 Cards: `card.answer {card_id, answer}` with `allow`, `always`, `deny` or `never` for `approval` and
 `vault` cards. Approval lists: `approval.rules {bot_id}`, `approval.rule.set {bot_id, tool, rule}`
 (`allow`, `block` or empty to remove).
+
+## Computers (M8)
+RPC: `computer.list`, `computer.start {bot_id}`, `computer.stop {bot_id}`, `computer.destroy {bot_id}`,
+`computer.view {bot_id}` (base64 PNG of the browser now; fails when stopped), `computer.input {bot_id,
+x?, y?, text?}` (a click and/or typed text), `shot.get {id}` (base64 PNG of a stored screenshot).
+Signal: `changed {topic: "computers"}`. Image blocks whose `url` is `bosun-shot:<id>` are stored screenshots.
+MCP tools for automation bots: `computer_exec {command, timeout_secs?}`, `browser_open {url}`,
+`browser_read`, `browser_click {target}`, `browser_type {selector, text}`, `browser_screenshot`,
+`browser_use_cookies {vault}`, `browser_fill_login {vault}`.

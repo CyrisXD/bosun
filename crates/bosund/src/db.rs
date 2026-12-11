@@ -633,6 +633,45 @@ impl Db {
         })
     }
 
+    // ---- sandboxes ----
+    pub fn sandboxes(&self) -> RpcResult<Vec<Sandbox>> {
+        self.with(|c| {
+            list(
+                c,
+                "SELECT id, bot_id, provider, status, created_at, last_used_at FROM sandboxes ORDER BY created_at",
+                [],
+                |r| {
+                    Ok(Sandbox {
+                        id: r.get(0)?,
+                        bot_id: r.get(1)?,
+                        provider: r.get(2)?,
+                        status: r.get(3)?,
+                        created_at: r.get(4)?,
+                        last_used_at: r.get(5)?,
+                    })
+                },
+            )
+        })
+    }
+    pub fn sandbox_for(&self, bot_id: &str) -> RpcResult<Option<Sandbox>> {
+        Ok(self.sandboxes()?.into_iter().find(|s| s.bot_id == bot_id))
+    }
+    pub fn save_sandbox(&self, s: &Sandbox, container: &str) -> RpcResult<()> {
+        self.with(|c| {
+            c.execute(
+                "INSERT INTO sandboxes (id, bot_id, provider, container, status, created_at, last_used_at)
+                 VALUES (?1,?2,?3,?4,?5,?6,?7)
+                 ON CONFLICT(bot_id) DO UPDATE SET status = excluded.status, last_used_at = excluded.last_used_at",
+                params![s.id, s.bot_id, s.provider, container, s.status, s.created_at, s.last_used_at],
+            )
+        })?;
+        Ok(())
+    }
+    pub fn delete_sandbox(&self, bot_id: &str) -> RpcResult<()> {
+        self.with(|c| c.execute("DELETE FROM sandboxes WHERE bot_id = ?1", [bot_id]))?;
+        Ok(())
+    }
+
     // ---- vault ----
     pub fn vault_rows(&self) -> RpcResult<Vec<crate::vault::VaultRow>> {
         self.with(|c| {

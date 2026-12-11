@@ -2,7 +2,7 @@
 // daemon signals a change. Several hosts can be connected at once.
 import {
   type Account, type Attachment, type Block, type Bot, BosunClient, type ChatEvent, type ConnState, type Group, type HostInfo,
-  type Item, type Loose, type BotCreate, type Message, type Project, type Routine, type Run, type VaultEntry, type Worker,
+  type Item, type Loose, type BotCreate, type Message, type Project, type Routine, type Run, type Sandbox, type VaultEntry, type Worker,
 } from '@bosun/client'
 import { type Raw, computed, markRaw, reactive } from 'vue'
 
@@ -23,6 +23,7 @@ export interface HostConn {
   runs: Run[]
   workers: Worker[]
   vault: VaultEntry[]
+  computers: Sandbox[]
   accounts: Account[]
   harnesses: string[]
 }
@@ -54,6 +55,8 @@ export const app = reactive({
   groupOpen: false,
   /** Goes up when a group's shared memory changes on a daemon. */
   groupMemoryTick: 0,
+  /** Stored screenshots by `host:id`, as data URLs, loaded when a chat shows them. */
+  shots: {} as Record<string, string>,
   settingsOpen: false,
   findOpen: false,
 })
@@ -102,6 +105,7 @@ async function refresh(host: HostConn, topic: string): Promise<void> {
     if (all || topic === 'routines' || topic === 'runs') host.routines = await c.call('routine.list', {})
     if (all || topic === 'runs') host.runs = await c.call('run.list', { limit: 100 })
     if (all || topic === 'workers') host.workers = await c.call('worker.list', {})
+    if (all || topic === 'computers') host.computers = await c.call('computer.list')
     if (all || topic === 'vault') host.vault = await c.call('vault.list')
     if (all || topic === 'accounts') host.accounts = await c.call('account.list')
     if (all || topic === 'host') host.info = await c.call('host.info')
@@ -122,7 +126,7 @@ async function refresh(host: HostConn, topic: string): Promise<void> {
 export function addHost(def: { key: string; url: string; token: string; local: boolean }): HostConn {
   const client = markRaw(new BosunClient({ url: def.url, token: def.token }))
   const host = reactive<HostConn>({
-    ...def, client, state: 'connecting', info: null, bots: [], groups: [], projects: [], items: [], routines: [], runs: [], workers: [], vault: [], accounts: [], harnesses: [],
+    ...def, client, state: 'connecting', info: null, bots: [], groups: [], projects: [], items: [], routines: [], runs: [], workers: [], vault: [], computers: [], accounts: [], harnesses: [],
   }) as HostConn
   app.hosts.push(host)
   client.on('state', (s) => (host.state = s))
@@ -287,6 +291,26 @@ export async function send(text: string, attachments: Attachment[] = []): Promis
   if (!host || !chatId) return
   const m = await host.client.call('chat.send', { chat_id: chatId, text, attachments })
   upsert(chatState(host, chatId), m)
+}
+
+const SHOT = 'bosun-shot:'
+const BLANK = 'data:image/gif;base64,R0lGODlhAQABAAAAACH5BAEKAAEALAAAAAABAAEAAAICTAEAOw=='
+
+/** The picture for an image block: stored screenshots are fetched from their host once. */
+export function imageUrl(url: string): string {
+  if (!url.startsWith(SHOT)) return url
+  const host = selectedHost.value
+  if (!host) return BLANK
+  const id = url.slice(SHOT.length)
+  const key = `${host.key}:${id}`
+  if (app.shots[key] === undefined) {
+    app.shots[key] = BLANK
+    void host.client
+      .call('shot.get', { id })
+      .then((png) => (app.shots[key] = `data:image/png;base64,${png}`))
+      .catch(() => {})
+  }
+  return app.shots[key]!
 }
 
 /** Open the terminal drawer on a worker. */

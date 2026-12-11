@@ -322,7 +322,7 @@ impl Daemon {
         serde_json::from_slice(&plain).map_err(RpcErr::internal)
     }
 
-    fn vault_find(&self, key: &str) -> Result<VaultRow, String> {
+    pub(crate) fn vault_find(&self, key: &str) -> Result<VaultRow, String> {
         let key = key.trim();
         self.db
             .vault_rows()
@@ -456,20 +456,23 @@ impl Daemon {
                 used.extend(cookies.into_iter().map(|c| c.value));
             }
         }
-        {
-            let mut seen = lock(&self.vault.used);
-            for v in used {
-                if !seen.contains(&v) {
-                    seen.push(v);
-                }
-            }
-        }
+        self.vault_note_used(used);
         let res = req.send().await.map_err(|e| self.redact(&format!("the request failed: {e}")))?;
         let status = res.status();
         let body = res.text().await.unwrap_or_default();
         let shown: String = body.chars().take(MAX_BODY_CHARS).collect();
         let more = if body.chars().count() > MAX_BODY_CHARS { "\n… (cut)" } else { "" };
         Ok(self.redact(&format!("HTTP {}\n{shown}{more}", status.as_u16())))
+    }
+
+    /// Remember values that left the vault, so they are hidden wherever they show up.
+    pub(crate) fn vault_note_used(&self, values: impl IntoIterator<Item = String>) {
+        let mut seen = lock(&self.vault.used);
+        for v in values {
+            if !seen.contains(&v) {
+                seen.push(v);
+            }
+        }
     }
 
     /// Hide every value the vault has handed out.

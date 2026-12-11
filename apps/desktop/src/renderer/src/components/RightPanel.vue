@@ -5,6 +5,7 @@ import { BotFace, UiButton, faceForStatus } from '@bosun/ui'
 import { Check, ChevronRight } from 'lucide-vue-next'
 import { computed, ref, watch } from 'vue'
 import { app, selectedBot, selectedHost } from '../store'
+import ComputerView from './ComputerView.vue'
 import RoutineList from './RoutineList.vue'
 
 const bot = selectedBot
@@ -106,6 +107,8 @@ async function remove(): Promise<void> {
     </section>
 
     <RoutineList :host="host" :bot-id="bot.id" :class="bot.kind === 'automation' && 'order-first'" />
+
+    <ComputerView v-if="bot.kind === 'automation'" :host="host" :bot-id="bot.id" />
 
     <slot />
 

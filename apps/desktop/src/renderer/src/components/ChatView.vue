@@ -1,9 +1,9 @@
 <script setup lang="ts">
 // The chat: header, a windowed message list, find bar and composer.
 import type { Message } from '@bosun/client'
-import { ChevronDown, ChevronUp, PanelRight, Search, Settings2, SquareTerminal, X } from 'lucide-vue-next'
+import { ChevronDown, ChevronUp, Search, Settings2, SquareTerminal, X } from 'lucide-vue-next'
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
-import { RUNNING, app, loadOlder, openWorker, selectedBot, selectedChat, selectedChatId, selectedGroup, selectedHost, selectedProject, setView, togglePanel } from '../store'
+import { RUNNING, app, loadOlder, openWorker, selectedBot, selectedChat, selectedChatId, selectedGroup, selectedHost, selectedProject, setView } from '../store'
 import Composer from './Composer.vue'
 import MessageRow from './MessageRow.vue'
 import TerminalDrawer from './TerminalDrawer.vue'
@@ -152,9 +152,6 @@ watch(matches, (m) => m.length && void goTo(m.length - 1))
         </button>
         <button v-if="bot && !selectedProject" type="button" class="grid size-8 place-items-center rounded-lg text-muted-foreground hover:bg-accent hover:text-foreground" aria-label="Bot settings" title="Settings" data-testid="open-bot-settings" @click="setView('settings')">
           <Settings2 :size="16" :stroke-width="1.75" />
-        </button>
-        <button type="button" class="grid size-8 place-items-center rounded-lg text-muted-foreground hover:bg-accent hover:text-foreground" aria-label="Panel" :aria-pressed="app.panelOpen" data-testid="toggle-panel" @click="togglePanel">
-          <PanelRight :size="16" :stroke-width="1.75" />
         </button>
     </ViewHeader>
 

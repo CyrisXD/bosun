@@ -35,6 +35,7 @@ pub const METHODS: &[&str] = &[
     "project.add",
     "project.update",
     "project.remove",
+    "project.status",
     "account.list",
     "account.add",
     "account.remove",
@@ -331,6 +332,7 @@ pub async fn dispatch(
         }
         "project.add" => ok(d.add_project(p(params)?)?),
         "project.update" => ok(d.update_project(p(params)?)?),
+        "project.status" => ok(d.project_status(&p::<IdP>(params)?.id).await?),
         "project.remove" => {
             let id = p::<IdP>(params)?.id;
             // The manager's computer and its disk go with it.

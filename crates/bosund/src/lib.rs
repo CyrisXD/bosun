@@ -8,6 +8,7 @@ pub mod config;
 pub mod cookies;
 pub mod db;
 pub mod error;
+pub mod gitinfo;
 pub mod groups;
 pub mod harness;
 pub mod hub;

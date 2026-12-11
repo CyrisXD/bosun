@@ -180,3 +180,8 @@ run_commands?, env_files?, fence?}`, `project.remove {id}`.
 - `Routine.approval_mode` (`null`: the bot's own); `routine.create` and `routine.update` take it,
   `routine.update {approval_mode: null}` clears it.
 - Change signals: `memory:<bot>`, `skills:<bot>`.
+
+## Project git state (M12)
+- `project.status {id}` → `ProjectStatus {branch, upstream, ahead, behind, changed, worktrees}`.
+  `worktrees[]`: `{path, branch, head, main, worker_id, changed, files, insertions, deletions}`;
+  the last three are what the worktree adds to the project's default branch. Read-only.

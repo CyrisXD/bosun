@@ -16,7 +16,7 @@ Updated 2026-12-12.
 | M9 Many hosts | done | The app holds one connection per daemon; bots, groups and chats are listed under their host and every action goes to that host. Add a host by pasting a pairing link (`bosun pair`, or "Copy link for this Mac" in Settings); a wrong token is refused; added hosts are remembered. `bosund` Docker image with a `/data` volume and Claude Code inside. The image builds for amd64 and arm64 (90 s here) and both start. Gaps: no QR code and no `bosun://` handler (the link is pasted); the link carries the host's one token and does not expire; plain `ws://`, so use it over Tailscale only; no real second machine was used (two daemons on this Mac, and one in a container); file attach is hidden for remote hosts; a daemon in the container has no computers (M8) |
 | M10 Projects as first-class | done | A project is a folder with a git repo and exactly one bot, its project manager, made and deleted with it (`project.add/get/check/update/remove`; a unique index and daemon rules refuse a second project bot). Older data is migrated: the oldest bot on a project stays its manager, others become personal bots and keep their memory, a project without a bot gets a manager. Sidebar sections Projects (manager face, needs-you badge, live workers), Bots, Automations (next run), Groups; a "+" menu; a New project dialog (folder check, `git init` on request); project tabs Chat, Overview, Source control (empty until M13), Settings; settings as pages. Gaps: run commands are stored but not started yet (M14); a manager renamed after it wrote memory looks for a new memory file (as in M4) |
 | M11 Creating, viewing and editing bots | done | New bot is two steps: kind (Personal or Automation, with a link to New project), then name, 8 colours with a live face, template, agent and model, account, approval mode; the bot says hello first. Settings are a page with sections: Profile, Workers (managers), Agent (model, effort, account, fallback accounts), Instructions (Markdown with preview), Memory (files; forget a line), Skills and tools (skill files on/off; MCP servers with a connection test), Routines (form with a cron preview in words and the next 3 runs), Computer (automations), Vault access, Approvals (mode plus allow/block list), Danger. A manager never writes code itself and its worker settings (agent, model, at most N at once, pull requests off by default) shape its next worker. Groups can be renamed and their members changed; `@` in a group composer offers the members. Gaps: the Computer section has status, start/stop and remove, but no disk size and no snapshot list; "workers may open pull requests" is a rule in the worker's task, not a hard block |
-| M12 Right panel | not started | |
+| M12 Right panel | done | The right panel is context for what is open, with no forms: a project chat shows the manager, a status line, the branch with ahead/behind and changed files, then Workers (state and +/− lines), Pull requests, Items, Run commands, Routines; a personal bot shows Items and Routines; an automation shows Routines, Computer, Items; a group shows members (editable), memory and the members' items; the Overview tab shows worktrees and recent activity. Sections fold and are remembered per kind of view; the panel resizes from 260 to 420 px and remembers its width; the header button and `⌘.` toggle it. `project.status` reads the repo (read-only git). Gaps: Pull requests lists workers' PR links only and Run commands has no Start/Stop until M14; the Source control tab's panel is filled in M13; the Computer block does not fold |
 | M13 Source control view | not started | |
 | M14 Project control | not started | |
 | M15 Real-agent hardening | not started | |
@@ -49,6 +49,17 @@ docker exec -it bosund claude                  # sign Claude Code in there, once
 The daemon keeps its data in `~/.bosun` (`BOSUN_HOME` to change).
 
 ## Verified
+- M12: `crates/bosund/tests/m12_panel.rs`: on a temp repo with a bare repo as its remote,
+  `project.status` gives the branch, no upstream at first, then 2 ahead / 1 behind / 2 changed, and
+  a worker's worktree with its worker id and +2 −0 against the default branch.
+  `apps/desktop/e2e/panel.spec.ts`: the panel's sections and their order for a personal bot, an
+  automation, a project chat (branch `main`, 1 to push, 1 changed, a worker row with +2 −0 that
+  opens its terminal), the Overview tab (2 worktrees, activity), Source control, Settings (no
+  panel) and a group; folding Items for personal bots leaves a project's open; dragging the edge
+  gives 360, 420 (max), 260 (min), 340 px; `⌘.` and the header button toggle; after quitting and
+  starting again the width and the folded section are as left. Screenshots
+  `docs/screenshots/m12-panel-bot.png`, `m12-panel-project.png`. `pnpm check` passed; all 13 app
+  tests passed.
 - M11: `crates/bosund/tests/m11_bots.rs` (8 tests): settings are stored, checked (bad effort, a
   server named `bosun`, a bad name, a non-http URL, an unknown worker agent are refused) and
   survive a restart; model, effort and only the switched-on MCP server reach the agent; a bot falls

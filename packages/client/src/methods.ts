@@ -18,6 +18,7 @@ import type {
   ProjectAdd,
   ProjectAdded,
   ProjectCheck,
+  ProjectStatus,
   ProjectUpdate,
   Routine,
   RoutineCreate,
@@ -53,6 +54,7 @@ export interface Methods {
   'project.add': [Loose<Omit<ProjectAdd, 'init_git' | 'routines'>> & { init_git?: boolean; routines?: boolean }, ProjectAdded]
   'project.update': [Loose<ProjectUpdate>, Project]
   'project.remove': [{ id: string }, null]
+  'project.status': [{ id: string }, ProjectStatus]
   'account.list': [void, Account[]]
   'account.add': [{ name: string; harness: string; config_dir?: string; fallback_order?: number }, Account]
   'account.remove': [{ id: string }, null]

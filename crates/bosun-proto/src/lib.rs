@@ -56,6 +56,34 @@ proto! {
         pub command: String,
     }
 
+    /// One checkout of a project's repo: the project folder itself or a worker's worktree.
+    pub struct Worktree {
+        pub path: String,
+        /// Empty when no branch is checked out.
+        pub branch: String,
+        /// Short commit id.
+        pub head: String,
+        /// The project folder itself.
+        pub main: bool,
+        pub worker_id: Option<String>,
+        /// Paths with uncommitted changes, untracked files included.
+        pub changed: u32,
+        /// What it adds to the default branch, commits and uncommitted edits together.
+        pub files: u32,
+        pub insertions: u32,
+        pub deletions: u32,
+    }
+
+    /// Where a project's repo stands: its branch, how it compares with its upstream, what changed.
+    pub struct ProjectStatus {
+        pub branch: String,
+        pub upstream: Option<String>,
+        pub ahead: u32,
+        pub behind: u32,
+        pub changed: u32,
+        pub worktrees: Vec<Worktree>,
+    }
+
     /// A folder with a git repo on this host. It has exactly one bot: its project manager.
     pub struct Project {
         pub id: String,

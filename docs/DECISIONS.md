@@ -413,3 +413,21 @@ Each entry: date, choice, why, how to change. Newest last.
 - Settings sections are one page with a list on the left (`SettingsPage.vue`). A project's
   Settings tab is the same page with "Project" first and the manager's sections under "Project
   manager". Not built: disk size and snapshot list for a computer (no daemon support yet).
+
+## 2026-12-12 The right panel (M12)
+- One frame (`PanelShell`) for every panel; what is inside depends on the view: `project`,
+  `personal`, `automation`, `group`, `overview`, `source`. A section's folded state is stored as
+  `<kind>:<section>` in the app's local storage, so folding Items for personal bots does not fold
+  a project's. Width (260 to 420 px) and open/closed are stored the same way: they are this
+  window's look, not the daemon's data.
+- The repo's state comes from `project.status`, plain `git` commands that only read
+  (`GIT_OPTIONAL_LOCKS=0`, no prompts). The app asks when a project comes on screen, when its
+  workers change, when the window gets focus, and every 5 seconds while it is visible. No file
+  watcher: a few `git` calls per 5 seconds are cheap and need no new dependency.
+- A worker's diff stat is its worktree against the merge base with the project's default branch,
+  uncommitted edits included, so it shows work before the worker commits.
+- "Recent activity" is put together in the app from what it already has (workers, items, routine
+  runs). No activity log table yet.
+- A group has no items of its own; its panel shows its members' open items, each with its bot's
+  colour dot.
+- The panel toggle moved into the shared view header, so Overview and Source control have it too.

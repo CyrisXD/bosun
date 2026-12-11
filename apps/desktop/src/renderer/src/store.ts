@@ -2,7 +2,7 @@
 // daemon signals a change. Several hosts can be connected at once.
 import {
   type Account, type Attachment, type Block, type Bot, BosunClient, type ChatEvent, type ConnState, type Group, type HostInfo,
-  type Item, type Loose, type BotCreate, type Message, type Methods, parsePairLink, type Project, type Routine, RpcError, type Run, type Sandbox, UNAUTHORIZED, type VaultEntry, type Worker,
+  type Item, type Loose, type BotCreate, type Message, type Methods, parsePairLink, type Project, type ProjectStatus, type Routine, RpcError, type Run, type Sandbox, UNAUTHORIZED, type VaultEntry, type Worker,
 } from '@bosun/client'
 import { type Raw, computed, markRaw, reactive } from 'vue'
 
@@ -49,6 +49,12 @@ export const app = reactive({
   /** What the main area shows for the selected bot. Projects have all four; other bots chat and settings. */
   view: 'chat' as MainView,
   panelOpen: localStorage.getItem('bosun.panel') !== '0',
+  /** Width of the right panel in px, 260 to 420. */
+  panelWidth: clampPanel(Number(localStorage.getItem('bosun.panelWidth')) || 300),
+  /** Panel sections folded away, as `<kind of view>:<section>`. */
+  collapsed: JSON.parse(localStorage.getItem('bosun.collapsed') ?? '[]') as string[],
+  /** Where each project's repo stands, by `host:project`. Read while a project is on screen. */
+  git: {} as Record<string, ProjectStatus>,
   drawerOpen: false,
   /** Worker whose terminal the drawer shows. */
   drawerWorker: '',
@@ -81,6 +87,10 @@ export const selectedGroup = computed(() => selectedHost.value?.groups.find((g) 
 export const selectedProject = computed(() => {
   const id = selectedBot.value?.project_id
   return (id && selectedHost.value?.projects.find((p) => p.id === id)) || null
+})
+export const selectedGit = computed(() => {
+  const p = selectedProject.value
+  return (p && app.sel && app.git[`${app.sel.host}:${p.id}`]) || null
 })
 /** The chat on screen: the group's, or the bot's own. */
 export const selectedChatId = computed(() => selectedGroup.value?.id ?? selectedBot.value?.chat_id ?? '')
@@ -115,6 +125,28 @@ export function toggleFolded(projectId: string): void {
   if (i >= 0) app.folded.splice(i, 1)
   else app.folded.push(projectId)
   localStorage.setItem('bosun.folded', JSON.stringify(app.folded))
+}
+
+function clampPanel(px: number): number {
+  return Math.min(420, Math.max(260, Math.round(px)))
+}
+
+export function setPanelWidth(px: number): void {
+  app.panelWidth = clampPanel(px)
+  localStorage.setItem('bosun.panelWidth', String(app.panelWidth))
+}
+
+export function toggleCollapsed(key: string): void {
+  const i = app.collapsed.indexOf(key)
+  if (i >= 0) app.collapsed.splice(i, 1)
+  else app.collapsed.push(key)
+  localStorage.setItem('bosun.collapsed', JSON.stringify(app.collapsed))
+}
+
+/** Read a project's git state again. Cheap, and only asked for while the project is on screen. */
+export async function refreshGit(host: HostConn, projectId: string): Promise<void> {
+  const status = await host.client.call('project.status', { id: projectId }).catch(() => null)
+  if (status) app.git[`${host.key}:${projectId}`] = status
 }
 
 export function togglePanel(): void {

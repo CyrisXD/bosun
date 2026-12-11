@@ -14,7 +14,7 @@ import RightPanel from './components/RightPanel.vue'
 import ComputersOverlay from './components/ComputersOverlay.vue'
 import SettingsDialog from './components/SettingsDialog.vue'
 import Sidebar from './components/Sidebar.vue'
-import { allBots, app, selectedBot, selectedGroup, selectedProject } from './store'
+import { allBots, app, selectedBot, selectedGroup, selectedProject, togglePanel } from './store'
 
 function onKey(e: KeyboardEvent): void {
   if (!e.metaKey && !e.ctrlKey) return
@@ -23,6 +23,7 @@ function onKey(e: KeyboardEvent): void {
   else if (key === 'f' && (selectedBot.value || selectedGroup.value)) app.findOpen = true
   else if (key === 'n') app.createOpen = true
   else if (key === ',') app.settingsOpen = true
+  else if (key === '.') togglePanel()
   else return
   e.preventDefault()
 }

@@ -4,6 +4,9 @@ import { BotFace, UiButton, faceForStatus } from '@bosun/ui'
 import { X } from 'lucide-vue-next'
 import { computed, ref, watch } from 'vue'
 import { app, selectBot, selectedGroup, selectedHost } from '../store'
+import PanelItems from './panel/PanelItems.vue'
+import PanelSection from './panel/PanelSection.vue'
+import PanelShell from './panel/PanelShell.vue'
 
 const group = selectedGroup
 const host = selectedHost
@@ -68,17 +71,15 @@ async function remove(): Promise<void> {
 </script>
 
 <template>
-  <aside v-if="group && host" class="scroll flex w-[300px] shrink-0 flex-col border-l border-border bg-sidebar" data-testid="group-panel" aria-label="Group panel">
-    <div class="drag h-11 shrink-0" />
-    <div class="px-5 pb-4">
+  <PanelShell v-if="group && host" kind="group" label="Group panel">
+    <div class="px-5 pb-4" data-testid="group-panel">
       <input
         v-model="name" aria-label="Group name" data-testid="group-rename"
         class="selectable -mx-1.5 h-7 w-[calc(100%+12px)] rounded-md border border-transparent bg-transparent px-1.5 font-medium outline-none hover:border-border focus:border-ring"
         @change="rename" @keydown.enter="($event.target as HTMLInputElement).blur()" />
       <div class="text-[13px] text-muted-foreground">{{ host.info?.name ?? host.key }}</div>
     </div>
-    <section class="px-3 pb-4">
-      <h2 class="px-2 pb-1 text-xs text-faint-foreground">Members</h2>
+    <PanelSection id="members" title="Members" :count="members.length">
       <div v-for="b in members" :key="b.id" class="group/member flex h-10 items-center rounded-lg hover:bg-secondary" data-testid="group-panel-member" :data-bot="b.name">
         <button type="button" class="flex h-full min-w-0 flex-1 items-center gap-2.5 px-2 text-left" @click="selectBot(host.key, b.id)">
           <BotFace :state="faceForStatus(b.status)" :color="b.colour" :size="24" />
@@ -98,16 +99,18 @@ async function remove(): Promise<void> {
         <option v-for="b in others" :key="b.id" :value="b.id">{{ b.name }}</option>
       </select>
       <p v-if="error" class="px-2 pt-1 text-[13px] text-destructive" data-testid="group-error">{{ error }}</p>
-    </section>
-    <section class="px-3 pb-4">
-      <h2 class="px-2 pb-1 text-xs text-faint-foreground">Group memory</h2>
+    </PanelSection>
+    <PanelSection id="memory" title="Group memory">
       <textarea
         v-model="memory" rows="8" placeholder="Nothing yet. Members keep shared facts here." data-testid="group-memory" aria-label="Group memory"
         class="selectable scroll mx-2 w-[calc(100%-16px)] resize-none rounded-lg border border-input bg-transparent px-2.5 py-1.5 text-[13px] leading-[18px] outline-none placeholder:text-faint-foreground focus:border-ring"
         @change="save" />
-    </section>
+    </PanelSection>
+    <PanelSection id="items" title="Items">
+      <PanelItems :host="host" :bots="members" />
+    </PanelSection>
     <section class="mt-auto px-5 pb-4">
       <UiButton variant="destructive" size="sm" data-testid="group-delete" @click="remove">{{ confirmDelete ? 'Delete this group and its chat' : 'Delete group' }}</UiButton>
     </section>
-  </aside>
+  </PanelShell>
 </template>

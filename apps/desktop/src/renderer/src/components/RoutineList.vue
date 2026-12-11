@@ -34,8 +34,8 @@ const call = props.host.client.call.bind(props.host.client)
 </script>
 
 <template>
-  <section v-if="routines.length" class="px-3 pb-4" data-testid="routines">
-    <h2 class="px-2 pb-1 text-xs text-faint-foreground">Routines</h2>
+  <div data-testid="routines">
+    <p v-if="!routines.length" class="px-2 text-[13px] text-muted-foreground">No routines.</p>
     <div v-for="r in routines" :key="r.id" class="rounded-lg" :class="open === r.id && 'bg-secondary'" data-testid="routine" :data-active="r.active">
       <button type="button" class="flex h-8 w-full items-center gap-2 rounded-lg px-2 text-left hover:bg-secondary" :aria-expanded="open === r.id" @click="open = open === r.id ? '' : r.id">
         <span class="min-w-0 flex-1 truncate" :class="!r.active && 'text-muted-foreground'">{{ r.name }}</span>
@@ -58,5 +58,5 @@ const call = props.host.client.call.bind(props.host.client)
         </ul>
       </div>
     </div>
-  </section>
+  </div>
 </template>

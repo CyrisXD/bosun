@@ -252,6 +252,11 @@ name: string, default_branch: string,
 taken: boolean, };
 
 /**
+ * Where a project's repo stands: its branch, how it compares with its upstream, what changed.
+ */
+export type ProjectStatus = { branch: string, upstream: string | null, ahead: number, behind: number, changed: number, worktrees: Array<Worktree>, };
+
+/**
  * Fields left out stay as they are.
  */
 export type ProjectUpdate = { id: string, name: string | null, colour: string | null, icon: string | null, default_branch: string | null, worktree_root: string | null, setup_script: string | null, run_commands: Array<RunCommand> | null, env_files: Array<string> | null, fence: boolean | null, };
@@ -362,3 +367,28 @@ export type Worker = { id: string, bot_id: string, project_id: string, name: str
  * "working", "waiting", "done", "failed" or "stopped".
  */
 status: string, status_line: string, summary: string, term_id: string | null, pr_url: string | null, created_at: number, finished_at: number | null, };
+
+/**
+ * One checkout of a project's repo: the project folder itself or a worker's worktree.
+ */
+export type Worktree = { path: string, 
+/**
+ * Empty when no branch is checked out.
+ */
+branch: string, 
+/**
+ * Short commit id.
+ */
+head: string, 
+/**
+ * The project folder itself.
+ */
+main: boolean, worker_id: string | null, 
+/**
+ * Paths with uncommitted changes, untracked files included.
+ */
+changed: number, 
+/**
+ * What it adds to the default branch, commits and uncommitted edits together.
+ */
+files: number, insertions: number, deletions: number, };

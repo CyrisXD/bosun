@@ -11,6 +11,7 @@ export const METHODS = [
   'project.add',
   'project.update',
   'project.remove',
+  'project.status',
   'account.list',
   'account.add',
   'account.remove',

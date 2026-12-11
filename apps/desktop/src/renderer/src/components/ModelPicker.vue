@@ -14,9 +14,8 @@ const emit = defineEmits<{ change: [value: string] }>()
 const open = ref(false)
 /** What was typed since the list opened. Until something is typed, the whole list shows. */
 const typed = ref<string | null>(null)
-const at = ref(0)
-/** The arrows moved the highlight since the last keystroke: only then does Enter take a row over the typed text. */
-let chosen = false
+/** The highlighted row, or -1 for none. Enter takes the highlighted row; with none it keeps the field's text. */
+const at = ref(-1)
 const anchor = ref<HTMLElement | null>(null)
 const list = ref<HTMLElement | null>(null)
 
@@ -32,7 +31,7 @@ const rows = computed(() => {
     ...(text && !all.value.some((m) => m.id === text) ? [{ id: text, note: 'Use this name', label: text }] : []),
   ]
 })
-watch(rows, () => (at.value = Math.min(at.value, Math.max(0, rows.value.length - 1))))
+watch(rows, () => (at.value = Math.min(at.value, rows.value.length - 1)))
 
 /** The value when the field was entered or last saved: `change` is only said when it differs. */
 let saved = model.value
@@ -46,8 +45,8 @@ function show(): void {
   if (open.value) return
   if (document.activeElement !== anchor.value?.querySelector('input')) saved = model.value.trim()
   typed.value = null
-  chosen = false
-  at.value = Math.max(0, rows.value.findIndex((r) => r.id === model.value))
+  // A name the list does not have highlights nothing, so Enter leaves it as it is.
+  at.value = rows.value.findIndex((r) => r.id === model.value)
   open.value = true
   void nextTick(reveal)
 }
@@ -66,8 +65,8 @@ function onInput(e: Event): void {
   const text = (e.target as HTMLInputElement).value
   model.value = text
   typed.value = text
-  at.value = 0
-  chosen = false
+  // Typing highlights nothing: what was typed stays the answer until a row is chosen.
+  at.value = -1
   open.value = true
 }
 function reveal(): void {
@@ -78,15 +77,14 @@ function onKey(e: KeyboardEvent): void {
     e.preventDefault()
     if (!open.value) return show()
     const n = rows.value.length
-    at.value = (at.value + (e.key === 'ArrowDown' ? 1 : n - 1)) % n
-    chosen = true
+    if (!n) return
+    at.value = e.key === 'ArrowDown' ? (at.value + 1) % n : (Math.max(at.value, 0) + n - 1) % n
     void nextTick(reveal)
   } else if (e.key === 'Enter' && open.value) {
     e.preventDefault()
-    // What was typed is the answer, unless a row was chosen with the arrows.
+    // The highlighted row if there is one; otherwise the text as it stands.
     const r = rows.value[at.value]
-    if (typed.value !== null && !chosen) pick(typed.value.trim())
-    else if (r) pick(r.id)
+    pick(r ? r.id : (typed.value ?? model.value).trim())
   } else if (e.key === 'Enter') {
     // The list is closed: Enter saves the field, and a form around it still gets the key.
     commit()

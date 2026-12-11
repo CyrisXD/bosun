@@ -52,6 +52,10 @@ test('a project manager starts a worker and its terminal streams to the app', as
     expect(git('worktree', 'list')).toContain('add-release-notes')
     await shot(page, 'm4-worker-done.png')
 
+    // Removing asks first: the worktree and anything left in it go.
+    await page.getByTestId('worker-remove').click()
+    await expect(page.getByTestId('worker-remove')).toHaveText('Remove its worktree and branch?')
+    expect(git('worktree', 'list')).toContain('add-release-notes')
     await page.getByTestId('worker-remove').click()
     await expect.poll(() => git('worktree', 'list')).not.toContain('add-release-notes')
   } finally {

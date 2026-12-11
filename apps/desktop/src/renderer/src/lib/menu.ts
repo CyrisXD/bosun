@@ -35,7 +35,7 @@ export function workerMenu(host: HostConn, w: Worker): MenuEntry[] {
     live
       ? { label: 'Stop worker', id: 'worker-stop', danger: true, run: () => void host.client.call('worker.stop', { id: w.id }).catch(() => {}) }
       : // Removing throws away the worktree, so it is done on the Overview, which asks first.
-        { label: 'Remove on Overview…', id: 'worker-manage', run: () => void selectBot(host.key, w.bot_id).then(() => setView('overview')) },
+        { label: 'Remove on Overview…', id: 'worker-manage', run: () => void selectBot(host.key, w.bot_id).then(() => app.sel?.botId === w.bot_id && setView('overview')) },
   ]
 }
 

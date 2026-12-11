@@ -2,7 +2,7 @@
 // Live worker terminals. Off screen by default; opens from the workers chip or a worker card.
 import { UiButton } from '@bosun/ui'
 import { X } from 'lucide-vue-next'
-import { computed } from 'vue'
+import { computed, ref } from 'vue'
 import { RUNNING, app, selectedBot, selectedHost } from '../store'
 import TermView from './TermView.vue'
 
@@ -12,8 +12,14 @@ const current = computed(() => workers.value.find((w) => w.id === app.drawerWork
 function stop(): void {
   if (current.value) void selectedHost.value?.client.call('worker.stop', { id: current.value.id })
 }
+/** The worker whose removal was asked for once: the worktree and what is in it go, so it takes a second click. */
+const removing = ref('')
 function remove(): void {
-  if (current.value) void selectedHost.value?.client.call('worker.remove', { id: current.value.id })
+  const w = current.value
+  if (!w) return
+  if (removing.value !== w.id) return void (removing.value = w.id)
+  removing.value = ''
+  void selectedHost.value?.client.call('worker.remove', { id: w.id })
 }
 </script>
 
@@ -32,7 +38,7 @@ function remove(): void {
       </div>
       <template v-if="current">
         <UiButton v-if="RUNNING.includes(current.status)" size="xs" variant="ghost" data-testid="worker-stop" @click="stop">Stop</UiButton>
-        <UiButton v-else size="xs" variant="ghost" data-testid="worker-remove" @click="remove">Remove worktree</UiButton>
+        <UiButton v-else size="xs" :variant="removing === current.id ? 'destructive' : 'ghost'" data-testid="worker-remove" @click="remove" @blur="removing = ''">{{ removing === current.id ? 'Remove its worktree and branch?' : 'Remove worktree' }}</UiButton>
       </template>
       <button type="button" class="grid size-7 place-items-center rounded-lg text-muted-foreground hover:bg-accent" aria-label="Close terminals" @click="app.drawerOpen = false"><X :size="14" /></button>
     </div>

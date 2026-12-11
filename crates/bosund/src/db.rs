@@ -17,6 +17,7 @@ const MIGRATIONS: &[&str] = &[
     include_str!("../migrations/004_vault.sql"),
     include_str!("../migrations/005_projects.sql"),
     include_str!("../migrations/006_bot_settings.sql"),
+    include_str!("../migrations/007_worker_task.sql"),
 ];
 
 pub struct Db {
@@ -227,7 +228,7 @@ pub struct WorkerRow {
 }
 
 const WORKER_COLS: &str = "id, bot_id, project_id, name, branch, worktree, harness, status, status_line, summary, \
-     term_id, pr_url, created_at, finished_at, repo, mode, pr_state, chat_id, message_id, hook_token";
+     term_id, pr_url, created_at, finished_at, repo, mode, pr_state, chat_id, message_id, hook_token, task";
 
 fn worker_row(r: &Row) -> rusqlite::Result<WorkerRow> {
     Ok(WorkerRow {
@@ -239,6 +240,7 @@ fn worker_row(r: &Row) -> rusqlite::Result<WorkerRow> {
             branch: r.get(4)?,
             worktree: r.get(5)?,
             harness: r.get(6)?,
+            task: r.get(20)?,
             status: r.get(7)?,
             status_line: r.get(8)?,
             summary: r.get(9)?,
@@ -1093,7 +1095,7 @@ impl Db {
             c.execute(
                 &format!(
                     "INSERT INTO workers ({WORKER_COLS}) VALUES \
-                     (?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12,?13,?14,?15,?16,?17,?18,?19,?20)"
+                     (?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12,?13,?14,?15,?16,?17,?18,?19,?20,?21)"
                 ),
                 params![
                     w.id,
@@ -1115,7 +1117,8 @@ impl Db {
                     r.pr_state,
                     r.chat_id,
                     r.message_id,
-                    r.hook_token
+                    r.hook_token,
+                    w.task
                 ],
             )
         })?;

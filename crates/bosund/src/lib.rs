@@ -5,6 +5,7 @@ pub mod cards;
 pub mod cdp;
 pub mod computers;
 pub mod config;
+pub mod control;
 pub mod cookies;
 pub mod db;
 pub mod error;
@@ -62,6 +63,10 @@ pub struct Daemon {
     /// Which bots' desktops are up, as last seen.
     pub desktops: Mutex<HashMap<String, bool>>,
     pub screens: screens::Screens,
+    /// Run commands' latest runs, by project and name.
+    pub commands: Mutex<HashMap<String, control::CommandRun>>,
+    /// Each project's open pull requests as last read from `gh`.
+    pub pulls: Mutex<HashMap<String, bosun_proto::ProjectPulls>>,
     /// One folder watcher per project, by project id.
     pub watchers: Mutex<HashMap<String, notify::RecommendedWatcher>>,
     pub addr: std::sync::OnceLock<SocketAddr>,
@@ -205,6 +210,8 @@ pub async fn start(config: Config) -> anyhow::Result<Handle> {
         desktops: Mutex::new(HashMap::new()),
         screens: screens::Screens::default(),
         watchers: Mutex::new(HashMap::new()),
+        commands: Mutex::new(HashMap::new()),
+        pulls: Mutex::new(HashMap::new()),
         addr: std::sync::OnceLock::new(),
         shutdown: CancellationToken::new(),
     });

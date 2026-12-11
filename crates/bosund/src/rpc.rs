@@ -36,6 +36,12 @@ pub const METHODS: &[&str] = &[
     "project.update",
     "project.remove",
     "project.status",
+    "project.pulls",
+    "project.worktrees.prune",
+    "command.list",
+    "command.start",
+    "command.stop",
+    "command.log",
     "git.log",
     "git.refs",
     "git.status",
@@ -281,6 +287,10 @@ struct IdP {
     id: String,
 }
 #[derive(Deserialize)]
+struct ProjectP {
+    project_id: String,
+}
+#[derive(Deserialize)]
 struct BotP {
     bot_id: String,
 }
@@ -348,6 +358,12 @@ pub async fn dispatch(
         "project.add" => ok(d.add_project(p(params)?)?),
         "project.update" => ok(d.update_project(p(params)?)?),
         "project.status" => ok(d.project_status(&p::<IdP>(params)?.id).await?),
+        "project.pulls" => ok(d.project_pulls(p(params)?).await?),
+        "project.worktrees.prune" => ok(d.prune_worktrees(&p::<IdP>(params)?.id).await?),
+        "command.list" => ok(d.list_commands(&p::<ProjectP>(params)?.project_id)?),
+        "command.start" => ok(d.start_command(p(params)?)?),
+        "command.stop" => ok(d.stop_command(p(params)?)?),
+        "command.log" => ok(d.command_log(p(params)?)?),
         "git.log" => ok(d.git_log(p(params)?).await?),
         "git.refs" => ok(d.git_refs(p(params)?).await?),
         "git.status" => ok(d.git_status(p(params)?).await?),

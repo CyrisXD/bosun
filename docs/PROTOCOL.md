@@ -209,3 +209,17 @@ Every call takes `{project_id, worker_id?}`: the project's folder, or that worke
   refusal carries git's own words.
 - `changed {topic: "git:<project_id>"}` is sent after every write and when files in the
   project's folder change.
+
+## Project control (M14)
+- `command.list {project_id}` → `[{name, command, status: running|stopped|failed, term_id,
+  started_at, exit_code, ports[]}]`, one per run command in the project's settings.
+  `command.start {project_id, name}` and `command.stop {project_id, name}` → that command's
+  state. `command.log {project_id, name, lines?}` → its latest output as text.
+  `changed {topic: "commands:<project_id>"}` is sent when a command starts or ends.
+- `project.pulls {id, refresh?}` → `{pulls[{number, title, branch, author, url, draft,
+  checks[{name, state: pass|fail|pending|skipped, url}], checks_state: passing|failing|pending|
+  none, review: approved|changes_requested|review_required|"", mergeable: yes|conflicts|unknown,
+  updated_at, worker_id}], fetched_at, error}`. Cached for five minutes unless `refresh`.
+- `project.worktrees.prune {id}` → how many stale worktrees were forgotten. `project.status`
+  lists stale worktrees with `stale: true`.
+- A worker carries `task`, the text it was started with.

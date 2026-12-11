@@ -389,6 +389,7 @@ impl Daemon {
                 branch,
                 worktree: worktree.to_string_lossy().into(),
                 harness,
+                task: p.task.trim().to_string(),
                 status: "working".into(),
                 status_line: String::new(),
                 summary: String::new(),

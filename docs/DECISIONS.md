@@ -472,3 +472,25 @@ Each entry: date, choice, why, how to change. Newest last.
   `target`, and `*.lock` files, are ignored; other changes are gathered for 250 ms and sent as
   one `changed {topic: "git:<project>"}`. The app then reads status, refs and the loaded part of
   the history again. The right panel's 5-second poll stays as a fallback.
+
+## 2026-12-12 Project control (M14)
+- A run command runs as `$SHELL -lc <command>` in the project's folder, in a hidden terminal
+  like a worker's, so it gets the owner's PATH. Its state (running, stopped, failed with the
+  exit code) is kept in memory only: a dev server should not outlive the daemon, and nothing
+  needs its history. After a restart every command stands as not started.
+- Ports are read from the last 400 lines of a command's output (`localhost:N`, `127.0.0.1:N`,
+  `0.0.0.0:N`, `[::1]:N`) and shown only while it runs. Asking the system which ports a process
+  tree holds would be exact but needs `lsof` per poll; the output is what dev servers print anyway.
+- The log on the Overview is plain text read every two seconds while open, not a terminal view:
+  it is read-only, selectable and cheap. The terminal id is in the state for a later live view.
+- Pull requests are `gh pr list --state open --limit 50 --json …` run in the project's folder,
+  cached per project for five minutes; the app asks again on the refresh button and every five
+  minutes while the Overview is open. A failure keeps `gh`'s own words. Nothing writes to
+  GitHub. In this run `gh` was always a script printing a recorded answer.
+- A worker keeps the task it was started with (`workers.task`, migration 007) so the Overview
+  can show what each worker is for; workers from before show their status line.
+- "Remove worktree" and "Prune stale" ask with a second click on the same button, as discard
+  does in Source control. Prune is `git worktree prune`: it forgets worktrees whose folder is
+  gone and never deletes a folder or a branch.
+- The Overview's right panel still lists worktrees and recent activity (M12). The page now has
+  both in full; the panel stays as the short view.

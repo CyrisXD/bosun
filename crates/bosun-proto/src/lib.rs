@@ -56,8 +56,60 @@ proto! {
         pub command: String,
     }
 
+    /// A run command of a project and how its latest run stands.
+    pub struct CommandState {
+        /// Its name, or the command itself when it has none.
+        pub name: String,
+        pub command: String,
+        /// "running", "stopped" (never started, stopped by the owner, or ended cleanly) or "failed".
+        pub status: String,
+        /// The hidden terminal of its latest run.
+        pub term_id: Option<String>,
+        pub started_at: Option<i64>,
+        pub exit_code: Option<i32>,
+        /// Ports its output says it listens on.
+        pub ports: Vec<u16>,
+    }
+
+    pub struct PullCheck {
+        pub name: String,
+        /// "pass", "fail", "pending" or "skipped".
+        pub state: String,
+        pub url: Option<String>,
+    }
+
+    /// An open pull request of a project's repo, as `gh` reports it.
+    pub struct PullRequest {
+        pub number: u32,
+        pub title: String,
+        pub branch: String,
+        pub author: String,
+        pub url: String,
+        pub draft: bool,
+        pub checks: Vec<PullCheck>,
+        /// "passing", "failing", "pending" or "none".
+        pub checks_state: String,
+        /// "approved", "changes_requested", "review_required" or empty.
+        pub review: String,
+        /// "yes", "conflicts" or "unknown".
+        pub mergeable: String,
+        pub updated_at: i64,
+        /// The worker whose branch this is.
+        pub worker_id: Option<String>,
+    }
+
+    pub struct ProjectPulls {
+        pub pulls: Vec<PullRequest>,
+        pub fetched_at: i64,
+        /// Why the list could not be read (no `gh`, not signed in, no GitHub remote).
+        pub error: Option<String>,
+    }
+
     /// One checkout of a project's repo: the project folder itself or a worker's worktree.
     pub struct Worktree {
+        /// Its folder is gone; pruning forgets it.
+        #[serde(default)]
+        pub stale: bool,
         pub path: String,
         /// Empty when no branch is checked out.
         pub branch: String,
@@ -765,6 +817,9 @@ proto! {
         pub branch: String,
         pub worktree: String,
         pub harness: String,
+        /// What it was asked to do.
+        #[serde(default)]
+        pub task: String,
         /// "working", "waiting", "done", "failed" or "stopped".
         pub status: String,
         pub status_line: String,

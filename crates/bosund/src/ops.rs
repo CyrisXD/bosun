@@ -416,6 +416,8 @@ impl Daemon {
         }
         self.db.remove_project(id)?;
         self.unwatch_project(id);
+        self.drop_commands(id);
+        lock(&self.pulls).remove(id);
         self.hub.changed("projects");
         self.hub.changed("bots");
         self.hub.changed("workers");

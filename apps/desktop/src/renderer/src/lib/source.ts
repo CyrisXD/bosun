@@ -2,7 +2,7 @@
 // worktree), its changes, its history and the diff on screen. The daemon does all the git.
 import type { GitCommit, GitCommitDetail, GitDiff, GitRefs, GitScope, GitStatus } from '@bosun/client'
 import { reactive } from 'vue'
-import { type HostConn, app, onGitChanged, selectedHost, selectedProject, setView } from '../store'
+import { type HostConn, app, onChanged, selectedHost, selectedProject, setView } from '../store'
 
 /** What the diff viewer shows. */
 export interface DiffTarget {
@@ -224,9 +224,8 @@ export const laneColour = (n: number): string => LANE_COLOURS[n % LANE_COLOURS.l
 
 // The daemon says a repo changed (a file was edited, a commit was made anywhere): read it again.
 let wait = 0
-export function repoChanged(hostKey: string, projectId: string): void {
-  if (app.view !== 'source' || !src.key.startsWith(`${hostKey}:${projectId}:`)) return
+onChanged((hostKey, topic) => {
+  if (app.view !== 'source' || !topic.startsWith('git:') || !src.key.startsWith(`${hostKey}:${topic.slice(4)}:`)) return
   window.clearTimeout(wait)
   wait = window.setTimeout(() => void loadSource(), 120)
-}
-onGitChanged(repoChanged)
+})

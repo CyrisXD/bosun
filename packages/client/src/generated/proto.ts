@@ -130,6 +130,27 @@ export type ChatEventNote = { chat_id: string, event: ChatEvent, };
 export type ChatKind = "bot" | "group" | "runs" | "direct";
 
 /**
+ * A run command of a project and how its latest run stands.
+ */
+export type CommandState = { 
+/**
+ * Its name, or the command itself when it has none.
+ */
+name: string, command: string, 
+/**
+ * "running", "stopped" (never started, stopped by the owner, or ended cleanly) or "failed".
+ */
+status: string, 
+/**
+ * The hidden terminal of its latest run.
+ */
+term_id: string | null, started_at: number | null, exit_code: number | null, 
+/**
+ * Ports its output says it listens on.
+ */
+ports: Array<number>, };
+
+/**
  * What a cron expression means and when it fires next.
  */
 export type CronPreview = { valid: boolean, 
@@ -356,6 +377,12 @@ name: string, default_branch: string,
  */
 taken: boolean, };
 
+export type ProjectPulls = { pulls: Array<PullRequest>, fetched_at: number, 
+/**
+ * Why the list could not be read (no `gh`, not signed in, no GitHub remote).
+ */
+error: string | null, };
+
 /**
  * Where a project's repo stands: its branch, how it compares with its upstream, what changed.
  */
@@ -365,6 +392,33 @@ export type ProjectStatus = { branch: string, upstream: string | null, ahead: nu
  * Fields left out stay as they are.
  */
 export type ProjectUpdate = { id: string, name: string | null, colour: string | null, icon: string | null, default_branch: string | null, worktree_root: string | null, setup_script: string | null, run_commands: Array<RunCommand> | null, env_files: Array<string> | null, fence: boolean | null, };
+
+export type PullCheck = { name: string, 
+/**
+ * "pass", "fail", "pending" or "skipped".
+ */
+state: string, url: string | null, };
+
+/**
+ * An open pull request of a project's repo, as `gh` reports it.
+ */
+export type PullRequest = { number: number, title: string, branch: string, author: string, url: string, draft: boolean, checks: Array<PullCheck>, 
+/**
+ * "passing", "failing", "pending" or "none".
+ */
+checks_state: string, 
+/**
+ * "approved", "changes_requested", "review_required" or empty.
+ */
+review: string, 
+/**
+ * "yes", "conflicts" or "unknown".
+ */
+mergeable: string, updated_at: number, 
+/**
+ * The worker whose branch this is.
+ */
+worker_id: string | null, };
 
 export type Role = "user" | "bot" | "system";
 
@@ -469,6 +523,10 @@ detail: string, created_at: number, };
 
 export type Worker = { id: string, bot_id: string, project_id: string, name: string, branch: string, worktree: string, harness: string, 
 /**
+ * What it was asked to do.
+ */
+task: string, 
+/**
  * "working", "waiting", "done", "failed" or "stopped".
  */
 status: string, status_line: string, summary: string, term_id: string | null, pr_url: string | null, created_at: number, finished_at: number | null, };
@@ -476,7 +534,11 @@ status: string, status_line: string, summary: string, term_id: string | null, pr
 /**
  * One checkout of a project's repo: the project folder itself or a worker's worktree.
  */
-export type Worktree = { path: string, 
+export type Worktree = { 
+/**
+ * Its folder is gone; pruning forgets it.
+ */
+stale: boolean, path: string, 
 /**
  * Empty when no branch is checked out.
  */

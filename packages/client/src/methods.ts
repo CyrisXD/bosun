@@ -6,6 +6,7 @@ import type {
   BotUpdate,
   Chat,
   CronPreview,
+  CommandState,
   GitCommitDetail,
   GitDiff,
   GitLog,
@@ -24,6 +25,7 @@ import type {
   ProjectAdd,
   ProjectAdded,
   ProjectCheck,
+  ProjectPulls,
   ProjectStatus,
   ProjectUpdate,
   Routine,
@@ -67,6 +69,12 @@ export interface Methods {
   'project.update': [Loose<ProjectUpdate>, Project]
   'project.remove': [{ id: string }, null]
   'project.status': [{ id: string }, ProjectStatus]
+  'project.pulls': [{ id: string; refresh?: boolean }, ProjectPulls]
+  'project.worktrees.prune': [{ id: string }, number]
+  'command.list': [{ project_id: string }, CommandState[]]
+  'command.start': [{ project_id: string; name: string }, CommandState]
+  'command.stop': [{ project_id: string; name: string }, CommandState]
+  'command.log': [{ project_id: string; name: string; lines?: number }, string]
   'git.log': [GitScope & { skip?: number; limit?: number; all?: boolean; search?: string }, GitLog]
   'git.refs': [GitScope, GitRefs]
   'git.status': [GitScope, GitStatus]

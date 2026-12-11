@@ -71,8 +71,13 @@ async fn changed(dir: &Path) -> u32 {
 
 /// `git worktree list --porcelain` as (path, head, branch) rows.
 fn parse_worktrees(text: &str) -> Vec<(String, String, String)> {
+    worktree_rows(text).into_iter().map(|(path, head, branch, _)| (path, head, branch)).collect()
+}
+
+/// The same with a fourth field: git calls the worktree prunable (its folder is gone).
+fn worktree_rows(text: &str) -> Vec<(String, String, String, bool)> {
     let mut rows = vec![];
-    let (mut path, mut head, mut branch) = (String::new(), String::new(), String::new());
+    let (mut path, mut head, mut branch, mut stale) = (String::new(), String::new(), String::new(), false);
     for line in text.lines().chain(std::iter::once("")) {
         if let Some(p) = line.strip_prefix("worktree ") {
             path = p.to_string();
@@ -80,8 +85,15 @@ fn parse_worktrees(text: &str) -> Vec<(String, String, String)> {
             head = h.chars().take(7).collect();
         } else if let Some(b) = line.strip_prefix("branch ") {
             branch = b.strip_prefix("refs/heads/").unwrap_or(b).to_string();
+        } else if line.starts_with("prunable") {
+            stale = true;
         } else if line.is_empty() && !path.is_empty() {
-            rows.push((std::mem::take(&mut path), std::mem::take(&mut head), std::mem::take(&mut branch)));
+            rows.push((
+                std::mem::take(&mut path),
+                std::mem::take(&mut head),
+                std::mem::take(&mut branch),
+                std::mem::take(&mut stale),
+            ));
         }
     }
     rows
@@ -109,9 +121,21 @@ impl Daemon {
         let home = std::fs::canonicalize(dir).unwrap_or_else(|_| dir.to_path_buf());
         let mut worktrees = vec![];
         let listed = git(dir, &["worktree", "list", "--porcelain"]).await.unwrap_or_default();
-        for (path, head, wt_branch) in parse_worktrees(&listed) {
+        for (path, head, wt_branch, prunable) in worktree_rows(&listed) {
             let at = Path::new(&path);
-            if !at.is_dir() {
+            if prunable || !at.is_dir() {
+                worktrees.push(Worktree {
+                    stale: true,
+                    path,
+                    branch: wt_branch,
+                    head,
+                    main: false,
+                    worker_id: None,
+                    changed: 0,
+                    files: 0,
+                    insertions: 0,
+                    deletions: 0,
+                });
                 continue;
             }
             let real = std::fs::canonicalize(at).unwrap_or_else(|_| at.to_path_buf());
@@ -131,6 +155,7 @@ impl Daemon {
                 })
                 .map(|r| r.w.id.clone());
             worktrees.push(Worktree {
+                stale: false,
                 changed: changed(at).await,
                 path,
                 branch: wt_branch,

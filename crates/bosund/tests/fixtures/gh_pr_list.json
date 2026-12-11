@@ -1,0 +1,45 @@
+[
+  {
+    "number": 42,
+    "title": "Add a search box",
+    "headRefName": "bosun/search",
+    "author": { "login": "mira", "name": "Mira Chen", "is_bot": false },
+    "url": "https://github.com/example/harbor/pull/42",
+    "isDraft": false,
+    "reviewDecision": "APPROVED",
+    "mergeable": "MERGEABLE",
+    "updatedAt": "2026-12-10T09:30:00Z",
+    "statusCheckRollup": [
+      { "__typename": "CheckRun", "name": "test", "status": "COMPLETED", "conclusion": "SUCCESS", "detailsUrl": "https://github.com/example/harbor/actions/runs/1" },
+      { "__typename": "CheckRun", "name": "lint", "status": "COMPLETED", "conclusion": "SKIPPED", "detailsUrl": "" },
+      { "__typename": "StatusContext", "context": "deploy/preview", "state": "SUCCESS", "targetUrl": "https://preview.example.invalid/42" }
+    ]
+  },
+  {
+    "number": 41,
+    "title": "Export as CSV",
+    "headRefName": "feature/export",
+    "author": { "login": "app/dependabot", "is_bot": true },
+    "url": "https://github.com/example/harbor/pull/41",
+    "isDraft": true,
+    "reviewDecision": "CHANGES_REQUESTED",
+    "mergeable": "CONFLICTING",
+    "updatedAt": "2026-12-09T18:00:00Z",
+    "statusCheckRollup": [
+      { "__typename": "CheckRun", "name": "test", "status": "COMPLETED", "conclusion": "FAILURE", "detailsUrl": "https://github.com/example/harbor/actions/runs/2" },
+      { "__typename": "CheckRun", "name": "build", "status": "IN_PROGRESS", "conclusion": "", "detailsUrl": "" }
+    ]
+  },
+  {
+    "number": 40,
+    "title": "Tidy the readme",
+    "headRefName": "docs/readme",
+    "author": { "login": "sam" },
+    "url": "https://github.com/example/harbor/pull/40",
+    "isDraft": false,
+    "reviewDecision": "",
+    "mergeable": "UNKNOWN",
+    "updatedAt": "2026-12-08T08:00:00Z",
+    "statusCheckRollup": []
+  }
+]

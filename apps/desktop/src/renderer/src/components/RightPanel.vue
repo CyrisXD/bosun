@@ -2,9 +2,10 @@
 // The right panel: context for what is open. A bot's chat shows the bot and what it tracks; a
 // project's chat adds its repo, workers, pull requests and run commands; the Overview tab shows
 // worktrees and what happened lately. Never settings forms.
-import { BotFace, faceForStatus } from '@bosun/ui'
+import { BotFace, UiButton, faceForStatus } from '@bosun/ui'
 import { ArrowDown, ArrowUp, FileDiff, GitBranch } from 'lucide-vue-next'
 import { computed, onBeforeUnmount, onMounted, watch } from 'vue'
+import { ctl, loadCommands, startCommand, stopCommand } from '../lib/control'
 import { reviewWorker } from '../lib/source'
 import { shortTime } from '../lib/time'
 import { RUNNING, app, openWorker, refreshGit, selectedBot, selectedGit, selectedHost, selectedProject, setView } from '../store'
@@ -65,6 +66,13 @@ const statusLine = computed(() => {
 function readGit(): void {
   if (host.value && project.value && !document.hidden) void refreshGit(host.value, project.value.id)
 }
+// Run commands with how each stands. Until the daemon answers, the names from the settings.
+const commands = computed(() =>
+  ctl.commands.length || !project.value
+    ? ctl.commands
+    : project.value.run_commands.map((c) => ({ name: c.name || c.command, command: c.command, status: 'stopped', term_id: null, started_at: null, exit_code: null, ports: [] })),
+)
+watch([() => project.value?.id, () => project.value?.run_commands], () => project.value && void loadCommands(), { immediate: true })
 let timer = 0
 onMounted(() => {
   timer = window.setInterval(readGit, 5000)
@@ -116,7 +124,7 @@ function prNumber(url: string): string {
             <span v-if="t.insertions || t.deletions" class="shrink-0 text-xs tabular-nums"><span class="text-success">+{{ t.insertions }}</span> <span class="text-destructive">−{{ t.deletions }}</span></span>
           </div>
           <div class="truncate text-[13px] leading-[18px] text-muted-foreground">
-            {{ t.branch || 'No branch' }} · <span class="font-mono text-xs">{{ t.head }}</span><template v-if="t.changed"> · {{ t.changed }} changed</template>
+            {{ t.branch || 'No branch' }} · <template v-if="t.stale">its folder is gone</template><template v-else><span class="font-mono text-xs">{{ t.head }}</span><template v-if="t.changed"> · {{ t.changed }} changed</template></template>
           </div>
         </div>
       </PanelSection>
@@ -193,13 +201,16 @@ function prNumber(url: string): string {
       </PanelSection>
 
       <PanelSection v-if="project" id="commands" title="Run commands" :count="project.run_commands.length">
-        <slot name="commands">
-          <p v-if="!project.run_commands.length" class="px-2 text-[13px] text-muted-foreground">None set.</p>
-          <div v-for="c in project.run_commands" :key="c.name + c.command" class="px-2 py-1" data-testid="panel-command">
-            <div class="truncate">{{ c.name || c.command }}</div>
-            <div class="selectable truncate font-mono text-xs text-muted-foreground">{{ c.command }}</div>
-          </div>
-        </slot>
+        <p v-if="!project.run_commands.length" class="px-2 text-[13px] text-muted-foreground">None set.</p>
+        <div v-for="c in commands" :key="c.name" class="flex items-center gap-2 px-2 py-1" data-testid="panel-command" :data-status="c.status">
+          <i class="size-1.5 shrink-0 rounded-full" :class="c.status === 'running' ? 'bg-success' : c.status === 'failed' ? 'bg-destructive' : 'bg-faint-foreground'" />
+          <span class="min-w-0 flex-1">
+            <span class="block truncate">{{ c.name }}</span>
+            <span class="selectable block truncate font-mono text-xs text-muted-foreground">{{ c.command }}</span>
+          </span>
+          <UiButton v-if="c.status === 'running'" size="xs" variant="ghost" data-testid="panel-command-stop" @click="stopCommand(c.name)">Stop</UiButton>
+          <UiButton v-else size="xs" variant="ghost" data-testid="panel-command-start" @click="startCommand(c.name)">Start</UiButton>
+        </div>
       </PanelSection>
 
       <PanelSection v-if="bot.kind !== 'automation'" id="routines" title="Routines" :count="routineCount">

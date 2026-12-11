@@ -58,7 +58,8 @@ status: string, status_line: string, } | { "type": "diff", files: Array<DiffFile
  */
 kind: string, labels: Array<string>, series: Array<ChartSeries>, } | { "type": "image", url: string, alt: string, } | { "type": "decision", card_id: string, question: string, options: Array<string>, answer: string | null, } | { "type": "approval", card_id: string, tool: string, intent: string, preview: string, 
 /**
- * "allow", "always", "deny" or "expired" once decided.
+ * "allow", "always", "deny", "never", "expired", or "gone" (whoever asked no longer
+ * waits: a worker's request answered in its terminal, or the worker ended) once decided.
  */
 decision: string | null, expires_at: number | null, } | { "type": "budget", card_id: string, 
 /**

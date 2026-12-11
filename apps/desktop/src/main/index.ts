@@ -1,6 +1,7 @@
 import { app, BrowserWindow, dialog, ipcMain, nativeTheme, shell } from 'electron'
 import { mkdirSync, writeFileSync } from 'node:fs'
 import { basename, join } from 'node:path'
+import icon from '../../resources/icon.png?asset'
 import { bosunHome, daemonBinary, ensureLocalDaemon, stopOwnDaemon } from './daemon'
 import { loadHosts, saveHosts } from './hosts'
 import { installService } from './service'
@@ -17,6 +18,7 @@ function createWindow(): void {
     backgroundColor: nativeTheme.shouldUseDarkColors ? '#0b0c0e' : '#ffffff',
     titleBarStyle: 'hiddenInset',
     trafficLightPosition: { x: 16, y: 16 },
+    icon,
     webPreferences: { preload: join(import.meta.dirname, '../preload/index.mjs'), sandbox: false },
   })
   win.webContents.setWindowOpenHandler(({ url }) => {
@@ -74,6 +76,8 @@ ipcMain.handle('bosun:install-service', async () => {
 })
 
 void app.whenReady().then(() => {
+  // The app is not packaged, so the Dock would show Electron's own icon.
+  if (process.platform === 'darwin') app.dock?.setIcon(icon)
   createWindow()
   app.on('activate', () => {
     if (BrowserWindow.getAllWindows().length === 0) createWindow()

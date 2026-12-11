@@ -6,56 +6,59 @@ use futures_util::{SinkExt, StreamExt};
 use serde_json::{Value, json};
 use tokio_tungstenite::tungstenite::Message;
 
-type Ws = tokio_tungstenite::WebSocketStream<tokio_tungstenite::MaybeTlsStream<tokio::net::TcpStream>>;
+use crate::sandbox::{Sandbox, Tunnel, argv};
+
+type Ws = tokio_tungstenite::WebSocketStream<Tunnel>;
 
 const CALL_TIMEOUT: Duration = Duration::from_secs(30);
+const QUICK: Duration = Duration::from_secs(10);
 
 pub struct Cdp {
     ws: Ws,
     next_id: u64,
 }
 
-fn http() -> reqwest::Client {
-    reqwest::Client::builder().timeout(Duration::from_secs(5)).build().unwrap_or_default()
+/// Ask the browser's DevTools HTTP endpoint from inside the computer. The port is never published:
+/// the only way in is a program started in the container.
+async fn http(
+    sandbox: &dyn Sandbox,
+    name: &str,
+    port: u16,
+    method: &str,
+    path: &str,
+) -> Result<Value, String> {
+    let url = format!("http://127.0.0.1:{port}{path}");
+    let out = sandbox
+        .run(name, "/", &argv(&["curl", "-s", "--max-time", "5", "-X", method, &url]), QUICK)
+        .await?
+        .text()
+        .map_err(|e| format!("the browser is not answering: {e}"))?;
+    serde_json::from_str(&out).map_err(|_| "the browser is not answering".to_string())
 }
 
-/// Is a browser answering on this local port?
-pub async fn ready(port: u16) -> bool {
-    http()
-        .get(format!("http://127.0.0.1:{port}/json/version"))
-        .send()
-        .await
-        .is_ok_and(|r| r.status().is_success())
+/// Is a browser answering on this port inside the computer?
+pub async fn ready(sandbox: &dyn Sandbox, name: &str, port: u16) -> bool {
+    http(sandbox, name, port, "GET", "/json/version").await.is_ok()
 }
 
 impl Cdp {
     /// Connect to the browser's first page (opening one if it has none).
-    pub async fn connect(port: u16) -> Result<Self, String> {
-        let base = format!("http://127.0.0.1:{port}");
-        let list: Value = http()
-            .get(format!("{base}/json/list"))
-            .send()
-            .await
-            .map_err(|e| format!("the browser is not answering: {e}"))?
-            .json()
-            .await
-            .map_err(|e| e.to_string())?;
+    pub async fn connect(sandbox: &dyn Sandbox, name: &str, port: u16) -> Result<Self, String> {
+        let list = http(sandbox, name, port, "GET", "/json/list").await?;
         let page = list.as_array().into_iter().flatten().find(|t| t["type"] == "page").cloned();
         let page = match page {
             Some(p) => p,
-            None => http()
-                .put(format!("{base}/json/new?about:blank"))
-                .send()
-                .await
-                .map_err(|e| e.to_string())?
-                .json()
-                .await
-                .map_err(|e| e.to_string())?,
+            None => http(sandbox, name, port, "PUT", "/json/new?about:blank").await?,
         };
         let id = page["id"].as_str().ok_or("the browser listed a page without an id")?;
+        if !id.chars().all(|c| c.is_ascii_alphanumeric() || c == '-') {
+            return Err("the browser listed a page with a strange id".into());
+        }
+        let stream = sandbox.tunnel(name, &argv(&["socat", "-", &format!("TCP:127.0.0.1:{port}")])).await?;
         let url = format!("ws://127.0.0.1:{port}/devtools/page/{id}");
-        let (ws, _) = tokio_tungstenite::connect_async(&url)
+        let (ws, _) = tokio::time::timeout(QUICK, tokio_tungstenite::client_async(url.as_str(), stream))
             .await
+            .map_err(|_| "attaching to the page timed out".to_string())?
             .map_err(|e| format!("could not attach to the page: {e}"))?;
         Ok(Self { ws, next_id: 0 })
     }

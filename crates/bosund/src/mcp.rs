@@ -131,13 +131,13 @@ pub fn tool_defs() -> Vec<Value> {
         tool("worker_list", "List your workers with their status.", json!({}), &[]),
         tool(
             "computer_exec",
-            "Run a shell command in your computer (a Linux sandbox with curl, git, jq and python3). Files under /data stay.",
+            "Run a shell command in your computer (a Linux desktop with curl, git, jq and python3). Your files stay between runs. Programs with a window open on your screen.",
             json!({ "command": s("The command."), "timeout_secs": { "type": "integer", "description": "Default 60, at most 600." } }),
             &["command"],
         ),
         tool(
             "browser_open",
-            "Open a URL in your computer's browser. Returns the page's title and text.",
+            "Open a URL in the browser on your computer's screen. Returns the page's title and text. Your owner can watch the screen live.",
             json!({ "url": s("Full URL.") }),
             &["url"],
         ),
@@ -155,6 +155,24 @@ pub fn tool_defs() -> Vec<Value> {
             &["selector", "text"],
         ),
         tool("browser_screenshot", "Post a screenshot of your browser in the chat.", json!({}), &[]),
+        tool(
+            "computer_observe",
+            "Look at your computer's whole screen (1280x800): you get a picture. Use it when page text is not enough, such as dialogs, pop-ups, canvases or other programs.",
+            json!({}),
+            &[],
+        ),
+        tool(
+            "computer_act",
+            "Use the mouse and keyboard on your computer's screen, in order. Coordinates are pixels from the top left of the 1280x800 screen. Prefer browser_click and browser_type for web pages; look with computer_observe before and after.",
+            json!({ "actions": { "type": "array", "description": "Up to 20 actions: {\"type\":\"click\",\"x\":0,\"y\":0,\"button\":\"left|right|middle\",\"double\":false}, {\"type\":\"move\",\"x\":0,\"y\":0}, {\"type\":\"scroll\",\"x\":0,\"y\":0,\"amount\":3} (positive is down), {\"type\":\"type\",\"text\":\"...\"}, {\"type\":\"key\",\"keys\":\"ctrl+l\"}, {\"type\":\"wait\",\"ms\":500}.", "items": { "type": "object" } } }),
+            &["actions"],
+        ),
+        tool(
+            "request_takeover",
+            "Ask your owner to take over your screen for something only a person can do: a CAPTCHA, a passkey, a password you may not see, a judgement call. They get a card, take control of your screen, and answer when done.",
+            json!({ "reason": s("One line: what you need them to do on the screen.") }),
+            &["reason"],
+        ),
         tool(
             "browser_use_cookies",
             "Load a vault entry's cookies into your browser (after `vault_request` was approved), so sites see the owner as signed in.",
@@ -248,12 +266,29 @@ async fn handle(
         "tools/call" => {
             let name = body["params"]["name"].as_str().unwrap_or("").to_string();
             let args = body["params"].get("arguments").cloned().unwrap_or_else(|| json!({}));
-            let (text, is_error) = match call_tool(&d, &ctx, &name, args).await {
-                Ok(t) => (t, false),
-                Err(t) => (t, true),
-            };
-            let text = d.redact(&text);
-            Ok(json!({ "content": [{ "type": "text", "text": text }], "isError": is_error }))
+            if name == "computer_observe" {
+                // The one tool that answers with a picture.
+                Ok(match d.computer_observe(&ctx.bot_id).await {
+                    Ok(png) => {
+                        use base64::Engine;
+                        let data = base64::engine::general_purpose::STANDARD.encode(png);
+                        json!({ "content": [
+                            { "type": "text", "text": "Your screen right now (1280x800)." },
+                            { "type": "image", "data": data, "mimeType": "image/png" },
+                        ], "isError": false })
+                    }
+                    Err(e) => {
+                        json!({ "content": [{ "type": "text", "text": d.redact(&e) }], "isError": true })
+                    }
+                })
+            } else {
+                let (text, is_error) = match call_tool(&d, &ctx, &name, args).await {
+                    Ok(t) => (t, false),
+                    Err(t) => (t, true),
+                };
+                let text = d.redact(&text);
+                Ok(json!({ "content": [{ "type": "text", "text": text }], "isError": is_error }))
+            }
         }
         other => Err(json!({ "code": -32601, "message": format!("unknown method {other}") })),
     };
@@ -297,6 +332,23 @@ pub async fn call_tool(d: &Arc<Daemon>, ctx: &TurnCtx, name: &str, args: Value) 
         "browser_click" => d.browser_click(&ctx.bot_id, arg(&args, "target")?).await,
         "browser_type" => d.browser_type(&ctx.bot_id, arg(&args, "selector")?, arg(&args, "text")?).await,
         "browser_screenshot" => d.browser_screenshot(ctx).await,
+        "computer_act" => d.computer_act(&ctx.bot_id, args.get("actions").unwrap_or(&Value::Null)).await,
+        "request_takeover" => {
+            let reason = arg(&args, "reason")?.to_string();
+            // Make sure there is a screen to take over before asking.
+            d.computer_up(&ctx.bot_id).await?;
+            let question = format!("I need you on my computer's screen: {reason}");
+            let options = vec!["Done".to_string(), "I can't do that".to_string()];
+            let payload = json!({ "question": question, "options": options, "takeover": true });
+            d.post_card(ctx, "decision", payload, |id, _| Block::Decision {
+                card_id: id.into(),
+                question,
+                options,
+                answer: None,
+            })
+            .map_err(err)?;
+            Ok("Asked. Your owner will take control of your screen and answer when done; the answer arrives as a new message. Do not touch the screen until then. End your turn.".into())
+        }
         "browser_use_cookies" => d.browser_use_cookies(&ctx.bot_id, arg(&args, "vault")?).await,
         "browser_fill_login" => d.browser_fill_login(&ctx.bot_id, arg(&args, "vault")?).await,
         "vault_list" => {

@@ -193,6 +193,9 @@ importers:
       '@bosun/ui':
         specifier: workspace:*
         version: link:../../packages/ui
+      '@novnc/novnc':
+        specifier: 1.7.0
+        version: 1.7.0
       dompurify:
         specifier: ^3.5.1
         version: 3.5.1
@@ -464,6 +467,9 @@ packages:
     peerDependencies:
       '@emnapi/core': ^1.7.1 || 2.0.0-beta.2
       '@emnapi/runtime': ^1.7.1 || 2.0.0-beta.2
+
+  '@novnc/novnc@1.7.0':
+    resolution: {integrity: sha512-ucEJOx4T2avIRCleodk7YobZj5O2Ga2AeLfQ69A/yjG9HHba2+PDgwSkN3FttrmG+70ZGx21sElNFouK13RzyA==}
 
   '@one-ini/wasm@0.2.1':
     resolution: {integrity: sha512-TUqERXGNTifZ9y2g3wPxQrw3HpHv/02DsW3D90T9x0hhonrL1ZqpSmNrU2XkoIq0fP1N6gZfVQzy2Fw1ZvGBNg==}
@@ -2106,6 +2112,8 @@ snapshots:
       '@emnapi/runtime': 2.0.0-beta.2
       '@tybys/wasm-util': 0.10.5
     optional: true
+
+  '@novnc/novnc@1.7.0': {}
 
   '@one-ini/wasm@0.2.1': {}
 

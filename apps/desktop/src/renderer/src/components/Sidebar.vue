@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { BotFace, faceForStatus } from '@bosun/ui'
-import { Plus, Search, Settings } from 'lucide-vue-next'
+import { Monitor, Plus, Search, Settings } from 'lucide-vue-next'
 import { computed, ref } from 'vue'
 import { shortTime } from '../lib/time'
 import { RUNNING, app, openWorker, selectBot, selectGroup } from '../store'
@@ -92,6 +92,9 @@ const total = computed(() => app.hosts.reduce((n, h) => n + h.bots.length, 0))
     <div class="flex h-11 shrink-0 items-center px-3">
       <button type="button" data-testid="open-settings" class="grid size-8 place-items-center rounded-lg text-muted-foreground hover:bg-accent hover:text-foreground" aria-label="Settings" @click="app.settingsOpen = true">
         <Settings :size="16" :stroke-width="1.75" />
+      </button>
+      <button type="button" data-testid="open-computers" class="grid size-8 place-items-center rounded-lg text-muted-foreground hover:bg-accent hover:text-foreground" aria-label="Computers" title="Computers" @click="app.computers = {}">
+        <Monitor :size="16" :stroke-width="1.75" />
       </button>
     </div>
   </aside>

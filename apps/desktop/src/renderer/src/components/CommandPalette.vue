@@ -22,6 +22,7 @@ const commands = computed<Command[]>(() => [
   { label: app.panelOpen ? 'Hide bot panel' : 'Show bot panel', run: togglePanel },
   { label: app.drawerOpen ? 'Hide terminals' : 'Show terminals', run: () => (app.drawerOpen = !app.drawerOpen) },
   { label: app.theme === 'dark' ? 'Use light theme' : 'Use dark theme', run: () => setTheme(app.theme === 'dark' ? 'light' : 'dark') },
+  { label: 'Computers', hint: 'Live screens', run: () => (app.computers = {}) },
   { label: 'Settings', hint: '⌘,', run: () => (app.settingsOpen = true) },
 ])
 const shown = computed(() => {

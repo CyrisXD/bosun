@@ -7,6 +7,7 @@ import CreateBotDialog from './components/CreateBotDialog.vue'
 import CreateGroupDialog from './components/CreateGroupDialog.vue'
 import GroupPanel from './components/GroupPanel.vue'
 import RightPanel from './components/RightPanel.vue'
+import ComputersOverlay from './components/ComputersOverlay.vue'
 import SettingsDialog from './components/SettingsDialog.vue'
 import Sidebar from './components/Sidebar.vue'
 import { allBots, app, selectedBot, selectedGroup } from './store'
@@ -54,5 +55,6 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onKey))
     <CreateGroupDialog />
     <CommandPalette />
     <SettingsDialog />
+    <ComputersOverlay />
   </div>
 </template>

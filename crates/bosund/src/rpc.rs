@@ -44,8 +44,9 @@ pub const METHODS: &[&str] = &[
     "computer.start",
     "computer.stop",
     "computer.destroy",
-    "computer.view",
-    "computer.input",
+    "computer.set_mode",
+    "computer.screen",
+    "computer.release",
     "shot.get",
     "vault.list",
     "vault.add",
@@ -99,6 +100,7 @@ pub fn router(daemon: Arc<Daemon>) -> Router {
         .merge(crate::mcp::routes())
         .merge(crate::workers::routes())
         .merge(crate::routines::routes())
+        .merge(crate::screens::routes())
         .with_state(daemon)
 }
 
@@ -348,25 +350,35 @@ pub async fn dispatch(
             ok(d.delete_bot(&id)?)
         }
         "computer.list" => ok(d.computers().await?),
-        "computer.start" => ok(d.computer_up(&p::<BotP>(params)?.bot_id).await.map_err(RpcErr::refused)?),
+        "computer.start" => {
+            d.computer_up(&p::<BotP>(params)?.bot_id).await.map_err(RpcErr::refused)?;
+            ok(Value::Null)
+        }
         "computer.stop" => ok(d.computer_stop(&p::<BotP>(params)?.bot_id).await.map_err(RpcErr::refused)?),
         "computer.destroy" => {
             ok(d.computer_destroy(&p::<BotP>(params)?.bot_id).await.map_err(RpcErr::refused)?)
         }
-        "computer.view" => ok(d.computer_view(&p::<BotP>(params)?.bot_id).await.map_err(RpcErr::refused)?),
-        "computer.input" => {
+        "computer.set_mode" => {
+            #[derive(Deserialize)]
+            struct P {
+                bot_id: String,
+                mode: String,
+            }
+            let P { bot_id, mode } = p(params)?;
+            ok(d.set_computer_mode(&bot_id, &mode).map_err(RpcErr::refused)?)
+        }
+        "computer.screen" => {
             #[derive(Deserialize)]
             struct P {
                 bot_id: String,
                 #[serde(default)]
-                x: Option<f64>,
-                #[serde(default)]
-                y: Option<f64>,
-                #[serde(default)]
-                text: Option<String>,
+                control: bool,
             }
-            let P { bot_id, x, y, text } = p(params)?;
-            ok(d.computer_input(&bot_id, x.zip(y), text.as_deref()).await.map_err(RpcErr::refused)?)
+            let P { bot_id, control } = p(params)?;
+            ok(d.computer_screen(&bot_id, control).await.map_err(RpcErr::refused)?)
+        }
+        "computer.release" => {
+            ok(d.computer_release(&p::<BotP>(params)?.bot_id).await.map_err(RpcErr::refused)?)
         }
         "shot.get" => ok(d.shot(&p::<IdP>(params)?.id)?),
         "vault.list" => ok(d.vault_list()?),

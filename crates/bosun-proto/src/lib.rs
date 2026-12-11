@@ -392,10 +392,18 @@ proto! {
         pub id: String,
         pub bot_id: String,
         pub provider: String,
-        /// "stopped", "running" or "missing".
+        /// "running" (its desktop is up), "stopped", "missing" or "none" (the bot never used one).
         pub status: String,
         pub created_at: i64,
         pub last_used_at: Option<i64>,
+        /// Name of the computer this seat is on. Team bots share one.
+        pub computer: String,
+        /// The seat's display number on that computer, from 1.
+        pub display: u32,
+        /// "private" or "team".
+        pub mode: String,
+        /// The owner holds this screen's mouse and keyboard.
+        pub controlled: bool,
     }
 
     pub struct Worker {

@@ -13,8 +13,49 @@ use tokio::io::AsyncWriteExt;
 
 /// The image every computer starts from.
 pub const DOCKERFILE: &str = include_str!("../../../docker/computer/Dockerfile");
-/// Port inside the computer where the browser's DevTools endpoint listens.
-pub const CDP_PORT: u16 = 9223;
+
+/// A two-way byte stream to something inside a sandbox (its screen socket, its browser).
+pub trait Io: tokio::io::AsyncRead + tokio::io::AsyncWrite + Unpin + Send {}
+impl<T: tokio::io::AsyncRead + tokio::io::AsyncWrite + Unpin + Send> Io for T {}
+pub type Tunnel = Box<dyn Io>;
+
+/// A program's standard input and output as one stream. The program dies with the stream.
+struct ChildIo {
+    io: tokio::io::Join<tokio::process::ChildStdout, tokio::process::ChildStdin>,
+    _child: tokio::process::Child,
+}
+
+impl tokio::io::AsyncRead for ChildIo {
+    fn poll_read(
+        mut self: std::pin::Pin<&mut Self>,
+        cx: &mut std::task::Context<'_>,
+        buf: &mut tokio::io::ReadBuf<'_>,
+    ) -> std::task::Poll<std::io::Result<()>> {
+        std::pin::Pin::new(&mut self.io).poll_read(cx, buf)
+    }
+}
+
+impl tokio::io::AsyncWrite for ChildIo {
+    fn poll_write(
+        mut self: std::pin::Pin<&mut Self>,
+        cx: &mut std::task::Context<'_>,
+        buf: &[u8],
+    ) -> std::task::Poll<std::io::Result<usize>> {
+        std::pin::Pin::new(&mut self.io).poll_write(cx, buf)
+    }
+    fn poll_flush(
+        mut self: std::pin::Pin<&mut Self>,
+        cx: &mut std::task::Context<'_>,
+    ) -> std::task::Poll<std::io::Result<()>> {
+        std::pin::Pin::new(&mut self.io).poll_flush(cx)
+    }
+    fn poll_shutdown(
+        mut self: std::pin::Pin<&mut Self>,
+        cx: &mut std::task::Context<'_>,
+    ) -> std::task::Poll<std::io::Result<()>> {
+        std::pin::Pin::new(&mut self.io).poll_shutdown(cx)
+    }
+}
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum State {
@@ -30,6 +71,26 @@ pub struct ExecOutput {
     pub output: String,
 }
 
+/// What a program printed, with its output as bytes (a screenshot, say).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct RawOutput {
+    pub code: i32,
+    pub stdout: Vec<u8>,
+    pub stderr: String,
+}
+
+impl RawOutput {
+    /// Standard output as text, or the error text when the program failed.
+    pub fn text(self) -> Result<String, String> {
+        if self.code == 0 {
+            Ok(String::from_utf8_lossy(&self.stdout).to_string())
+        } else {
+            let out = String::from_utf8_lossy(&self.stdout);
+            Err(format!("{}{}", out.trim(), self.stderr.trim()))
+        }
+    }
+}
+
 #[async_trait]
 pub trait Sandbox: Send + Sync {
     fn provider(&self) -> &'static str;
@@ -38,16 +99,27 @@ pub trait Sandbox: Send + Sync {
     async fn start(&self, name: &str) -> Result<(), String>;
     async fn stop(&self, name: &str) -> Result<(), String>;
     async fn state(&self, name: &str) -> Result<State, String>;
-    /// Run a shell command inside.
-    async fn exec(&self, name: &str, command: &str, timeout: Duration) -> Result<ExecOutput, String>;
+    /// Run a program inside, in `cwd`, with the arguments as given (no shell in between).
+    async fn run(
+        &self,
+        name: &str,
+        cwd: &str,
+        argv: &[String],
+        timeout: Duration,
+    ) -> Result<RawOutput, String>;
+    /// Start a program inside and hand back its input and output as one stream.
+    async fn tunnel(&self, name: &str, argv: &[String]) -> Result<Tunnel, String>;
     async fn write_file(&self, name: &str, path: &str, bytes: &[u8]) -> Result<(), String>;
     async fn read_file(&self, name: &str, path: &str) -> Result<Vec<u8>, String>;
     /// Save the sandbox's system state under a label. Returns the snapshot's id.
     async fn snapshot(&self, name: &str, label: &str) -> Result<String, String>;
     /// Remove the sandbox and, unless `keep_disk`, its disk.
     async fn destroy(&self, name: &str, keep_disk: bool) -> Result<(), String>;
-    /// The port on this host that reaches `port` inside the sandbox.
-    async fn forwarded_port(&self, name: &str, port: u16) -> Result<u16, String>;
+}
+
+/// Arguments as owned strings.
+pub fn argv(parts: &[&str]) -> Vec<String> {
+    parts.iter().map(|p| p.to_string()).collect()
 }
 
 // ---- Docker ----
@@ -136,7 +208,8 @@ impl Sandbox for DockerSandbox {
         let image = self.ensure_image().await?;
         let disk = format!("{name}:/data");
         let label = format!("bosun.home={}", self.home_label);
-        let port = format!("127.0.0.1::{CDP_PORT}");
+        // The container is the wall around the bot: no extra rights, bounded memory, CPU and
+        // process count, and no published port. The daemon reaches inside with `docker exec` only.
         self.ok(
             &[
                 "create",
@@ -149,10 +222,18 @@ impl Sandbox for DockerSandbox {
                 &label,
                 "-v",
                 &disk,
-                "-p",
-                &port,
+                "--cap-drop",
+                "ALL",
+                "--security-opt",
+                "no-new-privileges",
+                "--pids-limit",
+                "2048",
                 "--memory",
                 "2g",
+                "--memory-swap",
+                "2g",
+                "--cpus",
+                "2",
                 "--shm-size",
                 "512m",
                 &image,
@@ -187,8 +268,47 @@ impl Sandbox for DockerSandbox {
         })
     }
 
-    async fn exec(&self, name: &str, command: &str, timeout: Duration) -> Result<ExecOutput, String> {
-        run(&self.bin, &["exec", "-w", "/data/work", name, "sh", "-lc", command], None, timeout).await
+    async fn run(
+        &self,
+        name: &str,
+        cwd: &str,
+        argv: &[String],
+        timeout: Duration,
+    ) -> Result<RawOutput, String> {
+        let child = tokio::process::Command::new(&self.bin)
+            .args(["exec", "-w", cwd, name])
+            .args(argv)
+            .stdin(Stdio::null())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped())
+            .kill_on_drop(true)
+            .spawn()
+            .map_err(|e| format!("could not run {}: {e}", self.bin.display()))?;
+        let out = tokio::time::timeout(timeout, child.wait_with_output())
+            .await
+            .map_err(|_| format!("timed out after {} s", timeout.as_secs()))?
+            .map_err(|e| e.to_string())?;
+        Ok(RawOutput {
+            code: out.status.code().unwrap_or(-1),
+            stdout: out.stdout,
+            stderr: String::from_utf8_lossy(&out.stderr).to_string(),
+        })
+    }
+
+    async fn tunnel(&self, name: &str, argv: &[String]) -> Result<Tunnel, String> {
+        let mut child = tokio::process::Command::new(&self.bin)
+            .args(["exec", "-i", name])
+            .args(argv)
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::null())
+            .kill_on_drop(true)
+            .spawn()
+            .map_err(|e| format!("could not run {}: {e}", self.bin.display()))?;
+        let (Some(stdin), Some(stdout)) = (child.stdin.take(), child.stdout.take()) else {
+            return Err("could not open a stream into the computer".into());
+        };
+        Ok(Box::new(ChildIo { io: tokio::io::join(stdout, stdin), _child: child }))
     }
 
     async fn write_file(&self, name: &str, path: &str, bytes: &[u8]) -> Result<(), String> {
@@ -231,14 +351,6 @@ impl Sandbox for DockerSandbox {
         }
         Ok(())
     }
-
-    async fn forwarded_port(&self, name: &str, port: u16) -> Result<u16, String> {
-        let out = self.ok(&["port", name, &format!("{port}/tcp")], QUICK).await?;
-        out.lines()
-            .filter_map(|l| l.trim().rsplit(':').next()?.parse().ok())
-            .next()
-            .ok_or_else(|| format!("port {port} of {name} is not forwarded"))
-    }
 }
 
 // ---- in memory, for tests ----
@@ -248,7 +360,10 @@ struct Box_ {
     files: HashMap<String, Vec<u8>>,
 }
 
-/// A sandbox that only keeps state: no program runs. `exec` answers `ran: <command>`.
+/// What the in-memory sandbox's pretend screen says first.
+pub const MEMORY_GREETING: &[u8] = b"RFB 003.008\n";
+
+/// A sandbox that only keeps state: no program runs. `run` answers `ran: <arguments>`.
 #[derive(Default)]
 pub struct MemorySandbox {
     boxes: Mutex<HashMap<String, Box_>>,
@@ -299,13 +414,40 @@ impl Sandbox for MemorySandbox {
             Some(_) => State::Stopped,
         })
     }
-    async fn exec(&self, name: &str, command: &str, _timeout: Duration) -> Result<ExecOutput, String> {
-        self.with(name, "exec", |b| {
+    async fn run(
+        &self,
+        name: &str,
+        _cwd: &str,
+        argv: &[String],
+        _timeout: Duration,
+    ) -> Result<RawOutput, String> {
+        let line = argv.join(" ");
+        self.with(name, &format!("run [{line}]"), |b| {
             if !b.running {
                 return Err("not running".into());
             }
-            Ok(ExecOutput { code: 0, output: format!("ran: {command}") })
+            Ok(RawOutput { code: 0, stdout: format!("ran: {line}").into_bytes(), stderr: String::new() })
         })
+    }
+    /// A pretend screen: it greets like a VNC server, then sends back whatever it gets.
+    async fn tunnel(&self, name: &str, argv: &[String]) -> Result<Tunnel, String> {
+        self.with(name, &format!("tunnel [{}]", argv.join(" ")), |b| {
+            if b.running { Ok(()) } else { Err("not running".to_string()) }
+        })?;
+        let (ours, mut theirs) = tokio::io::duplex(64 * 1024);
+        tokio::spawn(async move {
+            use tokio::io::AsyncReadExt;
+            if theirs.write_all(MEMORY_GREETING).await.is_err() {
+                return;
+            }
+            let mut buf = [0u8; 4096];
+            while let Ok(n) = theirs.read(&mut buf).await {
+                if n == 0 || theirs.write_all(&buf[..n]).await.is_err() {
+                    break;
+                }
+            }
+        });
+        Ok(Box::new(ours))
     }
     async fn write_file(&self, name: &str, path: &str, bytes: &[u8]) -> Result<(), String> {
         self.with(name, "write", |b| {
@@ -323,8 +465,5 @@ impl Sandbox for MemorySandbox {
         self.log.lock().unwrap_or_else(|e| e.into_inner()).push(format!("destroy {name}"));
         self.boxes.lock().unwrap_or_else(|e| e.into_inner()).remove(name);
         Ok(())
-    }
-    async fn forwarded_port(&self, _name: &str, _port: u16) -> Result<u16, String> {
-        Err("the in-memory sandbox has no network".into())
     }
 }

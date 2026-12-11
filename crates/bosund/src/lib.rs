@@ -16,6 +16,7 @@ pub mod prompt;
 pub mod routines;
 pub mod rpc;
 pub mod sandbox;
+pub mod screens;
 pub mod term;
 pub mod turns;
 pub mod vault;
@@ -54,6 +55,9 @@ pub struct Daemon {
     /// Where automation bots' computers run.
     pub sandbox: Arc<dyn sandbox::Sandbox>,
     pub computer_locks: Mutex<HashMap<String, Arc<tokio::sync::Mutex<()>>>>,
+    /// Which bots' desktops are up, as last seen.
+    pub desktops: Mutex<HashMap<String, bool>>,
+    pub screens: screens::Screens,
     pub addr: std::sync::OnceLock<SocketAddr>,
     pub shutdown: CancellationToken,
 }
@@ -191,6 +195,8 @@ pub async fn start(config: Config) -> anyhow::Result<Handle> {
             ))
         }),
         computer_locks: Mutex::new(HashMap::new()),
+        desktops: Mutex::new(HashMap::new()),
+        screens: screens::Screens::default(),
         addr: std::sync::OnceLock::new(),
         shutdown: CancellationToken::new(),
     });

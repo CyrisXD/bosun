@@ -118,13 +118,21 @@ Cards: `card.answer {card_id, answer}` with `allow`, `always`, `deny` or `never`
 (`allow`, `block` or empty to remove).
 
 ## Computers (M8)
-RPC: `computer.list`, `computer.start {bot_id}`, `computer.stop {bot_id}`, `computer.destroy {bot_id}`,
-`computer.view {bot_id}` (base64 PNG of the browser now; fails when stopped), `computer.input {bot_id,
-x?, y?, text?}` (a click and/or typed text), `shot.get {id}` (base64 PNG of a stored screenshot).
+RPC: `computer.list` (a `Sandbox` per automation bot: `status` running / stopped / missing / none,
+`computer`, `display`, `mode` private / team, `controlled`), `computer.start {bot_id}`,
+`computer.stop {bot_id}`, `computer.destroy {bot_id}`, `computer.set_mode {bot_id, mode}` (only
+while the bot has no computer), `computer.screen {bot_id, control?}` → `{path, width, height,
+control}`, `computer.release {bot_id}`, `shot.get {id}` (base64 PNG of a stored screenshot).
+Screen: open a WebSocket (subprotocol `binary`) at `path` (`/screen/<key>`) on the daemon's port
+within 30 seconds; the key works once and needs no token. The socket carries raw RFB (VNC). With
+`control: true` it accepts input and is a lease: one at a time, refused while the bot is thinking
+or working, ended by `computer.release`, by a newer lease or by closing the socket.
 Signal: `changed {topic: "computers"}`. Image blocks whose `url` is `bosun-shot:<id>` are stored screenshots.
-MCP tools for automation bots: `computer_exec {command, timeout_secs?}`, `browser_open {url}`,
-`browser_read`, `browser_click {target}`, `browser_type {selector, text}`, `browser_screenshot`,
-`browser_use_cookies {vault}`, `browser_fill_login {vault}`.
+MCP tools for automation bots: `computer_exec {command, timeout_secs?}`, `computer_observe`
+(text plus a PNG of the screen), `computer_act {actions}` (click, move, scroll, type, key, wait),
+`request_takeover {reason}`, `browser_open {url}`, `browser_read`, `browser_click {target}`,
+`browser_type {selector, text}`, `browser_screenshot`, `browser_use_cookies {vault}`,
+`browser_fill_login {vault}`.
 
 ## Many hosts (M9)
 Each daemon is one host with its own token. A client connects to each host it knows and keeps them apart.

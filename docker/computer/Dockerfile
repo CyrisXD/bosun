@@ -1,27 +1,128 @@
-# A bot's computer: Chromium with a DevTools (CDP) endpoint and a few common tools.
+# syntax=docker/dockerfile:1
+# A bot's computer: a Linux desktop (X display, window manager, Chromium on screen) that the owner
+# can watch and take over, plus a few common tools.
 # Built by the daemon from this file alone (no build context): `docker build -t <tag> - < Dockerfile`.
+#
+# Nothing in here listens on a network port. The screen (VNC) is a Unix socket and the browser's
+# DevTools port is loopback only; the daemon reaches both through `docker exec`.
 FROM debian:bookworm-slim
 
 RUN apt-get update \
  && apt-get install -y --no-install-recommends \
-      chromium fonts-liberation fonts-noto-color-emoji ca-certificates \
+      xvfb x11vnc fluxbox xdotool x11-utils x11-xserver-utils imagemagick xterm \
+      chromium fonts-liberation fonts-dejavu-core fonts-noto-color-emoji ca-certificates \
       curl git jq python3 socat procps \
  && rm -rf /var/lib/apt/lists/* \
- && useradd --create-home --home-dir /data --shell /bin/bash bot
+ && useradd --uid 1000 --create-home --home-dir /data --shell /bin/bash bot \
+ && printf '%s\n' '#!/bin/sh' 'exec xsetroot -solid "#111113"' > /usr/bin/fbsetbg && chmod +x /usr/bin/fbsetbg
 
-# Chromium listens on loopback only; socat makes it reachable on the published port.
-# /data is the computer's disk (a volume): the browser profile and the bot's files live there.
-RUN printf '%s\n' \
-  '#!/bin/sh' \
-  'mkdir -p /data/profile /data/work' \
-  'rm -f /data/profile/Singleton*' \
-  'socat TCP-LISTEN:9223,fork,reuseaddr,bind=0.0.0.0 TCP:127.0.0.1:9222 &' \
-  'exec chromium --headless=new --no-sandbox --disable-gpu --disable-dev-shm-usage \' \
-  '  --no-first-run --no-default-browser-check --password-store=basic \' \
-  '  --remote-debugging-port=9222 --user-data-dir=/data/profile --window-size=1280,800 about:blank' \
-  > /usr/local/bin/computer-start && chmod +x /usr/local/bin/computer-start
+# The container's main program only waits: desktops are started on demand, one per bot.
+COPY --chmod=755 <<'EOF' /usr/local/bin/computer-start
+#!/bin/sh
+mkdir -p /data/work /data/shared /tmp/bosun /tmp/.X11-unix
+exec sleep infinity
+EOF
+
+# desktop-up <n> <browser profile dir> <work dir>
+# Start (or keep) desktop n: display :n, a window manager, a view-only screen socket and Chromium.
+COPY --chmod=755 <<'EOF' /usr/local/bin/desktop-up
+#!/bin/sh
+set -eu
+N="$1"; PROFILE="$2"; WORK="$3"
+case "$N" in ''|*[!0-9]*) echo "bad display" >&2; exit 64 ;; esac
+D=":$N"; RUN=/tmp/bosun; FB="$RUN/fluxbox-$N"
+mkdir -p "$RUN" "$PROFILE" "$WORK" /tmp/.X11-unix
+if ! xdpyinfo -display "$D" >/dev/null 2>&1; then
+  rm -f "/tmp/.X$N-lock" "/tmp/.X11-unix/X$N"
+  nohup Xvfb "$D" -screen 0 1280x800x24 -nolisten tcp -noreset >"$RUN/xvfb-$N.log" 2>&1 &
+  i=0
+  until xdpyinfo -display "$D" >/dev/null 2>&1; do
+    i=$((i + 1))
+    if [ "$i" -gt 100 ]; then echo "the display did not start" >&2; exit 1; fi
+    sleep 0.1
+  done
+fi
+export DISPLAY="$D"
+if ! pgrep -f "fluxbox -rc $FB/init\$" >/dev/null; then
+  # Without ~/.fluxbox, fluxbox copies its default settings (toolbar on) over this file on first start.
+  mkdir -p "$FB" "$HOME/.fluxbox"
+  printf 'session.configVersion:\t13\nsession.screen0.toolbar.visible:\tfalse\nsession.screen0.workspaces:\t1\nsession.menuFile:\t%s\nsession.appsFile:\t%s\n' "$FB/menu" "$FB/apps" >"$FB/init"
+  printf '[begin] (Desktop)\n[exec] (Terminal) {xterm}\n[end]\n' >"$FB/menu"
+  printf '[app] (name=chromium)\n  [Deco] {NONE}\n  [Maximized] {yes}\n[end]\n' >"$FB/apps"
+  xsetroot -solid '#111113' >/dev/null 2>&1 || true
+  nohup fluxbox -rc "$FB/init" >"$RUN/fluxbox-$N.log" 2>&1 &
+fi
+VIEW="$RUN/view-$N.sock"
+if ! pgrep -f "x11vnc .*-unixsock $VIEW( |\$)" >/dev/null; then
+  rm -f "$VIEW"
+  nohup x11vnc -display "$D" -forever -shared -viewonly -nopw -rfbport 0 -unixsock "$VIEW" -xkb -ncache 0 -quiet >"$RUN/vnc-view-$N.log" 2>&1 &
+fi
+PORT=$((9222 + N))
+if ! pgrep -f -- "--remote-debugging-port=$PORT( |\$)" >/dev/null; then
+  rm -f "$PROFILE"/Singleton*
+  cd "$WORK"
+  nohup chromium --no-sandbox --test-type --disable-gpu --disable-dev-shm-usage \
+    --no-first-run --no-default-browser-check --password-store=basic \
+    --disable-session-crashed-bubble --hide-crash-restore-bubble \
+    --window-position=0,0 --window-size=1280,800 --start-maximized \
+    --remote-debugging-address=127.0.0.1 --remote-debugging-port=$PORT \
+    --user-data-dir="$PROFILE" about:blank >"$RUN/chromium-$N.log" 2>&1 &
+fi
+i=0
+until [ -S "$VIEW" ]; do
+  i=$((i + 1))
+  if [ "$i" -gt 100 ]; then echo "the screen did not start" >&2; exit 1; fi
+  sleep 0.1
+done
+EOF
+
+# desktop-control <n> on|off
+# A second screen socket that accepts the mouse and keyboard. It only exists while the owner holds control.
+COPY --chmod=755 <<'EOF' /usr/local/bin/desktop-control
+#!/bin/sh
+set -eu
+N="$1"
+case "$N" in ''|*[!0-9]*) echo "bad display" >&2; exit 64 ;; esac
+S="/tmp/bosun/control-$N.sock"
+case "$2" in
+  on)
+    if ! pgrep -f "x11vnc .*-unixsock $S( |\$)" >/dev/null; then
+      rm -f "$S"
+      nohup x11vnc -display ":$N" -forever -shared -nopw -rfbport 0 -unixsock "$S" -xkb -ncache 0 -quiet >"/tmp/bosun/vnc-control-$N.log" 2>&1 &
+    fi
+    i=0
+    until [ -S "$S" ]; do
+      i=$((i + 1))
+      if [ "$i" -gt 100 ]; then echo "control did not start" >&2; exit 1; fi
+      sleep 0.1
+    done
+    ;;
+  off)
+    pkill -f "x11vnc .*-unixsock $S( |\$)" || true
+    rm -f "$S"
+    ;;
+  *) echo "on or off" >&2; exit 64 ;;
+esac
+EOF
+
+# desktop-down <n>: close desktop n. The browser profile and files stay.
+COPY --chmod=755 <<'EOF' /usr/local/bin/desktop-down
+#!/bin/sh
+N="$1"
+case "$N" in ''|*[!0-9]*) echo "bad display" >&2; exit 64 ;; esac
+PORT=$((9222 + N))
+pkill -TERM -f -- "--remote-debugging-port=$PORT( |\$)" || true
+i=0
+while pgrep -f -- "--remote-debugging-port=$PORT( |\$)" >/dev/null && [ "$i" -lt 30 ]; do i=$((i + 1)); sleep 0.1; done
+pkill -KILL -f -- "--remote-debugging-port=$PORT( |\$)" || true
+pkill -f "x11vnc .*-unixsock /tmp/bosun/(view|control)-$N.sock( |\$)" || true
+pkill -f "fluxbox -rc /tmp/bosun/fluxbox-$N/init\$" || true
+pkill -f "Xvfb :$N " || true
+rm -f "/tmp/bosun/view-$N.sock" "/tmp/bosun/control-$N.sock" "/tmp/.X$N-lock" "/tmp/.X11-unix/X$N"
+exit 0
+EOF
 
 USER bot
+ENV HOME=/data
 WORKDIR /data/work
-EXPOSE 9223
 CMD ["/usr/local/bin/computer-start"]

@@ -137,9 +137,25 @@ status: string, summary: string, test: boolean, started_at: number, finished_at:
 
 export type Sandbox = { id: string, bot_id: string, provider: string, 
 /**
- * "stopped", "running" or "missing".
+ * "running" (its desktop is up), "stopped", "missing" or "none" (the bot never used one).
  */
-status: string, created_at: number, last_used_at: number | null, };
+status: string, created_at: number, last_used_at: number | null, 
+/**
+ * Name of the computer this seat is on. Team bots share one.
+ */
+computer: string, 
+/**
+ * The seat's display number on that computer, from 1.
+ */
+display: number, 
+/**
+ * "private" or "team".
+ */
+mode: string, 
+/**
+ * The owner holds this screen's mouse and keyboard.
+ */
+controlled: boolean, };
 
 export type ToolStep = { name: string, summary: string, };
 

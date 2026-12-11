@@ -235,32 +235,56 @@ Each entry: date, choice, why, how to change. Newest last.
   was blocked by a safety filter and was not retried) and Safari (needs Full Disk Access and a
   different file format).
 
-## 2026-12-11 Computers are Docker containers driven over CDP
-- Choice: a `Sandbox` trait (create, start, stop, state, exec, read/write file, snapshot, destroy,
-  forwarded port) with a Docker provider that shells out to `docker`. One container and one named
-  volume per bot (`bosun-<bot id>`, disk at `/data`). The image (`docker/computer/Dockerfile`:
-  Debian, Chromium, curl, git, jq, python3) is built by the daemon on first use from the embedded
-  Dockerfile and tagged with the file's hash.
-- Chromium runs headless with DevTools on loopback inside the container; `socat` exposes it on a
-  port Docker publishes on `127.0.0.1` only. The daemon speaks CDP itself (`cdp.rs`, about 150
-  lines) instead of shipping Playwright in the image.
-- Known limit: the published DevTools port has no password. Any program on this Mac could reach
-  it while the computer runs. Bots' tools cannot: they only act on their own computer.
-- Not built: the Apple `container` provider (`container` is not installed here).
+## 2026-12-11 Computers are Linux desktops in Docker (the Rakazo method)
+- Replaces "Docker containers driven over CDP" and "Take control is clicks and typing on a live
+  picture". Studied in Rakazo (`docs/computer-runtime.md`, `infra/sandboxes/computer`), written
+  fresh here.
+- Choice: a computer is a container with a real desktop. Each bot on it has a seat: its own X
+  display (Xvfb, 1280x800), window manager (fluxbox), headed Chromium with a profile kept on the
+  disk, and a view-only VNC server (x11vnc) on a Unix socket. The image
+  (`docker/computer/Dockerfile`) is built by the daemon on first use and tagged with the file's
+  hash; a container from an older image is rebuilt on next use and keeps its disk.
+- Hardening: no port is published at all. `--cap-drop ALL`, `no-new-privileges`, uid 1000, 2 GB
+  memory, 2 CPUs, 2048 processes, `--init`. The `Sandbox` trait runs commands as an argv list (no
+  shell string built by the daemon) and opens a `tunnel` (stdio of `docker exec … socat`). The
+  daemon reaches DevTools and the VNC sockets only through such tunnels, so the old "DevTools port
+  is open to other programs on this Mac" limit is gone. Chromium runs with `--no-sandbox` (it has
+  no capabilities to build its own); the container is the boundary.
+- Tools: `computer_exec` and the `browser_*` tools as before, plus `computer_observe` (a picture of
+  the whole screen), `computer_act` (mouse and keyboard through xdotool; a fixed list of actions,
+  each checked) and `request_takeover`.
+- Not built: Rakazo's cloud providers (E2B, Daytona, Boat), its terminal and file windows, the
+  Apple `container` provider.
+
+## 2026-12-11 Private and Team computers
+- Choice: Private is the default: one container and disk per bot (`bosun-<bot id>`). Team is a
+  switch per bot: Team bots on a host share one container (`bosun-team-<host id>`), each with its
+  own display, browser profile and folder `/data/bots/<bot id>`, plus `/data/shared`.
+- Why Private by default: Team bots run as the same Linux user, so one can read another's files
+  and browser profile. Team is for bots that work together; the app says so next to the switch.
+- The switch only works while the bot has no computer, so no data moves silently between disks.
 
 ## 2026-12-11 Who has a computer and when it runs
 - Choice: only automation bots. No tool takes a computer's name, so a bot can only ever touch its
-  own; other bots get "You have no computer". A computer is made and started the first time its
-  bot uses `computer_exec` or a `browser_*` tool, stopped after 10 idle minutes
+  own seat; other bots get "You have no computer". A computer is made and started the first time
+  its bot uses a computer or `browser_*` tool, stopped after 10 idle minutes
   (`BOSUN_COMPUTER_IDLE_SECS`), and removed with its disk when the bot is deleted.
 - Vault: `browser_use_cookies` and `browser_fill_login` need the same approval as `http_request`;
   a login is only filled on its own site. One-time codes are made from the stored seed.
 
-## 2026-12-11 "Take control" is clicks and typing on a live picture
-- Choice: the bot panel shows the browser as a screenshot refreshed every 2 seconds. A click on
-  the picture is sent to the page at that spot and a text box types into it. No VNC, no
-  screencast stream.
-- Change: use CDP `Page.startScreencast` if the 2-second picture feels too slow.
+## 2026-12-11 Live screen: the daemon is the gateway
+- Choice: the app asks `computer.screen` over the signed-in connection and gets a path
+  `/screen/<key>` on the daemon's own port. The key is 256 random bits, works once and for 30
+  seconds. The daemon then carries the VNC bytes between that WebSocket and the seat's socket. The
+  app draws it with noVNC (`@novnc/novnc`, MPL-2.0, no dependencies of its own). Works the same
+  for a remote host; nothing extra is opened.
+- Watching is view-only at the VNC server, not just in the app. "Take control" is a lease: one
+  owner connection at a time, refused while the bot is thinking or working, and the input-accepting
+  socket only exists while the lease is held. While the owner holds it the bot's acting tools
+  answer "the owner is using the screen". A bot that needs hands (a captcha, a login) calls
+  `request_takeover`, which posts a card.
+- "Computers" (sidebar, command palette) shows every running computer live, across hosts.
+- Known limit: like the rest of the protocol this is plain `ws://`; use Tailscale for remote hosts.
 
 ## 2026-12-11 Screenshots in chat are fetched over RPC
 - Choice: `browser_screenshot` stores a PNG under `$BOSUN_HOME/shots` and posts an image block

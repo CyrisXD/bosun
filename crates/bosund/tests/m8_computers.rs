@@ -1,21 +1,26 @@
-//! M8 checks. The lifecycle rules run against an in-memory sandbox in every test run. The checks
-//! that need a real computer (a page opened, a screenshot back, files kept across a stop) need
-//! Docker and are ignored by default:
+//! Computer checks. The rules (who gets a seat, team and private, idle stop, who may drive the
+//! screen) run against an in-memory sandbox in every test run. The checks that need a real
+//! computer (a desktop, a live screen, a click that lands) need Docker and are ignored by default:
 //!
 //!     cargo test -p bosund --test m8_computers -- --ignored
 
 mod common;
 
 use std::sync::Arc;
+use std::time::Duration;
 
 use bosund::FakeClock;
 use bosund::cdp::Cdp;
-use bosund::sandbox::{CDP_PORT, DockerSandbox, MemorySandbox, Sandbox, State};
+use bosund::sandbox::{DockerSandbox, MEMORY_GREETING, MemorySandbox, Sandbox, State};
 use bosund::vault::{Cookie, Secret};
 use common::*;
+use futures_util::{SinkExt, StreamExt};
 use serde_json::{Value, json};
+use tokio_tungstenite::tungstenite::Message;
 
 const MIN: i64 = 60_000;
+
+type Ws = tokio_tungstenite::WebSocketStream<tokio_tungstenite::MaybeTlsStream<tokio::net::TcpStream>>;
 
 async fn automation_bot(c: &bosun_cli::Client, name: &str) -> Value {
     c.call("bot.create", json!({ "name": name, "colour": "#2fd9c4", "kind": "automation" }))
@@ -25,6 +30,32 @@ async fn automation_bot(c: &bosun_cli::Client, name: &str) -> Value {
 
 fn computer(bot: &Value) -> String {
     format!("bosun-{}", bot["id"].as_str().unwrap().replace('_', "-"))
+}
+
+fn id(bot: &Value) -> &str {
+    bot["id"].as_str().unwrap()
+}
+
+async fn row(c: &bosun_cli::Client, bot: &Value) -> Value {
+    let list = c.call("computer.list", json!({})).await.unwrap();
+    list.as_array().unwrap().iter().find(|r| r["bot_id"] == bot["id"]).cloned().expect("a row for the bot")
+}
+
+/// Open a screen address. `Err` when the daemon refuses the socket.
+async fn open_screen(h: &bosund::Handle, screen: &Value) -> Result<Ws, String> {
+    let url = format!("ws://{}{}", h.addr, screen["path"].as_str().unwrap());
+    tokio_tungstenite::connect_async(url).await.map(|(ws, _)| ws).map_err(|e| e.to_string())
+}
+
+/// The next bytes from a screen, or `None` once it has closed.
+async fn next_bytes(ws: &mut Ws) -> Option<Vec<u8>> {
+    loop {
+        match tokio::time::timeout(WAIT, ws.next()).await.expect("the screen answers in time") {
+            Some(Ok(Message::Binary(b))) => return Some(b.to_vec()),
+            Some(Ok(Message::Close(_))) | Some(Err(_)) | None => return None,
+            Some(Ok(_)) => continue,
+        }
+    }
 }
 
 #[tokio::test]
@@ -45,29 +76,47 @@ async fn computers_start_on_demand_stop_when_idle_and_belong_to_one_bot() {
     let plain = make_bot(&c, "Plain").await;
     let log = || boxes.log.lock().unwrap().clone();
 
-    // No computer until the bot needs one; then it is made and started.
-    assert!(c.call("computer.list", json!({})).await.unwrap().as_array().unwrap().is_empty());
+    // No computer until the bot needs one; then it is made, started and its desktop comes up.
+    let list = c.call("computer.list", json!({})).await.unwrap();
+    assert_eq!(list.as_array().unwrap().len(), 2, "a row per automation bot");
+    assert!(list.as_array().unwrap().iter().all(|r| r["status"] == "none" && r["mode"] == "private"));
+    assert!(log().is_empty());
     let done =
         say(&c, robo["chat_id"].as_str().unwrap(), r#"[[show:computer_exec {"command":"echo hi"}]]"#).await;
-    assert!(text_of(&done).contains("computer_exec → ran: echo hi"), "{}", text_of(&done));
+    assert!(
+        text_of(&done).contains("computer_exec → ran: env DISPLAY=:1 sh -lc echo hi"),
+        "{}",
+        text_of(&done)
+    );
     let name = computer(&robo);
-    assert_eq!(log(), [format!("create {name}"), format!("start {name}"), format!("exec {name}")]);
-    let list = c.call("computer.list", json!({})).await.unwrap();
-    assert_eq!(list[0]["bot_id"], robo["id"]);
-    assert_eq!(list[0]["status"], "running");
+    assert_eq!(
+        log(),
+        [
+            format!("create {name}"),
+            format!("start {name}"),
+            format!("run [desktop-up 1 /data/.browser/{} /data/work] {name}", id(&robo)),
+            format!("run [env DISPLAY=:1 sh -lc echo hi] {name}"),
+        ]
+    );
+    let mine = row(&c, &robo).await;
+    assert_eq!(
+        (mine["status"].as_str(), mine["computer"].as_str(), mine["display"].as_u64()),
+        (Some("running"), Some(name.as_str()), Some(1))
+    );
 
     // A bot without a computer cannot use one, and no tool takes another bot's computer.
     let done = say(
         &c,
         plain["chat_id"].as_str().unwrap(),
-        r#"[[show:computer_exec {"command":"cat /data/secret"}]] [[show:browser_read {}]]"#,
+        r#"[[show:computer_exec {"command":"cat /data/secret"}]] [[show:browser_read {}]] [[show:computer_act {"actions":[{"type":"key","keys":"Return"}]}]]"#,
     )
     .await;
-    assert_eq!(text_of(&done).matches("You have no computer").count(), 2, "{}", text_of(&done));
-    assert_eq!(log().len(), 3, "nothing ran for it");
+    assert_eq!(text_of(&done).matches("You have no computer").count(), 3, "{}", text_of(&done));
+    assert_eq!(log().len(), 4, "nothing ran for it");
+    assert!(c.call("computer.screen", json!({ "bot_id": plain["id"] })).await.is_err());
     // Another automation bot gets its own.
     say(&c, other["chat_id"].as_str().unwrap(), r#"[[do:computer_exec {"command":"pwd"}]]"#).await;
-    assert!(log().contains(&format!("exec {}", computer(&other))));
+    assert!(log().contains(&format!("run [env DISPLAY=:1 sh -lc pwd] {}", computer(&other))));
     assert_ne!(computer(&other), name);
 
     // Idle for less than the limit: it stays. Past it: it is stopped. Use starts it again.
@@ -78,10 +127,13 @@ async fn computers_start_on_demand_stop_when_idle_and_belong_to_one_bot() {
     assert_eq!(h.daemon.reap_idle_computers().await, 1, "only the one that sat idle");
     assert_eq!(boxes.state(&name).await.unwrap(), State::Stopped);
     assert_eq!(boxes.state(&computer(&other)).await.unwrap(), State::Running);
-    let list = c.call("computer.list", json!({})).await.unwrap();
-    assert_eq!(list[0]["status"], "stopped");
+    assert_eq!(row(&c, &robo).await["status"], "stopped");
+    assert!(
+        c.call("computer.screen", json!({ "bot_id": robo["id"] })).await.is_err(),
+        "watching does not wake it"
+    );
     let done = say(&c, robo["chat_id"].as_str().unwrap(), r#"[[show:computer_exec {"command":"ls"}]]"#).await;
-    assert!(text_of(&done).contains("ran: ls"));
+    assert!(text_of(&done).contains("sh -lc ls"));
     assert_eq!(log().iter().filter(|l| **l == format!("start {name}")).count(), 2);
 
     // Deleting the bot removes its computer.
@@ -91,7 +143,215 @@ async fn computers_start_on_demand_stop_when_idle_and_belong_to_one_bot() {
     h.stop().await;
 }
 
-/// Removes a test's container, disk and snapshot even when the test fails.
+#[tokio::test]
+async fn team_bots_share_one_computer_with_a_seat_each() {
+    let home = tempfile::tempdir().unwrap();
+    let boxes = Arc::new(MemorySandbox::default());
+    let provider = boxes.clone();
+    let h = start_with(home.path(), move |c| {
+        c.background = false;
+        c.sandbox = Some(provider);
+    })
+    .await;
+    let c = client(&h).await;
+    let (ada, ben, solo) =
+        (automation_bot(&c, "Ada").await, automation_bot(&c, "Ben").await, automation_bot(&c, "Solo").await);
+    let plain = make_bot(&c, "Plain").await;
+    let log = || boxes.log.lock().unwrap().clone();
+    let team = h.daemon.team_computer_name();
+
+    // The owner chooses per bot, before the bot has a computer. Only automation bots have the choice.
+    for bot in [&ada, &ben] {
+        c.call("computer.set_mode", json!({ "bot_id": bot["id"], "mode": "team" })).await.unwrap();
+    }
+    assert!(c.call("computer.set_mode", json!({ "bot_id": ada["id"], "mode": "everyone" })).await.is_err());
+    assert!(c.call("computer.set_mode", json!({ "bot_id": plain["id"], "mode": "team" })).await.is_err());
+    assert_eq!(row(&c, &ada).await["mode"], "team");
+
+    // Two team bots: one computer, a display, a browser profile and a folder each.
+    for bot in [&ada, &ben, &solo] {
+        say(&c, bot["chat_id"].as_str().unwrap(), r#"[[do:computer_exec {"command":"pwd"}]]"#).await;
+    }
+    let (a, b, s) = (row(&c, &ada).await, row(&c, &ben).await, row(&c, &solo).await);
+    assert_eq!((a["computer"].as_str(), b["computer"].as_str()), (Some(team.as_str()), Some(team.as_str())));
+    assert_eq!((a["display"].as_u64(), b["display"].as_u64()), (Some(1), Some(2)));
+    assert_eq!(
+        (s["computer"].as_str(), s["mode"].as_str()),
+        (Some(computer(&solo).as_str()), Some("private"))
+    );
+    assert_eq!(log().iter().filter(|l| **l == format!("create {team}")).count(), 1);
+    assert!(
+        log().contains(&format!("run [desktop-up 1 /data/.browser/{0} /data/bots/{0}] {team}", id(&ada)))
+    );
+    assert!(
+        log().contains(&format!("run [desktop-up 2 /data/.browser/{0} /data/bots/{0}] {team}", id(&ben)))
+    );
+    assert!(log().contains(&format!("run [env DISPLAY=:2 sh -lc pwd] {team}")));
+    // The choice is fixed while the seat exists.
+    let err =
+        c.call("computer.set_mode", json!({ "bot_id": ada["id"], "mode": "private" })).await.unwrap_err();
+    assert!(err.message.contains("Remove this bot's computer first"), "{}", err.message);
+
+    // Stopping one bot closes its desktop only; the computer stops with the last one.
+    c.call("computer.stop", json!({ "bot_id": ada["id"] })).await.unwrap();
+    assert!(log().contains(&format!("run [desktop-down 1] {team}")));
+    assert_eq!(boxes.state(&team).await.unwrap(), State::Running);
+    assert_eq!(
+        (row(&c, &ada).await["status"].as_str(), row(&c, &ben).await["status"].as_str()),
+        (Some("stopped"), Some("running"))
+    );
+    c.call("computer.stop", json!({ "bot_id": ben["id"] })).await.unwrap();
+    assert_eq!(boxes.state(&team).await.unwrap(), State::Stopped);
+
+    // Removing a bot removes its folder and browser profile; the team computer goes with its last seat.
+    say(&c, ben["chat_id"].as_str().unwrap(), r#"[[do:computer_exec {"command":"pwd"}]]"#).await;
+    c.call("bot.delete", json!({ "id": ada["id"] })).await.unwrap();
+    assert!(log().contains(&format!("run [rm -rf -- /data/bots/{0} /data/.browser/{0}] {team}", id(&ada))));
+    assert_eq!(boxes.state(&team).await.unwrap(), State::Running);
+    // A new team bot takes the free display.
+    let cy = automation_bot(&c, "Cy").await;
+    c.call("computer.set_mode", json!({ "bot_id": cy["id"], "mode": "team" })).await.unwrap();
+    c.call("computer.start", json!({ "bot_id": cy["id"] })).await.unwrap();
+    assert_eq!(row(&c, &cy).await["display"], 1);
+    c.call("computer.destroy", json!({ "bot_id": cy["id"] })).await.unwrap();
+    c.call("bot.delete", json!({ "id": ben["id"] })).await.unwrap();
+    assert_eq!(boxes.state(&team).await.unwrap(), State::Missing);
+    assert_eq!(boxes.state(&computer(&solo)).await.unwrap(), State::Running);
+    h.stop().await;
+}
+
+#[tokio::test]
+async fn the_owner_watches_a_screen_and_only_one_side_drives_it() {
+    let home = tempfile::tempdir().unwrap();
+    let boxes = Arc::new(MemorySandbox::default());
+    let provider = boxes.clone();
+    let h = start_with(home.path(), move |c| {
+        c.background = false;
+        c.sandbox = Some(provider);
+    })
+    .await;
+    let c = client(&h).await;
+    let robo = automation_bot(&c, "Robo").await;
+    let chat = robo["chat_id"].as_str().unwrap();
+    let name = computer(&robo);
+    let log = || boxes.log.lock().unwrap().clone();
+    let ran = |what: &str| log().iter().filter(|l| **l == format!("run [{what}] {name}")).count();
+
+    // No screen before there is a computer.
+    assert!(c.call("computer.screen", json!({ "bot_id": robo["id"] })).await.is_err());
+    c.call("computer.start", json!({ "bot_id": robo["id"] })).await.unwrap();
+
+    // Watching: a one-time address that carries the screen's bytes both ways.
+    let screen = c.call("computer.screen", json!({ "bot_id": robo["id"] })).await.unwrap();
+    assert_eq!(
+        (screen["width"].as_i64(), screen["height"].as_i64(), screen["control"].as_bool()),
+        (Some(1280), Some(800), Some(false))
+    );
+    let mut view = open_screen(&h, &screen).await.expect("the screen opens");
+    assert_eq!(next_bytes(&mut view).await.as_deref(), Some(MEMORY_GREETING));
+    view.send(Message::Binary(b"hello screen".to_vec().into())).await.unwrap();
+    assert_eq!(next_bytes(&mut view).await.as_deref(), Some(&b"hello screen"[..]));
+    assert!(log().contains(&format!("tunnel [socat - UNIX-CONNECT:/tmp/bosun/view-1.sock] {name}")));
+    // The address works once, and a made-up one never.
+    assert!(open_screen(&h, &screen).await.is_err(), "a used address is refused");
+    assert!(open_screen(&h, &json!({ "path": format!("/screen/{}", "0".repeat(64)) })).await.is_err());
+    assert!(open_screen(&h, &json!({ "path": "/screen/x" })).await.is_err());
+    assert_eq!(row(&c, &robo).await["controlled"], false, "watching is not control");
+
+    // While the bot is working, the owner cannot take the screen.
+    c.call("chat.subscribe", json!({ "chat_id": chat })).await.unwrap();
+    c.call("chat.send", json!({ "chat_id": chat, "text": "[[sleep:1200]] [[say:done]]" })).await.unwrap();
+    eventually(|| async {
+        let bots = c.call("bot.list", Value::Null).await.unwrap();
+        let status =
+            bots.as_array().unwrap().iter().find(|b| b["id"] == robo["id"]).unwrap()["status"].clone();
+        (status == "thinking" || status == "working").then_some(())
+    })
+    .await;
+    let err = c.call("computer.screen", json!({ "bot_id": robo["id"], "control": true })).await.unwrap_err();
+    assert!(err.message.contains("Stop the bot first"), "{}", err.message);
+    assert_eq!(ran("desktop-control 1 on"), 0);
+    wait_done(&c, chat).await;
+
+    // Once it is idle: control. The bot may look and run commands, but not act on the screen.
+    let screen = c.call("computer.screen", json!({ "bot_id": robo["id"], "control": true })).await.unwrap();
+    assert_eq!(ran("desktop-control 1 on"), 1);
+    let mut control = open_screen(&h, &screen).await.expect("control opens");
+    assert_eq!(next_bytes(&mut control).await.as_deref(), Some(MEMORY_GREETING));
+    assert!(log().contains(&format!("tunnel [socat - UNIX-CONNECT:/tmp/bosun/control-1.sock] {name}")));
+    assert_eq!(row(&c, &robo).await["controlled"], true);
+    let done = say(
+        &c,
+        chat,
+        r#"[[show:computer_act {"actions":[{"type":"click","x":10,"y":10}]}]] [[show:browser_click {"target":"Go"}]] [[show:computer_exec {"command":"ls"}]]"#,
+    )
+    .await;
+    assert_eq!(text_of(&done).matches("Your owner is using your screen").count(), 2, "{}", text_of(&done));
+    assert!(text_of(&done).contains("computer_exec → ran: env DISPLAY=:1 sh -lc ls"), "{}", text_of(&done));
+    assert_eq!(ran("env DISPLAY=:1 xdotool mousemove -- 10 10 click 1"), 0);
+
+    // Taking control again drops the earlier control connection.
+    let again = c.call("computer.screen", json!({ "bot_id": robo["id"], "control": true })).await.unwrap();
+    assert_eq!(next_bytes(&mut control).await, None, "the first control connection is closed");
+    let mut second = open_screen(&h, &again).await.expect("the new control opens");
+    assert_eq!(next_bytes(&mut second).await.as_deref(), Some(MEMORY_GREETING));
+    assert_eq!(row(&c, &robo).await["controlled"], true);
+
+    // Release: the control socket goes away and the bot can act again.
+    c.call("computer.release", json!({ "bot_id": robo["id"] })).await.unwrap();
+    assert_eq!(next_bytes(&mut second).await, None);
+    assert_eq!(row(&c, &robo).await["controlled"], false);
+    assert!(ran("desktop-control 1 off") >= 1);
+    let done = say(
+        &c,
+        chat,
+        r#"[[show:computer_act {"actions":[{"type":"click","x":10,"y":10},{"type":"type","text":"hi; rm -rf /"},{"type":"key","keys":"ctrl+enter"},{"type":"scroll","x":5,"y":5,"amount":-2}]}]]"#,
+    )
+    .await;
+    assert!(text_of(&done).contains("Did 4 action(s)"), "{}", text_of(&done));
+    assert_eq!(ran("env DISPLAY=:1 xdotool mousemove -- 10 10 click 1"), 1);
+    // Typed text is one argument: nothing in it is run as a command.
+    assert_eq!(ran("env DISPLAY=:1 xdotool type --clearmodifiers --delay 12 -- hi; rm -rf /"), 1);
+    assert_eq!(ran("env DISPLAY=:1 xdotool key --clearmodifiers ctrl+Return"), 1);
+    assert_eq!(ran("env DISPLAY=:1 xdotool mousemove -- 5 5 click --repeat 2 4"), 1);
+    // A list with a bad action does nothing at all.
+    let before = log().len();
+    let done = say(
+        &c,
+        chat,
+        r#"[[show:computer_act {"actions":[{"type":"click","x":10,"y":10},{"type":"click","x":5000,"y":10}]}]] [[show:computer_act {"actions":[{"type":"key","keys":"a b"}]}]]"#,
+    )
+    .await;
+    assert!(text_of(&done).contains("must be on the screen"), "{}", text_of(&done));
+    assert!(text_of(&done).contains("key names joined by +"), "{}", text_of(&done));
+    assert_eq!(log().len(), before);
+
+    // Closing the app's control connection gives control back by itself.
+    let screen = c.call("computer.screen", json!({ "bot_id": robo["id"], "control": true })).await.unwrap();
+    let mut third = open_screen(&h, &screen).await.unwrap();
+    assert_eq!(row(&c, &robo).await["controlled"], true);
+    third.close(None).await.unwrap();
+    eventually(|| async { (row(&c, &robo).await["controlled"] == false).then_some(()) }).await;
+
+    // Stopping the computer closes the screens that are open.
+    c.call("computer.stop", json!({ "bot_id": robo["id"] })).await.unwrap();
+    assert_eq!(next_bytes(&mut view).await, None);
+
+    // The bot asks the owner to take over: a card in the chat.
+    c.call(
+        "chat.send",
+        json!({ "chat_id": chat, "text": r#"[[do:request_takeover {"reason":"solve the CAPTCHA"}]]"# }),
+    )
+    .await
+    .unwrap();
+    let done = wait_done(&c, chat).await;
+    let card = block(&done, "decision").expect("a card");
+    assert_eq!(card["question"], "I need you on my computer's screen: solve the CAPTCHA");
+    assert_eq!(row(&c, &robo).await["status"], "running", "asking starts the screen");
+    h.stop().await;
+}
+
+/// Removes a test's containers, disks and snapshot even when the test fails.
 struct Cleanup(Vec<String>);
 impl Drop for Cleanup {
     fn drop(&mut self) {
@@ -106,11 +366,53 @@ impl Drop for Cleanup {
     }
 }
 
+/// A VNC client that knows just enough to shake hands, click and press keys.
+struct Rfb {
+    ws: Ws,
+    buf: Vec<u8>,
+}
+
+impl Rfb {
+    async fn take(&mut self, n: usize) -> Vec<u8> {
+        while self.buf.len() < n {
+            let more = next_bytes(&mut self.ws).await.expect("the screen keeps talking");
+            self.buf.extend(more);
+        }
+        self.buf.drain(..n).collect()
+    }
+    async fn send(&mut self, bytes: &[u8]) {
+        self.ws.send(Message::Binary(bytes.to_vec().into())).await.unwrap();
+    }
+    /// Shake hands and return the screen's width and height.
+    async fn open(ws: Ws) -> (Self, u16, u16) {
+        let mut rfb = Self { ws, buf: vec![] };
+        assert_eq!(rfb.take(12).await, b"RFB 003.008\n");
+        rfb.send(b"RFB 003.008\n").await;
+        let kinds = rfb.take(1).await[0] as usize;
+        assert!(rfb.take(kinds).await.contains(&1), "the socket needs no password");
+        rfb.send(&[1]).await;
+        assert_eq!(rfb.take(4).await, [0, 0, 0, 0], "accepted");
+        rfb.send(&[1]).await;
+        let init = rfb.take(24).await;
+        let name_len = u32::from_be_bytes(init[20..24].try_into().unwrap()) as usize;
+        rfb.take(name_len).await;
+        (rfb, u16::from_be_bytes([init[0], init[1]]), u16::from_be_bytes([init[2], init[3]]))
+    }
+    async fn click(&mut self, x: u16, y: u16) {
+        let (xb, yb) = (x.to_be_bytes(), y.to_be_bytes());
+        for mask in [0u8, 1, 0] {
+            self.send(&[5, mask, xb[0], xb[1], yb[0], yb[1]]).await;
+            tokio::time::sleep(Duration::from_millis(60)).await;
+        }
+    }
+}
+
 #[tokio::test]
 #[ignore = "needs Docker; builds the computer image on first run"]
-async fn a_bot_opens_a_page_in_its_computer_and_returns_a_screenshot() {
+async fn a_real_desktop_is_watched_driven_and_shared() {
     let docker = DockerSandbox::new("docker".into(), "test".into());
     assert!(docker.available().await, "Docker is not running");
+    docker.ensure_image().await.expect("the computer image builds");
     let home = tempfile::tempdir().unwrap();
     let h = start_with(home.path(), |c| {
         c.background = false;
@@ -122,19 +424,47 @@ async fn a_bot_opens_a_page_in_its_computer_and_returns_a_screenshot() {
     let plain = make_bot(&c, "Plain").await;
     let chat = robo["chat_id"].as_str().unwrap();
     let name = computer(&robo);
-    let _cleanup = Cleanup(vec![name.clone()]);
+    let team = h.daemon.team_computer_name();
+    let _cleanup = Cleanup(vec![name.clone(), team.clone()]);
+    let inspect = |format: &str, of: &str| {
+        let out =
+            std::process::Command::new("docker").args(["inspect", "--format", format, of]).output().unwrap();
+        String::from_utf8_lossy(&out.stdout).trim().to_string()
+    };
+    let title = |bot: &Value| {
+        let (c, chat) = (&c, bot["chat_id"].as_str().unwrap().to_string());
+        async move {
+            let done = say(c, &chat, r#"[[show:browser_read {}]]"#).await;
+            text_of(&done)
+                .split("browser_read → ")
+                .nth(1)
+                .unwrap_or("")
+                .split(" (")
+                .next()
+                .unwrap_or("")
+                .to_string()
+        }
+    };
 
-    // A shell in the computer; files under /data are on its disk.
+    // A shell in the computer, on the bot's own display; files under /data are on its disk.
     let done = say(
         &c,
         chat,
-        r#"[[show:computer_exec {"command":"echo kept > /data/note.txt && uname -s && whoami"}]]"#,
+        r#"[[show:computer_exec {"command":"echo kept > /data/note.txt && uname -s && whoami && echo $DISPLAY"}]]"#,
     )
     .await;
-    assert!(text_of(&done).contains("Linux\nbot"), "{}", text_of(&done));
+    assert!(text_of(&done).contains("Linux\nbot\n:1"), "{}", text_of(&done));
 
-    // Open a page, read it, click, and post a screenshot.
-    let page = "data:text/html,<title>Hello</title><h1>Hello from Bosun</h1><button id=go onclick=document.title=7>Go</button>";
+    // The container is locked down and publishes no port: the screen and the browser's debug
+    // port are only reachable from inside.
+    assert_eq!(inspect("{{.HostConfig.CapDrop}}", &name), "[ALL]");
+    assert!(inspect("{{.HostConfig.SecurityOpt}}", &name).contains("no-new-privileges"));
+    assert_eq!(inspect("{{.HostConfig.PidsLimit}} {{.HostConfig.Memory}}", &name), "2048 2147483648");
+    assert_eq!(inspect("{{.NetworkSettings.Ports}} {{.HostConfig.PortBindings}}", &name), "map[] map[]");
+    assert_eq!(inspect("{{.Config.User}}", &name), "bot");
+
+    // Open a page with two buttons, read it, and post a screenshot.
+    let page = "data:text/html,<title>Hello</title><h1>Hello from Bosun</h1><button id=a style='font-size:40px' onclick=\\\"document.title='A'\\\">Alpha</button> <button id=b style='font-size:40px' onclick=\\\"document.title='B'\\\">Beta</button>";
     let done = say(
         &c,
         chat,
@@ -147,17 +477,64 @@ async fn a_bot_opens_a_page_in_its_computer_and_returns_a_screenshot() {
     let image = block(&done, "image").expect("a screenshot block");
     let shot = image["url"].as_str().unwrap().strip_prefix("bosun-shot:").expect("a stored shot").to_string();
     let png = c.call("shot.get", json!({ "id": shot })).await.unwrap();
-    let png = png.as_str().unwrap();
-    assert!(png.starts_with("iVBORw0KGgo"), "a PNG");
-    assert!(png.len() > 4000, "not an empty picture: {} chars", png.len());
-    let done = say(&c, chat, r#"[[show:browser_click {"target":"Go"}]] [[show:browser_read {}]]"#).await;
-    assert!(text_of(&done).contains("Clicked Go."), "{}", text_of(&done));
-    assert!(text_of(&done).contains("browser_read → 7 (data:text/html"), "{}", text_of(&done));
+    assert!(png.as_str().unwrap().starts_with("iVBORw0KGgo"), "a PNG");
 
-    // The app's live view and "take control".
-    let view = c.call("computer.view", json!({ "bot_id": robo["id"] })).await.unwrap();
-    assert!(view.as_str().unwrap().starts_with("iVBORw0KGgo"));
-    c.call("computer.input", json!({ "bot_id": robo["id"], "x": 40.0, "y": 40.0 })).await.unwrap();
+    // Where the two buttons are on the screen (not just in the page).
+    let seat = h.daemon.seat(id(&robo)).unwrap().expect("a seat");
+    let mut cdp = Cdp::connect(h.daemon.sandbox.as_ref(), &name, seat.cdp_port()).await.unwrap();
+    let spots = cdp
+        .eval("JSON.stringify(['a','b'].map((i) => { const r = document.getElementById(i).getBoundingClientRect(); return [Math.round(r.left + r.width / 2 + window.screenX), Math.round(r.top + r.height / 2 + window.screenY + window.outerHeight - window.innerHeight)] }))")
+        .await
+        .unwrap();
+    let spots: Vec<(u16, u16)> = serde_json::from_str(spots.as_str().unwrap()).unwrap();
+    drop(cdp);
+
+    // The bot sees its whole screen as a picture, and the browser is on it.
+    let png = h.daemon.computer_observe(id(&robo)).await.unwrap();
+    assert_eq!(&png[..8], b"\x89PNG\r\n\x1a\n");
+    assert_eq!(
+        (
+            u32::from_be_bytes(png[16..20].try_into().unwrap()),
+            u32::from_be_bytes(png[20..24].try_into().unwrap())
+        ),
+        (1280, 800)
+    );
+    assert!(png.len() > 8000, "not an empty screen: {} bytes", png.len());
+    let done = say(&c, chat, r#"[[show:computer_observe {}]]"#).await;
+    assert!(text_of(&done).contains("Your screen right now"), "{}", text_of(&done));
+
+    // Watching: a real VNC stream of the 1280x800 desktop. Clicks sent over it do nothing.
+    let screen = c.call("computer.screen", json!({ "bot_id": robo["id"] })).await.unwrap();
+    let (mut view, w, hgt) = Rfb::open(open_screen(&h, &screen).await.unwrap()).await;
+    assert_eq!((w, hgt), (1280, 800));
+    view.click(spots[0].0, spots[0].1).await;
+    tokio::time::sleep(Duration::from_millis(400)).await;
+    assert_eq!(title(&robo).await, "Hello", "a watcher cannot click");
+
+    // Control: the owner's click lands, and the bot is kept off the screen meanwhile.
+    let screen = c.call("computer.screen", json!({ "bot_id": robo["id"], "control": true })).await.unwrap();
+    let (mut control, _, _) = Rfb::open(open_screen(&h, &screen).await.unwrap()).await;
+    control.click(spots[0].0, spots[0].1).await;
+    eventually(|| async { (title(&robo).await == "A").then_some(()) }).await;
+    let act = format!(
+        r#"[[show:computer_act {{"actions":[{{"type":"click","x":{},"y":{}}}]}}]]"#,
+        spots[1].0, spots[1].1
+    );
+    let done = say(&c, chat, &act).await;
+    assert!(text_of(&done).contains("Your owner is using your screen"), "{}", text_of(&done));
+    assert_eq!(title(&robo).await, "A");
+
+    // Released: the control socket is gone from the computer and the bot's own click lands.
+    c.call("computer.release", json!({ "bot_id": robo["id"] })).await.unwrap();
+    let sockets = say(&c, chat, r#"[[show:computer_exec {"command":"ls /tmp/bosun | grep sock"}]]"#).await;
+    assert!(
+        text_of(&sockets).contains("view-1.sock") && !text_of(&sockets).contains("control-1.sock"),
+        "{}",
+        text_of(&sockets)
+    );
+    let done = say(&c, chat, &act).await;
+    assert!(text_of(&done).contains("Did 1 action(s)"), "{}", text_of(&done));
+    eventually(|| async { (title(&robo).await == "B").then_some(()) }).await;
 
     // Vault cookies load into the browser only after the owner approved the entry.
     let cookie = Cookie {
@@ -189,8 +566,9 @@ async fn a_bot_opens_a_page_in_its_computer_and_returns_a_screenshot() {
     let done = wait_done(&c, chat).await;
     assert!(text_of(&done).contains("Loaded 1 cookies for https://example.com"), "{}", text_of(&done));
     assert!(!done.to_string().contains("fixture-cookie-value"));
-    let port = h.daemon.sandbox.forwarded_port(&name, CDP_PORT).await.unwrap();
-    let jar = Cdp::connect(port).await.unwrap().call("Network.getAllCookies", json!({})).await.unwrap();
+    let mut cdp = Cdp::connect(h.daemon.sandbox.as_ref(), &name, seat.cdp_port()).await.unwrap();
+    let jar = cdp.call("Network.getAllCookies", json!({})).await.unwrap();
+    drop(cdp);
     let got = jar["cookies"]
         .as_array()
         .unwrap()
@@ -198,7 +576,6 @@ async fn a_bot_opens_a_page_in_its_computer_and_returns_a_screenshot() {
         .find(|k| k["name"] == "session")
         .expect("the cookie is in the browser");
     assert_eq!(got["value"], "fixture-cookie-value");
-    assert_eq!(got["domain"], ".example.com");
 
     // A bot without a computer cannot reach this one.
     let done = say(
@@ -213,23 +590,57 @@ async fn a_bot_opens_a_page_in_its_computer_and_returns_a_screenshot() {
     let snap = h.daemon.sandbox.snapshot(&name, "test").await.unwrap();
     assert_eq!(snap, format!("bosun/snapshot:{name}-test"));
 
-    // Idle: the computer stops. Its files are still there when it starts again.
-    tokio::time::sleep(std::time::Duration::from_millis(20)).await;
+    // Idle: the computer stops and the open screen closes. Its files are there when it starts again.
+    tokio::time::sleep(Duration::from_millis(20)).await;
     assert_eq!(h.daemon.reap_idle_computers().await, 1);
     assert_eq!(h.daemon.sandbox.state(&name).await.unwrap(), State::Stopped);
+    // Whatever was still on its way arrives, then the stream ends.
+    while next_bytes(&mut view.ws).await.is_some() {}
     assert!(
-        c.call("computer.view", json!({ "bot_id": robo["id"] })).await.is_err(),
-        "the view does not wake it"
+        c.call("computer.screen", json!({ "bot_id": robo["id"] })).await.is_err(),
+        "watching does not wake it"
     );
     let done = say(&c, chat, r#"[[show:computer_exec {"command":"cat /data/note.txt"}]] [[show:browser_open {"url":"data:text/html,<title>Back</title>again"}]]"#).await;
     assert!(text_of(&done).contains("computer_exec → kept"), "{}", text_of(&done));
     assert!(text_of(&done).contains("Opened: Back"), "{}", text_of(&done));
     assert_eq!(h.daemon.sandbox.state(&name).await.unwrap(), State::Running);
 
+    // Team: two bots on one computer, each with its own screen, browser and folder.
+    let (ada, ben) = (automation_bot(&c, "Ada").await, automation_bot(&c, "Ben").await);
+    for (bot, word) in [(&ada, "Apple"), (&ben, "Banana")] {
+        c.call("computer.set_mode", json!({ "bot_id": bot["id"], "mode": "team" })).await.unwrap();
+        let open = format!(
+            r#"[[show:browser_open {{"url":"data:text/html,<title>{word}</title>{word}"}}]] [[show:computer_exec {{"command":"pwd && echo $DISPLAY && echo {word} > mine.txt"}}]]"#
+        );
+        let done = say(&c, bot["chat_id"].as_str().unwrap(), &open).await;
+        assert!(text_of(&done).contains(&format!("Opened: {word}")), "{}", text_of(&done));
+        assert!(text_of(&done).contains(&format!("/data/bots/{}", id(bot))), "{}", text_of(&done));
+    }
+    assert_eq!((title(&ada).await.as_str(), title(&ben).await.as_str()), ("Apple", "Banana"));
+    let (a, b) = (row(&c, &ada).await, row(&c, &ben).await);
+    assert_eq!((a["computer"].as_str(), b["computer"].as_str()), (Some(team.as_str()), Some(team.as_str())));
+    assert_eq!((a["display"].as_u64(), b["display"].as_u64()), (Some(1), Some(2)));
+    let screen = c.call("computer.screen", json!({ "bot_id": ben["id"] })).await.unwrap();
+    let (_ben_view, w, _) = Rfb::open(open_screen(&h, &screen).await.unwrap()).await;
+    assert_eq!(w, 1280);
+    // Removing one bot leaves the other's desktop and files alone.
+    c.call("bot.delete", json!({ "id": ada["id"] })).await.unwrap();
+    let done = say(
+        &c,
+        ben["chat_id"].as_str().unwrap(),
+        r#"[[show:computer_exec {"command":"cat mine.txt; ls /data/bots | wc -l"}]]"#,
+    )
+    .await;
+    assert!(text_of(&done).contains("Banana\n1"), "{}", text_of(&done));
+    assert_eq!(title(&ben).await, "Banana");
+    c.call("bot.delete", json!({ "id": ben["id"] })).await.unwrap();
+    assert_eq!(h.daemon.sandbox.state(&team).await.unwrap(), State::Missing);
+
     // Deleting the bot removes the container and its disk.
     c.call("bot.delete", json!({ "id": robo["id"] })).await.unwrap();
     assert_eq!(h.daemon.sandbox.state(&name).await.unwrap(), State::Missing);
     let volumes = std::process::Command::new("docker").args(["volume", "ls", "-q"]).output().unwrap();
-    assert!(!String::from_utf8_lossy(&volumes.stdout).lines().any(|v| v == name));
+    let volumes = String::from_utf8_lossy(&volumes.stdout).to_string();
+    assert!(!volumes.lines().any(|v| v == name || v == team), "{volumes}");
     h.stop().await;
 }

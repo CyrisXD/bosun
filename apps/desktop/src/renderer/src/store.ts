@@ -58,6 +58,8 @@ export const app = reactive({
   /** Stored screenshots by `host:id`, as data URLs, loaded when a chat shows them. */
   shots: {} as Record<string, string>,
   settingsOpen: false,
+  /** The Computers screen: closed (null), every running computer, or one of them large. */
+  computers: null as null | { focus?: { host: string; botId: string } },
   findOpen: false,
 })
 

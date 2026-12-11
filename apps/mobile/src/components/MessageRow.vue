@@ -1,7 +1,7 @@
 <script setup lang="ts">
 // One message. The owner's is a bubble on the right; a bot's is its face, plain text and blocks.
 import type { Bot, Message } from '@bosun/client'
-import { BlockView, BotFace, MarkdownText, ToolSteps, faceForStatus } from '@bosun/ui'
+import { BlockView, BotFace, MarkdownText, ToolSteps, cardsLast, faceForStatus } from '@bosun/ui'
 import { computed } from 'vue'
 import { type Host, answerCard, app, imageUrl, push } from '../store'
 
@@ -12,7 +12,10 @@ const face = computed(() => {
   if (props.message.status === 'error') return 'error'
   return streaming.value ? faceForStatus(props.bot?.status === 'idle' ? 'thinking' : (props.bot?.status ?? 'thinking')) : 'idle'
 })
-const blocks = computed(() => props.message.blocks.map((b) => (b.type === 'image' ? { ...b, url: imageUrl(props.host, b.url) } : b)))
+// Cards go after the words that explain them, whatever order the agent made them in.
+const blocks = computed(() =>
+  cardsLast(props.message.blocks).map(({ block: b, index }) => ({ index, block: b.type === 'image' ? { ...b, url: imageUrl(props.host, b.url) } : b })),
+)
 const openUrl = (url: string): void => void window.open(url, '_blank')
 function openWorker(id: string, what: 'terminal' | 'diff'): void {
   const worker = props.host.workers.find((w) => w.id === id)
@@ -40,7 +43,7 @@ function openWorker(id: string, what: 'terminal' | 'diff'): void {
     <BotFace :state="face" :color="bot?.colour" :size="28" :still="!streaming" class="mt-0.5 shrink-0" />
     <div class="flex min-w-0 flex-1 flex-col items-start gap-2">
       <div v-if="showName" class="text-[13px] leading-[18px] font-medium" :style="{ color: bot?.colour }">{{ bot?.name }}</div>
-      <template v-for="(b, i) in blocks" :key="i">
+      <template v-for="{ block: b, index: i } in blocks" :key="i">
         <BlockView
           :block="b" :accent="bot?.colour" @answer="(card, answer) => answerCard(host, card, answer)" @open-url="openUrl" @open-worker="(w) => openWorker(w, 'terminal')"
           @review-worker="(w) => openWorker(w, 'diff')">

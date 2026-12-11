@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import type { Bot, Message, UsageTotal } from '@bosun/client'
-import { BlockView, BotFace, MarkdownText, ToolSteps, faceForStatus } from '@bosun/ui'
+import { BlockView, BotFace, MarkdownText, ToolSteps, cardsLast, faceForStatus } from '@bosun/ui'
 import { computed } from 'vue'
 import { reviewWorker } from '../lib/source'
 import { fullTime } from '@bosun/ui/lib/time'
@@ -15,10 +15,11 @@ const face = computed(() => {
   if (props.message.status === 'error') return 'error'
   return streaming.value ? faceForStatus(props.bot?.status === 'idle' ? 'thinking' : (props.bot?.status ?? 'thinking')) : 'idle'
 })
+// Cards go after the words that explain them, whatever order the agent made them in.
 const visible = computed(() =>
-  props.message.blocks
-    .filter((b) => b.type !== 'tools' || app.showTools)
-    .map((b) => (b.type === 'image' ? { ...b, url: imageUrl(b.url) } : b)),
+  cardsLast(props.message.blocks)
+    .filter(({ block: b }) => b.type !== 'tools' || app.showTools)
+    .map(({ block: b, index }) => ({ index, block: b.type === 'image' ? { ...b, url: imageUrl(b.url) } : b })),
 )
 // Hovering a reply shows when it was sent and what the turn used and cost.
 const hover = computed(() => [fullTime(props.message.created_at), props.usage && costLine(props.usage)].filter(Boolean).join(' · '))
@@ -51,7 +52,7 @@ const openUrl = (url: string) => void window.bosunShell.openExternal(url)
     <BotFace :state="face" :color="bot?.colour" :size="28" :still="!streaming" class="mt-0.5" />
     <div class="flex min-w-0 flex-1 flex-col items-start gap-2" :class="current && 'rounded-lg ring-2 ring-warning/60 ring-offset-4 ring-offset-background'">
       <div v-if="showName" class="text-[13px] leading-[18px] font-medium" :style="{ color: bot?.colour }">{{ bot?.name }}</div>
-      <template v-for="(b, i) in visible" :key="i">
+      <template v-for="{ block: b, index: i } in visible" :key="i">
         <BlockView :block="b" :accent="bot?.colour" @answer="answerCard" @open-url="openUrl" @open-worker="(w) => $emit('open-worker', w)" @review-worker="reviewWorker">
           <template #text="{ text }">
             <MarkdownText :text="text" :streaming="streaming" :find="find" :dark="app.theme === 'dark'" class="w-full max-w-[72ch]" />

@@ -27,7 +27,7 @@ const STATUS: Record<string, string> = { needs_you: 'Needs you', in_progress: 'I
   <DiffSummary v-else-if="block.type === 'diff'" :files="block.files" />
   <TableBlock v-else-if="block.type === 'table'" :title="block.title" :columns="block.columns" :rows="block.rows" />
   <ChartBlock v-else-if="block.type === 'chart'" :title="block.title" :kind="block.kind" :labels="block.labels" :series="block.series" :accent="accent" />
-  <img v-else-if="block.type === 'image'" data-block="image" :src="block.url" :alt="block.alt" class="max-h-80 max-w-xl rounded-xl border border-border" />
+  <img v-else-if="block.type === 'image'" data-block="image" :src="block.url" :alt="block.alt" class="max-h-80 max-w-[min(36rem,100%)] rounded-xl border border-border" />
   <DecisionCard
     v-else-if="block.type === 'decision'" :card-id="block.card_id" :question="block.question" :options="block.options" :answer="block.answer"
     @answer="(c, a) => $emit('answer', c, a)" />
@@ -40,9 +40,9 @@ const STATUS: Record<string, string> = { needs_you: 'Needs you', in_progress: 'I
   <BudgetCard
     v-else-if="block.type === 'budget'" :card-id="block.card_id" :scope="block.scope" :name="block.name" :period="block.period" :spent-usd="block.spent_usd"
     :limit-usd="block.limit_usd" :raise-to-usd="block.raise_to_usd" :decision="block.decision" @answer="(c, a) => $emit('answer', c, a)" />
-  <span v-else-if="block.type === 'item'" data-block="item" class="inline-flex h-7 items-center gap-2 rounded-full border border-border px-3 text-[13px]">
+  <span v-else-if="block.type === 'item'" data-block="item" class="inline-flex h-7 max-w-full items-center gap-2 rounded-full border border-border px-3 text-[13px]">
     <i class="size-1.5 rounded-full" :class="block.status === 'needs_you' ? 'bg-warning' : block.status === 'done' ? 'bg-success' : 'bg-faint-foreground'" />
-    {{ block.title }}<span class="text-muted-foreground">{{ STATUS[block.status] }}</span>
+    <span class="truncate">{{ block.title }}</span><span class="shrink-0 text-muted-foreground">{{ STATUS[block.status] }}</span>
   </span>
   <div v-else-if="block.type === 'bot_message'" data-block="bot_message" class="flex items-center gap-1.5 text-[13px] leading-[18px] text-muted-foreground">
     <ArrowLeftRight :size="13" :stroke-width="1.75" />
@@ -52,8 +52,8 @@ const STATUS: Record<string, string> = { needs_you: 'Needs you', in_progress: 'I
   <div v-else-if="block.type === 'routine_event'" data-block="routine_event" class="flex items-center gap-1.5 text-[13px] leading-[18px] text-muted-foreground">
     <Clock :size="13" :stroke-width="1.75" />{{ block.name }} <span class="text-faint-foreground">{{ block.trigger }}</span>
   </div>
-  <span v-else-if="block.type === 'attachment'" data-block="attachment" class="inline-flex h-7 items-center gap-1.5 rounded-lg border border-border px-2.5 text-[13px]" :title="block.path">
-    <Paperclip :size="13" :stroke-width="1.75" />{{ block.name }}
+  <span v-else-if="block.type === 'attachment'" data-block="attachment" class="inline-flex h-7 max-w-full items-center gap-1.5 rounded-lg border border-border px-2.5 text-[13px]" :title="block.path">
+    <Paperclip :size="13" :stroke-width="1.75" class="shrink-0" /><span class="truncate">{{ block.name }}</span>
   </span>
   <div v-else-if="block.type === 'error'" data-block="error" class="flex items-start gap-2 text-[13px] leading-[18px] text-destructive">
     <CircleAlert :size="14" :stroke-width="1.75" class="mt-0.5 shrink-0" />{{ block.message }}

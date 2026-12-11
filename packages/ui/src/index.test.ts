@@ -1,6 +1,6 @@
 import { mount } from '@vue/test-utils'
 import { expect, test } from 'vitest'
-import { BOT_COLORS, BOT_STATES, BlockView, BotFace, DecisionCard, faceForStatus, ticker } from './index'
+import { BOT_COLORS, BOT_STATES, BlockView, BotFace, DecisionCard, cardsLast, faceForStatus, ticker } from './index'
 
 test('there are eight bot colours and twelve face states', () => {
   expect(BOT_COLORS).toHaveLength(8)
@@ -46,4 +46,22 @@ test('BlockView renders rich blocks by type', () => {
     props: { block: { type: 'approval', card_id: 'c2', tool: 'Bash', intent: 'Deck wants to use Bash', preview: 'ls', decision: null, expires_at: null } },
   })
   expect(approval.findAll('button').map((b) => b.text())).toEqual(['Allow once', 'Always allow', 'Deny', 'Never allow'])
+})
+
+test('cards are drawn after the rest of a reply, in their own order, and keep their index', () => {
+  const types = (blocks: { type: string }[]): string[] => cardsLast(blocks).map((b) => `${b.index}:${b.block.type}`)
+  // The agent asked first and explained after: the explanation is read first.
+  expect(types([{ type: 'decision' }, { type: 'text' }])).toEqual(['1:text', '0:decision'])
+  // Tables, charts and tool lines stay where they are; cards keep the order they came in.
+  expect(types([{ type: 'tools' }, { type: 'worker' }, { type: 'text' }, { type: 'table' }, { type: 'pr' }, { type: 'text' }, { type: 'approval' }])).toEqual([
+    '0:tools',
+    '2:text',
+    '3:table',
+    '5:text',
+    '1:worker',
+    '4:pr',
+    '6:approval',
+  ])
+  expect(types([{ type: 'text' }, { type: 'budget' }, { type: 'vault' }])).toEqual(['0:text', '1:budget', '2:vault'])
+  expect(cardsLast([])).toEqual([])
 })

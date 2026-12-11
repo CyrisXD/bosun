@@ -656,3 +656,39 @@ Each entry: date, choice, why, how to change. Newest last.
 - **No new features in M18**, as planned. Things the review found that are features (pull and
   fetch, swipe-back on the phone, hiding empty sections behind a setting) went to the gaps and
   next steps in `docs/STATUS.md`.
+
+## 2026-12-12 Folder trust without a card, cards after text (first real use)
+- **A project's folder is trusted for Claude Code without asking.** The owner chose the folder
+  when adding the project and already lets its manager and workers read, edit and run files
+  there; a second question said nothing new, and when it was missed (as it was, in a worker's
+  terminal) the worker just sat there. The M15 card is gone. The flag is written at
+  `project.add` (when the manager is Claude Code), at daemon start for every such project, and
+  before a turn or worker runs there with another account.
+- **Trust is checked on the repository, not on folders above it.** Claude Code 2.1.345 showed
+  its question for a worktree of a repository under a trusted `~/PROJECTS`, and its own text
+  says "Saying yes trusts that whole repository". So the key is the repository's main checkout
+  (found with `git rev-parse --git-common-dir`). The worktree's own path is not written: when
+  the owner answered the question in a worker's terminal, Claude Code wrote one key, the
+  repository, and then no longer asked in the worktree. Checked the other way round too: a temp
+  repo made Claude Code ask in its worktree; after `project.add` on a daemon with this change
+  the key was there and it did not ask. How Claude Code decides is not documented.
+- **A repository only vouches for folders inside it.** A `.git` file can name any repository as
+  its own; git's answer is used only when the project folder is inside that repository's main
+  checkout. A project in a subfolder of a bigger repository trusts that whole repository, as
+  Claude Code's own question says it would.
+- **Writes to Claude Code's config are rare and careful.** Only when the flag is missing (so
+  not per worker), one at a time in the daemon, through a temp file of its own, to the real
+  file when the config is a link, and checked afterwards (Claude Code rewrites the same file
+  and shares no lock, so the change is looked for again, up to three times). From a security
+  review of this change; its low findings left as they are: git and the file are read on the
+  async thread (a few ms per turn).
+- **Never the home folder.** Claude Code does not keep trust for it, so a repository rooted at
+  home or above is left out and only the project's own folder is written.
+- **Test daemons cannot reach the owner's config.** A daemon on the fake agent with no Claude
+  config dir given skips the write: the only file it could touch is the real `~/.claude.json`.
+- **Cards are moved at draw time, not in the message.** The stored order is what happened; the
+  drawn order is what reads well (words, then the thing to press). Only cards move (`decision`,
+  `approval`, `vault`, `budget`, `worker`, `pr`); tables, charts and images stay where the
+  agent put them. The native SwiftUI spike was not changed.
+- **Card widths are `min(<its width>, 100%)`** so a block can never be wider than its column,
+  instead of separate phone styles.

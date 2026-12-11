@@ -8,6 +8,7 @@ everything else stays out of its way.
 - Bots send rare, short progress updates. This is a prompt rule (`crates/bosund/src/prompt.rs`).
 - Cards never block the chat. A question or approval sits in the history; the bot's turn ends and
   the answer starts a new one.
+- In a reply, cards come after the words: first what the bot says, then the thing to press.
 - Colour is for two things only: a bot's identity (its glow) and status (green pass, amber needs
   you, red failed). Everything else is ink on alpha.
 - Borders are ink on alpha. No shadows.

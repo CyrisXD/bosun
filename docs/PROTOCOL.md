@@ -244,8 +244,14 @@ Every call takes `{project_id, worker_id?}`: the project's folder, or that worke
 - The terminal socket takes the same tokens (`{"token": …}` first, or a bearer header).
 
 ## Cards from the host itself (M15)
-- A card of kind `trust` is an `approval` block with an empty `tool`: "Trust <folder> for <bot>'s
-  Claude Code?". Answer `allow` or `deny` with `card.answer`.
+- Claude Code's folder trust is not a card any more. The daemon marks a project's repository as
+  trusted in the Claude Code account's config when the project is added (`project.add`), when
+  the daemon starts, and before a Claude Code turn or worker runs there. A client has nothing
+  to do. (A `trust` card left over from an older version is an `approval` block with an empty
+  `tool` and still takes `allow` or `deny`.)
+- In a reply, clients draw cards (`decision`, `approval`, `vault`, `budget`, `worker`, `pr`)
+  after its other blocks, whatever order they have in `blocks`: an agent often makes the card
+  before it writes the words that explain it. `cardsLast` in `packages/ui` is the rule.
 - Codex approval requests arrive as ordinary `approval` blocks with tool `shell` or `edit`.
 
 ## Project control (M14)

@@ -396,9 +396,7 @@ impl Daemon {
                     // A project's folder must be trusted by this Claude Code account first.
                     if bot.harness == "claude" && bot.project_id.is_some() {
                         let folder = self.bot_cwd(&bot);
-                        let asked =
-                            self.ensure_claude_trust(&ctx, &bot, account_dir.as_deref(), &folder, None).await;
-                        if let Err(e) = asked {
+                        if let Err(e) = self.ensure_claude_trust(account_dir.as_deref(), &folder) {
                             error = Some(e.message);
                             break;
                         }

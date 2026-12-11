@@ -26,6 +26,24 @@ Updated 2026-12-12.
 
 The computer work that was not committed when phase 2 started is on `main`: `8aebffa` (desktops with a live screen, seats and control leases) and `b1fd87d` (M8 follow-up: shell and desktop in separate containers). There is no `wip/computers` branch. Nothing was pushed; the repo has no remote.
 
+## After phase 2: first real use (2026-12-12)
+Found by using the app with a real project, a real Claude Code worker and a real iPhone:
+- **Dialogs took no clicks** when nothing was open behind them: the empty window is a drag
+  region, and a drag region takes clicks through anything drawn over it. Dialogs and the new
+  menu are cut out of it now (`6baab1f`).
+- **A worker sat at Claude Code's "trust this folder?" in its terminal** with nothing in the chat
+  saying so. Bosun had counted a trusted folder above the project (`~/PROJECTS`) as trust, and
+  Claude Code 2.1 does not: it asks per repository. Bosun now checks the repository itself, and
+  no longer asks with a card: a folder added as a project is marked trusted for Claude Code when
+  it is added, when the daemon starts, and before a turn or worker of another account runs there.
+- **Cards came before the words that explain them** (the agent calls the tool first and writes
+  after). A reply's cards are drawn after its other blocks now, on desktop and phone.
+- **Cards did not fit the phone**: a long option ran off the screen and the worker card's buttons
+  had no room. Every block is at most as wide as its column, long options wrap, and the worker
+  card's buttons go under its name when there is no room beside it.
+- The phone app is on a real iPhone 16 (signed with a free personal team, good for 7 days) and
+  paired over Tailscale.
+
 ## Run it
 ```
 pnpm install
@@ -316,9 +334,8 @@ or not proven, by milestone, is in the "Gaps" of the table above. The ones that 
 - Only run against the fake agent: interactive workers, and Codex's approval requests. Real Claude
   Code and Codex ran in the smoke tests only (a round trip each, one worker, one approval judge,
   one group exchange, one routine run).
-- The Claude Code trust card writes the same flag Claude Code writes, but no real interactive
-  Claude Code session was started after it (that needs the owner's real config, which tests do
-  not touch).
+- Claude Code folder trust changed after the first real use (see "After phase 2" below): the
+  M15 trust card is gone.
 - Usage and cost (M16) never touched a real provider: by the plan no real key was used and no
   API or OpenRouter call was made, so the proxy and OpenRouter's reported costs are proven only
   against a stand-in server.
@@ -345,8 +362,7 @@ or not proven, by milestone, is in the "Gaps" of the table above. The ones that 
 
 ## Next three steps
 1. Use it for a day with real agents: `cargo build --release`, `pnpm dev`, make one project and
-   one automation bot, and note what breaks. The first message in a project asks to trust its
-   folder for Claude Code; check that a worker then starts without Claude Code asking again. Add
+   one automation bot, and note what breaks. Add
    one API key account and check a turn's cost on the Usage page against the provider's own.
 2. Put the phone app on a real iPhone: pick an Apple developer team in Xcode for `apps/mobile`,
    pair over Tailscale, and check by hand what the simulator could not show (scrolling by finger,

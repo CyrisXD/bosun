@@ -28,7 +28,11 @@ export function pageHosts(): HostConn[] {
   return app.hosts.filter((h) => h.state === 'open' && (!usagePage.host || h.key === usagePage.host))
 }
 
+let loads = 0
+
 export async function loadUsage(): Promise<void> {
+  // Changing the range while a load is on its way starts another; only the newest may land.
+  const load = ++loads
   const range = rangeBounds(usagePage.range, usagePage.from, usagePage.to)
   usagePage.loading = true
   usagePage.error = ''
@@ -47,6 +51,7 @@ export async function loadUsage(): Promise<void> {
       }
     }),
   )
+  if (load !== loads) return
   usagePage.summaries = summaries
   usagePage.loading = false
 }

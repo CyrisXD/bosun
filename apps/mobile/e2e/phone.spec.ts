@@ -3,7 +3,7 @@ import { execFileSync } from 'node:child_process'
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { daemon, say, shot } from './helpers'
+import { blocksFit, daemon, say, shot } from './helpers'
 
 // A 1×1 PNG, as a "photo".
 const PNG = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==', 'base64')
@@ -76,6 +76,7 @@ test('the phone pairs, shows what needs the owner, chats, answers cards, follows
     await expect(reply.locator('[data-block="table"]')).toContainText('Sign-in flow')
     await expect(reply.locator('[data-block="chart"]')).toBeVisible()
     await expect(reply.locator('[data-block="pr"]')).toContainText('Add sign-in flow')
+    await blocksFit(page)
     // Nothing makes the chat scroll sideways.
     expect(await page.getByTestId('messages').evaluate((el) => el.scrollWidth <= el.clientWidth)).toBe(true)
 
@@ -84,15 +85,35 @@ test('the phone pairs, shows what needs the owner, chats, answers cards, follows
     const decision = page.locator('[data-block="decision"]').last()
     await expect(decision).toContainText('Ship the sign-in flow today?')
     await expect(page.getByTestId('screen-subtitle')).toHaveText('Needs you')
+    await blocksFit(page)
     await shot(page, 'm17-chat.png')
     await decision.getByRole('button', { name: 'Ship it' }).tap()
     await expect(decision).toHaveAttribute('data-answered', 'true')
     await expect(page.locator('[data-role="bot"]').last()).toContainText('Going with "Ship it".')
 
+    // A card made before the words that explain it is still drawn after them, and long options
+    // wrap inside the card.
+    const ask = { question: 'The repo has no commits yet, so a worker cannot branch from it. Can I make a first commit of the current files on main?', options: ['Yes, commit index.html, README.md and screenshot.png on main', 'No, wait'] }
+    await say(page, `[[do:card_ask ${JSON.stringify(ask)}]][[say:One thing first: I have asked whether I can make a first commit.]]`)
+    const asked = page.locator('[data-role="bot"]').last()
+    await expect(asked).toContainText('One thing first')
+    await expect(asked.locator('[data-block="decision"]')).toContainText('Can I make a first commit')
+    const words = await asked.getByText('One thing first').boundingBox()
+    const card = await asked.locator('[data-block="decision"]').boundingBox()
+    expect(card!.y).toBeGreaterThan(words!.y + words!.height - 1)
+    await blocksFit(page)
+    await asked.locator('[data-block="decision"]').scrollIntoViewIfNeeded()
+    await shot(page, 'm17-card-after-text.png')
+    // Answering starts the next reply, so the card is found by itself from here on.
+    const firstCommit = page.locator('[data-block="decision"]').last()
+    await firstCommit.getByRole('button', { name: 'No, wait' }).tap()
+    await expect(firstCommit).toHaveAttribute('data-answered', 'true')
+
     // An approval card: the turn waits until the owner allows it.
     await say(page, '[[permission:Bash {"command":"rm -rf build"}]]')
     const approval = page.locator('[data-block="approval"]').last()
     await expect(approval).toContainText('rm -rf build')
+    await blocksFit(page)
     await approval.getByRole('button', { name: 'Allow once' }).tap()
     await expect(approval).toHaveAttribute('data-decided', 'true')
     await expect(page.locator('[data-role="bot"]').last()).toContainText('allowed')
@@ -160,6 +181,8 @@ test('the phone pairs, shows what needs the owner, chats, answers cards, follows
     await project.getByTestId('project-chat').tap()
     await say(page, 'Start a worker to add release notes')
     await expect(page.locator('[data-block="worker"]')).toHaveAttribute('data-status', 'working')
+    await blocksFit(page)
+    await shot(page, 'm17-worker-card.png')
     await page.getByTestId('chat').getByTestId('back').tap()
     const worker = project.getByTestId('worker')
     await expect(worker).toHaveAttribute('data-status', 'working')

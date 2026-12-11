@@ -349,10 +349,11 @@ impl Daemon {
         let oneshot = p.mode.as_deref() == Some("oneshot");
         let id = new_id("wrk");
         let hook_token = format!("{}", uuid::Uuid::new_v4().simple());
-        // Claude Code in a terminal stops at "trust this folder?" for a folder it has not seen.
-        // Ask the owner here instead, once per project.
+        // Claude Code in a terminal stops at "trust this folder?" for a repository it has not
+        // seen. The project is the owner's choice already: mark its repository trusted, which
+        // covers this worktree.
         if harness == "claude"
-            && let Err(e) = self.ensure_claude_trust(ctx, &bot, None, &repo, Some(&worktree)).await
+            && let Err(e) = self.ensure_claude_trust(None, &repo)
         {
             let _ = git(&repo, &["worktree", "remove", "--force", &worktree.to_string_lossy()]).await;
             let _ = git(&repo, &["branch", "-D", &branch]).await;

@@ -58,7 +58,7 @@ account (for the app's push entitlement and a signing key) and something that is
 send the push. The owner's Mac is the natural sender; a relay is only needed if the Mac should
 not hold the APNs key.
 
-**What should push**: a new card (decision, approval, vault, trust, budget) and an item that
+**What should push**: a new card (decision, approval, vault, budget) and an item that
 becomes "needs you". Not chat replies, not worker progress: the phone is for what needs the owner.
 
 **Path A: the daemon sends (recommended first).**

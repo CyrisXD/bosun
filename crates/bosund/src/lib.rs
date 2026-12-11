@@ -212,6 +212,7 @@ pub async fn start(config: Config) -> anyhow::Result<Handle> {
 
     daemon.settle_projects().context("settle projects")?;
     daemon.watch_projects();
+    daemon.trust_projects();
 
     let listener = tokio::net::TcpListener::bind((config.bind, config.port))
         .await

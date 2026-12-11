@@ -109,7 +109,7 @@ const LABEL = 'w-[92px] shrink-0 text-[13px] text-muted-foreground'
         <BotFace :state="ready ? 'listening' : 'idle'" :color="colour" :size="48" />
         <div class="min-w-0">
           <h2 class="text-[17px] leading-6 font-medium">New project</h2>
-          <p class="text-[13px] leading-[18px] text-muted-foreground">A folder with a git repo. It gets a project manager you talk to.</p>
+          <p class="text-[13px] leading-[18px] text-muted-foreground">A folder with a git repo. Its project manager and workers can read, edit and run files there.</p>
         </div>
       </div>
       <select v-if="app.hosts.length > 1" v-model="hostKey" aria-label="Host" data-testid="project-host" class="h-8 w-full rounded-lg border border-input bg-transparent px-2 outline-none">

@@ -22,7 +22,9 @@ Updated 2026-12-12.
 | M15 Real-agent hardening | done | **Folder trust**: before Claude Code works in a project folder its account has not trusted (a project bot's turn, or a Claude Code worker), Bosun shows one card, "Trust <folder> for <bot>'s Claude Code?"; Allow writes `hasTrustDialogAccepted` for the folder (and a worker's worktree) into that account's `.claude.json`, keeping the rest of the file; Deny runs nothing there. **Codex approvals**: Codex now runs through `codex app-server` (JSON-RPC over stdio) instead of `codex exec`; its requests to run a command outside the sandbox or change a file it may not become approval cards (tools `shell` and `edit`), under the bot's rules and approval mode. **Per-device tokens**: every paired client has its own token (only its SHA-256 is stored); a pairing link holds a one-time code, works once and for 15 minutes; Settings > Hosts lists the devices paired with this Mac with last seen and Revoke (asks first), and a revoke closes that device's connections at once; the host's own token only works from the host itself, so links from before are refused with words that say what to do; removing a host in the app hands its access back. The CLI pairs with `--link` and reuses its token with `--host`. **QR code** of the pairing link in Settings > Hosts. **Real runs**: one each, all passed: Codex through app-server ("pong", 5.7 s), two Claude Code bots taking a turn each in a group ("alpha", "beta", 12.6 s), a routine run on Claude Code ("pong", 5.0 s). Gaps: the trust card was only run against temp config dirs with the fake agent standing in for `claude`, so a real interactive Claude Code worker starting without its own trust question is not proven (Bosun treats a folder as trusted when a folder above it is, as Claude Code is understood to); real Codex only did a plain round trip, its approval requests were only seen from the fake app-server; Codex's "request more permissions" and "ask the user" requests are refused, not shown; Codex through app-server no longer ignores the user's global Codex config for isolated bots; a revoke closes the device's RPC and terminal connections but a screen stream already open stays until it ends; any paired device can list and revoke devices and make links |
 | M16 Usage and cost | done | **Usage records**: every turn, worker and routine run leaves rows in a `usage` table (bot, project, chat, message, worker, run, agent, provider, account, model, input, output and cache tokens, cost, where the cost comes from, the provider's request id). Claude Code: tokens and cost per model from its result event. Codex: tokens from its events, cost from the price table. A cost is **reported** (the provider or the agent gave it), **estimated** (tokens times the list price), **included** (a subscription covers it; the amount is what the API would have charged), **reported by the bot** (MCP tool `usage_record`) or not known. **API-key accounts** (Anthropic, OpenAI, OpenRouter, OpenAI-compatible with a base URL): the key stays in the vault and the agent never gets it; its model calls go through a proxy in the daemon (`/proxy/<account>/...`) with the turn's own token, and the daemon adds the key, streams the answer back and reads tokens and cost from it (OpenRouter's own `usage.cost` when it sends one). Claude Code gets `ANTHROPIC_BASE_URL` and `ANTHROPIC_AUTH_TOKEN`; Codex gets a Bosun-written `CODEX_HOME/config.toml` with a `bosun` model provider. **OpenRouter balance** and key limit from its key endpoint, at most every 10 minutes. **Price table**: bundled JSON, refreshed from OpenRouter's public models list (once a day at most, or on request); tests use a fixture. **Subscription limits**: what the CLIs report (Claude Code's usage-limit error with its reset time, Codex's rate-limit updates), nothing scraped. **Budgets** per bot and per project, daily and monthly: a warning in the panel at 80%; at 100% the next turn, worker or routine run waits behind a card (Allow this once / Raise budget / Stop); subscription-covered use is not counted. **In the app**: a Usage page (bar-chart button in the sidebar, Settings, command palette) with the total, a bar per day, tables by bot, project, model and provider, range and host filters, OpenRouter balance, CLI limits and CSV export; Usage in the right panel with budget bars; a turn's cost and tokens on hover over a bot message; worker and routine-run costs; Accounts in Settings; "Usage and budget" in bot and project settings. **Real OpenRouter or API smoke test: blocked by the plan** (no real API calls or keys in this run; none was made, not even the public models list). Gaps: the proxy, the OpenRouter cost field, the balance and the price refresh are only proven against a stand-in server in tests; whether OpenRouter's Anthropic-style `/v1/messages` answer carries a cost is not known (without one the row is estimated); the bundled price table only has older models whose list prices were certain, so a new model's cost is "not known" until a refresh; a sign-in account is always treated as a subscription; a worker's usage is read from Claude Code's session log when it stops (Codex and API-account workers leave none, and a worker's spend is not seen by a budget until then); a call the client drops mid-stream records nothing; usage has no host column (each daemon keeps its own, the app adds them up); budgets are per host; no model picker (the model is typed) |
 | M17 Phone app trial | done | **Capacitor app** (`apps/mobile`, Capacitor 9.1.1 + Vue, reusing `packages/client` and `packages/ui`): pairing by scanned or pasted link with its own device token, hosts in the iOS Keychain; Home (Needs you, Projects with the manager's face and live workers, Bots, Automations, Groups, pull to refresh, live updates); Chat (streaming, every block the desktop draws, cards answered with one tap, `@` for group members, a photo as an attachment); Project (workers with state, branch, +/− and files not committed, pull requests with checks, items, a worker's whole change as a read-only diff, its terminal as text that refreshes); Usage (month, today, budget bars, per bot, OpenRouter balance); Settings (hosts, theme); a banner and a badge for a card that arrives while the app is open. Plain `ws://` is allowed only for Tailscale addresses (`100.64.0.0/10`), `ts.net` names and `127.0.0.1`. New on the daemon for it: `card.pending`, `file.upload`, `git.diff` kind `base`. Shared pieces moved from the desktop into the packages (Markdown, time, cost and diff helpers, how a streaming reply is applied). **iOS**: builds for the simulator with `xcodebuild` on the first try, installs, pairs with a test daemon and keeps the host across restarts (`m17-simulator.png`). **Native spike** (`apps/ios-native`, SwiftUI): pairing by pasted link, Home, Chat with streaming Markdown, a table block, decision cards and a drawn bot face with idle, thinking and working states; its WebSocket client was written from `docs/PROTOCOL.md`, which gained a "Writing a client" section for what was missing. **Trial**: both measured the same way in the iPhone 18 Pro simulator; numbers, screenshots side by side and the recommendation (go on with Capacitor) are in `docs/MOBILE-TRIAL.md`. Push notifications are designed in `docs/MOBILE.md`, not built. Gaps: no real phone (needs an Apple developer team); scrolling and typing were driven by code, not a finger (the tool that taps the simulator needed an approval nobody was there to give), and `xctrace` was not used; the QR scanner and the photo picker were never opened natively (the simulator has no camera; attaching is proven in the web test only); reconnecting after iOS closes the socket was not seen (the simulator kept it open for the minute in the background); the Playwright test runs in Chromium at phone size, not in WebKit; vault and budget cards on the phone are the shared blocks and were not exercised there; a worker's +/− on the Project screen leaves out files not yet committed (they are counted next to it); the phone app has no swipe-back gesture and no screen transitions; the native spike has no tests, no light theme and draws 3 of 17 block kinds |
-| M18 Finish | not started | |
+| M18 Finish | done | The whole app ran once more with screenshots on (desktop 18 passed, phone 1 passed) and every picture in `docs/screenshots` is from that run, except the six simulator pictures from M17's trial. The "Remove first" pass over the phase 2 screens took out two things: the header's worker chip while the panel is open (the panel says it), and a second "Project" heading in a project's settings list; what was kept on purpose is listed in `docs/DESIGN.md`. `docs/PROTOCOL.md` names all 112 methods (the 14 from M1 to M3 that it never named have a table now) and every change topic the daemon sends; `docs/DESIGN.md` describes the phase 2 layout. Gaps: the review was done from screenshots, not by using the app with real agents; no new features, by the plan |
+
+The computer work that was not committed when phase 2 started is on `main`: `8aebffa` (desktops with a live screen, seats and control leases) and `b1fd87d` (M8 follow-up: shell and desktop in separate containers). There is no `wip/computers` branch. Nothing was pushed; the repo has no remote.
 
 ## Run it
 ```
@@ -59,6 +61,12 @@ In the simulator, pair with the link from `bosun pair` (the Mac is `127.0.0.1` t
 The daemon keeps its data in `~/.bosun` (`BOSUN_HOME` to change).
 
 ## Verified
+- M18: `pnpm check` passed (fmt, clippy, all Rust tests, typecheck, unit tests, the phone app's
+  build). `BOSUN_DOCKER_E2E=1 BOSUN_SHOTS=1 pnpm e2e`: 18 passed in 50 s, with the M13 numbers
+  on 10,000 commits at first paint 206 ms and scroll frames a median 8.3 ms. The phone app's
+  Playwright test passed with screenshots on. `workers.spec.ts` now checks that the header chip
+  is away while the panel is open and leads to the terminal when it is closed. A script found no
+  method of the typed client missing from `docs/PROTOCOL.md`.
 - M17: `crates/bosund/tests/m17_phone.rs`: waiting cards are listed with their block until
   answered and clients are told; a sent file is kept under the host's uploads folder (the name
   cannot leave it), attaches to a message, and bad, empty and oversized uploads are refused.
@@ -301,7 +309,7 @@ The daemon keeps its data in `~/.bosun` (`BOSUN_HOME` to change).
   started an Electron process; Playwright screenshot `docs/screenshots/m0-window.png`.
 
 ## What failed or was left out
-No milestone ended partial or blocked. No check was abandoned after three tries. What was not done
+No milestone of phase 1 or phase 2 (M10 to M18) ended partial or blocked. No check was abandoned after three tries. What was not done
 or not proven, by milestone, is in the "Gaps" of the table above. The ones that matter most:
 - Never run, by the plan's rules: the Keychain path of the vault, a real browser cookie import, the
   start-at-login installer.
@@ -314,6 +322,14 @@ or not proven, by milestone, is in the "Gaps" of the table above. The ones that 
 - Usage and cost (M16) never touched a real provider: by the plan no real key was used and no
   API or OpenRouter call was made, so the proxy and OpenRouter's reported costs are proven only
   against a stand-in server.
+- The phone app (M17) never ran on a real phone: that needs an Apple developer team to sign it.
+  In the simulator nobody could tap or scroll by finger (the tool for that asked for an approval
+  and nobody was there), so scrolling and typing were driven by code; the QR scanner and the
+  photo picker were never opened natively. The native spike's long frames while typing (worst
+  39 to 49 ms over three runs) were not explained. No push notifications, by the plan: the design
+  is in `docs/MOBILE.md`.
+- Source control has no pull, fetch, merge or rebase, and push only ever went to a bare repo in
+  a temp folder. Git write actions were never run on Bosun itself or any real project.
 - Helium and Safari cookies, the Apple `container` provider and libghostty-vt were not built.
 - Docker checks (M8 computers, the daemon image) are not part of `pnpm check`.
 
@@ -321,14 +337,21 @@ or not proven, by milestone, is in the "Gaps" of the table above. The ones that 
 - Rust toolchain from rustup (`~/.cargo`, `~/.rustup`).
 - Docker images `bosun/computer:<hash>` and `bosun/bosund:latest`, and their base images. No
   containers or volumes are left. Remove with `docker rmi`.
-- Nothing in the Keychain, nothing in `~/.bosun` from tests (they use temp homes).
+- Playwright's Chromium for the phone test, in `~/Library/Caches/ms-playwright`.
+- In the "iPhone 18 Pro" simulator: the two trial apps and their Keychain entries (the test
+  daemon's host). Remove with `xcrun simctl uninstall "iPhone 18 Pro" dev.bosun.mobile` and the
+  same for `dev.bosun.native`. The simulator is shut down.
+- Nothing in the Mac's Keychain, nothing in `~/.bosun` from tests (they use temp homes).
 
 ## Next three steps
-1. Use it for a day with real agents: `cargo build --release`, `pnpm dev`, make one project bot and
+1. Use it for a day with real agents: `cargo build --release`, `pnpm dev`, make one project and
    one automation bot, and note what breaks. The first message in a project asks to trust its
-   folder for Claude Code; check that a worker then starts without Claude Code asking again.
-2. Run the paths the overnight run was not allowed to: vault key in the Keychain, a cookie import
-   from a real browser profile, the start-at-login installer, then a second real machine over
-   Tailscale with a pairing link.
-3. Close the biggest gaps: a form for making routines, pull/fetch in Source control, and Codex's
-   "more permissions" requests as cards.
+   folder for Claude Code; check that a worker then starts without Claude Code asking again. Add
+   one API key account and check a turn's cost on the Usage page against the provider's own.
+2. Put the phone app on a real iPhone: pick an Apple developer team in Xcode for `apps/mobile`,
+   pair over Tailscale, and check by hand what the simulator could not show (scrolling by finger,
+   the keyboard, the QR scanner, the photo picker, coming back after the socket was closed). Then
+   swipe-back and push notifications, path A in `docs/MOBILE.md`.
+3. Run the paths this run was not allowed to and close the biggest desktop gaps: the vault key in
+   the Keychain, a cookie import from a real browser profile, the start-at-login installer, a
+   second real machine paired over Tailscale; then pull and fetch in Source control.

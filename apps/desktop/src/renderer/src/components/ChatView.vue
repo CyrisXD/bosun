@@ -141,7 +141,7 @@ watch(matches, (m) => m.length && void goTo(m.length - 1))
         <span v-if="statusText" class="truncate text-[13px] text-muted-foreground" data-testid="bot-status">{{ statusText }}</span>
       </template>
         <button
-          v-if="running.length" type="button" class="mr-1 flex h-7 items-center gap-1.5 rounded-lg bg-secondary px-2.5 text-[13px] text-muted-foreground hover:bg-accent hover:text-foreground"
+          v-if="running.length && !app.panelOpen" type="button" class="mr-1 flex h-7 items-center gap-1.5 rounded-lg bg-secondary px-2.5 text-[13px] text-muted-foreground hover:bg-accent hover:text-foreground"
           data-testid="workers-chip" @click="openWorker(running[0]!.id)">
           <i class="size-1.5 rounded-full bg-success" />{{ running.length }} {{ running.length === 1 ? 'worker' : 'workers' }} running
         </button>

@@ -56,6 +56,26 @@ A message is a list of typed blocks (`Block` in the proto): `text`, `tools`, `pr
 `attachment`, `error`. Cards (`decision`, `approval`, `vault`) carry a `card_id`; answer with
 `card.answer {card_id, answer}`. Cards never block the chat.
 
+## Core methods (M1 to M3)
+The first milestones' methods, which later sections build on. Shapes are in the generated proto.
+
+| Method | Params | Answer | Notes |
+|---|---|---|---|
+| `host.info` | none | `HostInfo` | `id`, `name`, `tag`, `version`, `protocol`. Signal: `host`. |
+| `host.rename` | `{name, tag}` | `HostInfo` | The tag is the short label shown next to a bot when there are several hosts. |
+| `account.list` | none | `Account[]` | Subscriptions and API accounts, never their secrets. Signal: `accounts`. |
+| `account.remove` | `{id}` | `null` | Deletes the row; a bot that used it has no account until it is given another. |
+| `harness.list` | none | `string[]` | The coding agents this host can run (`claude`, `codex`, `fake` in tests). |
+| `bot.get` | `{id}` | `Bot` | One bot; `bot.list` is the usual read. |
+| `chat.list` | none | `Chat[]` | Every chat: one per bot, one per group. |
+| `chat.get` | `{chat_id}` | `Chat` | |
+| `chat.unsubscribe` | `{chat_id}` | `null` | Stops `chat.event` for that chat on this socket. Closing the socket does the same. |
+| `chat.cancel` | `{chat_id}` | `boolean` | Stops the running turn. `false` when nothing was running. |
+| `item.add` | `{bot_id, title, body?, status?}` | `Item` | Status is `needs_you`, `in_progress`, `waiting` or `done`. Signal: `items`. |
+| `item.set` | `{id, status?, title?, body?}` | `Item` | Only the given fields change. |
+| `item.comment` | `{id, text}` | `Item` | Appends `{at, text}` to the item's `comments`. |
+| `item.delete` | `{id}` | `null` | |
+
 ## Terminals (M4)
 `/term/<id>?token=<token>`. On attach the daemon sends one binary frame with a snapshot of the
 screen, then frames of `8-byte big-endian sequence number + raw PTY bytes`. Client text frames are

@@ -15,6 +15,42 @@ everything else stays out of its way.
 - One primary (ink) button per surface at most.
 - Terminals are off screen until asked for.
 
+## Layout (phase 2)
+Three columns. Only the middle one is always there.
+
+**Sidebar** (left). Search and a `+` menu on top. Then, in this order: Projects, Bots, Automations,
+Groups. A section with nothing in it is not drawn. With more than one host, each host gets its own
+block under its name and an online dot. A project row shows its manager's face; its running
+workers sit under it as small rows and can be folded. An amber count means something there needs
+the owner. The foot has three icons: Settings, Computers, Usage.
+
+**Middle.** A bot or a group opens its chat. A project opens with four tabs in the header:
+- **Chat**: the manager's chat.
+- **Overview**: workers (task, branch, +/−, cost, with Terminal, Review, Message, Stop), pull
+  requests with their checks, run commands, items, activity.
+- **Source control**: on the left the branch, the commit box, Staged and Changes; on the right
+  History (the graph) or one diff, unified or split. It reads and writes the project's own
+  checkout; workers' worktrees are picked from the branch menu.
+- **Settings**: a list on the left (Project, then Project manager, then Danger), one page on the
+  right. A bot that is not a manager has the same page without the Project entries.
+
+The header's right side holds what the open view can do (terminals, search, settings) and, last,
+the panel toggle.
+
+**Right panel** (⌘. or the toggle; 260 to 420 px wide; the width and folded sections are kept).
+It follows the middle: a bot's face, state, usage, items and routines; for a project also the
+branch line, workers, pull requests and run commands; on Overview the worktrees and activity; on
+Source control the picked commit; for a group its members, shared memory and items. Settings has
+no panel.
+
+**Over the top.** Usage, Computers, app Settings (theme, hosts and devices, accounts, vault), the
+command palette (⌘K) and the new project, bot and group dialogs are sheets over the window.
+Terminals are a drawer under the chat. None of them is open until asked for.
+
+**Phone** (`apps/mobile`, see `docs/MOBILE.md`). One column: Home is the sidebar's sections with
+"Needs you" first, then a chat or a project pushed over it. Same tokens, faces and blocks as the
+desktop. No sidebar, no panel, no editing.
+
 ## Tokens
 `packages/ui/src/tokens.css`. Names follow shadcn (`--background`, `--foreground`, `--card`,
 `--muted-foreground`, `--border`, `--ring`, …) so shadcn-vue components drop in. Dark is the
@@ -60,3 +96,24 @@ Screenshots: `docs/screenshots/m3-empty.png`, `m3-card.png`, `m3-main.png`, `m3-
 - Card: question, up to four options, no chrome. Once answered it folds to the chosen option.
 - Main screen: the only colour is the bot's cyan glow, the green check marks and the online dot.
 - Kept on purpose: the "Review" primary button on a PR card (it is the one action that needs the owner).
+
+## M18 review (2026-12-12)
+The "Remove first" pass over the phase 2 screenshots (`m10-*` to `m17-*` in `docs/screenshots`).
+- Removed: the header's "1 worker running" chip while the panel is open. The panel said the same
+  under the face and listed the worker below it. With the panel closed the chip is back, because
+  then nothing else in the middle says it.
+- Removed: a second "Project" heading in a project's settings list, above the single entry
+  "Danger". It is a gap now.
+- Kept on purpose: panel sections that are empty ("None open.", "No routines."). The panel keeps
+  its order so a section does not jump when its first row arrives; an empty one is a single quiet
+  line and can be folded.
+- Kept on purpose: the sidebar's worker rows next to the panel's Workers list. The sidebar is the
+  only place that shows workers of projects that are not open.
+- Kept on purpose: "Bosun only reads pull requests here." on the Overview. Nothing else says why
+  there is no merge button.
+- Kept on purpose: two buttons under the commit box (Commit, Commit and push). Only Commit is the
+  primary one.
+- Colour count holds: ink, gray, one glow per face, green/amber/red for status, and green/red for
+  added and removed lines in diffs. The usage chart is ink and gray.
+- Not reviewed by eye on a real phone: the phone screens were judged from Playwright at 390×844
+  and simulator screenshots only.

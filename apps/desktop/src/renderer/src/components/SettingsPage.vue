@@ -29,6 +29,8 @@ interface Section {
   label: string
   /** A heading above this entry in the list. */
   group?: string
+  /** A gap above this entry, where a heading would only repeat one further up. */
+  gap?: boolean
 }
 const sections = computed<Section[]>(() => {
   const pm = !!project.value
@@ -46,7 +48,7 @@ const sections = computed<Section[]>(() => {
     { id: 'vault', label: 'Vault access' },
     { id: 'approvals', label: 'Approvals' },
     { id: 'budget', label: 'Usage and budget' },
-    { id: 'danger', label: 'Danger', group: pm ? 'Project' : undefined },
+    { id: 'danger', label: 'Danger', gap: pm },
   ]
   return list.filter((s): s is Section => !!s)
 })
@@ -65,6 +67,7 @@ const open = computed(() => sections.value.find((s) => s.id === app.settingsSect
       <nav class="scroll w-[196px] shrink-0 px-3 pt-1 pb-6" aria-label="Settings sections" data-testid="settings-nav">
         <template v-for="s in sections" :key="s.id">
           <h2 v-if="s.group" class="px-2.5 pt-4 pb-1 text-xs text-faint-foreground first:pt-1">{{ s.group }}</h2>
+          <div v-else-if="s.gap" class="h-4" />
           <button
             type="button" :aria-current="open.id === s.id ? 'page' : undefined" :data-section="s.id"
             class="flex h-8 w-full items-center rounded-lg px-2.5 text-left" :class="open.id === s.id ? 'bg-secondary text-foreground' : 'text-muted-foreground hover:text-foreground'"

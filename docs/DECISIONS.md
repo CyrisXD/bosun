@@ -638,3 +638,21 @@ Each entry: date, choice, why, how to change. Newest last.
   (`VITE_MEASURE_URL`) or when started with `BOSUN_TRIAL_URL`. Scrolling and typing were driven
   by code, not a finger: the tool that taps the simulator needed an approval nobody was there to
   give. Frame times come from `requestAnimationFrame` and `CADisplayLink`; `xctrace` was not used.
+
+## 2026-12-12 Finish (M18)
+- **The worker chip hides while the panel is open.** A project chat said "1 worker running" in
+  the header, again under the manager's face in the panel, and listed the worker right below.
+  The chip stays for a closed panel, where nothing else in the middle says it. The other choice,
+  taking the count out of the panel's status line, would leave "Idle" under a face whose project
+  is busy.
+- **Empty panel sections stay.** Hiding "Pull requests: None open." and "Routines: No routines."
+  was weighed and dropped: the panel's order is fixed so nothing jumps when a first row arrives,
+  and a fixed order is what the panel test checks.
+- **A gap, not a heading, above "Danger"** in a project's settings list. "Project" already heads
+  the list; Danger stays last because it is the rarest action.
+- **Core methods got a table in the protocol doc** instead of prose, because a client author
+  looks them up by name. The check is a script: every key of the typed client's method map must
+  appear in `docs/PROTOCOL.md`.
+- **No new features in M18**, as planned. Things the review found that are features (pull and
+  fetch, swipe-back on the phone, hiding empty sections behind a setting) went to the gaps and
+  next steps in `docs/STATUS.md`.

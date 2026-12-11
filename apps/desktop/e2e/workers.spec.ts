@@ -24,10 +24,15 @@ test('a project manager starts a worker and its terminal streams to the app', as
     await expect(card).toContainText('add release notes')
     await expect(card).toContainText('bosun/add-release-notes')
 
-    // Terminals are off screen until asked for: the chip and the sidebar row lead to them.
+    // Terminals are off screen until asked for. With the panel open its Workers list leads to
+    // them and the header chip stays away; with the panel closed the chip is the way in.
     await expect(page.getByTestId('terminal-drawer')).toHaveCount(0)
     await expect(page.getByTestId('worker-row')).toHaveText('add release notes')
+    await expect(page.getByTestId('panel-worker')).toHaveCount(1)
+    await expect(page.getByTestId('workers-chip')).toHaveCount(0)
+    await page.getByTestId('toggle-panel').click()
     await page.getByTestId('workers-chip').click()
+    await page.getByTestId('toggle-panel').click()
     const terminal = page.getByTestId('terminal')
     await expect(terminal).toHaveAttribute('data-state', 'live')
     const screen = (): Promise<string> =>

@@ -483,6 +483,21 @@ pub struct RpcResponse {
     pub error: Option<RpcError>,
 }
 
+/// A pairing link: everything another machine needs to reach this daemon.
+/// `bosun://pair/<host:port>#<token>`. Whoever has the link can use the host, so treat it like a password.
+pub fn pair_link(authority: &str, token: &str) -> String {
+    format!("bosun://pair/{authority}#{token}")
+}
+
+/// The RPC address and token in a pairing link, or `None` if it is not one.
+pub fn parse_pair_link(link: &str) -> Option<(String, String)> {
+    let (authority, token) = link.trim().strip_prefix("bosun://pair/")?.split_once('#')?;
+    let ok_host = !authority.is_empty()
+        && authority.chars().all(|c| c.is_ascii_alphanumeric() || matches!(c, '.' | '-' | ':' | '[' | ']'));
+    let ok_token = token.len() >= 16 && token.chars().all(|c| c.is_ascii_alphanumeric());
+    (ok_host && ok_token).then(|| (format!("ws://{authority}/rpc"), token.to_string()))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -503,5 +518,25 @@ mod tests {
     #[test]
     fn bot_kind_uses_kebab_case() {
         assert_eq!(serde_json::to_string(&BotKind::GroupMember).unwrap(), "\"group-member\"");
+    }
+
+    #[test]
+    fn pairing_links_round_trip_and_reject_junk() {
+        let link = pair_link("mini.tail1234.ts.net:7717", "0123456789abcdef0123456789abcdef");
+        assert_eq!(link, "bosun://pair/mini.tail1234.ts.net:7717#0123456789abcdef0123456789abcdef");
+        assert_eq!(
+            parse_pair_link(&format!("  {link}\n")),
+            Some(("ws://mini.tail1234.ts.net:7717/rpc".into(), "0123456789abcdef0123456789abcdef".into()))
+        );
+        for bad in [
+            "",
+            "https://example.com",
+            "bosun://pair/host:1",
+            "bosun://pair/#0123456789abcdef",
+            "bosun://pair/a b:1#0123456789abcdef",
+            "bosun://pair/host/x:1#0123456789abcdef",
+        ] {
+            assert_eq!(parse_pair_link(bad), None, "{bad}");
+        }
     }
 }

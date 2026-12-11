@@ -13,7 +13,7 @@ Updated 2026-12-11.
 | M6 Bot groups | done | Group chats of 2 to 10 bots, @mention routing in order, catch-up for each bot, bot-to-bot questions ("Messaged X"), shared group memory, hand-off with an item; groups in the sidebar, a create dialog and a group panel. Gaps: no @name autocomplete in the composer; members cannot be changed in the app (RPC only); only tested with the fake agent |
 | M7 Vault, approvals, cookies | done | Vault sealed with XChaCha20-Poly1305 (key in the Keychain or a 0600 key file), `vault_request` card, value injected by the daemon on the entry's origin only, redaction; approval modes Ask / Auto / Never with allow and block lists and 30-minute expiry; Chromium cookie import into the vault; vault section in Settings. Gaps: the Keychain path and the real cookie import were never run (by the plan's rule); Helium and Safari are not supported; one-time codes are stored but unused until M8's browser; no UI for the allow and block lists |
 | M8 Micro VM computers | done | `Sandbox` trait with a Docker provider; one container and disk per automation bot with Chromium and a CDP endpoint; shell and browser tools over MCP; vault cookies and logins into the browser; start on demand, stop when idle, files kept; live browser picture with click and type in the bot panel. Gaps: no Apple `container` provider (not installed); "take control" is clicks and typing on a 2-second picture, not VNC; the DevTools port is open to other programs on this Mac while a computer runs; the Docker checks are not part of `pnpm check`; `browser_fill_login` is untested |
-| M9 Many hosts | not started | |
+| M9 Many hosts | done | The app holds one connection per daemon; bots, groups and chats are listed under their host and every action goes to that host. Add a host by pasting a pairing link (`bosun pair`, or "Copy link for this Mac" in Settings); a wrong token is refused; added hosts are remembered. `bosund` Docker image with a `/data` volume and Claude Code inside. The image builds for amd64 and arm64 (90 s here) and both start. Gaps: no QR code and no `bosun://` handler (the link is pasted); the link carries the host's one token and does not expire; plain `ws://`, so use it over Tailscale only; no real second machine was used (two daemons on this Mac, and one in a container); file attach is hidden for remote hosts; a daemon in the container has no computers (M8) |
 
 ## Run it
 ```
@@ -25,10 +25,32 @@ BOSUN_SHOTS=1 pnpm e2e   # same, and rewrite docs/screenshots
 BOSUN_DOCKER_E2E=1 pnpm e2e computer                      # the computer test (needs Docker)
 cargo test -p bosund --test m8_computers -- --ignored     # real-container checks (needs Docker)
 ```
+
+Another machine (or a container) as a host:
+```
+BOSUN_BIND=0.0.0.0 target/release/bosund       # on that machine: listen beyond loopback
+bosun pair <its Tailscale name>                # prints the link; paste it in Settings > Hosts
+scripts/docker-bosund.sh                       # or build the image (bosun/bosund) for this chip
+scripts/docker-bosund.sh multi                 # build for amd64 and arm64 (nothing is pushed)
+docker run -d --name bosund -p 7717:7717 -v bosun-data:/data bosun/bosund
+docker exec bosund bosun pair <address>        # the link for the container's daemon
+docker exec -it bosund claude                  # sign Claude Code in there, once
+```
 `pnpm dev` starts `target/debug/bosund` if no daemon is running (build it first: `cargo build`).
 The daemon keeps its data in `~/.bosun` (`BOSUN_HOME` to change).
 
 ## Verified
+- M9: `crates/bosund/tests/m9_hosts.rs` (2 tests): two daemons on different ports and homes keep
+  their own bots and both chat; a pairing link opens its host; another host's token and a forged
+  link are refused; bad addresses are refused. Link parsing is unit-tested in Rust and TypeScript.
+  App: `apps/desktop/e2e/hosts.spec.ts` starts a second daemon, refuses a wrong-token link, adds the
+  host with the real link, shows both hosts' bots under their labels, chats on each (each message
+  only on its own daemon), finds the host saved with mode 0600 and removes it; screenshot
+  `docs/screenshots/m9-hosts.png`. Image, by hand once: built for arm64, `/health` ok, `bosun --link`
+  reached it from this Mac, a forged link got "wrong token", host id and token survived a restart,
+  `claude --version` ran inside; the container and its volume were removed after.
+  `scripts/docker-bosund.sh multi` built both platforms and `bosund --version` ran on each
+  (amd64 under emulation).
 - M8: `crates/bosund/tests/m8_computers.rs`. In every run, on an in-memory sandbox: a computer is
   made on first use, a bot without one is refused, each automation bot gets its own, idle ones stop
   and start again on use, deleting the bot removes it. With Docker (ignored by default, passed once
@@ -77,3 +99,31 @@ The daemon keeps its data in `~/.bosun` (`BOSUN_HOME` to change).
   refused); `bosund` + `bosun status/bots/send/rpc` run by hand on a temp `BOSUN_HOME`.
 - M0: `pnpm check` green; `target/debug/bosund --version` prints `bosund 0.1.0`; `pnpm --filter desktop dev`
   started an Electron process; Playwright screenshot `docs/screenshots/m0-window.png`.
+
+## What failed or was left out
+No milestone ended partial or blocked. No check was abandoned after three tries. What was not done
+or not proven, by milestone, is in the "Gaps" of the table above. The ones that matter most:
+- Never run, by the plan's rules: the Keychain path of the vault, a real browser cookie import, the
+  start-at-login installer.
+- Only run against the fake agent: groups, routines, interactive workers. Real Claude Code and Codex
+  ran in the smoke tests only (a round trip each, one worker, one approval judge).
+- Codex approvals are not mapped to cards. Bosun does not answer Claude Code's "trust this folder"
+  prompt; a new project folder must be trusted once by hand.
+- Helium and Safari cookies, the Apple `container` provider, libghostty-vt and a QR pairing code
+  were not built.
+- Docker checks (M8 computers, the daemon image) are not part of `pnpm check`.
+
+## Left on this Mac outside the repo
+- Rust toolchain from rustup (`~/.cargo`, `~/.rustup`).
+- Docker images `bosun/computer:<hash>` and `bosun/bosund:latest`, and their base images. No
+  containers or volumes are left. Remove with `docker rmi`.
+- Nothing in the Keychain, nothing in `~/.bosun` from tests (they use temp homes).
+
+## Next three steps
+1. Use it for a day with real agents: `cargo build --release`, `pnpm dev`, make one project bot and
+   one automation bot, and note what breaks. Trust each project folder in Claude Code once first.
+2. Run the paths the overnight run was not allowed to: vault key in the Keychain, a cookie import
+   from a real browser profile, the start-at-login installer, then a second real machine over
+   Tailscale with a pairing link.
+3. Close the biggest gaps: Codex approvals as cards (`codex app-server`), per-device tokens that can
+   be revoked, a form for making routines, and editing group members in the app.

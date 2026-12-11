@@ -1,0 +1,7 @@
+# Only the Rust workspace goes into the daemon image.
+*
+!Cargo.toml
+!Cargo.lock
+!rustfmt.toml
+!crates
+!docker/computer

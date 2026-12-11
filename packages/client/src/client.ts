@@ -37,7 +37,7 @@ export interface ClientOptions {
   socket?: (url: string) => SocketLike
 }
 
-const UNAUTHORIZED = -32001
+export const UNAUTHORIZED = -32001
 
 /** One connection to one daemon: typed calls, change signals and live chat events. */
 export class BosunClient {

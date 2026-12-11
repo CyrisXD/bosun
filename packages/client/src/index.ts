@@ -1,4 +1,5 @@
 export * from './client'
+export { parsePairLink } from './pair'
 export type * from './generated/proto'
 export { METHODS } from './generated/methods'
 export { methodsInStep } from './methods'

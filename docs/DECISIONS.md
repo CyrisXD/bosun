@@ -266,3 +266,28 @@ Each entry: date, choice, why, how to change. Newest last.
 - Choice: `browser_screenshot` stores a PNG under `$BOSUN_HOME/shots` and posts an image block
   with the URL `bosun-shot:<id>`. Apps fetch it with `shot.get` from the bot's host, so it works
   the same for a remote host and needs no extra HTTP route.
+
+## 2026-12-11 Pairing is a link that carries the host's token
+- Choice: `bosun pair [address]` (or "Copy link for this Mac" in Settings) gives
+  `bosun://pair/<host:port>#<token>`. Pasting it into Settings on another machine adds the host. The
+  app tries the link first and only keeps it if the daemon accepts the token. No QR code, no
+  `bosun://` URL handler: the link is pasted.
+- The token in the link is the daemon's one token, so the link is as good as a password and does
+  not expire. Deleting `$BOSUN_HOME/token` and restarting the daemon makes a new one.
+- Change: per-device tokens that can be revoked one by one, and a QR code for the phone app.
+
+## 2026-12-11 Remote hosts are remembered by the app, not the daemon
+- Choice: the app keeps added hosts in `hosts.json` in its own data folder (mode 0600), not in the
+  Keychain, so adding a host never raises a system prompt. Each host's bots, chats and secrets stay
+  on that host; the app holds one connection per host and every action goes to the host its bot
+  lives on.
+- Plain `ws://`: fine over Tailscale, which encrypts the link. Not for the open internet.
+- On a remote host the app hides file attach and asks for a typed folder path, since paths there
+  are not this Mac's.
+
+## 2026-12-11 The daemon image
+- Choice: `docker/bosund/Dockerfile` builds `bosund` and `bosun` from source and runs them as a
+  plain user on Node's Debian image with Claude Code installed from npm (`--build-arg AGENTS=""`
+  for none). Data, token and the agent's sign-in live in the `/data` volume. Built here only;
+  nothing is pushed.
+- Not in the image: Docker itself, so automation bots on such a host have no computer (M8).

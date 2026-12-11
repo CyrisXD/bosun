@@ -37,6 +37,7 @@ export interface Methods {
   auth: [{ token: string }, { host: HostInfo }]
   'host.info': [void, HostInfo]
   'host.rename': [{ name: string; tag: string }, HostInfo]
+  'host.pair_link': [{ address?: string } | void, { link: string; loopback_only: boolean }]
   'project.list': [void, Project[]]
   'project.add': [{ path: string; name?: string }, Project]
   'project.remove': [{ id: string }, null]

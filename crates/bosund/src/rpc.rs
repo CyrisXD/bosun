@@ -28,6 +28,7 @@ pub const METHODS: &[&str] = &[
     "auth",
     "host.info",
     "host.rename",
+    "host.pair_link",
     "project.list",
     "project.add",
     "project.remove",
@@ -275,6 +276,15 @@ pub async fn dispatch(
     match method {
         "auth" => ok(json!({ "host": d.host_info() })),
         "host.info" => ok(d.host_info()),
+        "host.pair_link" => {
+            #[derive(Deserialize, Default)]
+            struct P {
+                #[serde(default)]
+                address: Option<String>,
+            }
+            let P { address } = if params.is_null() { P::default() } else { p(params)? };
+            ok(d.pair_link(address.as_deref())?)
+        }
         "host.rename" => {
             #[derive(Deserialize)]
             struct P {

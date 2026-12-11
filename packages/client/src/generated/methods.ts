@@ -4,6 +4,7 @@ export const METHODS = [
   'auth',
   'host.info',
   'host.rename',
+  'host.pair_link',
   'project.list',
   'project.add',
   'project.remove',

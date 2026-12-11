@@ -2,7 +2,7 @@
 // daemon signals a change. Several hosts can be connected at once.
 import {
   type Account, type Attachment, type Block, type Bot, BosunClient, type ChatEvent, type ConnState, type Group, type HostInfo,
-  type Item, type Loose, type BotCreate, type Message, type Project, type Routine, type Run, type Sandbox, type VaultEntry, type Worker,
+  type Item, type Loose, type BotCreate, type Message, parsePairLink, type Project, type Routine, RpcError, type Run, type Sandbox, UNAUTHORIZED, type VaultEntry, type Worker,
 } from '@bosun/client'
 import { type Raw, computed, markRaw, reactive } from 'vue'
 
@@ -145,6 +145,43 @@ export function removeHost(key: string): void {
   app.hosts[i]!.client.close()
   app.hosts.splice(i, 1)
   if (app.sel?.host === key) app.sel = null
+}
+
+function saveHosts(): void {
+  void window.bosunShell.saveHosts(app.hosts.filter((h) => !h.local).map(({ key, url, token }) => ({ key, url, token })))
+}
+
+/** Add a remote host from a pairing link. Checks the link works before keeping it. */
+export async function pairHost(link: string): Promise<void> {
+  const parsed = parsePairLink(link)
+  if (!parsed) throw new Error('That is not a Bosun pairing link.')
+  if (app.hosts.some((h) => h.url === parsed.url)) throw new Error('That host is already here.')
+  const probe = new BosunClient({ ...parsed, reconnect: false })
+  let info: HostInfo
+  try {
+    info = await Promise.race([
+      probe.connect(),
+      new Promise<never>((_, reject) => setTimeout(() => reject(new Error('timeout')), 8000)),
+    ])
+  } catch (e) {
+    throw new Error(e instanceof RpcError && e.code === UNAUTHORIZED ? 'That host refused the link. Make a new one there with `bosun pair`.' : 'Could not reach that host.')
+  } finally {
+    probe.close()
+  }
+  if (app.hosts.some((h) => h.info?.id === info.id)) throw new Error(`${info.name} is already here.`)
+  addHost({ key: `h_${info.id}`, ...parsed, local: false })
+  saveHosts()
+}
+
+/** Drop a remote host from this app. Nothing on that host changes. */
+export function forgetHost(key: string): void {
+  if (app.hosts.find((h) => h.key === key)?.local) return
+  removeHost(key)
+  saveHosts()
+  if (!app.sel) {
+    const first = allBots.value[0]
+    if (first) void selectBot(first.host.key, first.bot.id)
+  }
 }
 
 // ---- chats ----
@@ -349,6 +386,7 @@ export async function boot(): Promise<void> {
     return
   }
   const host = addHost({ key: 'local', url: local.url, token: local.token, local: true })
+  for (const saved of await window.bosunShell.hosts().catch(() => [])) addHost({ ...saved, local: false })
   const off = host.client.on('changed', () => {
     off()
     // First read done (or under way): the app is usable.

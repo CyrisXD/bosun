@@ -55,9 +55,12 @@ function update(patch: Record<string, string>): void {
   void host.value?.client.call('bot.update', { id: bot.value.id, ...patch })
 }
 
+const remotePath = ref('')
 async function addProject(): Promise<void> {
-  const path = await window.bosunShell.pickFolder()
+  // A folder on another machine can't be picked with this Mac's dialog: the owner types its path.
+  const path = host.value?.local ? await window.bosunShell.pickFolder() : remotePath.value.trim()
   if (!path || !host.value) return
+  remotePath.value = ''
   const project = await host.value.client.call('project.add', { path })
   update({ project_id: project.id })
 }
@@ -148,7 +151,8 @@ async function remove(): Promise<void> {
             <option value="">None</option>
             <option v-for="p in host.projects" :key="p.id" :value="p.id">{{ p.name }}</option>
           </select>
-          <UiButton v-else class="ml-auto" size="sm" @click="addProject">Choose folder</UiButton>
+          <UiButton v-else-if="host.local" class="ml-auto" size="sm" @click="addProject">Choose folder</UiButton>
+          <input v-else v-model="remotePath" class="selectable ml-auto h-7 w-[150px] rounded-lg border border-input bg-transparent px-1.5 text-foreground outline-none placeholder:text-faint-foreground" :placeholder="`Folder on ${host.info?.name ?? 'the host'}`" aria-label="Project folder on the host" data-testid="bot-project-path" @keydown.enter="addProject" />
         </div>
         <div class="flex h-8 items-center text-[13px] text-muted-foreground">
           Approvals

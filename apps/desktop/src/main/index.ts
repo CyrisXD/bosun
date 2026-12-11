@@ -1,6 +1,7 @@
 import { app, BrowserWindow, dialog, ipcMain, nativeTheme, shell } from 'electron'
 import { basename, join } from 'node:path'
 import { bosunHome, daemonBinary, ensureLocalDaemon, stopOwnDaemon } from './daemon'
+import { loadHosts, saveHosts } from './hosts'
 import { installService } from './service'
 
 // The main process stays thin: window, deep links, daemon launch. Everything else is in the daemon.
@@ -33,6 +34,8 @@ ipcMain.handle('bosun:local', async () => {
   }
 })
 ipcMain.handle('bosun:started', () => started)
+ipcMain.handle('bosun:hosts', () => loadHosts(app.getPath('userData')))
+ipcMain.handle('bosun:save-hosts', (_e, list: unknown) => saveHosts(app.getPath('userData'), list))
 ipcMain.handle('bosun:pick-folder', async () => {
   const r = await dialog.showOpenDialog({ properties: ['openDirectory'] })
   return r.canceled ? null : (r.filePaths[0] ?? null)

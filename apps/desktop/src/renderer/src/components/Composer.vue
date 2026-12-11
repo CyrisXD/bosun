@@ -2,7 +2,7 @@
 import type { Attachment } from '@bosun/client'
 import { ArrowUp, Paperclip, Square, X } from 'lucide-vue-next'
 import { nextTick, ref } from 'vue'
-import { send, stopTurn } from '../store'
+import { selectedHost, send, stopTurn } from '../store'
 
 defineProps<{ busy: boolean; placeholder: string }>()
 // Typing only touches this component: the message list never re-renders for a keystroke.
@@ -52,7 +52,7 @@ defineExpose({ focus: () => area.value?.focus() })
         </span>
       </div>
       <div class="flex items-end gap-1">
-        <button type="button" class="grid size-8 shrink-0 place-items-center rounded-full text-muted-foreground hover:bg-accent hover:text-foreground" aria-label="Attach files" @click="attach">
+        <button v-if="selectedHost?.local" type="button" class="grid size-8 shrink-0 place-items-center rounded-full text-muted-foreground hover:bg-accent hover:text-foreground" aria-label="Attach files" @click="attach">
           <Paperclip :size="16" :stroke-width="1.75" />
         </button>
         <textarea

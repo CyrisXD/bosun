@@ -4,6 +4,9 @@ const shell = {
   platform: process.platform,
   /** Address and token of the local daemon (started if needed). */
   local: () => ipcRenderer.invoke('bosun:local') as Promise<{ url: string; token: string } | { error: string }>,
+  /** Remote hosts the owner added earlier. */
+  hosts: () => ipcRenderer.invoke('bosun:hosts') as Promise<{ key: string; url: string; token: string }[]>,
+  saveHosts: (list: { key: string; url: string; token: string }[]) => ipcRenderer.invoke('bosun:save-hosts', list) as Promise<void>,
   /** When the main process started, in ms since the epoch. For start-up timing. */
   started: () => ipcRenderer.invoke('bosun:started') as Promise<number>,
   pickFolder: () => ipcRenderer.invoke('bosun:pick-folder') as Promise<string | null>,

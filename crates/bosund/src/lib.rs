@@ -69,6 +69,23 @@ impl Daemon {
     pub fn port(&self) -> u16 {
         self.addr.get().map(|a| a.port()).unwrap_or(0)
     }
+    /// A link another machine can paste into its app to add this host. `address` is the name or IP
+    /// this machine is reached at (a Tailscale name, say), with or without a port.
+    pub fn pair_link(&self, address: Option<&str>) -> Result<serde_json::Value, error::RpcErr> {
+        let loopback = self.config.bind.is_loopback();
+        let address = match address.map(str::trim).filter(|a| !a.is_empty()) {
+            Some(a) => a.to_string(),
+            None if self.config.bind.is_unspecified() => machine_name(),
+            None => self.config.bind.to_string(),
+        };
+        let has_port = address.rsplit_once(':').is_some_and(|(_, p)| p.parse::<u16>().is_ok());
+        let authority = if has_port { address } else { format!("{address}:{}", self.port()) };
+        let link = bosun_proto::pair_link(&authority, &self.token);
+        if bosun_proto::parse_pair_link(&link).is_none() {
+            return Err(error::RpcErr::invalid("That is not a host name or IP address."));
+        }
+        Ok(serde_json::json!({ "link": link, "loopback_only": loopback }))
+    }
 }
 
 /// Lock a mutex, ignoring poisoning: the state is plain data and stays usable.

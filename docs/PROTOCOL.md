@@ -125,3 +125,10 @@ Signal: `changed {topic: "computers"}`. Image blocks whose `url` is `bosun-shot:
 MCP tools for automation bots: `computer_exec {command, timeout_secs?}`, `browser_open {url}`,
 `browser_read`, `browser_click {target}`, `browser_type {selector, text}`, `browser_screenshot`,
 `browser_use_cookies {vault}`, `browser_fill_login {vault}`.
+
+## Many hosts (M9)
+Each daemon is one host with its own token. A client connects to each host it knows and keeps them apart.
+RPC: `host.pair_link {address?}` → `{link, loopback_only}`. The link is `bosun://pair/<host:port>#<token>`;
+the RPC address is `ws://<host:port>/rpc`. Without `address` the link uses the address the daemon listens on.
+`loopback_only` is true when the daemon listens on `127.0.0.1`, where no other machine can reach it
+(start it with `BOSUN_BIND=0.0.0.0` or a Tailscale IP). CLI: `bosun pair [address]`, `bosun --link <link> <command>`.

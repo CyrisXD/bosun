@@ -38,6 +38,7 @@ const PAGE = 80
 export type MainView = 'chat' | 'overview' | 'source' | 'settings'
 
 // Declared before the state below, which reads them as it is made.
+const PANEL_DEFAULT = 420
 export const SIDEBAR_MIN = 220
 export const SIDEBAR_MAX = 440
 
@@ -51,8 +52,8 @@ export const app = reactive({
   /** The right panel's tab. The chat itself is always in the middle; `chat` is the Info tab. Projects have all four; other bots Info and Settings. */
   view: 'chat' as MainView,
   panelOpen: localStorage.getItem('bosun.panel') !== '0',
-  /** Width the owner gave the right panel, per tab: a diff wants more room than a status list. */
-  panelWidths: readJson<Partial<Record<MainView, number>>>('bosun.panelWidths', {}),
+  /** Width the owner gave the right panel. One width for every tab: a tab never moves the panel's edge. */
+  panelWidth: Number(localStorage.getItem('bosun.panelWidth')) || PANEL_DEFAULT,
   /** Width of the left column in px. */
   sidebarWidth: clampSidebar(Number(localStorage.getItem('bosun.sidebarWidth')) || 272),
   /** The window's width, to keep room for the chat between the two columns. */
@@ -204,21 +205,20 @@ export function toggleFolded(projectId: string): void {
 
 // ---- the right panel's width ----
 
-export const PANEL_MIN = 260
+/** Narrow enough to stay out of the way, wide enough for its four tabs. */
+export const PANEL_MIN = 300
 /** The chat keeps at least this much between the two columns. */
 const CHAT_MIN = 380
-const PANEL_DEFAULT: Record<MainView, number> = { chat: 320, overview: 460, source: 720, settings: 600 }
-/** The widest the right panel can be in this window. */
 /** The sidebar as drawn: what the owner set, less whatever a small window cannot spare. */
 export const sidebarWidth = computed(() => Math.max(SIDEBAR_MIN, Math.min(app.sidebarWidth, app.winWidth - CHAT_MIN - (app.panelOpen && (selectedBot.value || selectedGroup.value) ? PANEL_MIN : 0))))
+/** The widest the right panel can be in this window. */
 export const panelMax = computed(() => Math.max(PANEL_MIN, app.winWidth - sidebarWidth.value - CHAT_MIN))
-/** The tab whose width applies: a group's panel is always the narrow one. */
-const widthKey = computed<MainView>(() => (selectedGroup.value ? 'chat' : app.view))
-export const panelWidth = computed(() => Math.min(panelMax.value, Math.max(PANEL_MIN, Math.round(app.panelWidths[widthKey.value] ?? PANEL_DEFAULT[widthKey.value]))))
+/** The panel as drawn: the same for every tab and for a group, so switching never moves its edge. Each tab lays itself out for the width it gets. */
+export const panelWidth = computed(() => Math.min(panelMax.value, Math.max(PANEL_MIN, Math.round(app.panelWidth))))
 
 export function setPanelWidth(px: number): void {
-  app.panelWidths[widthKey.value] = Math.min(panelMax.value, Math.max(PANEL_MIN, Math.round(px)))
-  localStorage.setItem('bosun.panelWidths', JSON.stringify(app.panelWidths))
+  app.panelWidth = Math.min(panelMax.value, Math.max(PANEL_MIN, Math.round(px)))
+  localStorage.setItem('bosun.panelWidth', String(app.panelWidth))
 }
 window.addEventListener('resize', () => (app.winWidth = window.innerWidth))
 

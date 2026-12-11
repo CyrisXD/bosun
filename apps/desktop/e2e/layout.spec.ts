@@ -85,12 +85,67 @@ test('the chat stays in the middle; the right panel has the tabs; both side colu
     await menu(page, 'open-source').click()
     await expect(panel).toHaveAttribute('data-kind', 'source')
 
-    // Each tab keeps its own width.
+    // One width for every tab: switching tabs never moves the panel's edge or the chat's.
     const width = async (el: Locator): Promise<number> => Math.round((await el.boundingBox())?.width ?? 0)
-    const sourceWidth = await width(panel)
+    const tabs = ['chat', 'overview', 'source', 'settings'] as const
+    const widths = async (): Promise<number[]> => {
+      const seen: number[] = []
+      for (const tab of tabs) {
+        await page.getByTestId(`tab-${tab}`).click()
+        seen.push(await width(panel), await width(chat))
+      }
+      return seen
+    }
+    const chatWidth = await width(chat)
+    expect(await widths()).toEqual(tabs.flatMap(() => [420, chatWidth]))
+    // Dragged wider on one tab, it is that wide on all of them, and for a bot that is not a project.
+    const pull = async (dx: number): Promise<void> => {
+      const box = (await page.getByTestId('panel-resize').boundingBox())!
+      const y = box.y + box.height / 2
+      await page.mouse.move(box.x + box.width / 2, y)
+      await page.mouse.down()
+      await page.mouse.move(box.x + box.width / 2 + dx, y, { steps: 4 })
+      await page.mouse.up()
+    }
+    await page.getByTestId('tab-source').click()
+    await pull(-140)
+    expect(await widths()).toEqual(tabs.flatMap(() => [560, chatWidth - 140]))
+    await shot(page, 'panel-wide-settings.png')
+    await botRow(page, 'Atlas').click()
+    expect(await width(panel)).toBe(560)
+    await page.locator('[data-testid="project-row"][data-project="Harbor"]').click()
+    // At its narrowest every tab still fits: nothing runs off the side.
+    const spill = (): Promise<string[]> =>
+      panel.evaluate((el) => {
+        const box = el.getBoundingClientRect()
+        return [...el.querySelectorAll('*')]
+          .filter((e) => {
+            if (!e.getClientRects().length || e.closest('pre, .cm-editor, [data-scroll-x]')) return false
+            const r = e.getBoundingClientRect()
+            return r.width > 0 && (r.right > box.right + 0.5 || r.left < box.left - 3.5)
+          })
+          .slice(0, 5)
+          .map((e) => `${e.tagName.toLowerCase()}[${e.getAttribute('data-testid') ?? ''}] ${(e.textContent ?? '').trim().slice(0, 40)}`)
+      })
+    await pull(400)
+    for (const tab of tabs) {
+      await page.getByTestId(`tab-${tab}`).click()
+      expect(await width(panel)).toBe(300)
+      // Nothing is drawn past the panel's edges, and the tab strip fits.
+      expect(await spill(), tab).toEqual([])
+      if (tab !== 'settings') continue
+      // Every settings section fits too.
+      const sections = await panel.locator('[data-section]').evaluateAll((els) => els.map((e) => e.getAttribute('data-section') ?? ''))
+      expect(sections.length).toBeGreaterThan(8)
+      for (const id of sections) {
+        await panel.locator(`[data-section="${id}"]`).click()
+        expect(await spill(), `settings: ${id}`).toEqual([])
+      }
+      await panel.locator('[data-section="project"]').click()
+      await shot(page, `panel-narrow-${tab}.png`)
+    }
+    await pull(-160)
     await page.getByTestId('tab-chat').click()
-    expect(await width(panel)).toBe(320)
-    expect(sourceWidth).toBeGreaterThan(320)
 
     // The left column drags like the right one: 220 to 440 px.
     const side = page.getByTestId('sidebar')
@@ -115,15 +170,14 @@ test('the chat stays in the middle; the right panel has the tabs; both side colu
     expect(await width(chat)).toBeGreaterThanOrEqual(380)
 
     // Quit and start again: the widths are as they were left.
-    await page.getByTestId('tab-source').click()
-    const wide = await width(panel)
-    expect(wide).toBeGreaterThan(500)
+    expect(await width(panel)).toBe(460)
     t = await t.restart()
     ;({ page, rpc } = t)
     expect(await width(page.getByTestId('sidebar'))).toBe(300)
     await page.locator('[data-testid="project-row"][data-project="Harbor"]').click()
+    expect(await width(page.getByTestId('panel'))).toBe(460)
     await page.getByTestId('tab-source').click()
-    expect(await width(page.getByTestId('panel'))).toBe(wide)
+    expect(await width(page.getByTestId('panel'))).toBe(460)
   } finally {
     await t.close()
   }

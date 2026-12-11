@@ -23,7 +23,7 @@ watch([() => selectedHost.value?.key, () => selectedProject.value?.id, () => src
         <button type="button" class="grid size-5 place-items-center rounded-md text-muted-foreground hover:bg-accent hover:text-foreground" aria-label="Back to the project folder" title="Back to the project folder" data-testid="source-scope-clear" @click="src.worker = ''"><X :size="12" /></button>
       </span>
     </div>
-    <div class="flex min-h-0 flex-1 flex-col border-t border-border @[640px]:flex-row">
+    <div class="flex min-h-0 flex-1 flex-col border-t border-border @[900px]:flex-row">
       <ChangesPane />
       <DiffView v-if="src.view" />
       <HistoryView v-show="!src.view" />

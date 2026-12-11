@@ -219,8 +219,8 @@ const LIST = 'divide-y divide-border rounded-xl border border-border'
         <h2 :class="H2" class="mt-7">
           Pull requests
           <span v-if="ctl.pulls?.pulls.length" class="tabular-nums">{{ ctl.pulls.pulls.length }}</span>
-          <span class="ml-auto text-xs text-faint-foreground">{{ ctl.pulls ? `Checked ${shortTime(ctl.pulls.fetched_at) === 'now' ? 'just now' : `${shortTime(ctl.pulls.fetched_at)} ago`}` : '' }}</span>
-          <button type="button" class="grid size-7 place-items-center rounded-lg hover:bg-accent hover:text-foreground" title="Check again" aria-label="Check pull requests again" data-testid="pulls-refresh" :disabled="ctl.pullsLoading" @click="loadPulls(true)">
+          <span class="ml-auto hidden text-xs whitespace-nowrap text-faint-foreground @[380px]:inline">{{ ctl.pulls ? `Checked ${shortTime(ctl.pulls.fetched_at) === 'now' ? 'just now' : `${shortTime(ctl.pulls.fetched_at)} ago`}` : '' }}</span>
+          <button type="button" class="ml-auto grid size-7 shrink-0 place-items-center rounded-lg hover:bg-accent hover:text-foreground @[380px]:ml-0" title="Check again" aria-label="Check pull requests again" data-testid="pulls-refresh" :disabled="ctl.pullsLoading" @click="loadPulls(true)">
             <RefreshCw :size="13" :class="ctl.pullsLoading && 'animate-spin'" />
           </button>
         </h2>
@@ -310,7 +310,7 @@ const LIST = 'divide-y divide-border rounded-xl border border-border'
         <div v-else :class="LIST">
           <div v-for="a in activity" :key="a.key" class="flex min-h-9 items-baseline gap-3 px-4 py-1.5" data-testid="overview-activity">
             <span class="min-w-0 flex-1 truncate">{{ a.text }}</span>
-            <span v-if="a.detail" class="shrink-0 font-mono text-xs text-faint-foreground">{{ a.detail }}</span>
+            <span v-if="a.detail" class="hidden shrink-0 font-mono text-xs text-faint-foreground @[380px]:inline">{{ a.detail }}</span>
             <span class="w-10 shrink-0 text-right text-xs text-faint-foreground">{{ shortTime(a.at) }}</span>
           </div>
         </div>

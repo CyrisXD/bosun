@@ -68,7 +68,7 @@ const ROW_ICON = 'grid size-6 shrink-0 place-items-center rounded-md text-muted-
 </script>
 
 <template>
-  <aside class="flex max-h-[44%] w-full shrink-0 flex-col border-b border-border @[640px]:max-h-none @[640px]:w-[300px] @[640px]:border-r @[640px]:border-b-0" data-testid="changes" aria-label="Changes">
+  <aside class="flex max-h-[44%] w-full shrink-0 flex-col border-b border-border @[900px]:max-h-none @[900px]:w-[300px] @[900px]:border-r @[900px]:border-b-0" data-testid="changes" aria-label="Changes">
     <div class="flex h-10 shrink-0 items-center gap-1 pr-2 pl-3">
       <GitBranch :size="14" :stroke-width="1.75" class="shrink-0 text-muted-foreground" />
       <span v-if="src.worker" class="min-w-0 flex-1 truncate px-1 text-[13px]" data-testid="branch-name-fixed">{{ status?.branch || 'No branch' }}</span>

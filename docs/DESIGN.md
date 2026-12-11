@@ -40,14 +40,16 @@ folded. The foot has three icons: Settings, Computers, Usage.
 **Middle.** The chat of the selected bot, project manager or group, whatever the panel shows. The
 header's right side holds terminals, search and the panel toggle.
 
-**Right panel** (⌘. or the toggle; drag its edge; each tab keeps its own width, from 260 px up to
-what leaves the chat 380 px). Tabs on top:
+**Right panel** (⌘. or the toggle; drag its edge). It has one width, whatever tab is open: 420 px
+to start, from 300 px up to what leaves the chat 380 px. A tab never moves the panel's edge;
+each tab lays itself out for the width it is given, as a side bar does in an editor. Tabs on top:
 - **Info**: the bot's face, state, usage, items and routines; for a project also the branch line,
   workers, pull requests and run commands; for a group its members, shared memory and items.
 - **Overview** (projects): workers (task, branch, +/−, cost, with Terminal, Review, Message,
   Stop), pull requests with their checks, run commands, items, activity, worktrees.
 - **Source** (projects): the branch, the commit box, Staged and Changes; History (the graph) or
-  one diff, unified or split. Side by side when the panel is wide, stacked when it is narrow.
+  one diff. Stacked until the panel is 900 px wide, side by side from there. A diff is unified
+  while it has less than 560 px and can be split when it has more.
 - **Settings**: a list of sections (Project, then Project manager, then Danger) and one page.
   A bot that is not a manager has the same without the Project entries. Rows stack in a narrow
   panel.

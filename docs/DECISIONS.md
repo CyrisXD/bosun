@@ -744,10 +744,15 @@ Each entry: date, choice, why, how to change. Newest last.
   control and Settings, so reading a diff meant losing the conversation. Now those are tabs of
   the right panel and the chat never leaves. `app.view` kept its name and values; it is the
   panel's tab now (`chat` is the Info tab), so the old test ids still work.
-- **A width per tab.** Info wants 320 px, a diff wants 700. Each tab remembers its own width;
-  the most a panel may take is the window less the sidebar and 380 px for the chat. The panel's
-  body is a CSS container, so Source control and Settings lay themselves out by the panel's
-  width, not the window's.
+- **One width for the panel, not one per tab.** The first try gave each tab its own width
+  (Info 320 px, a diff 700). In use the panel's edge and the chat jumped on every tab change,
+  which felt like four panels. Now the panel has one width the owner sets (420 px to start,
+  300 px at least, at most the window less the sidebar and 380 px for the chat), the way a side
+  bar or an inspector works in an editor. The content does the adapting: the panel's body is a
+  CSS container, Source control stacks below 900 px, a diff is unified below 560 px (the split
+  choice comes back with the room), settings rows put the control under its label, the Overview
+  drops secondary text. A test walks every tab and every settings section at 300 px and fails
+  if anything is drawn past the panel's edge.
 - **Folders and sorts live in the desktop, not the daemon** (as in Orca's sidebar folders). They
   only change how one screen lists things, so they are `localStorage` (`bosun.side`), keyed by
   host and bot id. A folder holds rows of one host. The pure logic is in `lib/side.ts` with unit

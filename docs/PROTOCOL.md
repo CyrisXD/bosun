@@ -101,8 +101,34 @@ MCP tools for bots: `worker_start {name, task, harness?, mode?, repo?}`, `worker
 Client frames: binary = keys to the program; text = `{"resize": [cols, rows]}`.
 
 ### Agent hooks
-`POST /worker-hook/<token>/<stop|notify|working>` on loopback. The token is per worker and is given
-to the agent in `BOSUN_WORKER_HOOK`.
+`POST /worker-hook/<token>/<stop|notify|working|permission>`, accepted from loopback only. The
+token is per worker and is given to the agent in `BOSUN_WORKER_HOOK`.
+
+- `stop`: the agent's turn ended. `working`: the owner typed, or a tool ran. `notify`: the agent
+  waits on a person; only `notification_type` empty, `permission_prompt`, `elicitation_dialog`
+  and `elicitation_url_dialog` count (the idle notice does not).
+- `permission` is Claude Code's `PermissionRequest` hook: the body is the hook's input
+  (`tool_name`, `tool_input`) and the response body is what the hook prints, so it is the
+  decision: `{"hookSpecificOutput": {"hookEventName": "PermissionRequest", "decision":
+  {"behavior": "allow" | "deny", "message"?, "updatedInput"?}}}`, or `204` with no body to leave
+  it to the agent's own dialog. The request stays open while the owner decides.
+
+### What a worker needs from the owner
+Nothing a worker needs is only in its terminal:
+- **A permission request** goes through the manager's block and allow lists and its approval
+  mode first. What is left is an `approval` card in the manager's chat, in a message of its own:
+  `intent` "Worker <name> wants to run a command", `preview` the exact command (or file, URL,
+  or the tool's input). `tool` is set, and so "always" and "never" are offered, only for Claude
+  Code's own tools. The terminal's dialog stays up beside the card; the first answer counts.
+- **A question** (`AskUserQuestion`, one answer per question) is a `decision` card per question:
+  `question` is "Worker <name> asks: …" with one more line per option that has a description.
+  The answer goes back to the worker; the manager gets no turn for it.
+- **Any other wait** (`notify`) is a message "Worker <name> is waiting for you in its terminal."
+  with a `worker` block, once per wait. It is not a card.
+- While a card of a worker is open or a worker is `waiting`, its manager's status is `waiting`.
+- A card whose asker no longer waits closes with `decision` / `answer` `"gone"`: the request
+  was answered in the terminal, the worker's turn or the worker ended, or the daemon restarted.
+  At most 8 cards per worker are open at once; past that its requests stay in its terminal.
 
 ## Routines (M5)
 RPC: `routine.list {bot_id?}`, `routine.create {bot_id, name, prompt, triggers, filters?, timezone?,

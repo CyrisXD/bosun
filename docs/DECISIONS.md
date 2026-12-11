@@ -692,3 +692,41 @@ Each entry: date, choice, why, how to change. Newest last.
   agent put them. The native SwiftUI spike was not changed.
 - **Card widths are `min(<its width>, 100%)`** so a block can never be wider than its column,
   instead of separate phone styles.
+
+## 2026-12-12 What a worker needs is a card in the chat (first real use)
+- **The hook, not the screen.** Claude Code's `PermissionRequest` hook fires the moment it wants
+  to ask, with the tool and its input, and what the hook prints is the decision. Bosun's hook is
+  one `curl` to the daemon that stays open until the owner answers. Reading the terminal's
+  screen for dialogs was not needed.
+- **The terminal's dialog stays.** Claude Code shows its own dialog while the hook waits and
+  takes whichever answers first (seen on 2.1.345). So the card is one more place to answer, and
+  if the daemon is away the worker still works the old way.
+- **`exec curl`.** When the dialog is answered Claude Code stops the hook, but only the hook's
+  own process: with `curl … || true` the shell died and curl lived on, so the daemon never saw
+  the request end and the card stayed open. With `exec` curl is the hook's process. A unit test
+  holds the command to that.
+- **A closed request closes its card.** The daemon learns the asker is gone by the HTTP request
+  being dropped. The card then says "No longer waiting" (`gone`), not "expired": the thing may
+  well have been done.
+- **The manager's rules apply to its workers.** A worker is its manager's hands: the manager's
+  block list, allow list and approval mode (ask, auto, never) decide before a card is made.
+  "Always allow" on a worker's card puts the tool on the manager's allow list, as on the
+  manager's own cards. Only Claude Code's own tools can get a rule this way: the tool's name
+  comes from the worker, and a worker must not be able to get a rule made for another tool.
+  Claude Code's own deny rules still win over an allow from the hook.
+- **Questions are cards too.** `AskUserQuestion` reaches the same hook, and an allow with the
+  answers filled in answers it. One decision card per question; the answer goes to the worker
+  and the manager gets no turn. Multi-select questions stay in the terminal: the decision card
+  has one answer.
+- **The manager's face follows its workers.** A bot needs the owner when one of its cards is
+  open or one of its workers waits. One function decides it (`needs_owner`), used when a card
+  closes, when a worker's state changes and at the end of a turn.
+- **Only real waits count.** Claude Code's idle notice comes a minute after every finished turn;
+  it used to flip a finished worker to "waiting". Only the permission and elicitation notices
+  count now, and not while a request of that worker is being decided or has a card.
+- **A tool that ran means the wait is over.** Answering a dialog in the terminal fires no hook
+  of its own, so `PostToolUse` and `PostToolUseFailure` (background hooks, no body) tell the
+  daemon the worker moved.
+- **The hook route is loopback only**, as the protocol always said; the code did not check it.
+- Left out: Codex workers, multi-select questions, plan mode, dialogs before hooks run. See
+  STATUS.

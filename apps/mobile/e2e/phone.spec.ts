@@ -26,7 +26,7 @@ test('the phone pairs, shows what needs the owner, chats, answers cards, follows
     const ada = rpc<{ id: string; chat_id: string }>('bot.create', { name: 'Ada', colour: '#44e3ff', kind: 'personal' })
     const juno = rpc<{ id: string }>('bot.create', { name: 'Juno', colour: '#ff7ab6', kind: 'personal' })
     const night = rpc<{ id: string; chat_id: string }>('bot.create', { name: 'Nightwatch', colour: '#2fd9c4', kind: 'automation' })
-    rpc('project.add', { path: repo, name: 'Harbor', colour: '#3d8bff', hello: false })
+    const harbor = rpc<{ bot: { id: string; chat_id: string } }>('project.add', { path: repo, name: 'Harbor', colour: '#3d8bff', hello: false })
     rpc('group.create', { name: 'Launch', bot_ids: [ada.id, juno.id] })
     rpc('item.add', { bot_id: ada.id, title: 'Renew the domain', status: 'needs_you' })
 
@@ -203,6 +203,27 @@ test('the phone pairs, shows what needs the owner, chats, answers cards, follows
     await diff.getByTestId('back').tap()
     await project.getByTestId('back').tap()
     await expect(home).toBeVisible()
+
+    // ---- a worker that needs the owner: on Home, and a card in the chat answered with a tap ----
+    const paint = { name: 'Paint', task: 'paint [[permission:Bash npm run build -- --mode production --outDir dist/release]] [[sleep:60000]]' }
+    rpc('chat.send', { chat_id: harbor.bot.chat_id, text: `[[do:worker_start ${JSON.stringify(paint)}]]` })
+    const asks = home.locator('[data-testid="need"][data-kind="card"]').filter({ hasText: 'Worker Paint wants to run a command' })
+    await expect(asks).toBeVisible()
+    const harborRow = home.locator('[data-testid="project-row"][data-project="Harbor"]')
+    await expect(harborRow).toContainText('Needs you')
+    await expect(harborRow.locator('svg[data-state]')).toHaveAttribute('data-state', 'confused')
+    await shot(page, 'worker-asks-home.png')
+    await asks.tap()
+    const permission = page.locator('[data-block="approval"]').last()
+    await expect(permission).toContainText('npm run build')
+    await blocksFit(page)
+    await shot(page, 'worker-asks-phone.png')
+    await permission.getByRole('button', { name: 'Allow once' }).tap()
+    await expect(permission).toContainText('Allowed once')
+    await page.getByTestId('chat').getByTestId('back').tap()
+    await expect(asks).toHaveCount(0)
+    await expect(harborRow).not.toContainText('Needs you')
+    for (const w of rpc<{ id: string; name: string }[]>('worker.list', {})) if (w.name === 'Paint') rpc('worker.stop', { id: w.id })
 
     // ---- usage: this month, today, a budget bar ----
     rpc('budget.set', { scope: 'bot', scope_id: ada.id, daily_usd: 2 })

@@ -5,7 +5,7 @@ import UiButton from '../UiButton.vue'
 
 defineProps<{ cardId: string; intent: string; preview: string; decision: string | null; always?: boolean }>()
 defineEmits<{ answer: [cardId: string, answer: string] }>()
-const said: Record<string, string> = { allow: 'Allowed once', always: 'Always allowed', deny: 'Denied', never: 'Never allowed', expired: 'Expired, not done' }
+const said: Record<string, string> = { allow: 'Allowed once', always: 'Always allowed', deny: 'Denied', never: 'Never allowed', expired: 'Expired, not done', gone: 'No longer waiting' }
 </script>
 
 <template>

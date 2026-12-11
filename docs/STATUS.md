@@ -43,6 +43,19 @@ Found by using the app with a real project, a real Claude Code worker and a real
   card's buttons go under its name when there is no room beside it.
 - The phone app is on a real iPhone 16 (signed with a free personal team, good for 7 days) and
   paired over Tailscale.
+- **A worker waited at Claude Code's permission dialog in its terminal** and nothing said so:
+  the manager looked idle and the chat had no card. Now a Claude Code worker's permission
+  request is an approval card in its manager's chat (what it wants and the exact command),
+  answered there or in the terminal, whichever comes first; a worker's question is a decision
+  card; any other wait is a line in the chat with the way to the terminal. The manager shows
+  "Needs you" (face, sidebar, phone Home) until the worker moves on. Checked with a real Claude
+  Code 2.1.345 worker: the card appeared, a deny on the card reached the worker, and an answer
+  in the terminal closed the card. Allow was only run against the fake agent.
+  Not covered: Codex workers (Codex has no such hook), a worker's question with several answers
+  allowed and leaving plan mode (both stay in the terminal, with the line in the chat), a
+  dialog Claude Code shows before any hook runs (sign-in), and a worker the owner interrupts in
+  its terminal (it stays "working" until its next turn ends). A worker started before this
+  change keeps its old hooks until it is started again.
 
 ## Run it
 ```

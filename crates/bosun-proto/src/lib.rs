@@ -692,7 +692,8 @@ proto! {
             series: Vec<ChartSeries>,
         },
         Image { url: String, alt: String },
-        /// A question with option buttons. Never blocks the chat.
+        /// A question with option buttons. Never blocks the chat. `answer` is the chosen option,
+        /// or "expired" or "gone" when it closed without one.
         Decision { card_id: String, question: String, options: Vec<String>, answer: Option<String> },
         /// A permission request from the agent: allow once, always allow, or deny.
         Approval {
@@ -700,7 +701,8 @@ proto! {
             tool: String,
             intent: String,
             preview: String,
-            /// "allow", "always", "deny" or "expired" once decided.
+            /// "allow", "always", "deny", "never", "expired", or "gone" (whoever asked no longer
+            /// waits: a worker's request answered in its terminal, or the worker ended) once decided.
             decision: Option<String>,
             expires_at: Option<i64>,
         },

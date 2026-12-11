@@ -8,13 +8,13 @@ use axum::Router;
 use axum::extract::ws::{Message as WsMessage, WebSocket, WebSocketUpgrade};
 use axum::extract::{Path as UrlPath, State};
 use axum::http::{HeaderMap, StatusCode};
-use axum::response::Response;
+use axum::response::{IntoResponse, Response};
 use axum::routing::{get, post};
-use bosun_proto::{Block, Bot, PrCheck, Worker};
+use bosun_proto::{Block, Bot, PrCheck, Role, Worker};
 use serde_json::{Value, json};
 use tokio::sync::broadcast::error::RecvError;
 
-use crate::db::{Db, WorkerRow, new_id};
+use crate::db::{Card, Db, WorkerRow, new_id};
 use crate::error::{RpcErr, RpcResult};
 use crate::term::{Frame, Spawn, Terminal};
 use crate::turns::{TurnCtx, TurnSpec};
@@ -42,6 +42,10 @@ chats/
 *.local.*
 ";
 
+/// How long a worker's permission request may wait for the owner, in seconds. After that Claude
+/// Code drops the hook and only its own dialog in the terminal is left.
+const ASK_TIMEOUT_SECS: u64 = 24 * 60 * 60;
+
 /// Hooks that tell the daemon what an interactive Claude Code worker is doing.
 fn claude_hook_settings() -> String {
     let hook = |event: &str| {
@@ -49,8 +53,92 @@ fn claude_hook_settings() -> String {
             "curl -s -m 5 -X POST -H 'content-type: application/json' --data-binary @- \"$BOSUN_WORKER_HOOK/{event}\" >/dev/null 2>&1 || true"
         ) }] }])
     };
-    json!({ "hooks": { "Stop": hook("stop"), "Notification": hook("notify"), "UserPromptSubmit": hook("working") } })
-        .to_string()
+    // A tool ran: the worker is past whatever it waited for. Runs beside the agent, sends nothing.
+    let moved = || {
+        json!([{ "hooks": [{ "type": "command", "async": true, "command":
+            "curl -s -m 5 -X POST \"$BOSUN_WORKER_HOOK/working\" >/dev/null 2>&1 || true" }] }])
+    };
+    // The agent is about to ask for permission. What the daemon answers is the decision; no
+    // answer (the daemon is away, or leaves it open) leaves the agent's own dialog to decide.
+    // `exec`: Claude Code stops the hook when its own dialog is answered, and only the hook's
+    // own process gets that signal. With curl as that process the request ends there, which is
+    // how the daemon learns to close the card (checked on Claude Code 2.1.345).
+    let ask = json!([{ "hooks": [{ "type": "command", "timeout": ASK_TIMEOUT_SECS, "command": format!(
+        "exec curl -s -m {ASK_TIMEOUT_SECS} -X POST -H 'content-type: application/json' --data-binary @- \"$BOSUN_WORKER_HOOK/permission\" 2>/dev/null"
+    ) }] }]);
+    json!({ "hooks": {
+        "Stop": hook("stop"),
+        "Notification": hook("notify"),
+        "UserPromptSubmit": hook("working"),
+        "PermissionRequest": ask,
+        "PostToolUse": moved(),
+        "PostToolUseFailure": moved(),
+    } })
+    .to_string()
+}
+
+/// What the daemon keeps in mind about a running worker's questions (not stored).
+#[derive(Default)]
+pub struct WorkerAsk {
+    /// Permission requests being decided right now.
+    pub deciding: usize,
+    /// "Waiting in its terminal" notes posted for it, by message id.
+    pub notes: Vec<String>,
+}
+
+/// Claude Code's own tools. "Always" and "never" on a worker's card can only make rules for these.
+const WORKER_TOOLS: &[&str] =
+    &["Bash", "Edit", "Write", "MultiEdit", "NotebookEdit", "Read", "Glob", "Grep", "WebFetch", "WebSearch"];
+/// Cards one worker may have open at once. Past that its requests stay in its terminal.
+const MAX_WORKER_CARDS: usize = 8;
+
+fn clip(s: &str, max: usize) -> String {
+    s.chars().take(max).collect()
+}
+
+/// A worker's permission request for the owner: one line, and exactly what was asked.
+fn describe_request(worker: &str, tool: &str, input: &Value) -> (String, String) {
+    let field = |k: &str| input[k].as_str().unwrap_or("").to_string();
+    let (what, preview) = match tool {
+        "Bash" => ("wants to run a command".to_string(), field("command")),
+        "Edit" | "Write" | "MultiEdit" | "NotebookEdit" => {
+            ("wants to change a file".into(), field("file_path"))
+        }
+        "Read" => ("wants to read a file".into(), field("file_path")),
+        "WebFetch" => ("wants to open a web page".into(), field("url")),
+        "WebSearch" => ("wants to search the web".into(), field("query")),
+        other => (format!("wants to use {}", clip(other, 80)), String::new()),
+    };
+    let preview =
+        if preview.is_empty() { serde_json::to_string_pretty(input).unwrap_or_default() } else { preview };
+    (format!("Worker {worker} {what}"), clip(&preview, 4000))
+}
+
+/// The answer Claude Code's PermissionRequest hook reads.
+fn hook_decision(decision: Value) -> Value {
+    json!({ "hookSpecificOutput": { "hookEventName": "PermissionRequest", "decision": decision } })
+}
+
+/// Held while a worker's request is being decided. When it goes (answered, or the worker's hook
+/// hung up because the owner answered in the terminal or the worker ended), a card still open
+/// closes and the worker counts as moving again.
+struct Asking {
+    d: Arc<Daemon>,
+    worker_id: String,
+    card_id: Option<String>,
+}
+
+impl Drop for Asking {
+    fn drop(&mut self) {
+        if let Some(card) = self.card_id.take() {
+            lock(&self.d.turns.waiters).remove(&card);
+            let _ = self.d.retire_card(&card, "gone");
+        }
+        if let Some(a) = lock(&self.d.worker_asks).get_mut(&self.worker_id) {
+            a.deciding = a.deciding.saturating_sub(1);
+        }
+        self.d.worker_goes_on(&self.worker_id);
+    }
 }
 
 pub fn routes() -> Router<Arc<Daemon>> {
@@ -440,13 +528,214 @@ impl Daemon {
     fn save_and_show(&self, r: &WorkerRow) -> RpcResult<()> {
         self.db.save_worker(r)?;
         let w = r.w.clone();
-        let _ = self.edit_blocks(&r.chat_id, &r.message_id, move |b| {
-            if matches!(b, Block::Worker { worker_id, .. } if *worker_id == w.id) {
-                *b = worker_block(&w);
-            }
-        });
+        let notes = lock(&self.worker_asks).get(&w.id).map(|a| a.notes.clone()).unwrap_or_default();
+        for message_id in std::iter::once(&r.message_id).chain(&notes) {
+            let w = w.clone();
+            let _ = self.edit_blocks(&r.chat_id, message_id, move |b| {
+                if matches!(b, Block::Worker { worker_id, .. } if *worker_id == w.id) {
+                    *b = worker_block(&w);
+                }
+            });
+        }
         self.hub.changed("workers");
+        // A waiting worker shows on its bot: the bot needs the owner until the worker moves on.
+        self.refresh_waiting(&r.w.bot_id);
         Ok(())
+    }
+
+    /// A worker's cards that still wait for the owner.
+    fn worker_cards(&self, worker_id: &str) -> Vec<Card> {
+        let mut cards = self.db.pending_cards().unwrap_or_default();
+        cards.retain(|c| c.payload["worker_id"].as_str() == Some(worker_id));
+        cards
+    }
+
+    /// Close a worker's open cards: its turn or the worker itself ended, so nothing waits on them.
+    fn close_worker_cards(&self, worker_id: &str) {
+        for card in self.worker_cards(worker_id) {
+            let waiter = lock(&self.turns.waiters).remove(&card.id);
+            let _ = self.retire_card(&card.id, "gone");
+            if let Some(tx) = waiter {
+                let _ = tx.send("gone".into());
+            }
+        }
+    }
+
+    /// Cards of workers from before a restart: those workers are gone.
+    pub fn close_stale_worker_cards(&self) {
+        for card in self.db.pending_cards().unwrap_or_default() {
+            if card.payload["worker_id"].is_string() {
+                let _ = self.retire_card(&card.id, "gone");
+            }
+        }
+    }
+
+    /// A waiting worker with nothing left to wait for is working again.
+    fn worker_goes_on(&self, id: &str) {
+        let Ok(mut r) = self.db.worker(id) else { return };
+        if r.w.status != "waiting" || r.w.term_id.is_none() || !self.worker_cards(id).is_empty() {
+            return;
+        }
+        r.w.status = "working".into();
+        r.w.status_line = String::new();
+        let _ = self.save_and_show(&r);
+    }
+
+    /// Wait for the owner's answer to a worker's card. The card closes if the wait is dropped.
+    async fn ask_owner(&self, asking: &mut Asking, r: &WorkerRow, line: &str, card_id: String) -> String {
+        if let Ok(mut now) = self.db.worker(&r.w.id) {
+            now.w.status = "waiting".into();
+            now.w.status_line = clip(line, 160);
+            let _ = self.save_and_show(&now);
+        }
+        asking.card_id = Some(card_id.clone());
+        let answer = self.wait_card_as(&card_id, None, "gone").await;
+        asking.card_id = None;
+        answer
+    }
+
+    /// A Claude Code worker is about to ask for permission (its PermissionRequest hook). Returns
+    /// what the hook should print: a decision, or nothing to leave it to the worker's terminal.
+    ///
+    /// The worker is its bot's hands, so the bot's block and allow lists and its approval mode
+    /// apply. Whatever is left becomes a card in the bot's chat; the terminal's own dialog stays
+    /// up beside it and whichever is answered first counts.
+    pub async fn worker_permission(self: &Arc<Self>, token: &str, body: &Value) -> RpcResult<Option<Value>> {
+        let r = self.db.worker_by_hook(token)?;
+        let tool = body["tool_name"].as_str().unwrap_or("").to_string();
+        if r.w.term_id.is_none() || tool.is_empty() {
+            return Ok(None);
+        }
+        let input = body["tool_input"].clone();
+        let bot = self.db.bot(&r.w.bot_id)?;
+        lock(&self.worker_asks).entry(r.w.id.clone()).or_default().deciding += 1;
+        let mut asking = Asking { d: self.clone(), worker_id: r.w.id.clone(), card_id: None };
+        let allow = || Some(hook_decision(json!({ "behavior": "allow" })));
+        let deny = |why: &str| Some(hook_decision(json!({ "behavior": "deny", "message": why })));
+
+        if tool == "AskUserQuestion" {
+            return self.worker_question(&mut asking, &r, &bot, &input).await;
+        }
+        // Leaving plan mode is the owner reading a plan: that stays in the terminal.
+        if tool == "ExitPlanMode" {
+            return Ok(None);
+        }
+        match self.db.approval_rule(&bot.id, &tool)?.as_deref() {
+            Some("block") => return Ok(deny(&format!("{tool} is on this bot's block list."))),
+            Some("allow") => return Ok(allow()),
+            _ => {}
+        }
+        let ctx = TurnCtx {
+            bot_id: bot.id.clone(),
+            chat_id: r.chat_id.clone(),
+            message_id: r.message_id.clone(),
+            unattended: false,
+            approval_mode: None,
+            request: r.w.task.clone(),
+            run_id: None,
+        };
+        if let Some((ok, why)) = self.approval_mode_verdict(&bot, &ctx, &tool, &input).await {
+            return Ok(if ok { allow() } else { deny(&why) });
+        }
+        if self.worker_cards(&r.w.id).len() >= MAX_WORKER_CARDS {
+            return Ok(None);
+        }
+        let known = WORKER_TOOLS.contains(&tool.as_str());
+        let (intent, preview) = describe_request(&r.w.name, &tool, &input);
+        let mut payload = json!({ "tool": clip(&tool, 80), "intent": intent, "worker_id": r.w.id });
+        if known {
+            payload["rule_key"] = json!(tool);
+        }
+        let card_id =
+            self.post_card_message(&r.chat_id, &bot.id, "approval", payload, |id| Block::Approval {
+                card_id: id.into(),
+                // An empty tool means the card offers no "always" or "never".
+                tool: if known { tool.clone() } else { String::new() },
+                intent: intent.clone(),
+                preview,
+                decision: None,
+                expires_at: None,
+            })?;
+        let line = intent.strip_prefix(&format!("Worker {} ", r.w.name)).unwrap_or(&intent).to_string();
+        let answer = self.ask_owner(&mut asking, &r, &format!("Asks: {line}"), card_id).await;
+        Ok(match answer.as_str() {
+            "allow" | "always" => allow(),
+            "deny" | "never" => deny("The owner denied this in Bosun."),
+            _ => None,
+        })
+    }
+
+    /// A worker asks the owner something with Claude Code's AskUserQuestion: each question
+    /// becomes a decision card, one after another. Questions with several answers allowed stay
+    /// in the terminal.
+    async fn worker_question(
+        &self,
+        asking: &mut Asking,
+        r: &WorkerRow,
+        bot: &Bot,
+        input: &Value,
+    ) -> RpcResult<Option<Value>> {
+        let questions = input["questions"].as_array().cloned().unwrap_or_default();
+        let plain = |q: &Value| {
+            q["question"].as_str().is_some_and(|t| !t.trim().is_empty())
+                && q["multiSelect"].as_bool() != Some(true)
+                && q["options"].as_array().is_some_and(|o| {
+                    (1..=8).contains(&o.len())
+                        && o.iter().all(|x| x["label"].as_str().is_some_and(|l| !l.is_empty()))
+                })
+        };
+        if questions.is_empty() || questions.len() > 4 || !questions.iter().all(plain) {
+            return Ok(None);
+        }
+        let mut answers = serde_json::Map::new();
+        for q in &questions {
+            if self.worker_cards(&r.w.id).len() >= MAX_WORKER_CARDS {
+                return Ok(None);
+            }
+            let question = q["question"].as_str().unwrap_or_default();
+            let options: Vec<String> = q["options"]
+                .as_array()
+                .map(|o| o.iter().filter_map(|x| x["label"].as_str()).map(|l| clip(l, 200)).collect())
+                .unwrap_or_default();
+            // What each option means, when the worker said so.
+            let notes: Vec<String> = q["options"]
+                .as_array()
+                .map(|o| {
+                    o.iter()
+                        .filter_map(|x| {
+                            let about = x["description"].as_str().filter(|d| !d.trim().is_empty())?;
+                            Some(format!("{}: {}", clip(x["label"].as_str()?, 200), clip(about, 300)))
+                        })
+                        .collect()
+                })
+                .unwrap_or_default();
+            let mut shown = format!("Worker {} asks: {}", r.w.name, clip(question, 600));
+            for n in &notes {
+                shown.push_str(&format!("\n{n}"));
+            }
+            let payload = json!({ "question": question, "options": options, "worker_id": r.w.id });
+            let card_id =
+                self.post_card_message(&r.chat_id, &bot.id, "decision", payload, |id| Block::Decision {
+                    card_id: id.into(),
+                    question: shown,
+                    options: options.clone(),
+                    answer: None,
+                })?;
+            let answer = self.ask_owner(asking, r, &format!("Asks: {}", clip(question, 120)), card_id).await;
+            if !options.contains(&answer) {
+                return Ok(None);
+            }
+            // Claude Code matches the answer to the option's own label.
+            let label = q["options"]
+                .as_array()
+                .and_then(|o| o.iter().filter_map(|x| x["label"].as_str()).find(|l| clip(l, 200) == answer))
+                .unwrap_or(&answer)
+                .to_string();
+            answers.insert(question.to_string(), json!(label));
+        }
+        let mut updated = input.clone();
+        updated["answers"] = Value::Object(answers);
+        Ok(Some(hook_decision(json!({ "behavior": "allow", "updatedInput": updated }))))
     }
 
     /// Tell the bot its worker finished. Starts a turn in the bot's chat.
@@ -481,6 +770,8 @@ impl Daemon {
         }
         r.w.finished_at.get_or_insert(self.now());
         self.save_and_show(&r)?;
+        self.close_worker_cards(id);
+        lock(&self.worker_asks).remove(id);
         self.record_worker_usage(&r.w.bot_id, &r.w.id, Path::new(&r.w.worktree));
         if was == "working" || was == "waiting" {
             self.report(&r);
@@ -504,17 +795,52 @@ impl Daemon {
                 r.w.summary = said.filter(|s| !s.trim().is_empty()).unwrap_or(screen);
                 r.w.finished_at = Some(self.now());
                 self.save_and_show(&r)?;
+                // Its turn is over: nothing it asked is still open.
+                self.close_worker_cards(&r.w.id);
                 self.record_worker_usage(&r.w.bot_id, &r.w.id, Path::new(&r.w.worktree));
                 self.report(&r);
                 self.spawn_pr_check(&r.w.id);
             }
             "notify" => {
+                // Only notices that mean "waiting on a person". The idle notice comes a minute
+                // after a finished turn, which Stop has reported already.
+                let kind = body["notification_type"].as_str().unwrap_or("");
+                if !matches!(kind, "" | "permission_prompt" | "elicitation_dialog" | "elicitation_url_dialog")
+                {
+                    return Ok(());
+                }
+                // The request behind this notice is being decided or has its card already.
+                if lock(&self.worker_asks).get(&r.w.id).is_some_and(|a| a.deciding > 0)
+                    || !self.worker_cards(&r.w.id).is_empty()
+                {
+                    return Ok(());
+                }
+                let first = r.w.status != "waiting";
                 r.w.status = "waiting".into();
                 r.w.status_line =
                     body["message"].as_str().unwrap_or("Waiting for input").chars().take(160).collect();
+                if first {
+                    // Nothing here can be answered from a card: say so in the chat, with the way in.
+                    let note = self.post_message(
+                        &r.chat_id,
+                        Role::Bot,
+                        Some(r.w.bot_id.clone()),
+                        vec![
+                            Block::Text {
+                                text: format!("Worker {} is waiting for you in its terminal.", r.w.name),
+                            },
+                            worker_block(&r.w),
+                        ],
+                    )?;
+                    lock(&self.worker_asks).entry(r.w.id.clone()).or_default().notes.push(note.id);
+                }
                 self.save_and_show(&r)?;
             }
             "working" => {
+                // A tool ran or the owner typed. Open cards keep it waiting.
+                if r.w.status == "working" || !self.worker_cards(&r.w.id).is_empty() {
+                    return Ok(());
+                }
                 r.w.status = "working".into();
                 r.w.status_line = String::new();
                 r.w.finished_at = None;
@@ -560,6 +886,7 @@ impl Daemon {
             r.w.finished_at = Some(self.now());
             self.save_and_show(&r)?;
         }
+        self.close_worker_cards(id);
         if let Some(t) = lock(&self.terms).get(id) {
             t.kill();
         }
@@ -762,12 +1089,25 @@ impl Daemon {
 async fn worker_hook(
     State(d): State<Arc<Daemon>>,
     UrlPath((token, event)): UrlPath<(String, String)>,
+    axum::extract::ConnectInfo(peer): axum::extract::ConnectInfo<std::net::SocketAddr>,
     body: axum::body::Bytes,
-) -> StatusCode {
+) -> Response {
+    // Workers run on this machine: nothing else has a reason to call this.
+    if !peer.ip().is_loopback() {
+        return StatusCode::NOT_FOUND.into_response();
+    }
     let body: Value = serde_json::from_slice(&body).unwrap_or(Value::Null);
+    if event == "permission" {
+        // The body is what the agent's hook prints: a decision, or nothing.
+        return match d.worker_permission(&token, &body).await {
+            Ok(Some(decision)) => axum::Json(decision).into_response(),
+            Ok(None) => StatusCode::NO_CONTENT.into_response(),
+            Err(_) => StatusCode::NOT_FOUND.into_response(),
+        };
+    }
     match d.worker_event(&token, &event, &body) {
-        Ok(()) => StatusCode::NO_CONTENT,
-        Err(_) => StatusCode::NOT_FOUND,
+        Ok(()) => StatusCode::NO_CONTENT.into_response(),
+        Err(_) => StatusCode::NOT_FOUND.into_response(),
     }
 }
 
@@ -889,6 +1229,40 @@ async fn term_stream(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_claude_workers_permission_hook_is_curl_itself_and_prints_the_answer() {
+        let v: Value = serde_json::from_str(&claude_hook_settings()).unwrap();
+        let ask = &v["hooks"]["PermissionRequest"][0]["hooks"][0];
+        let command = ask["command"].as_str().unwrap();
+        // curl must be the hook's own process, or an answer in the terminal leaves the card open.
+        assert!(command.starts_with("exec curl "), "{command}");
+        assert!(command.contains("\"$BOSUN_WORKER_HOOK/permission\""), "{command}");
+        assert!(
+            !command.contains(">/dev/null 2>&1") && !command.contains("||"),
+            "the answer is its output: {command}"
+        );
+        assert_eq!(ask["timeout"], ASK_TIMEOUT_SECS);
+        assert!(ask.get("async").is_none(), "a decision cannot come from a background hook");
+        // The "a tool ran" hooks never hold the agent up.
+        for event in ["PostToolUse", "PostToolUseFailure"] {
+            assert_eq!(v["hooks"][event][0]["hooks"][0]["async"], true);
+        }
+    }
+
+    #[test]
+    fn a_workers_request_is_described_by_what_it_would_do() {
+        let (line, shown) =
+            describe_request("Paint", "Bash", &json!({ "command": "npm test", "description": "x" }));
+        assert_eq!((line.as_str(), shown.as_str()), ("Worker Paint wants to run a command", "npm test"));
+        let (line, shown) =
+            describe_request("Paint", "Write", &json!({ "file_path": "/etc/hosts", "content": "x" }));
+        assert_eq!((line.as_str(), shown.as_str()), ("Worker Paint wants to change a file", "/etc/hosts"));
+        // An unknown tool is named, and its whole input is shown, cut to a size a card can hold.
+        let (line, shown) = describe_request("Paint", "mcp__x__send", &json!({ "to": "a".repeat(9000) }));
+        assert_eq!(line, "Worker Paint wants to use mcp__x__send");
+        assert!(shown.starts_with("{") && shown.chars().count() == 4000);
+    }
 
     #[test]
     fn worker_tasks_carry_the_pull_request_rule() {

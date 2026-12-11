@@ -8,6 +8,8 @@ everything else stays out of its way.
 - Bots send rare, short progress updates. This is a prompt rule (`crates/bosund/src/prompt.rs`).
 - Cards never block the chat. A question or approval sits in the history; the bot's turn ends and
   the answer starts a new one.
+- Nothing that needs the owner is only in a terminal. A worker's permission request or question
+  is a card in its manager's chat, and the manager's face says "needs you" until it is answered.
 - In a reply, cards come after the words: first what the bot says, then the thing to press.
 - Colour is for two things only: a bot's identity (its glow) and status (green pass, amber needs
   you, red failed). Everything else is ink on alpha.

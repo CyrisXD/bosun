@@ -502,7 +502,7 @@ impl Daemon {
         let _ = std::fs::remove_dir_all(&scratch);
         let status = if error.is_some() {
             BotStatus::Error
-        } else if self.db.pending_cards_for(&bot.id).unwrap_or(0) > 0 {
+        } else if self.needs_owner(&bot.id) {
             BotStatus::Waiting
         } else {
             BotStatus::Idle

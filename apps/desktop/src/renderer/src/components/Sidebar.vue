@@ -12,6 +12,7 @@ import { SORTS, type SideFolder, type Sortable, rowKey, sortFolders, sortRows } 
 import {
   type HostConn, RUNNING, SIDEBAR_MAX, SIDEBAR_MIN, app, moveSideRow, needsYou, openWorker, orderSideFolder, orderSideRow, selectBot, selectGroup, setSideSort, setSidebarWidth, setView,
   toggleFolded,
+  sidebarWidth,
 } from '../store'
 import FolderDialog, { type FolderAsk } from './FolderDialog.vue'
 import RowMenu from './RowMenu.vue'
@@ -156,7 +157,7 @@ function endDrag(): void {
 function takes(target: string, host: string, self?: string): boolean {
   const d = drag.value
   if (!d || d.host !== host || d.id === self) return false
-  if (d.kind === 'folder') return app.side.sort === 'manual' && target.startsWith('folder:')
+  if (d.kind === 'folder') return app.side.sort === 'manual' && (target.startsWith('folder:') || target.startsWith('loose:'))
   return true
 }
 function hover(e: DragEvent, target: string, host: string, self?: string): void {
@@ -169,30 +170,44 @@ function dropOnRow(r: Row, keys: string[]): void {
   const d = drag.value
   if (d?.kind === 'row' && takes(`row:${r.key}`, r.host.key, r.key)) {
     moveSideRow(d.id, r.folder)
-    if (app.side.sort === 'manual') orderSideRow(keys, d.id, r.key)
+    if (ordering()) orderSideRow(keys, d.id, r.key)
   }
   endDrag()
 }
-function dropOnFolder(f: SideFolder): void {
+function dropOnFolder(f: SideFolder, keys: string[]): void {
   const d = drag.value
   if (d && takes(`folder:${f.id}`, f.host, f.id)) {
-    if (d.kind === 'row') moveSideRow(d.id, f.id)
-    else orderSideFolder(d.id, f.id)
+    if (d.kind === 'folder') orderSideFolder(d.id, f.id)
+    else {
+      moveSideRow(d.id, f.id)
+      // In Manual it lands at the folder's end.
+      if (ordering()) orderSideRow(keys, d.id, null)
+    }
   }
   endDrag()
 }
-function dropLoose(host: string): void {
+/** On a section's label or the "no folder" place: out of its folder. In Manual, also to the end: a row after the rows, a folder after the folders. */
+function dropLoose(host: string, keys: string[]): void {
   const d = drag.value
-  if (d?.kind === 'row' && d.host === host) moveSideRow(d.id, null)
+  if (d?.host === host) {
+    if (d.kind === 'folder') {
+      if (app.side.sort === 'manual') orderSideFolder(d.id, null)
+    } else {
+      moveSideRow(d.id, null)
+      if (ordering()) orderSideRow(keys, d.id, null)
+    }
+  }
   endDrag()
 }
+/** Rows are put in place only in Manual, and not while a search hides some of them. */
+const ordering = (): boolean => app.side.sort === 'manual' && !filter.value.trim()
 /** While a row that sits in a folder is dragged, there is a place to drop it for no folder. */
 const draggingOut = (host: string): boolean => drag.value?.kind === 'row' && drag.value.host === host && !!app.side.place[drag.value.id]
 
 // ---- the edge that resizes the column ----
 function startResize(e: PointerEvent): void {
   const from = e.clientX
-  const width = app.sidebarWidth
+  const width = sidebarWidth.value
   const handle = e.currentTarget as HTMLElement
   handle.setPointerCapture(e.pointerId)
   const move = (m: PointerEvent): void => setSidebarWidth(width + m.clientX - from)
@@ -206,8 +221,8 @@ function startResize(e: PointerEvent): void {
   handle.addEventListener('pointercancel', stop)
 }
 function nudge(e: KeyboardEvent): void {
-  if (e.key === 'ArrowLeft') setSidebarWidth(app.sidebarWidth - 16)
-  else if (e.key === 'ArrowRight') setSidebarWidth(app.sidebarWidth + 16)
+  if (e.key === 'ArrowLeft') setSidebarWidth(sidebarWidth.value - 16)
+  else if (e.key === 'ArrowRight') setSidebarWidth(sidebarWidth.value + 16)
 }
 
 const ROW = 'flex h-[52px] min-w-0 flex-1 items-center gap-2.5 rounded-xl px-2 text-left'
@@ -218,10 +233,10 @@ const ICON_BUTTON = 'grid size-8 shrink-0 place-items-center rounded-lg text-mut
 </script>
 
 <template>
-  <aside class="relative flex shrink-0 flex-col border-r border-border bg-sidebar" :style="{ width: `${app.sidebarWidth}px` }" data-testid="sidebar">
+  <aside class="relative flex shrink-0 flex-col border-r border-border bg-sidebar" :style="{ width: `${sidebarWidth}px` }" data-testid="sidebar">
     <div
       class="no-drag absolute inset-y-0 -right-[3px] z-10 w-[6px] cursor-col-resize hover:bg-border focus-visible:bg-ring" role="separator" aria-orientation="vertical" aria-label="Resize sidebar"
-      :aria-valuenow="app.sidebarWidth" :aria-valuemin="SIDEBAR_MIN" :aria-valuemax="SIDEBAR_MAX" tabindex="0" data-testid="sidebar-resize" @pointerdown.prevent="startResize" @keydown="nudge" />
+      :aria-valuenow="sidebarWidth" :aria-valuemin="SIDEBAR_MIN" :aria-valuemax="SIDEBAR_MAX" tabindex="0" data-testid="sidebar-resize" @pointerdown.prevent="startResize" @keydown="nudge" />
     <div class="drag h-11 shrink-0" />
     <div class="flex items-center gap-1 px-3 pb-2">
       <label class="flex h-8 min-w-0 flex-1 items-center gap-2 rounded-lg bg-secondary px-2.5 text-muted-foreground focus-within:text-foreground">
@@ -272,7 +287,7 @@ const ICON_BUTTON = 'grid size-8 shrink-0 place-items-center rounded-lg text-mut
               <div
                 class="mt-0.5 flex h-8 items-center rounded-lg text-muted-foreground" :class="over === b.id ? 'bg-accent text-foreground' : 'hover:bg-secondary hover:text-foreground'"
                 draggable="true" data-testid="folder-row" :data-folder="b.label" :data-open="b.open" @contextmenu.stop
-                @dragstart="startDrag($event, 'folder', b.folder.id, h.host.key, b.label)" @dragover="hover($event, b.id, h.host.key, b.folder.id)" @dragleave="over === b.id && (over = '')" @drop.prevent="dropOnFolder(b.folder)">
+                @dragstart="startDrag($event, 'folder', b.folder.id, h.host.key, b.label)" @dragover="hover($event, b.id, h.host.key, b.folder.id)" @dragleave="over === b.id && (over = '')" @drop.prevent="dropOnFolder(b.folder, h.keys)">
                 <button type="button" class="flex h-full min-w-0 flex-1 items-center gap-2 rounded-lg px-2 text-left" :aria-expanded="b.open" data-testid="folder-toggle" @click="toggleFolded(b.id)">
                   <ChevronRight :size="13" class="shrink-0 transition-transform duration-150" :class="b.open && 'rotate-90'" />
                   <component :is="b.open ? FolderOpen : Folder" :size="15" :stroke-width="1.75" class="shrink-0" />
@@ -282,7 +297,7 @@ const ICON_BUTTON = 'grid size-8 shrink-0 place-items-center rounded-lg text-mut
                 </button>
               </div>
             </RowMenu>
-            <h2 v-else :class="[LABEL, over === `loose:${h.host.key}:${b.id}` && 'rounded-lg bg-accent text-foreground']" @dragover="hover($event, `loose:${h.host.key}:${b.id}`, h.host.key)" @dragleave="over = ''" @drop.prevent="dropLoose(h.host.key)">{{ b.label }}</h2>
+            <h2 v-else :class="[LABEL, over === `loose:${h.host.key}:${b.id}` && 'rounded-lg bg-accent text-foreground']" @dragover="hover($event, `loose:${h.host.key}:${b.id}`, h.host.key)" @dragleave="over = ''" @drop.prevent="dropLoose(h.host.key, h.keys)">{{ b.label }}</h2>
 
             <template v-if="b.open">
               <p v-if="b.folder && !b.rows.length" class="py-1 pl-[34px] text-[13px] text-faint-foreground" data-testid="folder-empty">Empty. Drag a bot or project here.</p>
@@ -335,7 +350,7 @@ const ICON_BUTTON = 'grid size-8 shrink-0 place-items-center rounded-lg text-mut
 
           <div
             v-if="draggingOut(h.host.key)" class="mt-1 grid h-9 place-items-center rounded-lg border border-dashed text-[13px]" :class="over === `out:${h.host.key}` ? 'border-foreground text-foreground' : 'border-input text-muted-foreground'"
-            data-testid="drop-loose" @dragover="hover($event, `out:${h.host.key}`, h.host.key)" @dragleave="over = ''" @drop.prevent="dropLoose(h.host.key)">
+            data-testid="drop-loose" @dragover="hover($event, `out:${h.host.key}`, h.host.key)" @dragleave="over = ''" @drop.prevent="dropLoose(h.host.key, h.keys)">
             Drop here for no folder
           </div>
 

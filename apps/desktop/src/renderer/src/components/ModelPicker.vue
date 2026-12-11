@@ -15,6 +15,8 @@ const open = ref(false)
 /** What was typed since the list opened. Until something is typed, the whole list shows. */
 const typed = ref<string | null>(null)
 const at = ref(0)
+/** The arrows moved the highlight since the last keystroke: only then does Enter take a row over the typed text. */
+let chosen = false
 const anchor = ref<HTMLElement | null>(null)
 const list = ref<HTMLElement | null>(null)
 
@@ -44,6 +46,7 @@ function show(): void {
   if (open.value) return
   if (document.activeElement !== anchor.value?.querySelector('input')) saved = model.value.trim()
   typed.value = null
+  chosen = false
   at.value = Math.max(0, rows.value.findIndex((r) => r.id === model.value))
   open.value = true
   void nextTick(reveal)
@@ -64,6 +67,7 @@ function onInput(e: Event): void {
   model.value = text
   typed.value = text
   at.value = 0
+  chosen = false
   open.value = true
 }
 function reveal(): void {
@@ -75,11 +79,17 @@ function onKey(e: KeyboardEvent): void {
     if (!open.value) return show()
     const n = rows.value.length
     at.value = (at.value + (e.key === 'ArrowDown' ? 1 : n - 1)) % n
+    chosen = true
     void nextTick(reveal)
   } else if (e.key === 'Enter' && open.value) {
     e.preventDefault()
+    // What was typed is the answer, unless a row was chosen with the arrows.
     const r = rows.value[at.value]
-    if (r) pick(r.id)
+    if (typed.value !== null && !chosen) pick(typed.value.trim())
+    else if (r) pick(r.id)
+  } else if (e.key === 'Enter') {
+    // The list is closed: Enter saves the field, and a form around it still gets the key.
+    commit()
   } else if (e.key === 'Escape' && open.value) {
     // Only the list closes; the dialog around it stays.
     e.preventDefault()

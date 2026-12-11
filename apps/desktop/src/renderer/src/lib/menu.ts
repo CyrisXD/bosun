@@ -1,7 +1,7 @@
 // What right-click menus hold, and the menus several places share.
 import type { Worker } from '@bosun/client'
 import { reviewWorker } from './source'
-import { type HostConn, app, moveSideRow, openWorker, setView } from '../store'
+import { type HostConn, app, moveSideRow, openWorker, selectBot, setView } from '../store'
 import { type SideSort, SORTS } from './side'
 
 export interface MenuEntry {
@@ -34,7 +34,8 @@ export function workerMenu(host: HostConn, w: Worker): MenuEntry[] {
     SEP,
     live
       ? { label: 'Stop worker', id: 'worker-stop', danger: true, run: () => void host.client.call('worker.stop', { id: w.id }).catch(() => {}) }
-      : { label: 'Remove worker and its worktree', id: 'worker-remove', danger: true, run: () => void host.client.call('worker.remove', { id: w.id }).catch(() => {}) },
+      : // Removing throws away the worktree, so it is done on the Overview, which asks first.
+        { label: 'Remove on Overview…', id: 'worker-manage', run: () => void selectBot(host.key, w.bot_id).then(() => setView('overview')) },
   ]
 }
 

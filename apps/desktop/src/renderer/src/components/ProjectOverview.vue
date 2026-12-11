@@ -333,9 +333,8 @@ const LIST = 'divide-y divide-border rounded-xl border border-border'
                 <template v-else> · <span class="font-mono text-xs">{{ t.head }}</span><template v-if="t.changed"> · {{ t.changed }} changed</template></template>
               </span>
             </span>
-            <span v-if="t.insertions || t.deletions" class="shrink-0 text-xs tabular-nums" data-testid="worktree-diff"><span class="text-success">+{{ t.insertions }}</span> <span class="text-destructive">−{{ t.deletions }}</span></span>
             <span class="shrink-0 text-[13px] text-muted-foreground">{{ t.main ? '' : t.worker_id ? `Worker ${workers.find((w) => w.id === t.worker_id)?.name ?? ''}` : 'Not made by Bosun' }}</span>
-            <span v-if="t.insertions || t.deletions" class="shrink-0 text-xs tabular-nums"><span class="text-success">+{{ t.insertions }}</span> <span class="text-destructive">−{{ t.deletions }}</span></span>
+            <span v-if="t.insertions || t.deletions" class="shrink-0 text-xs tabular-nums" data-testid="worktree-diff"><span class="text-success">+{{ t.insertions }}</span> <span class="text-destructive">−{{ t.deletions }}</span></span>
           </div>
         </div>
       </div>

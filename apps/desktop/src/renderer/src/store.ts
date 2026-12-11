@@ -207,7 +207,9 @@ export const PANEL_MIN = 260
 const CHAT_MIN = 380
 const PANEL_DEFAULT: Record<MainView, number> = { chat: 320, overview: 460, source: 720, settings: 600 }
 /** The widest the right panel can be in this window. */
-export const panelMax = computed(() => Math.max(PANEL_MIN, app.winWidth - app.sidebarWidth - CHAT_MIN))
+/** The sidebar as drawn: what the owner set, less whatever a small window cannot spare. */
+export const sidebarWidth = computed(() => Math.max(SIDEBAR_MIN, Math.min(app.sidebarWidth, app.winWidth - CHAT_MIN - (app.panelOpen ? PANEL_MIN : 0))))
+export const panelMax = computed(() => Math.max(PANEL_MIN, app.winWidth - sidebarWidth.value - CHAT_MIN))
 /** The tab whose width applies: a group's panel is always the narrow one. */
 const widthKey = computed<MainView>(() => (selectedGroup.value ? 'chat' : app.view))
 export const panelWidth = computed(() => Math.min(panelMax.value, Math.max(PANEL_MIN, Math.round(app.panelWidths[widthKey.value] ?? PANEL_DEFAULT[widthKey.value]))))
@@ -401,6 +403,8 @@ export async function selectBot(hostKey: string, botId: string): Promise<void> {
   const host = app.hosts.find((h) => h.key === hostKey)
   const bot = host?.bots.find((b) => b.id === botId)
   if (!host || !bot) return
+  // Another bot never opens on the page that deletes it.
+  if (app.sel?.botId !== botId && app.settingsSection === 'danger') app.settingsSection = ''
   app.sel = { host: hostKey, botId }
   // The panel keeps its tab when the next bot has it too.
   if (!bot.project_id && (app.view === 'overview' || app.view === 'source')) app.view = 'chat'

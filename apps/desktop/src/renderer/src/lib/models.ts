@@ -11,14 +11,19 @@ export interface ModelChoice {
 
 const known = reactive<Record<string, string[]>>({})
 
-/** Ask a host for its model ids once. An older daemon has no list; then only the short names show. */
+/** Ask a host for its model ids. An older daemon has no list; then only the short names show. */
+const asking = new Set<string>()
 export function loadModels(host: HostConn | null | undefined): void {
-  if (!host || known[host.key]) return
-  known[host.key] = []
+  // A list that came back empty or not at all (the host was away) is asked for again next time.
+  if (!host || known[host.key]?.length || asking.has(host.key)) return
+  const key = host.key
+  asking.add(key)
+  known[key] ??= []
   void host.client
     .call('model.list')
-    .then((ids) => (known[host.key] = ids))
+    .then((ids) => (known[key] = ids))
     .catch(() => {})
+    .finally(() => asking.delete(key))
 }
 
 const CLAUDE_ALIASES: ModelChoice[] = [

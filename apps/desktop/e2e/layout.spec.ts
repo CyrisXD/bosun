@@ -215,6 +215,12 @@ test('folders, sorts and right-click menus in the sidebar; a row that needs the 
     expect((await listing(page)).slice(-3)).toEqual(['# Bots', 'Zed', 'Juno'])
     await folderRow(page, 'Work').dragTo(folderRow(page, 'Clients'))
     expect((await listing(page)).filter((l) => l.startsWith('>'))).toEqual(['> Work', '> Clients', '> Later'])
+    // Dropped on a section's label, a row goes to the end of the rows and a folder to the end of the folders.
+    const bots = page.getByTestId('sidebar-list').locator('h2', { hasText: 'Bots' })
+    await botRow(page, 'Zed').dragTo(bots)
+    expect((await listing(page)).slice(-3)).toEqual(['# Bots', 'Juno', 'Zed'])
+    await folderRow(page, 'Work').dragTo(bots)
+    expect((await listing(page)).filter((l) => l.startsWith('>'))).toEqual(['> Clients', '> Later', '> Work'])
 
     // ---- rename and delete a folder; what was in it stays ----
     await folderRow(page, 'Work').click({ button: 'right' })
@@ -248,6 +254,14 @@ test('folders, sorts and right-click menus in the sidebar; a row that needs the 
     await menu(page, 'open-settings').click()
     await expect(page.getByTestId('panel')).toHaveAttribute('data-kind', 'settings')
     await expect(page.getByTestId('chat-title')).toHaveText('Atlas')
+    // "Delete bot…" opens that bot's Danger page; picking another bot does not open on it.
+    await botRow(page, 'Atlas').click({ button: 'right' })
+    await menu(page, 'remove').click()
+    await expect(page.getByTestId('panel').getByTestId('bot-delete')).toBeVisible()
+    await botRow(page, 'Juno').click()
+    await expect(page.getByTestId('panel')).toHaveAttribute('data-kind', 'settings')
+    await expect(page.getByTestId('panel').getByTestId('bot-delete')).toHaveCount(0)
+    await botRow(page, 'Atlas').click()
     await say(page, 'copy me')
     const mine = page.locator('[data-role="user"]').last()
     await mine.click({ button: 'right' })
@@ -301,6 +315,16 @@ test('app settings are a page with tabs; models are searched in a list; fields s
     await expect(settings.getByTestId('vault-add-key')).toBeVisible()
     await page.locator('[data-settings-tab="accounts"]').click()
     await expect(settings.getByTestId('account-add-api')).toBeVisible()
+    // Reached with the keyboard, a button and a checkbox still show where the focus is.
+    await page.locator('[data-settings-tab="general"]').click()
+    const shadowOf = (el: Locator): Promise<string> => el.evaluate((e) => getComputedStyle(e).boxShadow)
+    await page.keyboard.press('Shift+Tab')
+    await expect(page.getByTestId('settings-close')).toBeFocused()
+    expect(await shadowOf(page.getByTestId('settings-close'))).not.toBe('none')
+    for (let i = 0; i < 12 && !(await settings.getByTestId('show-tools').evaluate((e) => e === document.activeElement)); i++) await page.keyboard.press('Tab')
+    await expect(settings.getByTestId('show-tools')).toBeFocused()
+    expect(await shadowOf(settings.getByTestId('show-tools'))).not.toBe('none')
+    await page.locator('[data-settings-tab="accounts"]').click()
     // Back closes it; it opens again on the tab it was left on. Esc closes it too.
     await page.getByTestId('settings-close').click()
     await expect(settings).toHaveCount(0)
@@ -339,6 +363,18 @@ test('app settings are a page with tabs; models are searched in a list; fields s
     await field.press('Escape')
     await expect(list).toHaveCount(0)
     await expect(page.getByTestId('create-bot')).toBeVisible()
+    // Enter keeps what was typed, even when it is the start of a name on the list...
+    await field.fill('claude-opus')
+    await expect(list.locator('[data-model="claude-opus-4"]')).toBeVisible()
+    await field.press('Enter')
+    await expect(field).toHaveValue('claude-opus')
+    await expect(list).toHaveCount(0)
+    // ...and takes a row once the arrows chose one.
+    await field.fill('claude-opus-4')
+    await field.press('ArrowDown')
+    await field.press('Enter')
+    await expect(field).not.toHaveValue('claude-opus-4')
+    await expect(field).toHaveValue(/^claude-opus-4-\d$/)
     await field.fill('acme/own-model')
     await field.press('Enter')
     await expect(field).toHaveValue('acme/own-model')

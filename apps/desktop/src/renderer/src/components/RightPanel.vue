@@ -1,7 +1,7 @@
 <script setup lang="ts">
-// The right panel: context for what is open. A bot's chat shows the bot and what it tracks; a
-// project's chat adds its repo, workers, pull requests and run commands; the Overview tab shows
-// worktrees and what happened lately. Never settings forms.
+// The right panel: everything about what is open, beside its chat, as tabs. Info shows the bot
+// and what it tracks (a project adds its repo, workers, pull requests and run commands); a
+// project also has Overview and Source control; Settings is the bot's (and the project's).
 import { BotFace, UiButton, faceForStatus } from '@bosun/ui'
 import { ArrowDown, ArrowUp, FileDiff, GitBranch } from 'lucide-vue-next'
 import { computed, onBeforeUnmount, onMounted, watch } from 'vue'
@@ -9,10 +9,14 @@ import { ctl, loadCommands, startCommand, stopCommand } from '../lib/control'
 import { reviewWorker } from '../lib/source'
 import { shortTime } from '@bosun/ui/lib/time'
 import { budgetBars, budgetWarning, costLine, costShort, live, usd } from '../lib/usage'
-import { RUNNING, app, openWorker, refreshGit, selectedBot, selectedGit, selectedHost, selectedProject, setView } from '../store'
+import { workerMenu } from '../lib/menu'
+import { type MainView, RUNNING, app, needsYou, openWorker, refreshGit, selectedBot, selectedGit, selectedHost, selectedProject, setView } from '../store'
 import ComputerView from './ComputerView.vue'
+import ProjectOverview from './ProjectOverview.vue'
 import RoutineList from './RoutineList.vue'
-import CommitPanel from './source/CommitPanel.vue'
+import RowMenu from './RowMenu.vue'
+import SettingsPage from './SettingsPage.vue'
+import SourceControlView from './SourceControlView.vue'
 import PanelItems from './panel/PanelItems.vue'
 import PanelSection from './panel/PanelSection.vue'
 import PanelShell from './panel/PanelShell.vue'
@@ -22,12 +26,18 @@ const host = selectedHost
 const project = selectedProject
 const git = selectedGit
 
+const TABS: { view: MainView; label: string; title: string; project?: boolean }[] = [
+  { view: 'chat', label: 'Info', title: 'What it is doing and what it tracks' },
+  { view: 'overview', label: 'Overview', title: 'Workers, pull requests and worktrees', project: true },
+  { view: 'source', label: 'Source', title: 'Source control', project: true },
+  { view: 'settings', label: 'Settings', title: 'Settings' },
+]
+const tabs = computed(() => TABS.filter((t) => !t.project || project.value))
+/** The tab that is open: a bot that is not a project has no Overview or Source control. */
+const tab = computed<MainView>(() => (tabs.value.some((t) => t.view === app.view) ? app.view : 'chat'))
 /** Which panel this is. Sections remember being folded per kind. */
-const kind = computed(() => {
-  if (project.value && app.view === 'overview') return 'overview'
-  if (project.value && app.view === 'source') return 'source'
-  return bot.value?.kind ?? 'personal'
-})
+const kind = computed(() => (tab.value === 'chat' ? (bot.value?.kind ?? 'personal') : tab.value))
+const needs = computed(() => !!bot.value && !!host.value && needsYou(host.value, bot.value))
 
 const workers = computed(() =>
   (host.value?.workers ?? [])
@@ -53,10 +63,11 @@ const statusLine = computed(() => {
     case 'coding':
       return doing ? `Working on ${doing.title}` : 'Working'
     case 'waiting':
-      return 'Waiting for you'
+      return 'Needs you'
     case 'error':
       return 'Hit an error'
     default: {
+      if (needs.value) return 'Needs you'
       const n = running.value.length
       return n ? `${n} ${n === 1 ? 'worker' : 'workers'} running` : 'Idle'
     }
@@ -116,7 +127,6 @@ const activity = computed(() => {
   }
   return rows.sort((a, b) => b.at - a.at).slice(0, 14)
 })
-const tail = (path: string): string => path.split('/').filter(Boolean).slice(-1)[0] ?? path
 function prNumber(url: string): string {
   const n = /\/pull\/(\d+)/.exec(url)?.[1]
   return n ? `#${n}` : 'Pull request'
@@ -124,21 +134,20 @@ function prNumber(url: string): string {
 </script>
 
 <template>
-  <PanelShell v-if="bot && host" :kind="kind" :label="kind === 'overview' ? 'Project overview panel' : 'Bot panel'">
+  <PanelShell v-if="bot && host" :kind="kind" :label="kind === 'overview' ? 'Project overview panel' : 'Bot panel'" :fill="tab === 'source' || tab === 'settings'">
+    <template #tabs>
+      <nav class="no-drag flex min-w-0 items-center gap-0.5" role="tablist" aria-label="Panel" data-testid="panel-tabs">
+        <button
+          v-for="t in tabs" :key="t.view" type="button" role="tab" :aria-selected="tab === t.view" :data-testid="`tab-${t.view}`" :title="t.title"
+          class="h-7 shrink-0 rounded-lg px-2.5 text-[13px]" :class="tab === t.view ? 'bg-secondary text-foreground' : 'text-muted-foreground hover:text-foreground'" @click="setView(t.view)">
+          {{ t.label }}
+        </button>
+      </nav>
+    </template>
+
     <!-- A project's Overview tab -->
-    <template v-if="kind === 'overview'">
-      <PanelSection id="worktrees" title="Worktrees" :count="git?.worktrees.length">
-        <p v-if="!git" class="px-2 text-[13px] text-muted-foreground">Reading the repo…</p>
-        <div v-for="t in git?.worktrees ?? []" :key="t.path" class="rounded-lg px-2 py-1.5" data-testid="panel-worktree" :data-branch="t.branch" :title="t.path">
-          <div class="flex items-center gap-2">
-            <span class="min-w-0 flex-1 truncate">{{ t.main ? 'Project folder' : tail(t.path) }}</span>
-            <span v-if="t.insertions || t.deletions" class="shrink-0 text-xs tabular-nums"><span class="text-success">+{{ t.insertions }}</span> <span class="text-destructive">−{{ t.deletions }}</span></span>
-          </div>
-          <div class="truncate text-[13px] leading-[18px] text-muted-foreground">
-            {{ t.branch || 'No branch' }} · <template v-if="t.stale">its folder is gone</template><template v-else><span class="font-mono text-xs">{{ t.head }}</span><template v-if="t.changed"> · {{ t.changed }} changed</template></template>
-          </div>
-        </div>
-      </PanelSection>
+    <template v-if="tab === 'overview'">
+      <ProjectOverview />
       <PanelSection id="activity" title="Recent activity">
         <p v-if="!activity.length" class="px-2 text-[13px] text-muted-foreground">Nothing yet.</p>
         <div v-for="a in activity" :key="a.key" class="flex min-h-7 items-baseline gap-2 px-2 text-[13px]" data-testid="panel-activity">
@@ -148,17 +157,15 @@ function prNumber(url: string): string {
       </PanelSection>
     </template>
 
-    <!-- The Source control tab: the selected commit (M13) -->
-    <template v-else-if="kind === 'source'">
-      <CommitPanel />
-    </template>
+    <SourceControlView v-else-if="tab === 'source'" />
+    <SettingsPage v-else-if="tab === 'settings'" />
 
     <!-- A bot's chat -->
     <template v-else>
       <div class="flex flex-col items-center px-5 pb-4">
-        <BotFace :state="faceForStatus(bot.status)" :color="bot.colour" :size="72" />
+        <BotFace :state="needs ? 'confused' : faceForStatus(bot.status)" :color="bot.colour" :size="72" />
         <div class="mt-3 max-w-full truncate font-medium">{{ bot.name }}</div>
-        <div class="max-w-full truncate text-[13px] text-muted-foreground" data-testid="panel-status">{{ statusLine }}</div>
+        <div class="max-w-full truncate text-[13px]" :class="needs ? 'text-warning' : 'text-muted-foreground'" data-testid="panel-status">{{ statusLine }}</div>
         <div v-if="app.hosts.length > 1" class="text-xs text-faint-foreground">{{ host.info?.name ?? host.key }}</div>
       </div>
 
@@ -197,7 +204,8 @@ function prNumber(url: string): string {
       <template v-if="project">
         <PanelSection id="workers" title="Workers" :count="running.length">
           <p v-if="!workers.length" class="px-2 text-[13px] text-muted-foreground">None. Ask {{ bot.name }} to start one.</p>
-          <div v-for="w in workers.slice(0, 8)" :key="w.id" class="group flex items-center rounded-lg hover:bg-secondary">
+          <RowMenu v-for="w in workers.slice(0, 8)" :key="w.id" :items="workerMenu(host, w)">
+          <div class="group flex items-center rounded-lg hover:bg-secondary">
             <button type="button" class="flex min-w-0 flex-1 items-center gap-2 px-2 py-1.5 text-left" data-testid="panel-worker" :data-status="w.status" @click="openWorker(w.id)">
               <i class="size-1.5 shrink-0 rounded-full" :class="DOT[w.status] ?? 'bg-faint-foreground'" />
               <span class="min-w-0 flex-1">
@@ -214,6 +222,7 @@ function prNumber(url: string): string {
               <FileDiff :size="14" :stroke-width="1.75" />
             </button>
           </div>
+          </RowMenu>
         </PanelSection>
         <PanelSection id="pulls" title="Pull requests" :count="pulls.length">
           <p v-if="!pulls.length" class="px-2 text-[13px] text-muted-foreground">None open.</p>

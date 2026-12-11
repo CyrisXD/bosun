@@ -3,7 +3,7 @@ import { execFileSync } from 'node:child_process'
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { daemon, say, shot } from './helpers'
+import { blocksFit, daemon, say, shot } from './helpers'
 
 // A 1×1 PNG, as a "photo".
 const PNG = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==', 'base64')
@@ -26,7 +26,7 @@ test('the phone pairs, shows what needs the owner, chats, answers cards, follows
     const ada = rpc<{ id: string; chat_id: string }>('bot.create', { name: 'Ada', colour: '#44e3ff', kind: 'personal' })
     const juno = rpc<{ id: string }>('bot.create', { name: 'Juno', colour: '#ff7ab6', kind: 'personal' })
     const night = rpc<{ id: string; chat_id: string }>('bot.create', { name: 'Nightwatch', colour: '#2fd9c4', kind: 'automation' })
-    rpc('project.add', { path: repo, name: 'Harbor', colour: '#3d8bff', hello: false })
+    const harbor = rpc<{ bot: { id: string; chat_id: string } }>('project.add', { path: repo, name: 'Harbor', colour: '#3d8bff', hello: false })
     rpc('group.create', { name: 'Launch', bot_ids: [ada.id, juno.id] })
     rpc('item.add', { bot_id: ada.id, title: 'Renew the domain', status: 'needs_you' })
 
@@ -76,6 +76,7 @@ test('the phone pairs, shows what needs the owner, chats, answers cards, follows
     await expect(reply.locator('[data-block="table"]')).toContainText('Sign-in flow')
     await expect(reply.locator('[data-block="chart"]')).toBeVisible()
     await expect(reply.locator('[data-block="pr"]')).toContainText('Add sign-in flow')
+    await blocksFit(page)
     // Nothing makes the chat scroll sideways.
     expect(await page.getByTestId('messages').evaluate((el) => el.scrollWidth <= el.clientWidth)).toBe(true)
 
@@ -84,15 +85,35 @@ test('the phone pairs, shows what needs the owner, chats, answers cards, follows
     const decision = page.locator('[data-block="decision"]').last()
     await expect(decision).toContainText('Ship the sign-in flow today?')
     await expect(page.getByTestId('screen-subtitle')).toHaveText('Needs you')
+    await blocksFit(page)
     await shot(page, 'm17-chat.png')
     await decision.getByRole('button', { name: 'Ship it' }).tap()
     await expect(decision).toHaveAttribute('data-answered', 'true')
     await expect(page.locator('[data-role="bot"]').last()).toContainText('Going with "Ship it".')
 
+    // A card made before the words that explain it is still drawn after them, and long options
+    // wrap inside the card.
+    const ask = { question: 'The repo has no commits yet, so a worker cannot branch from it. Can I make a first commit of the current files on main?', options: ['Yes, commit index.html, README.md and screenshot.png on main', 'No, wait'] }
+    await say(page, `[[do:card_ask ${JSON.stringify(ask)}]][[say:One thing first: I have asked whether I can make a first commit.]]`)
+    const asked = page.locator('[data-role="bot"]').last()
+    await expect(asked).toContainText('One thing first')
+    await expect(asked.locator('[data-block="decision"]')).toContainText('Can I make a first commit')
+    const words = await asked.getByText('One thing first').boundingBox()
+    const card = await asked.locator('[data-block="decision"]').boundingBox()
+    expect(card!.y).toBeGreaterThan(words!.y + words!.height - 1)
+    await blocksFit(page)
+    await asked.locator('[data-block="decision"]').scrollIntoViewIfNeeded()
+    await shot(page, 'm17-card-after-text.png')
+    // Answering starts the next reply, so the card is found by itself from here on.
+    const firstCommit = page.locator('[data-block="decision"]').last()
+    await firstCommit.getByRole('button', { name: 'No, wait' }).tap()
+    await expect(firstCommit).toHaveAttribute('data-answered', 'true')
+
     // An approval card: the turn waits until the owner allows it.
     await say(page, '[[permission:Bash {"command":"rm -rf build"}]]')
     const approval = page.locator('[data-block="approval"]').last()
     await expect(approval).toContainText('rm -rf build')
+    await blocksFit(page)
     await approval.getByRole('button', { name: 'Allow once' }).tap()
     await expect(approval).toHaveAttribute('data-decided', 'true')
     await expect(page.locator('[data-role="bot"]').last()).toContainText('allowed')
@@ -160,6 +181,8 @@ test('the phone pairs, shows what needs the owner, chats, answers cards, follows
     await project.getByTestId('project-chat').tap()
     await say(page, 'Start a worker to add release notes')
     await expect(page.locator('[data-block="worker"]')).toHaveAttribute('data-status', 'working')
+    await blocksFit(page)
+    await shot(page, 'm17-worker-card.png')
     await page.getByTestId('chat').getByTestId('back').tap()
     const worker = project.getByTestId('worker')
     await expect(worker).toHaveAttribute('data-status', 'working')
@@ -180,6 +203,27 @@ test('the phone pairs, shows what needs the owner, chats, answers cards, follows
     await diff.getByTestId('back').tap()
     await project.getByTestId('back').tap()
     await expect(home).toBeVisible()
+
+    // ---- a worker that needs the owner: on Home, and a card in the chat answered with a tap ----
+    const paint = { name: 'Paint', task: 'paint [[permission:Bash npm run build -- --mode production --outDir dist/release]] [[sleep:60000]]' }
+    rpc('chat.send', { chat_id: harbor.bot.chat_id, text: `[[do:worker_start ${JSON.stringify(paint)}]]` })
+    const asks = home.locator('[data-testid="need"][data-kind="card"]').filter({ hasText: 'Worker Paint wants to run a command' })
+    await expect(asks).toBeVisible()
+    const harborRow = home.locator('[data-testid="project-row"][data-project="Harbor"]')
+    await expect(harborRow).toContainText('Needs you')
+    await expect(harborRow.locator('svg[data-state]')).toHaveAttribute('data-state', 'confused')
+    await shot(page, 'worker-asks-home.png')
+    await asks.tap()
+    const permission = page.locator('[data-block="approval"]').last()
+    await expect(permission).toContainText('npm run build')
+    await blocksFit(page)
+    await shot(page, 'worker-asks-phone.png')
+    await permission.getByRole('button', { name: 'Allow' }).tap()
+    await expect(permission).toContainText('Allowed')
+    await page.getByTestId('chat').getByTestId('back').tap()
+    await expect(asks).toHaveCount(0)
+    await expect(harborRow).not.toContainText('Needs you')
+    for (const w of rpc<{ id: string; name: string }[]>('worker.list', {})) if (w.name === 'Paint') rpc('worker.stop', { id: w.id })
 
     // ---- usage: this month, today, a budget bar ----
     rpc('budget.set', { scope: 'bot', scope_id: ada.id, daily_usd: 2 })

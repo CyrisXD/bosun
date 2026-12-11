@@ -4,6 +4,7 @@ import type { Bot } from '@bosun/client'
 import { computed, ref, watch } from 'vue'
 import { FIELD, LIST, useBotEdit } from '../../lib/botEdit'
 import type { HostConn } from '../../store'
+import ModelPicker from '../ModelPicker.vue'
 import SettingsRow from '../SettingsRow.vue'
 
 const props = defineProps<{ host: HostConn; bot: Bot }>()
@@ -38,7 +39,7 @@ function toggleFallback(name: string, on: boolean): void {
         </select>
       </SettingsRow>
       <SettingsRow label="Model">
-        <input v-model="model" placeholder="Default" :class="FIELD" aria-label="Model" data-testid="bot-model" @change="update({ model })" />
+        <div class="flex w-full max-w-[280px]"><ModelPicker v-model="model" :host="host" :harness="bot.harness" :provider="own?.provider" label="Model" testid="bot-model" @change="(m) => update({ model: m })" /></div>
       </SettingsRow>
       <SettingsRow label="Effort" hint="How hard the agent thinks before it answers.">
         <div class="flex rounded-lg bg-secondary p-0.5" role="radiogroup" aria-label="Effort">

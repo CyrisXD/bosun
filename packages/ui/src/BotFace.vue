@@ -8,7 +8,7 @@ const REDUCED = typeof matchMedia === 'function' && matchMedia('(prefers-reduced
 // each other; idle faces blink and glance on their own. One glow colour per bot.
 import { onBeforeUnmount, onMounted, shallowRef, watch } from 'vue'
 import {
-  type BotFaceState, GREEN, ORANGE, OVERLAY, OVERLAY_KEYS, clipPts, hex, mix, rgb, target, ticker,
+  AMBER, type BotFaceState, GREEN, ORANGE, OVERLAY, OVERLAY_KEYS, clipPts, hex, mix, rgb, target, ticker,
 } from './botface'
 
 const props = withDefaults(defineProps<{ state?: BotFaceState; color?: string; size?: number; still?: boolean }>(), {
@@ -65,7 +65,7 @@ function frame(dt: number, t: number): void {
   for (const p of Object.keys(tg) as (keyof typeof tg)[]) cur[p] += (tg[p] - cur[p]) * k
   for (const o of OVERLAY_KEYS) ov[o] = (ov[o] ?? 0) + ((OVERLAY[props.state] === o ? 1 : 0) - (ov[o] ?? 0)) * (frozen ? 1 : 1 - Math.exp(-dt * 9))
   const st = props.state
-  const want = st === 'error' ? hex(ORANGE) : st === 'success' && (t < tintUntil || props.still) ? hex(GREEN) : hex(props.color)
+  const want = st === 'error' ? hex(ORANGE) : st === 'confused' ? hex(AMBER) : st === 'success' && (t < tintUntil || props.still) ? hex(GREEN) : hex(props.color)
   col = mix(col, want, frozen ? 1 : 1 - Math.exp(-dt * 6))
   const live = !frozen
   const since = t - enteredAt

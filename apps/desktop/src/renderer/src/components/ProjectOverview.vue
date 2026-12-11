@@ -10,7 +10,6 @@ import { reviewWorker } from '../lib/source'
 import { shortTime } from '@bosun/ui/lib/time'
 import { costLine, costShort, live } from '../lib/usage'
 import { RUNNING, app, openWorker, refreshGit, selectedBot, selectedGit, selectedHost, selectedProject, setView } from '../store'
-import ViewHeader from './ViewHeader.vue'
 
 const bot = selectedBot
 const host = selectedHost
@@ -64,7 +63,6 @@ watch(() => workers.value.map((w) => w.id + w.status).join(), () => host.value &
 
 // ---- workers ----
 function terminal(id: string): void {
-  setView('chat')
   openWorker(id)
 }
 /** The worker a message is being written to, and the text. */
@@ -178,10 +176,9 @@ const LIST = 'divide-y divide-border rounded-xl border border-border'
 </script>
 
 <template>
-  <section v-if="project && bot" class="flex min-w-0 flex-1 flex-col" data-testid="project-overview">
-    <ViewHeader />
-    <div class="scroll min-h-0 flex-1">
-      <div class="mx-auto w-full max-w-3xl px-6 pt-2 pb-10">
+  <section v-if="project && bot" class="min-w-0" data-testid="project-overview">
+    <div>
+      <div class="w-full px-5 pt-1 pb-6">
         <!-- Workers -->
         <h2 :class="H2">Workers</h2>
         <p v-if="!workers.length" class="text-muted-foreground" data-testid="overview-no-workers">No workers yet. Ask {{ bot.name }} in chat to start one.</p>
@@ -337,7 +334,7 @@ const LIST = 'divide-y divide-border rounded-xl border border-border'
               </span>
             </span>
             <span class="shrink-0 text-[13px] text-muted-foreground">{{ t.main ? '' : t.worker_id ? `Worker ${workers.find((w) => w.id === t.worker_id)?.name ?? ''}` : 'Not made by Bosun' }}</span>
-            <span v-if="t.insertions || t.deletions" class="shrink-0 text-xs tabular-nums"><span class="text-success">+{{ t.insertions }}</span> <span class="text-destructive">−{{ t.deletions }}</span></span>
+            <span v-if="t.insertions || t.deletions" class="shrink-0 text-xs tabular-nums" data-testid="worktree-diff"><span class="text-success">+{{ t.insertions }}</span> <span class="text-destructive">−{{ t.deletions }}</span></span>
           </div>
         </div>
       </div>

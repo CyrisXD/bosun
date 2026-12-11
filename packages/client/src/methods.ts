@@ -139,6 +139,7 @@ export interface Methods {
   'budget.set': [{ scope: 'bot' | 'project'; scope_id: string; daily_usd?: number | null; monthly_usd?: number | null }, BudgetState]
   'prices.info': [void, PriceInfo]
   'prices.refresh': [void, PriceInfo]
+  'model.list': [void, string[]]
   'bot.list': [void, Bot[]]
   'bot.get': [{ id: string }, Bot]
   'bot.create': [Loose<BotCreate>, Bot]

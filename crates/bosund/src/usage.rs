@@ -754,7 +754,7 @@ impl Daemon {
             })
             .map_err(|e| e.message)?;
         let answer = self.wait_card(&card_id, expiry).await;
-        self.set_status(&bot.id, BotStatus::Thinking);
+        self.set_going(&bot.id, BotStatus::Thinking);
         match answer.as_str() {
             "once" => {
                 lock(&self.usage.allowed).insert(ctx.message_id.clone());
@@ -855,7 +855,7 @@ impl Daemon {
 
     /// Where the API proxy takes calls for an account. Claude Code adds `/v1/messages` itself.
     pub fn proxy_base(&self, account_id: &str) -> String {
-        format!("http://127.0.0.1:{}/proxy/{account_id}", self.port())
+        format!("http://{}/proxy/{account_id}", self.local_addr())
     }
 
     /// The `CODEX_HOME` Bosun keeps for an API account, with a config that sends Codex's model
@@ -938,6 +938,11 @@ impl Daemon {
     pub fn price_info(&self) -> PriceInfo {
         let p = lock(&self.usage.prices);
         PriceInfo { date: p.date.clone(), models: p.models.len() as u32, refreshed_at: p.refreshed_at }
+    }
+
+    /// Every model the price table knows, as `provider/model`: what a model picker offers.
+    pub fn model_ids(&self) -> Vec<String> {
+        lock(&self.usage.prices).models.keys().cloned().collect()
     }
 
     /// Fetch the public models list and take its prices. Needs no key.

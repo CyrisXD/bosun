@@ -50,6 +50,7 @@ export const METHODS = [
   'budget.set',
   'prices.info',
   'prices.refresh',
+  'model.list',
   'bot.list',
   'bot.get',
   'bot.create',

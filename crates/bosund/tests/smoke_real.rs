@@ -72,20 +72,11 @@ async fn claude_code_worker_writes_a_file_and_exits() {
     let bot = added["bot"].clone();
     let start = json!({ "name": "hello", "harness": "claude", "mode": "oneshot",
         "task": "Create a file named hello.txt in the current directory containing the single word hello. Do nothing else." });
-    // Since M15 Bosun asks before Claude Code works in a folder it has not seen. Allowing here
-    // writes the trust flag for this temp folder into the real Claude Code config.
+    // Bosun marks a project's repository as trusted for Claude Code before the worker starts:
+    // this writes the flag for this temp folder into the real Claude Code config.
     let chat = bot["chat_id"].as_str().unwrap();
     c.call("chat.subscribe", json!({ "chat_id": chat })).await.unwrap();
     c.call("chat.send", json!({ "chat_id": chat, "text": format!("[[do:worker_start {start}]]") }))
-        .await
-        .unwrap();
-    let (_, p) = c
-        .wait_note(Duration::from_secs(30), |m, p| {
-            m == "chat.event" && p["event"]["block"]["type"] == "approval"
-        })
-        .await
-        .expect("a trust card");
-    c.call("card.answer", json!({ "card_id": p["event"]["block"]["card_id"], "answer": "allow" }))
         .await
         .unwrap();
     wait_done(&c, chat).await;

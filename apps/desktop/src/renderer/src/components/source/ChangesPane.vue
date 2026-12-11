@@ -5,7 +5,9 @@ import type { GitFile } from '@bosun/client'
 import { UiButton } from '@bosun/ui'
 import { Archive, ArchiveRestore, GitBranch, Minus, Plus, Undo2, X } from 'lucide-vue-next'
 import { computed, ref, watch } from 'vue'
+import { type MenuEntry, SEP, copyText } from '../../lib/menu'
 import { commit, createBranch, discard, popStash, showDiff, src, stage, stash, switchBranch, unstage } from '../../lib/source'
+import RowMenu from '../RowMenu.vue'
 
 const status = computed(() => src.status)
 const staged = computed(() => (status.value?.files ?? []).filter((f) => f.staged && !f.conflicted))
@@ -53,11 +55,20 @@ async function doDiscard(path: string): Promise<void> {
   await discard([path])
 }
 const ICON = 'grid size-7 shrink-0 place-items-center rounded-lg text-muted-foreground hover:bg-accent hover:text-foreground disabled:pointer-events-none disabled:opacity-40'
+function fileMenu(f: GitFile, area: 'staged' | 'unstaged'): MenuEntry[] {
+  return [
+    { label: 'Open diff', id: 'change-open', run: () => open(f, area) },
+    area === 'staged' ? { label: 'Unstage', id: 'change-unstage', run: () => void unstage([f.path]) } : { label: 'Stage', id: 'change-stage', run: () => void stage([f.path]) },
+    ...(area === 'unstaged' && !f.conflicted ? [{ label: f.unstaged === '?' ? 'Delete this new file…' : 'Discard changes…', id: 'change-discard', danger: true, run: () => (asking.value = f.path) }] : []),
+    SEP,
+    { label: 'Copy path', id: 'change-copy-path', run: () => copyText(f.path) },
+  ]
+}
 const ROW_ICON = 'grid size-6 shrink-0 place-items-center rounded-md text-muted-foreground hover:bg-accent hover:text-foreground'
 </script>
 
 <template>
-  <aside class="flex w-[300px] shrink-0 flex-col border-r border-border" data-testid="changes" aria-label="Changes">
+  <aside class="flex max-h-[44%] w-full shrink-0 flex-col border-b border-border @[640px]:max-h-none @[640px]:w-[300px] @[640px]:border-r @[640px]:border-b-0" data-testid="changes" aria-label="Changes">
     <div class="flex h-10 shrink-0 items-center gap-1 pr-2 pl-3">
       <GitBranch :size="14" :stroke-width="1.75" class="shrink-0 text-muted-foreground" />
       <span v-if="src.worker" class="min-w-0 flex-1 truncate px-1 text-[13px]" data-testid="branch-name-fixed">{{ status?.branch || 'No branch' }}</span>
@@ -112,8 +123,9 @@ const ROW_ICON = 'grid size-6 shrink-0 place-items-center rounded-md text-muted-
             <button v-else-if="unstaged.length" type="button" class="ml-auto rounded-md px-1.5 py-0.5 hover:bg-accent hover:text-foreground" data-testid="stage-all" @click="stage(unstaged.map((f) => f.path))">Stage all</button>
           </div>
           <p v-if="area === 'unstaged' && status && !unstaged.length" class="px-4 text-[13px] text-muted-foreground" data-testid="changes-clean">{{ staged.length ? 'Everything is staged.' : 'No changes.' }}</p>
+          <RowMenu v-for="f in area === 'staged' ? staged : unstaged" :key="f.path" :items="fileMenu(f, area)">
           <div
-            v-for="f in area === 'staged' ? staged : unstaged" :key="f.path" class="group mx-1.5 flex h-7 items-center gap-1 rounded-lg pr-1 pl-2.5 hover:bg-secondary" :class="isOpen(f, area) && 'bg-secondary'"
+            class="group mx-1.5 flex h-7 items-center gap-1 rounded-lg pr-1 pl-2.5 hover:bg-secondary" :class="isOpen(f, area) && 'bg-secondary'"
             data-testid="change-row" :data-path="f.path" :data-area="area" :data-letter="letterOf(f, area)">
             <template v-if="asking === f.path && area === 'unstaged'">
               <span class="min-w-0 flex-1 truncate text-[13px]">{{ f.unstaged === '?' ? 'Delete' : 'Discard changes to' }} {{ name(f.path) }}?</span>
@@ -135,6 +147,7 @@ const ROW_ICON = 'grid size-6 shrink-0 place-items-center rounded-md text-muted-
               </span>
             </template>
           </div>
+          </RowMenu>
         </section>
       </template>
     </div>

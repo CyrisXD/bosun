@@ -26,6 +26,50 @@ Updated 2026-12-12.
 
 The computer work that was not committed when phase 2 started is on `main`: `8aebffa` (desktops with a live screen, seats and control leases) and `b1fd87d` (M8 follow-up: shell and desktop in separate containers). There is no `wip/computers` branch. Nothing was pushed; the repo has no remote.
 
+## After phase 2: first real use (2026-12-12)
+Found by using the app with a real project, a real Claude Code worker and a real iPhone:
+- **Dialogs took no clicks** when nothing was open behind them: the empty window is a drag
+  region, and a drag region takes clicks through anything drawn over it. Dialogs and the new
+  menu are cut out of it now (`6baab1f`).
+- **A worker sat at Claude Code's "trust this folder?" in its terminal** with nothing in the chat
+  saying so. Bosun had counted a trusted folder above the project (`~/PROJECTS`) as trust, and
+  Claude Code 2.1 does not: it asks per repository. Bosun now checks the repository itself, and
+  no longer asks with a card: a folder added as a project is marked trusted for Claude Code when
+  it is added, when the daemon starts, and before a turn or worker of another account runs there.
+- **Cards came before the words that explain them** (the agent calls the tool first and writes
+  after). A reply's cards are drawn after its other blocks now, on desktop and phone.
+- **Cards did not fit the phone**: a long option ran off the screen and the worker card's buttons
+  had no room. Every block is at most as wide as its column, long options wrap, and the worker
+  card's buttons go under its name when there is no room beside it.
+- The phone app is on a real iPhone 16 (signed with a free personal team, good for 7 days) and
+  paired over Tailscale.
+- **A worker waited at Claude Code's permission dialog in its terminal** and nothing said so:
+  the manager looked idle and the chat had no card. Now a Claude Code worker's permission
+  request is an approval card in its manager's chat (what it wants and the exact command),
+  answered there or in the terminal, whichever comes first; a worker's question is a decision
+  card; any other wait is a line in the chat with the way to the terminal. The manager shows
+  "Needs you" (face, sidebar, phone Home) until the worker moves on. Checked with a real Claude
+  Code 2.1.345 worker: the card appeared, a deny on the card reached the worker, an answer
+  in the terminal closed the card, and a question ("Tea or coffee?") was answered on its card
+  and the worker got the answer. Allow on a real command was only run against the fake agent.
+  A worker's card has Allow and Deny only (no "Always allow"); the manager's own allow list,
+  block list and approval mode still decide before a card is made.
+  Not covered: Codex workers (Codex has no such hook), a worker's question with several answers
+  allowed and leaving plan mode (both stay in the terminal, with the line in the chat), a
+  dialog Claude Code shows before any hook runs (sign-in), and a worker the owner interrupts in
+  its terminal (it stays "working" until its next turn ends). A worker started before this
+  change keeps its old hooks until it is started again.
+- **The desktop layout changed after a day of use** (`feat/desktop-layout`). The chat is always
+  the middle column; Overview, Source control and Settings are tabs of the right panel beside
+  it (Info is what the panel showed before). Both side columns resize by their edge. The sidebar
+  has folders (per desktop), four sorts and right-click menus; a row that needs the owner shows
+  an amber confused face and "Needs you". App settings are a full page with tabs on the left.
+  Models are picked from a searched list (`model.list`, new on the daemon; an older daemon
+  still gets the short names). No blue focus ring; every dropdown has one chevron.
+  Checked by the desktop tests (`e2e/layout.spec.ts` and the older specs, 22 in all) and by
+  looking at their screenshots in dark and light. Not checked: the system Cut/Copy/Paste menu
+  on text fields (a native menu the tests cannot see), and dragging with a real mouse.
+
 ## Run it
 ```
 pnpm install
@@ -316,9 +360,8 @@ or not proven, by milestone, is in the "Gaps" of the table above. The ones that 
 - Only run against the fake agent: interactive workers, and Codex's approval requests. Real Claude
   Code and Codex ran in the smoke tests only (a round trip each, one worker, one approval judge,
   one group exchange, one routine run).
-- The Claude Code trust card writes the same flag Claude Code writes, but no real interactive
-  Claude Code session was started after it (that needs the owner's real config, which tests do
-  not touch).
+- Claude Code folder trust changed after the first real use (see "After phase 2" below): the
+  M15 trust card is gone.
 - Usage and cost (M16) never touched a real provider: by the plan no real key was used and no
   API or OpenRouter call was made, so the proxy and OpenRouter's reported costs are proven only
   against a stand-in server.
@@ -345,8 +388,7 @@ or not proven, by milestone, is in the "Gaps" of the table above. The ones that 
 
 ## Next three steps
 1. Use it for a day with real agents: `cargo build --release`, `pnpm dev`, make one project and
-   one automation bot, and note what breaks. The first message in a project asks to trust its
-   folder for Claude Code; check that a worker then starts without Claude Code asking again. Add
+   one automation bot, and note what breaks. Add
    one API key account and check a turn's cost on the Usage page against the provider's own.
 2. Put the phone app on a real iPhone: pick an Apple developer team in Xcode for `apps/mobile`,
    pair over Tailscale, and check by hand what the simulator could not show (scrolling by finger,

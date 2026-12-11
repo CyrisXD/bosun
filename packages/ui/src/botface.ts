@@ -19,6 +19,8 @@ export type BotFaceState = (typeof BOT_STATES)[number]
 
 export const ORANGE = '#ffa13d'
 export const GREEN = '#5cf2a6'
+/** A bot that waits for its owner: amber, whatever its own colour. */
+export const AMBER = '#ffc53d'
 
 type Frame = (dt: number, t: number) => void
 

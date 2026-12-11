@@ -8,6 +8,9 @@ everything else stays out of its way.
 - Bots send rare, short progress updates. This is a prompt rule (`crates/bosund/src/prompt.rs`).
 - Cards never block the chat. A question or approval sits in the history; the bot's turn ends and
   the answer starts a new one.
+- Nothing that needs the owner is only in a terminal. A worker's permission request or question
+  is a card in its manager's chat, and the manager's face says "needs you" until it is answered.
+- In a reply, cards come after the words: first what the bot says, then the thing to press.
 - Colour is for two things only: a bot's identity (its glow) and status (green pass, amber needs
   you, red failed). Everything else is ink on alpha.
 - Borders are ink on alpha. No shadows.
@@ -15,35 +18,51 @@ everything else stays out of its way.
 - One primary (ink) button per surface at most.
 - Terminals are off screen until asked for.
 
-## Layout (phase 2)
-Three columns. Only the middle one is always there.
+## Layout (2026-12-12, after first real use)
+Three columns. The middle one is always the chat.
 
-**Sidebar** (left). Search and a `+` menu on top. Then, in this order: Projects, Bots, Automations,
-Groups. A section with nothing in it is not drawn. With more than one host, each host gets its own
-block under its name and an online dot. A project row shows its manager's face; its running
-workers sit under it as small rows and can be folded. An amber count means something there needs
-the owner. The foot has three icons: Settings, Computers, Usage.
+**Sidebar** (left; drag its edge, 220 to 440 px). Search, a sort menu and a `+` menu on top. Then
+the owner's folders, then Projects, Bots, Automations, Groups. A section with nothing in it is not
+drawn. With more than one host, each host gets its own block under its name and an online dot. A
+project row shows its manager's face; its running workers sit under it as small rows and can be
+folded. The foot has three icons: Settings, Computers, Usage.
+- **Folders** group projects and bots on this desktop only. Make one from the `+` menu or a
+  right-click; move a row with "Move to folder" or by dragging it onto the folder; drag it to
+  "No folder" (or a section label) to take it out. A name is needed, 60 characters at most, and
+  no two folders of a host share one. Deleting a folder leaves what was in it in the list.
+- **Sort**: Recent (the default), Activity (what needs the owner, then what is working), Name,
+  Manual. In Manual, rows and folders go where they are dropped.
+- **Needs you.** A bot needs the owner when it waits, one of its workers waits, or one of its
+  items is marked "needs you". Its row then shows the confused face in amber, "Needs you" in
+  amber as its line, and an amber count (items) or dot. A folded folder shows the dot for its
+  rows. The chat header and the panel say "Needs you" too.
 
-**Middle.** A bot or a group opens its chat. A project opens with four tabs in the header:
-- **Chat**: the manager's chat.
-- **Overview**: workers (task, branch, +/−, cost, with Terminal, Review, Message, Stop), pull
-  requests with their checks, run commands, items, activity.
-- **Source control**: on the left the branch, the commit box, Staged and Changes; on the right
-  History (the graph) or one diff, unified or split. It reads and writes the project's own
-  checkout; workers' worktrees are picked from the branch menu.
-- **Settings**: a list on the left (Project, then Project manager, then Danger), one page on the
-  right. A bot that is not a manager has the same page without the Project entries.
+**Middle.** The chat of the selected bot, project manager or group, whatever the panel shows. The
+header's right side holds terminals, search and the panel toggle.
 
-The header's right side holds what the open view can do (terminals, search, settings) and, last,
-the panel toggle.
+**Right panel** (⌘. or the toggle; drag its edge; each tab keeps its own width, from 260 px up to
+what leaves the chat 380 px). Tabs on top:
+- **Info**: the bot's face, state, usage, items and routines; for a project also the branch line,
+  workers, pull requests and run commands; for a group its members, shared memory and items.
+- **Overview** (projects): workers (task, branch, +/−, cost, with Terminal, Review, Message,
+  Stop), pull requests with their checks, run commands, items, activity, worktrees.
+- **Source** (projects): the branch, the commit box, Staged and Changes; History (the graph) or
+  one diff, unified or split. Side by side when the panel is wide, stacked when it is narrow.
+- **Settings**: a list of sections (Project, then Project manager, then Danger) and one page.
+  A bot that is not a manager has the same without the Project entries. Rows stack in a narrow
+  panel.
+Picking another bot keeps the tab when that bot has it. Asking for a tab opens the panel.
 
-**Right panel** (⌘. or the toggle; 260 to 420 px wide; the width and folded sections are kept).
-It follows the middle: a bot's face, state, usage, items and routines; for a project also the
-branch line, workers, pull requests and run commands; on Overview the worktrees and activity; on
-Source control the picked commit; for a group its members, shared memory and items. Settings has
-no panel.
+**Right-click menus.** Sidebar rows (open, a tab, move to folder, copy, remove), folders, workers,
+groups, the list itself (new, sort), chat messages (copy), changed files (open, stage, discard,
+copy path) and commits (open, compare, copy). Text fields get the system's Cut, Copy, Paste.
 
-**Over the top.** Usage, Computers, app Settings (theme, hosts and devices, accounts, vault), the
+**Fields.** No focus outline anywhere: a field in focus has a stronger border, a button reached
+by keyboard a light tint. Every dropdown has the same chevron with room around it. A model is
+picked from a list that is searched by typing; any name can still be typed.
+
+**Over the top.** App Settings is a page over the whole window with tabs on its left (General,
+Appearance, Hosts, Vault, Accounts; ⌘, opens it, Esc or Back closes it). Usage, Computers, the
 command palette (⌘K) and the new project, bot and group dialogs are sheets over the window.
 Terminals are a drawer under the chat. None of them is open until asked for.
 

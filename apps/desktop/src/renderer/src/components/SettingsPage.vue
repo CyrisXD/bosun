@@ -1,12 +1,9 @@
 <script setup lang="ts">
-// Settings as a page: sections on the left, the open one on the right. For a project this is its
-// Settings tab, with the project first and then its manager's sections.
-import { UiButton } from '@bosun/ui'
-import { ArrowLeft } from 'lucide-vue-next'
+// The Settings tab of the right panel: sections on the left (above, when the panel is narrow), the
+// open one beside them. For a project, the project comes first and then its manager's sections.
 import { computed } from 'vue'
-import { app, selectedBot, selectedHost, selectedProject, setView } from '../store'
+import { app, selectedBot, selectedHost, selectedProject } from '../store'
 import ComputerView from './ComputerView.vue'
-import ViewHeader from './ViewHeader.vue'
 import SectionAgent from './settings/SectionAgent.vue'
 import SectionApprovals from './settings/SectionApprovals.vue'
 import SectionBudget from './settings/SectionBudget.vue'
@@ -57,27 +54,22 @@ const open = computed(() => sections.value.find((s) => s.id === app.settingsSect
 </script>
 
 <template>
-  <section v-if="bot && host" class="flex min-w-0 flex-1 flex-col" :data-testid="project ? 'project-settings' : 'bot-settings-page'">
-    <ViewHeader v-if="project" />
-    <header v-else class="drag flex h-11 shrink-0 items-center gap-2 px-3">
-      <UiButton class="no-drag" variant="ghost" size="sm" data-testid="settings-back" @click="setView('chat')"><ArrowLeft :size="14" />Back</UiButton>
-      <h1 class="truncate font-medium">{{ bot.name }} settings</h1>
-    </header>
-    <div class="flex min-h-0 flex-1">
-      <nav class="scroll w-[196px] shrink-0 px-3 pt-1 pb-6" aria-label="Settings sections" data-testid="settings-nav">
+  <section v-if="bot && host" class="flex min-h-0 min-w-0 flex-1 flex-col" :data-testid="project ? 'project-settings' : 'bot-settings-page'">
+    <div class="flex min-h-0 flex-1 flex-col @[540px]:flex-row">
+      <nav class="scroll flex max-h-[38%] shrink-0 flex-wrap content-start gap-x-1 px-3 pt-1 pb-2 @[540px]:block @[540px]:max-h-none @[540px]:w-[184px] @[540px]:pb-6" aria-label="Settings sections" data-testid="settings-nav">
         <template v-for="s in sections" :key="s.id">
-          <h2 v-if="s.group" class="px-2.5 pt-4 pb-1 text-xs text-faint-foreground first:pt-1">{{ s.group }}</h2>
-          <div v-else-if="s.gap" class="h-4" />
+          <h2 v-if="s.group" class="w-full px-2.5 pt-2 pb-1 text-xs text-faint-foreground first:pt-1 @[540px]:pt-4">{{ s.group }}</h2>
+          <div v-else-if="s.gap" class="hidden h-4 @[540px]:block" />
           <button
             type="button" :aria-current="open.id === s.id ? 'page' : undefined" :data-section="s.id"
-            class="flex h-8 w-full items-center rounded-lg px-2.5 text-left" :class="open.id === s.id ? 'bg-secondary text-foreground' : 'text-muted-foreground hover:text-foreground'"
+            class="flex h-8 items-center rounded-lg px-2.5 text-left @[540px]:w-full" :class="open.id === s.id ? 'bg-secondary text-foreground' : 'text-muted-foreground hover:text-foreground'"
             @click="app.settingsSection = s.id">
             {{ s.label }}
           </button>
         </template>
       </nav>
-      <div class="scroll min-w-0 flex-1">
-        <div class="mx-auto w-full max-w-2xl px-6 pt-1 pb-12" :data-testid="open.id === 'project' || open.id === 'project-budget' || open.id === 'danger' ? undefined : 'bot-settings'" :data-open="open.id">
+      <div class="scroll min-h-0 min-w-0 flex-1 border-t border-border @[540px]:border-t-0">
+        <div class="@container w-full max-w-2xl px-5 pt-3 pb-12 @[540px]:pt-1" :data-testid="open.id === 'project' || open.id === 'project-budget' || open.id === 'danger' ? undefined : 'bot-settings'" :data-open="open.id">
           <h2 class="pb-4 text-[17px] leading-6 font-medium" data-testid="settings-title">{{ open.label }}</h2>
           <SectionProject v-if="open.id === 'project'" />
           <SectionProfile v-else-if="open.id === 'profile'" :host="host" :bot="bot" />

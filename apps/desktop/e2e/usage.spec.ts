@@ -116,7 +116,7 @@ test('usage and cost: the Usage page, a budget bar and the over-budget card', as
     await page.getByTestId('budget-daily').blur()
     await expect.poll(() => rpc<{ budget: { daily_usd: number | null } }>('budget.get', { scope: 'bot', scope_id: penny.id }).budget.daily_usd).toBe(1)
     await expect(page.locator('[data-testid="budget-spent"][data-period="This month"]')).toHaveText('$9.00')
-    await page.locator('[data-testid="bot-row"][data-bot="Penny"]').click()
+    await page.getByTestId('tab-chat').click()
 
     // 85% of it: a quiet warning in the panel, and the turn still runs.
     await say(page, 'Read it aloud [[do:usage_record {"provider":"speechco","what":"speech","quantity":1200,"unit":"characters","cost_usd":0.85}]]')
@@ -141,6 +141,7 @@ test('usage and cost: the Usage page, a budget bar and the over-budget card', as
     // ---- an API key account: the key comes from the vault, and no real provider is called ----
     rpc('vault.add', { kind: 'api_key', name: 'Router key', origin: 'http://127.0.0.1:9', secret: 'fake-secret' })
     await page.getByTestId('open-settings').click()
+    await page.locator('[data-settings-tab="accounts"]').click()
     await page.getByTestId('account-add-api').click()
     await page.getByTestId('account-name').fill('Router')
     await page.getByTestId('account-provider').selectOption('openrouter')
@@ -154,6 +155,7 @@ test('usage and cost: the Usage page, a budget bar and the over-budget card', as
     await expect(page.getByTestId('settings')).not.toContainText('fake-secret')
 
     // ---- the other host joins ----
+    await page.locator('[data-settings-tab="hosts"]').click()
     await page.getByTestId('host-link').fill(mini.link())
     await page.getByTestId('host-add').click()
     await expect(page.locator('[data-testid="host-row"][data-host="Mini"]')).toContainText('Online')

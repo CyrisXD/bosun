@@ -1,11 +1,13 @@
 <script setup lang="ts">
 import type { Bot, Message, UsageTotal } from '@bosun/client'
-import { BlockView, BotFace, MarkdownText, ToolSteps, faceForStatus } from '@bosun/ui'
-import { computed } from 'vue'
+import { BlockView, BotFace, MarkdownText, ToolSteps, cardsLast, faceForStatus } from '@bosun/ui'
+import { computed, ref } from 'vue'
+import { type MenuEntry, copyText } from '../lib/menu'
 import { reviewWorker } from '../lib/source'
 import { fullTime } from '@bosun/ui/lib/time'
 import { costLine } from '../lib/usage'
 import { answerCard, app, imageUrl } from '../store'
+import RowMenu from './RowMenu.vue'
 
 const props = defineProps<{ message: Message; bot: Bot | null; showName?: boolean; find?: string; current?: boolean; usage?: UsageTotal }>()
 defineEmits<{ 'open-worker': [workerId: string] }>()
@@ -15,19 +17,30 @@ const face = computed(() => {
   if (props.message.status === 'error') return 'error'
   return streaming.value ? faceForStatus(props.bot?.status === 'idle' ? 'thinking' : (props.bot?.status ?? 'thinking')) : 'idle'
 })
+// Cards go after the words that explain them, whatever order the agent made them in.
 const visible = computed(() =>
-  props.message.blocks
-    .filter((b) => b.type !== 'tools' || app.showTools)
-    .map((b) => (b.type === 'image' ? { ...b, url: imageUrl(b.url) } : b)),
+  cardsLast(props.message.blocks)
+    .filter(({ block: b }) => b.type !== 'tools' || app.showTools)
+    .map(({ block: b, index }) => ({ index, block: b.type === 'image' ? { ...b, url: imageUrl(b.url) } : b })),
 )
 // Hovering a reply shows when it was sent and what the turn used and cost.
 const hover = computed(() => [fullTime(props.message.created_at), props.usage && costLine(props.usage)].filter(Boolean).join(' · '))
 const openUrl = (url: string) => void window.bosunShell.openExternal(url)
+
+// Right-click: copy what is selected, or the whole message.
+const selection = ref('')
+const text = computed(() => props.message.blocks.flatMap((b) => (b.type === 'text' ? [b.text] : b.type === 'decision' ? [b.question] : [])).join('\n\n'))
+const menu = computed<MenuEntry[]>(() => [
+  ...(selection.value ? [{ label: 'Copy', id: 'copy-selection', run: () => copyText(selection.value) }] : []),
+  { label: 'Copy message', id: 'copy-message', run: () => copyText(text.value), disabled: !text.value },
+])
+const readSelection = (): void => void (selection.value = window.getSelection()?.toString() ?? '')
 </script>
 
 <template>
   <!-- The owner: a bubble on the right. -->
-  <div v-if="message.role === 'user'" :data-mid="message.id" data-role="user" class="flex justify-end py-1.5" :title="fullTime(message.created_at)">
+  <RowMenu v-if="message.role === 'user'" :items="menu">
+  <div :data-mid="message.id" data-role="user" class="flex justify-end py-1.5" :title="fullTime(message.created_at)" @contextmenu.capture="readSelection">
     <div class="flex max-w-[78%] flex-col items-end gap-1.5">
       <template v-for="(b, i) in message.blocks" :key="i">
         <div
@@ -40,6 +53,7 @@ const openUrl = (url: string) => void window.bosunShell.openExternal(url)
       </template>
     </div>
   </div>
+  </RowMenu>
   <!-- System notes: one quiet line. -->
   <div v-else-if="message.role === 'system'" :data-mid="message.id" class="flex flex-col items-center gap-1 py-2">
     <BlockView v-for="(b, i) in message.blocks" :key="i" :block="b">
@@ -47,11 +61,12 @@ const openUrl = (url: string) => void window.bosunShell.openExternal(url)
     </BlockView>
   </div>
   <!-- A bot: face on the left, plain text and blocks. No bubble. -->
-  <div v-else :data-mid="message.id" data-role="bot" :data-status="message.status" :data-cost="usage?.cost_usd ?? undefined" class="flex gap-3 py-2.5" :title="hover">
+  <RowMenu v-else :items="menu">
+  <div :data-mid="message.id" data-role="bot" :data-status="message.status" :data-cost="usage?.cost_usd ?? undefined" class="flex gap-3 py-2.5" :title="hover" @contextmenu.capture="readSelection">
     <BotFace :state="face" :color="bot?.colour" :size="28" :still="!streaming" class="mt-0.5" />
     <div class="flex min-w-0 flex-1 flex-col items-start gap-2" :class="current && 'rounded-lg ring-2 ring-warning/60 ring-offset-4 ring-offset-background'">
       <div v-if="showName" class="text-[13px] leading-[18px] font-medium" :style="{ color: bot?.colour }">{{ bot?.name }}</div>
-      <template v-for="(b, i) in visible" :key="i">
+      <template v-for="{ block: b, index: i } in visible" :key="i">
         <BlockView :block="b" :accent="bot?.colour" @answer="answerCard" @open-url="openUrl" @open-worker="(w) => $emit('open-worker', w)" @review-worker="reviewWorker">
           <template #text="{ text }">
             <MarkdownText :text="text" :streaming="streaming" :find="find" :dark="app.theme === 'dark'" class="w-full max-w-[72ch]" />
@@ -63,4 +78,5 @@ const openUrl = (url: string) => void window.bosunShell.openExternal(url)
       </template>
     </div>
   </div>
+  </RowMenu>
 </template>

@@ -29,7 +29,7 @@ const colour = (i: number) => (i === 0 ? (props.accent ?? 'var(--ring)') : 'var(
 </script>
 
 <template>
-  <figure data-block="chart" class="max-w-xl rounded-xl border border-border bg-card px-4 py-3">
+  <figure data-block="chart" class="max-w-[min(36rem,100%)] rounded-xl border border-border bg-card px-4 py-3">
     <figcaption v-if="title" class="mb-2 font-medium">{{ title }}</figcaption>
     <svg :viewBox="`0 0 ${W} ${H}`" class="block w-full" role="img" :aria-label="title ?? 'Chart'">
       <g v-for="t in view.ticks" :key="t.y">

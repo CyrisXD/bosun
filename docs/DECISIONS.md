@@ -656,3 +656,112 @@ Each entry: date, choice, why, how to change. Newest last.
 - **No new features in M18**, as planned. Things the review found that are features (pull and
   fetch, swipe-back on the phone, hiding empty sections behind a setting) went to the gaps and
   next steps in `docs/STATUS.md`.
+
+## 2026-12-12 Folder trust without a card, cards after text (first real use)
+- **A project's folder is trusted for Claude Code without asking.** The owner chose the folder
+  when adding the project and already lets its manager and workers read, edit and run files
+  there; a second question said nothing new, and when it was missed (as it was, in a worker's
+  terminal) the worker just sat there. The M15 card is gone. The flag is written at
+  `project.add` (when the manager is Claude Code), at daemon start for every such project, and
+  before a turn or worker runs there with another account.
+- **Trust is checked on the repository, not on folders above it.** Claude Code 2.1.345 showed
+  its question for a worktree of a repository under a trusted `~/PROJECTS`, and its own text
+  says "Saying yes trusts that whole repository". So the key is the repository's main checkout
+  (found with `git rev-parse --git-common-dir`). The worktree's own path is not written: when
+  the owner answered the question in a worker's terminal, Claude Code wrote one key, the
+  repository, and then no longer asked in the worktree. Checked the other way round too: a temp
+  repo made Claude Code ask in its worktree; after `project.add` on a daemon with this change
+  the key was there and it did not ask. How Claude Code decides is not documented.
+- **A repository only vouches for folders inside it.** A `.git` file can name any repository as
+  its own; git's answer is used only when the project folder is inside that repository's main
+  checkout. A project in a subfolder of a bigger repository trusts that whole repository, as
+  Claude Code's own question says it would.
+- **Writes to Claude Code's config are rare and careful.** Only when the flag is missing (so
+  not per worker), one at a time in the daemon, through a temp file of its own, to the real
+  file when the config is a link, and checked afterwards (Claude Code rewrites the same file
+  and shares no lock, so the change is looked for again, up to three times). From a security
+  review of this change; its low findings left as they are: git and the file are read on the
+  async thread (a few ms per turn).
+- **Never the home folder.** Claude Code does not keep trust for it, so a repository rooted at
+  home or above is left out and only the project's own folder is written.
+- **Test daemons cannot reach the owner's config.** A daemon on the fake agent with no Claude
+  config dir given skips the write: the only file it could touch is the real `~/.claude.json`.
+- **Cards are moved at draw time, not in the message.** The stored order is what happened; the
+  drawn order is what reads well (words, then the thing to press). Only cards move (`decision`,
+  `approval`, `vault`, `budget`, `worker`, `pr`); tables, charts and images stay where the
+  agent put them. The native SwiftUI spike was not changed.
+- **Card widths are `min(<its width>, 100%)`** so a block can never be wider than its column,
+  instead of separate phone styles.
+
+## 2026-12-12 What a worker needs is a card in the chat (first real use)
+- **The hook, not the screen.** Claude Code's `PermissionRequest` hook fires the moment it wants
+  to ask, with the tool and its input, and what the hook prints is the decision. Bosun's hook is
+  one `curl` to the daemon that stays open until the owner answers. Reading the terminal's
+  screen for dialogs was not needed.
+- **The terminal's dialog stays.** Claude Code shows its own dialog while the hook waits and
+  takes whichever answers first (seen on 2.1.345). So the card is one more place to answer, and
+  if the daemon is away the worker still works the old way.
+- **`exec curl`.** When the dialog is answered Claude Code stops the hook, but only the hook's
+  own process: with `curl … || true` the shell died and curl lived on, so the daemon never saw
+  the request end and the card stayed open. With `exec` curl is the hook's process. A unit test
+  holds the command to that.
+- **A closed request closes its card.** The daemon learns the asker is gone by the HTTP request
+  being dropped. The card then says "No longer waiting" (`gone`), not "expired": the thing may
+  well have been done.
+- **The manager's rules apply to its workers.** A worker is its manager's hands: the manager's
+  block list, allow list and approval mode (ask, auto, never) decide before a card is made.
+  The mode is the one of the turn that started the worker: a routine that asks keeps asking
+  through its workers, its cards run out when nobody is there, and Auto judges against what
+  that turn was asked, not the task the manager wrote for the worker (review finding).
+  A worker's card has Allow and Deny only. "Always allow" was dropped after review: a rule for
+  "Bash" made from one worker's request would let every later worker run anything.
+  Claude Code's own deny rules still win over an allow from the hook.
+- **Questions are cards too.** `AskUserQuestion` reaches the same hook, and an allow with the
+  answers filled in answers it. One decision card per question; the answer goes to the worker
+  and the manager gets no turn. Multi-select questions stay in the terminal: the decision card
+  has one answer.
+- **The manager's face follows its workers.** A bot needs the owner when one of its cards is
+  open or one of its workers waits. One function decides it (`needs_owner`), used when a card
+  closes, when a worker's state changes and at the end of a turn.
+- **Only real waits count.** Claude Code's idle notice comes a minute after every finished turn;
+  it used to flip a finished worker to "waiting". Only the permission and elicitation notices
+  count now, and not while a request of that worker is being decided or has a card.
+- **A tool that ran means the wait is over.** Answering a dialog in the terminal fires no hook
+  of its own, so `PostToolUse` and `PostToolUseFailure` (background hooks, no body) tell the
+  daemon the worker moved.
+- **The hook route is for this machine only**, as the protocol always said; the code did not
+  check it. This machine is loopback, or the daemon's one address when `BOSUN_BIND` names one:
+  hooks, the agent's tools and the model proxy are then told that address instead of
+  `127.0.0.1`, where nothing would answer. The desktop app still needs loopback, so pairing a
+  phone uses `BOSUN_BIND=0.0.0.0`.
+- **"Needs you" holds through the manager's turn.** Progress in a turn used to set the status
+  back to working, so a worker's card that came mid-turn lost the face within a second.
+- Left out: Codex workers, multi-select questions, plan mode, dialogs before hooks run. See
+  STATUS.
+
+## 2026-12-12 The chat stays; the rest moved to the panel (first real use)
+- **One place for the chat.** The middle column used to swap between Chat, Overview, Source
+  control and Settings, so reading a diff meant losing the conversation. Now those are tabs of
+  the right panel and the chat never leaves. `app.view` kept its name and values; it is the
+  panel's tab now (`chat` is the Info tab), so the old test ids still work.
+- **A width per tab.** Info wants 320 px, a diff wants 700. Each tab remembers its own width;
+  the most a panel may take is the window less the sidebar and 380 px for the chat. The panel's
+  body is a CSS container, so Source control and Settings lay themselves out by the panel's
+  width, not the window's.
+- **Folders and sorts live in the desktop, not the daemon** (as in Orca's sidebar folders). They
+  only change how one screen lists things, so they are `localStorage` (`bosun.side`), keyed by
+  host and bot id. A folder holds rows of one host. The pure logic is in `lib/side.ts` with unit
+  tests.
+- **"Needs you" is worked out in the app** from what it already has: the bot waits, one of its
+  workers waits, or an item is marked `needs_you`. It works against a daemon that does not yet
+  set the bot's own state for a waiting worker. The face's `confused` state is amber whatever
+  the bot's colour: colour is the first thing seen in a list.
+- **The model list is a help, never a limit.** It comes from the host's price table plus the
+  agent's short names (`opus`, `sonnet`…). Any typed name is kept: new models appear before
+  price tables know them.
+- **No focus ring.** `--ring` is neutral ink now. A field in focus gets a stronger border; a
+  button reached with the keyboard gets a light tint laid over its own fill. The blue outline
+  on whatever happened to take focus when a page opened looked like a fault.
+- **App settings became a page.** A dialog with everything in one scroll does not grow. The page
+  covers the window, with tabs on the left; it is still a dialog underneath, so Esc and focus
+  work as before.

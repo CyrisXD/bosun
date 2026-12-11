@@ -77,6 +77,7 @@ pub const METHODS: &[&str] = &[
     "budget.set",
     "prices.info",
     "prices.refresh",
+    "model.list",
     "bot.list",
     "bot.get",
     "bot.create",
@@ -540,6 +541,7 @@ pub async fn dispatch(
         "budget.set" => ok(d.set_budget(p(params)?)?),
         "prices.info" => ok(d.price_info()),
         "prices.refresh" => ok(d.refresh_prices().await?),
+        "model.list" => ok(d.model_ids()),
         "account.remove" => {
             d.db.remove_account(&p::<IdP>(params)?.id)?;
             d.hub.changed("accounts");

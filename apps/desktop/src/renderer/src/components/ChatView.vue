@@ -3,7 +3,7 @@
 import type { Message } from '@bosun/client'
 import { ChevronDown, ChevronUp, Search, Settings2, SquareTerminal, X } from 'lucide-vue-next'
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
-import { RUNNING, app, loadOlder, openWorker, selectedBot, selectedChat, selectedChatId, selectedGroup, selectedHost, selectedProject, setView } from '../store'
+import { RUNNING, app, loadOlder, needsYou, openWorker, selectedBot, selectedChat, selectedChatId, selectedGroup, selectedHost, selectedProject, setView } from '../store'
 import Composer from './Composer.vue'
 import { live } from '../lib/usage'
 import MessageRow from './MessageRow.vue'
@@ -41,7 +41,8 @@ const statusText = computed(() => {
     case 'waiting':
       return 'Needs you'
     default:
-      return ''
+      // A worker of its waits, or something it tracks does.
+      return bot.value && selectedHost.value && needsYou(selectedHost.value, bot.value) ? 'Needs you' : ''
   }
 })
 
@@ -138,7 +139,7 @@ watch(matches, (m) => m.length && void goTo(m.length - 1))
     <ViewHeader>
       <template #status>
         <span v-if="group" class="text-[13px] text-muted-foreground">{{ group.bot_ids.length }} bots</span>
-        <span v-if="statusText" class="truncate text-[13px] text-muted-foreground" data-testid="bot-status">{{ statusText }}</span>
+        <span v-if="statusText" class="truncate text-[13px]" :class="statusText === 'Needs you' ? 'text-warning' : 'text-muted-foreground'" data-testid="bot-status">{{ statusText }}</span>
       </template>
         <button
           v-if="running.length && !app.panelOpen" type="button" class="mr-1 flex h-7 items-center gap-1.5 rounded-lg bg-secondary px-2.5 text-[13px] text-muted-foreground hover:bg-accent hover:text-foreground"

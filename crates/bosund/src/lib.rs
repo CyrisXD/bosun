@@ -61,6 +61,8 @@ pub struct Daemon {
     pub turns: turns::Turns,
     /// Live terminals by id (a worker's terminal has the worker's id).
     pub terms: Mutex<HashMap<String, Arc<term::Terminal>>>,
+    /// What running workers are asking the owner, by worker id.
+    pub worker_asks: Mutex<HashMap<String, workers::WorkerAsk>>,
     /// Held while a scheduler pass runs.
     pub scheduler_lock: tokio::sync::Mutex<()>,
     pub vault: vault::VaultState,
@@ -191,6 +193,7 @@ pub async fn start(config: Config) -> anyhow::Result<Handle> {
         statuses: Mutex::new(HashMap::new()),
         turns: turns::Turns::default(),
         terms: Mutex::new(HashMap::new()),
+        worker_asks: Mutex::new(HashMap::new()),
         scheduler_lock: tokio::sync::Mutex::new(()),
         vault: vault::VaultState::default(),
         sandbox: config.sandbox.clone().unwrap_or_else(|| {
@@ -212,6 +215,8 @@ pub async fn start(config: Config) -> anyhow::Result<Handle> {
 
     daemon.settle_projects().context("settle projects")?;
     daemon.watch_projects();
+    daemon.trust_projects();
+    daemon.close_stale_worker_cards();
 
     let listener = tokio::net::TcpListener::bind((config.bind, config.port))
         .await

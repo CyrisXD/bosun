@@ -104,7 +104,7 @@ async function onEnd(): Promise<void> {
       <h2 class="px-4 pb-1 text-[13px] text-muted-foreground">Projects</h2>
       <ListRow
         v-for="p in projects" :key="`${p.host.key}:${p.project.id}`" :title="p.project.name"
-        :line="p.live ? `${p.live} ${p.live === 1 ? 'worker' : 'workers'} running` : p.bot ? line(p.bot) : ''" :tone="p.bot?.status === 'waiting' && !p.live ? 'warn' : 'plain'"
+        :line="p.bot?.status === 'waiting' ? 'Needs you' : p.live ? `${p.live} ${p.live === 1 ? 'worker' : 'workers'} running` : p.bot ? line(p.bot) : ''" :tone="p.bot?.status === 'waiting' ? 'warn' : 'plain'"
         :side="side(p.host, p.bot?.last_message_at ?? null)" data-testid="project-row" :data-project="p.project.name" :data-live="p.live"
         @click="push({ name: 'project', host: p.host.key, projectId: p.project.id })">
         <template #lead><BotFace :state="faceForStatus(p.bot?.status ?? 'idle')" :color="p.bot?.colour ?? p.project.colour" :size="40" :still="p.bot?.status === 'idle'" /></template>

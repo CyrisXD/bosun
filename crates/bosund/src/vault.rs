@@ -395,7 +395,7 @@ impl Daemon {
             })
             .map_err(|e| e.message)?;
         let answer = self.wait_card(&card_id, expiry).await;
-        self.set_status(&bot.id, BotStatus::Working);
+        self.set_going(&bot.id, BotStatus::Working);
         match answer.as_str() {
             "allow" | "always" => {
                 lock(&self.vault.grants).insert((bot.id.clone(), e.id.clone()), self.now() + GRANT_MS);

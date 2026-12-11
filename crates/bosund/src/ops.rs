@@ -272,6 +272,13 @@ impl Daemon {
         bot.approval_mode = p.approval_mode.unwrap_or(ApprovalMode::Ask);
         self.db.add_project(&project, &bot)?;
         let _ = crate::workers::ensure_project_dir(&dir);
+        // Adding the folder is the owner's yes to agents working in it: Claude Code is told so
+        // now, so no worker stops at its "trust this folder?" question later.
+        if bot.harness == "claude"
+            && let Err(e) = self.ensure_claude_trust(None, &dir)
+        {
+            tracing::warn!("{}", e.message);
+        }
         self.watch_project(&project.id, &dir);
         self.write_chat_index(&project.id);
         if p.routines {

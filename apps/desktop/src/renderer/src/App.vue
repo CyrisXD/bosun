@@ -7,15 +7,12 @@ import CreateBotDialog from './components/CreateBotDialog.vue'
 import CreateGroupDialog from './components/CreateGroupDialog.vue'
 import GroupPanel from './components/GroupPanel.vue'
 import NewProjectDialog from './components/NewProjectDialog.vue'
-import ProjectOverview from './components/ProjectOverview.vue'
-import SettingsPage from './components/SettingsPage.vue'
-import SourceControlView from './components/SourceControlView.vue'
 import RightPanel from './components/RightPanel.vue'
 import ComputersOverlay from './components/ComputersOverlay.vue'
 import SettingsDialog from './components/SettingsDialog.vue'
 import Sidebar from './components/Sidebar.vue'
 import UsageView from './components/UsageView.vue'
-import { allBots, app, selectedBot, selectedGroup, selectedProject, togglePanel } from './store'
+import { allBots, app, selectedBot, selectedGroup, togglePanel } from './store'
 
 function onKey(e: KeyboardEvent): void {
   if (!e.metaKey && !e.ctrlKey) return
@@ -43,13 +40,11 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onKey))
       </main>
       <template v-else-if="allBots.length">
         <Sidebar />
+        <!-- The chat is always the middle. Everything else about what is open is a tab of the right panel. -->
         <main v-if="!selectedBot && !selectedGroup" class="flex-1" />
-        <ChatView v-else-if="app.view === 'chat' || selectedGroup" />
-        <ProjectOverview v-else-if="selectedProject && app.view === 'overview'" />
-        <SourceControlView v-else-if="selectedProject && app.view === 'source'" />
-        <SettingsPage v-else />
+        <ChatView v-else />
         <GroupPanel v-if="app.panelOpen && selectedGroup" />
-        <RightPanel v-else-if="app.panelOpen && app.view !== 'settings'" />
+        <RightPanel v-else-if="app.panelOpen && selectedBot" />
       </template>
       <main v-else class="drag grid flex-1 place-items-center" data-testid="empty">
         <div class="no-drag flex flex-col items-center">

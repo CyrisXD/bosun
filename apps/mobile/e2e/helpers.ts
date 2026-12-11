@@ -1,4 +1,4 @@
-import type { Page } from '@playwright/test'
+import { type Page, expect } from '@playwright/test'
 import { type ChildProcess, execFileSync, spawn } from 'node:child_process'
 import { existsSync, mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
@@ -54,6 +54,25 @@ export async function daemon(name: string, extraEnv: Record<string, string> = {}
 /** Screenshots are only written on request, so a plain test run leaves the repo clean. */
 export async function shot(page: Page, name: string): Promise<void> {
   if (process.env.BOSUN_SHOTS) await page.screenshot({ path: join(SHOTS, name) })
+}
+
+/** Every block on screen, and every button in one, is inside the screen's width and inside its card. */
+export async function blocksFit(page: Page): Promise<void> {
+  const bad = await page.evaluate(() => {
+    const width = document.documentElement.clientWidth
+    const out: string[] = []
+    const name = (el: Element): string => el.getAttribute('data-block') ?? `button "${el.textContent?.trim()}"`
+    for (const el of document.querySelectorAll('[data-block], [data-block] button')) {
+      const r = el.getBoundingClientRect()
+      if (!r.width) continue
+      if (r.left < -0.5 || r.right > width + 0.5) out.push(`${name(el)} is at ${Math.round(r.left)}..${Math.round(r.right)} of ${width}`)
+      const card = el.matches('button') ? el.closest('[data-block]')!.getBoundingClientRect() : null
+      if (card && (r.left < card.left - 0.5 || r.right > card.right + 0.5)) out.push(`${name(el)} sticks out of its card`)
+    }
+    if (document.documentElement.scrollWidth > width) out.push(`the page scrolls sideways (${document.documentElement.scrollWidth} > ${width})`)
+    return out
+  })
+  expect(bad).toEqual([])
 }
 
 export async function say(page: Page, text: string): Promise<void> {

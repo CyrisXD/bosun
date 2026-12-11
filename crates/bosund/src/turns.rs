@@ -178,11 +178,39 @@ impl Daemon {
     }
 
     pub fn mcp_url(&self, token: &str) -> String {
-        format!("http://127.0.0.1:{}/mcp/{token}", self.port())
+        format!("http://{}/mcp/{token}", self.local_addr())
     }
 
     fn chat_lock(&self, chat_id: &str) -> Arc<tokio::sync::Mutex<()>> {
         lock(&self.turns.chat_locks).entry(chat_id.to_string()).or_default().clone()
+    }
+
+    /// A turn made progress. "Needs you" stays up while something of this bot waits for the
+    /// owner (a worker's card, say): the turn going on does not make that less true.
+    fn set_working(&self, bot_id: &str) {
+        let changed = {
+            let mut all = lock(&self.statuses);
+            let stays = matches!(all.get(bot_id), Some(BotStatus::Waiting | BotStatus::Working));
+            if !stays {
+                all.insert(bot_id.to_string(), BotStatus::Working);
+            }
+            !stays
+        };
+        if changed {
+            self.hub.changed("bots");
+        }
+    }
+
+    /// A turn starts or goes on after a card of its own: show that, unless something else of
+    /// this bot (a worker's card, a waiting worker) still needs the owner.
+    pub fn set_going(&self, bot_id: &str, status: BotStatus) {
+        let status = if self.needs_owner(bot_id) { BotStatus::Waiting } else { status };
+        self.set_status(bot_id, status);
+    }
+
+    /// Is a turn of this bot running right now.
+    pub fn in_turn(&self, bot_id: &str) -> bool {
+        lock(&self.turns.live).values().any(|m| m.bot_id.as_deref() == Some(bot_id))
     }
 
     /// Add a block to a message: live if it is still streaming, stored otherwise.
@@ -270,7 +298,7 @@ impl Daemon {
                         _ => m.blocks.push(Block::Text { text: text.trim_start_matches('\n').to_string() }),
                     }
                 }
-                self.set_status(bot_id, BotStatus::Working);
+                self.set_working(bot_id);
                 self.hub.chat(chat_id, ChatEvent::Text { message_id: message_id.to_string(), text });
             }
             HarnessEvent::ToolStep { name, summary } => {
@@ -284,7 +312,7 @@ impl Daemon {
                         steps.push(step.clone());
                     }
                 }
-                self.set_status(bot_id, BotStatus::Working);
+                self.set_working(bot_id);
                 self.hub.chat(chat_id, ChatEvent::ToolStep { message_id: message_id.to_string(), step });
             }
         }
@@ -315,7 +343,7 @@ impl Daemon {
         lock(&self.turns.live).insert(msg.id.clone(), msg.clone());
         self.hub.chat(&spec.chat_id, ChatEvent::TurnStarted { message: msg.clone() });
         self.hub.changed(format!("chat:{}", spec.chat_id));
-        self.set_status(&bot.id, BotStatus::Thinking);
+        self.set_going(&bot.id, BotStatus::Thinking);
 
         let token = new_id("turn");
         let ctx = TurnCtx {
@@ -396,9 +424,7 @@ impl Daemon {
                     // A project's folder must be trusted by this Claude Code account first.
                     if bot.harness == "claude" && bot.project_id.is_some() {
                         let folder = self.bot_cwd(&bot);
-                        let asked =
-                            self.ensure_claude_trust(&ctx, &bot, account_dir.as_deref(), &folder, None).await;
-                        if let Err(e) = asked {
+                        if let Err(e) = self.ensure_claude_trust(account_dir.as_deref(), &folder) {
                             error = Some(e.message);
                             break;
                         }
@@ -504,7 +530,7 @@ impl Daemon {
         let _ = std::fs::remove_dir_all(&scratch);
         let status = if error.is_some() {
             BotStatus::Error
-        } else if self.db.pending_cards_for(&bot.id).unwrap_or(0) > 0 {
+        } else if self.needs_owner(&bot.id) {
             BotStatus::Waiting
         } else {
             BotStatus::Idle

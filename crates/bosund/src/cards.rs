@@ -49,6 +49,36 @@ impl Daemon {
         Ok(id)
     }
 
+    /// Put a card in the chat as a message of its own, for something that happens outside a turn
+    /// (a worker asking). Returns the card id.
+    pub fn post_card_message(
+        &self,
+        chat_id: &str,
+        bot_id: &str,
+        kind: &str,
+        payload: Value,
+        expires_at: Option<i64>,
+        make: impl FnOnce(&str) -> Block,
+    ) -> RpcResult<String> {
+        let id = new_id("card");
+        let message = self.post_message(chat_id, Role::Bot, Some(bot_id.to_string()), vec![make(&id)])?;
+        self.db.insert_card(&Card {
+            id: id.clone(),
+            chat_id: chat_id.into(),
+            message_id: message.id,
+            bot_id: bot_id.into(),
+            kind: kind.into(),
+            payload,
+            status: "pending".into(),
+            answer: None,
+            created_at: self.now(),
+            expires_at,
+        })?;
+        self.set_status(bot_id, BotStatus::Waiting);
+        self.hub.changed("cards");
+        Ok(id)
+    }
+
     /// Every card that waits for the owner, oldest first, each with its block from the chat.
     pub fn pending_card_list(&self) -> RpcResult<Vec<bosun_proto::PendingCard>> {
         let mut cards = self.db.pending_cards()?;
@@ -77,6 +107,11 @@ impl Daemon {
 
     /// Wait for the owner's answer to a card. Unattended cards give up at their expiry.
     pub async fn wait_card(&self, card_id: &str, expires_at: Option<i64>) -> String {
+        self.wait_card_as(card_id, expires_at, "expired").await
+    }
+
+    /// The same, saying what an unanswered card shows and returns ("expired" or "gone").
+    pub async fn wait_card_as(&self, card_id: &str, expires_at: Option<i64>, unanswered: &str) -> String {
         let (tx, rx) = oneshot::channel();
         lock(&self.turns.waiters).insert(card_id.to_string(), tx);
         let wait_ms = expires_at.map(|at| (at - self.now()).max(0) as u64);
@@ -95,8 +130,8 @@ impl Daemon {
             Some(a) => a,
             None => {
                 lock(&self.turns.waiters).remove(card_id);
-                let _ = self.expire_card(card_id);
-                "expired".into()
+                let _ = self.retire_card(card_id, unanswered);
+                unanswered.into()
             }
         }
     }
@@ -115,12 +150,18 @@ impl Daemon {
 
     /// Mark a card expired: the action it guarded is not done.
     pub fn expire_card(&self, card_id: &str) -> RpcResult<()> {
+        self.retire_card(card_id, "expired")
+    }
+
+    /// Close a card nobody answered here. `value` is what the card then shows: "expired", or
+    /// "gone" when whoever asked no longer waits (answered in its terminal, or it ended).
+    pub fn retire_card(&self, card_id: &str, value: &str) -> RpcResult<()> {
         let card = self.db.card(card_id)?;
         if card.status != "pending" {
             return Ok(());
         }
-        self.db.close_card(card_id, "expired", "expired")?;
-        self.set_card_block(&card, "expired")?;
+        self.db.close_card(card_id, "expired", value)?;
+        self.set_card_block(&card, value)?;
         self.refresh_waiting(&card.bot_id);
         Ok(())
     }
@@ -135,19 +176,37 @@ impl Daemon {
             .filter(|c| c.expires_at.is_some_and(|at| at <= now))
             .collect();
         for card in &due {
-            if let Some(tx) = lock(&self.turns.waiters).remove(&card.id) {
+            // Closed first: whoever waits must find it closed when it wakes.
+            let waiter = lock(&self.turns.waiters).remove(&card.id);
+            self.expire_card(&card.id)?;
+            if let Some(tx) = waiter {
                 let _ = tx.send("expired".into());
             }
-            self.expire_card(&card.id)?;
         }
         Ok(due.len())
     }
 
-    fn refresh_waiting(&self, bot_id: &str) {
-        let waiting = self.db.pending_cards_for(bot_id).unwrap_or(0) > 0;
+    /// Is the owner needed: a card of this bot waits, or one of its workers does.
+    pub fn needs_owner(&self, bot_id: &str) -> bool {
+        self.db.pending_cards_for(bot_id).unwrap_or(0) > 0
+            || self.db.workers(Some(bot_id)).is_ok_and(|all| all.iter().any(|r| r.w.status == "waiting"))
+    }
+
+    /// Bring a bot's status in line with whether the owner is needed. Nothing waits any more:
+    /// a bot that showed "needs you" goes back to its turn if one is running, else to rest.
+    /// Something waits: a resting bot shows it (a bot in a turn shows it from `post_card`).
+    pub fn refresh_waiting(&self, bot_id: &str) {
+        let needs = self.needs_owner(bot_id);
         let current = lock(&self.statuses).get(bot_id).cloned().unwrap_or(BotStatus::Idle);
-        if !waiting && current == BotStatus::Waiting {
-            self.set_status(bot_id, BotStatus::Idle);
+        match (needs, current) {
+            (false, BotStatus::Waiting) => {
+                let back = if self.in_turn(bot_id) { BotStatus::Working } else { BotStatus::Idle };
+                self.set_status(bot_id, back)
+            }
+            (true, BotStatus::Idle | BotStatus::Working | BotStatus::Thinking) => {
+                self.set_status(bot_id, BotStatus::Waiting)
+            }
+            _ => {}
         }
     }
 
@@ -171,6 +230,14 @@ impl Daemon {
                 self.db.close_card(card_id, "answered", answer)?;
                 self.set_card_block(&card, answer)?;
                 self.refresh_waiting(&card.bot_id);
+                // A worker asked and still waits: the answer goes to it, not to the bot.
+                if let Some(tx) = lock(&self.turns.waiters).remove(card_id) {
+                    let _ = tx.send(answer.to_string());
+                    return Ok(());
+                }
+                if card.payload["worker_id"].is_string() {
+                    return Ok(());
+                }
                 let question = card.payload["question"].as_str().unwrap_or("");
                 self.spawn_turn(TurnSpec {
                     chat_id: card.chat_id.clone(),
@@ -214,6 +281,8 @@ impl Daemon {
                     }
                     // A trust card nobody waits on: the folder is trusted for next time.
                     None if card.kind == "trust" => {}
+                    // A worker's request whose worker no longer waits: nothing to do.
+                    None if card.payload["worker_id"].is_string() => {}
                     // Nothing is waiting (the bot ended its turn): tell it in a new turn.
                     None => {
                         let what = card.payload["intent"].as_str().unwrap_or("your request");
@@ -285,7 +354,7 @@ impl Daemon {
             Block::Approval { card_id: id.into(), tool: tool_s, intent, preview, decision: None, expires_at }
         })?;
         let answer = self.wait_card(&card_id, expiry).await;
-        self.set_status(&bot.id, BotStatus::Working);
+        self.set_going(&bot.id, BotStatus::Working);
         Ok(match answer.as_str() {
             "allow" | "always" => (true, String::new()),
             "expired" => (false, "Nobody answered in time, so this was not done.".into()),
@@ -343,7 +412,15 @@ impl Daemon {
             cancel: tokio_util::sync::CancellationToken::new(),
         };
         let (tx, mut rx) = tokio::sync::mpsc::channel(64);
-        let run = tokio::spawn(async move { harness.run_turn(req, tx).await });
+        // Dropped with this call (the worker's hook hung up, say): the judge stops too.
+        struct Stop<T>(tokio::task::JoinHandle<T>, std::path::PathBuf);
+        impl<T> Drop for Stop<T> {
+            fn drop(&mut self) {
+                self.0.abort();
+                let _ = std::fs::remove_dir_all(&self.1);
+            }
+        }
+        let _run = Stop(tokio::spawn(async move { harness.run_turn(req, tx).await }), scratch.clone());
         let read = async {
             let mut text = String::new();
             while let Some(event) = rx.recv().await {
@@ -354,8 +431,6 @@ impl Daemon {
             text
         };
         let text = tokio::time::timeout(JUDGE_TIMEOUT, read).await.unwrap_or_default();
-        run.abort();
-        let _ = std::fs::remove_dir_all(&scratch);
         text.trim().to_uppercase().starts_with("ALLOW")
     }
 }

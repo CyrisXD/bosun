@@ -327,6 +327,18 @@ async fn hook(event: &str, body: Value) {
     }
 }
 
+/// Ask the daemon for a permission decision, the way Claude Code's PermissionRequest hook does.
+/// Returns what came back; `None` when nothing did (or the wait was cut short).
+async fn ask_hook(body: Value, give_up_ms: Option<u64>) -> Option<Value> {
+    let base = std::env::var("BOSUN_WORKER_HOOK").ok()?;
+    let mut req = reqwest::Client::new().post(format!("{base}/permission")).json(&body);
+    if let Some(ms) = give_up_ms {
+        req = req.timeout(std::time::Duration::from_millis(ms));
+    }
+    let text = req.send().await.ok()?.text().await.ok()?;
+    serde_json::from_str(&text).ok()
+}
+
 /// Play a worker in a terminal.
 async fn worker(task: &str, oneshot: bool) -> i32 {
     let (clean, found) = directives(task);
@@ -362,6 +374,52 @@ async fn worker(task: &str, oneshot: bool) -> i32 {
                 tokio::time::sleep(std::time::Duration::from_millis(body.parse().unwrap_or(100))).await
             }
             "notify" => hook("notify", json!({ "message": body })).await,
+            // `[[moved]]`: a tool ran (Claude Code's PostToolUse hook).
+            "moved" => hook("moved", json!({})).await,
+            // `[[notice:TYPE words]]`: a notification of one of Claude Code's types.
+            "notice" => {
+                let (kind, words) = body.split_once(' ').unwrap_or((body, ""));
+                hook("notify", json!({ "message": words, "notification_type": kind })).await
+            }
+            // `[[permission:TOOL what]]`: ask to use a tool and wait for the answer.
+            // `[[permission-drop:TOOL what]]`: ask, then hang up after 400 ms (answered in the terminal).
+            "permission" | "permission-drop" => {
+                let (tool, what) = body.split_once(' ').unwrap_or((body, ""));
+                let input = match tool {
+                    "Bash" => json!({ "command": what, "description": "A test command" }),
+                    _ => json!({ "what": what }),
+                };
+                let asked =
+                    json!({ "hook_event_name": "PermissionRequest", "tool_name": tool, "tool_input": input });
+                let answer = ask_hook(asked, (kind == "permission-drop").then_some(400)).await;
+                let decision =
+                    &answer.as_ref().map(|a| &a["hookSpecificOutput"]["decision"]).unwrap_or(&Value::Null);
+                match decision["behavior"].as_str() {
+                    Some("allow") => println!("Permission {tool}: allow"),
+                    Some(other) => println!(
+                        "Permission {tool}: {other} ({})",
+                        decision["message"].as_str().unwrap_or("")
+                    ),
+                    None => println!("Permission {tool}: left to the terminal"),
+                }
+            }
+            // `[[ask:Question?|A|B]]`: Claude Code's AskUserQuestion, one question.
+            "ask" => {
+                let mut parts = body.split('|').map(str::trim);
+                let question = parts.next().unwrap_or("");
+                let options: Vec<Value> =
+                    parts.map(|o| json!({ "label": o, "description": format!("Pick {o}") })).collect();
+                let input = json!({ "questions": [{ "question": question, "header": "Test", "options": options, "multiSelect": false }] });
+                let asked = json!({ "hook_event_name": "PermissionRequest", "tool_name": "AskUserQuestion", "tool_input": input });
+                let answer = ask_hook(asked, None).await;
+                let said = answer
+                    .as_ref()
+                    .and_then(|a| {
+                        a["hookSpecificOutput"]["decision"]["updatedInput"]["answers"][question].as_str()
+                    })
+                    .unwrap_or("left to the terminal");
+                println!("Answer: {said}");
+            }
             "fail" => {
                 println!("Failed: {body}");
                 return 2;

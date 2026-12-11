@@ -8,7 +8,7 @@ defineEmits<{ open: [url: string] }>()
 </script>
 
 <template>
-  <div data-block="pr" class="max-w-xl rounded-xl border border-border bg-card px-4 py-3">
+  <div data-block="pr" class="max-w-[min(36rem,100%)] rounded-xl border border-border bg-card px-4 py-3">
     <div class="flex items-start gap-2.5">
       <GitPullRequest :size="16" :stroke-width="1.75" class="mt-0.5 shrink-0" :class="state === 'merged' ? 'text-muted-foreground' : state === 'closed' ? 'text-destructive' : 'text-success'" />
       <div class="min-w-0 flex-1">

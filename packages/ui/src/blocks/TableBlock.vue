@@ -3,7 +3,7 @@ defineProps<{ title: string | null; columns: string[]; rows: string[][] }>()
 </script>
 
 <template>
-  <div data-block="table" class="max-w-2xl overflow-x-auto rounded-xl border border-border bg-card">
+  <div data-block="table" class="max-w-[min(42rem,100%)] overflow-x-auto rounded-xl border border-border bg-card">
     <div v-if="title" class="px-4 pt-3 font-medium">{{ title }}</div>
     <table class="w-full border-collapse text-left text-[13px] leading-[18px]">
       <thead>

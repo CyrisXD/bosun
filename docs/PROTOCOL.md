@@ -101,8 +101,41 @@ MCP tools for bots: `worker_start {name, task, harness?, mode?, repo?}`, `worker
 Client frames: binary = keys to the program; text = `{"resize": [cols, rows]}`.
 
 ### Agent hooks
-`POST /worker-hook/<token>/<stop|notify|working>` on loopback. The token is per worker and is given
-to the agent in `BOSUN_WORKER_HOOK`.
+`POST /worker-hook/<token>/<stop|notify|working|moved|permission>`, accepted from this machine
+only (loopback, or the daemon's own address when `BOSUN_BIND` names one). The token is per
+worker and is given to the agent in `BOSUN_WORKER_HOOK`.
+
+- `stop`: the agent's turn ended. `working`: the owner typed. `moved`: a tool ran, so a wait is
+  over (it never wakes a worker that finished). `notify`: the agent waits on a person; only `notification_type` empty, `permission_prompt`, `elicitation_dialog`
+  and `elicitation_url_dialog` count (the idle notice does not).
+- `permission` is Claude Code's `PermissionRequest` hook: the body is the hook's input
+  (`tool_name`, `tool_input`) and the response body is what the hook prints, so it is the
+  decision: `{"hookSpecificOutput": {"hookEventName": "PermissionRequest", "decision":
+  {"behavior": "allow" | "deny", "message"?, "updatedInput"?}}}`, or `204` with no body to leave
+  it to the agent's own dialog. The request stays open while the owner decides.
+
+### What a worker needs from the owner
+Nothing a worker needs is only in its terminal:
+- **A permission request** goes through the manager's block and allow lists first, then the
+  approval mode of the turn that started the worker (a routine's own mode, and "nobody is
+  there" for a run without the owner; Auto judges against that turn's request, not the task the
+  manager wrote). What is left is an `approval` card in the manager's chat, in a message of its
+  own: `intent` "Worker <name> wants to run a command", `preview` the exact command (a long one
+  is cut in the middle, never at the end) and up to 8 other fields of the tool's input. `tool` is
+  empty: the card offers Allow and Deny only and makes no rule. A card for a run without the
+  owner has `expires_at` and is a deny when it runs out. The terminal's dialog stays up beside
+  the card; the first answer counts.
+- **A question** (`AskUserQuestion`, one answer per question) is a `decision` card per question:
+  `question` is "Worker <name> asks: …" with one more line per option that has a description.
+  The answer goes back to the worker; the manager gets no turn for it. One that runs out on a
+  run without the owner is a deny.
+- **Any other wait** (`notify`) is a message "Worker <name> is waiting for you in its terminal."
+  with a `worker` block, once per wait. It is not a card.
+- While a card of a worker is open or a worker is `waiting`, its manager's status is `waiting`,
+  also in the middle of the manager's own turn and when the owner writes to it meanwhile.
+- A card whose asker no longer waits closes with `decision` / `answer` `"gone"`: the request
+  was answered in the terminal, the worker's turn or the worker ended, or the daemon restarted.
+  At most 8 cards per worker are open at once; past that its requests stay in its terminal.
 
 ## Routines (M5)
 RPC: `routine.list {bot_id?}`, `routine.create {bot_id, name, prompt, triggers, filters?, timezone?,
@@ -244,8 +277,14 @@ Every call takes `{project_id, worker_id?}`: the project's folder, or that worke
 - The terminal socket takes the same tokens (`{"token": …}` first, or a bearer header).
 
 ## Cards from the host itself (M15)
-- A card of kind `trust` is an `approval` block with an empty `tool`: "Trust <folder> for <bot>'s
-  Claude Code?". Answer `allow` or `deny` with `card.answer`.
+- Claude Code's folder trust is not a card any more. The daemon marks a project's repository as
+  trusted in the Claude Code account's config when the project is added (`project.add`), when
+  the daemon starts, and before a Claude Code turn or worker runs there. A client has nothing
+  to do. (A `trust` card left over from an older version is an `approval` block with an empty
+  `tool` and still takes `allow` or `deny`.)
+- In a reply, clients draw cards (`decision`, `approval`, `vault`, `budget`, `worker`, `pr`)
+  after its other blocks, whatever order they have in `blocks`: an agent often makes the card
+  before it writes the words that explain it. `cardsLast` in `packages/ui` is the rule.
 - Codex approval requests arrive as ordinary `approval` blocks with tool `shell` or `edit`.
 
 ## Project control (M14)
@@ -285,6 +324,8 @@ Every call takes `{project_id, worker_id?}`: the project's folder, or that worke
   `account.balance {id}` → `{account_id, label, usage_usd, limit_usd|null, remaining_usd|null,
   is_free_tier, checked_at, error|null}` (OpenRouter accounts; cached 10 minutes).
 - `prices.info` and `prices.refresh` → `{date, models, refreshed_at|null}`.
+- `model.list` → the ids of every model in the price table (`provider/model`), for a model
+  picker. A model that is not in the list can still be used: the list is a help, not a limit.
 - `changed {topic: "usage"}` is sent when a row or a budget changes.
 - A card of kind `budget` is a block `{type: "budget", card_id, scope, name, period: "today"|
   "this month", spent_usd, limit_usd, raise_to_usd, decision, expires_at}`. Answer it with

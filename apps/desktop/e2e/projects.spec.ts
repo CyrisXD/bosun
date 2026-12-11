@@ -132,14 +132,16 @@ test('add a project, meet its manager, use each tab, change settings and remove 
     await expect.poll(() => rpc<{ instructions: string; approval_mode: string }[]>('bot.list').find((b) => b.instructions === 'Keep STATUS.md true.')?.approval_mode).toBe('auto')
     await expect(page.getByTestId('bot-delete')).toHaveCount(0)
 
-    // A personal bot's settings open as a page and Back returns to its chat.
+    // A personal bot's settings are a tab of the panel, beside its chat.
     await page.locator('[data-testid="bot-row"][data-bot="Atlas"]').click()
     await page.getByTestId('open-bot-settings').click()
     await expect(page.getByTestId('bot-settings-page')).toBeVisible()
     await page.locator('[data-section="danger"]').click()
     await expect(page.getByTestId('bot-delete')).toBeVisible()
-    await page.getByTestId('settings-back').click()
     await expect(page.getByTestId('composer')).toBeVisible()
+    await expect(page.getByTestId('tab-overview')).toHaveCount(0)
+    await page.getByTestId('tab-chat').click()
+    await expect(page.getByTestId('bot-settings-page')).toHaveCount(0)
 
     // Remove the project: its manager goes, every file stays, its memory is saved first.
     rpc('memory.write', { bot_id: pm.id, text: 'ships on Fridays\n' })

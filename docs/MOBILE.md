@@ -22,7 +22,8 @@ sh apps/ios-native/scripts/build.sh run        # native spike (needs xcodegen to
 pnpm e2e:mobile
 ```
 
-Pair: on the Mac, start the daemon so the phone can reach it (`BOSUN_BIND=<its Tailscale IP>`),
+Pair: on the Mac, start the daemon so the phone can reach it (`BOSUN_BIND=0.0.0.0`; with only
+the Tailscale address the desktop app and `bosun` on the Mac cannot reach it),
 open Settings > Hosts in the desktop app, make a pairing link, and scan its QR code or paste it
 in the phone app. In the simulator the Mac is `127.0.0.1`.
 
@@ -30,8 +31,9 @@ Not done: a real phone. That needs an Apple developer team for signing, which th
 
 ## What the phone app does
 
-- **Home**: Needs you (cards and items waiting for the owner), Projects (manager face, live
-  worker count), Bots, Automations, Groups. Pull to refresh; updates live.
+- **Home**: Needs you (cards and items waiting for the owner, a worker's permission requests and
+  questions among them), Projects (manager face, live worker count, "Needs you" when the manager
+  or one of its workers waits), Bots, Automations, Groups. Pull to refresh; updates live.
 - **Chat**: streaming replies, every block the desktop draws, cards answered with one tap, `@`
   for a group's members, a photo from the library or camera as an attachment.
 - **Project**: workers (state, branch, +/−, files not committed), open pull requests with their
@@ -58,7 +60,7 @@ account (for the app's push entitlement and a signing key) and something that is
 send the push. The owner's Mac is the natural sender; a relay is only needed if the Mac should
 not hold the APNs key.
 
-**What should push**: a new card (decision, approval, vault, trust, budget) and an item that
+**What should push**: a new card (decision, approval, vault, budget) and an item that
 becomes "needs you". Not chat replies, not worker progress: the phone is for what needs the owner.
 
 **Path A: the daemon sends (recommended first).**

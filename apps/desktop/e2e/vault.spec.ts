@@ -11,6 +11,7 @@ test('the owner adds a key in Settings and a bot asks before using it', async ()
     // Add an API key. A made-up test value: it goes in and is never shown again.
     const key = 'sk-test-e2e-not-a-real-key'
     await page.getByTestId('open-settings').click()
+    await page.locator('[data-settings-tab="vault"]').click()
     await page.getByTestId('vault-add-key').click()
     await page.getByTestId('vault-name').fill('Status API')
     await page.getByTestId('vault-origin').fill('api.status.test')

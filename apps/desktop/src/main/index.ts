@@ -1,6 +1,7 @@
-import { app, BrowserWindow, dialog, ipcMain, nativeTheme, shell } from 'electron'
+import { app, BrowserWindow, dialog, ipcMain, Menu, type MenuItemConstructorOptions, nativeTheme, shell } from 'electron'
 import { mkdirSync, writeFileSync } from 'node:fs'
 import { basename, join } from 'node:path'
+import icon from '../../resources/icon.png?asset'
 import { bosunHome, daemonBinary, ensureLocalDaemon, stopOwnDaemon } from './daemon'
 import { loadHosts, saveHosts } from './hosts'
 import { installService } from './service'
@@ -17,11 +18,27 @@ function createWindow(): void {
     backgroundColor: nativeTheme.shouldUseDarkColors ? '#0b0c0e' : '#ffffff',
     titleBarStyle: 'hiddenInset',
     trafficLightPosition: { x: 16, y: 16 },
+    icon,
     webPreferences: { preload: join(import.meta.dirname, '../preload/index.mjs'), sandbox: false },
   })
   win.webContents.setWindowOpenHandler(({ url }) => {
     if (/^https?:/.test(url)) void shell.openExternal(url)
     return { action: 'deny' }
+  })
+  // Right-click in a text field, or on selected text, where the page has no menu of its own.
+  win.webContents.on('context-menu', (_event, at) => {
+    const items: MenuItemConstructorOptions[] = at.isEditable
+      ? [
+          { role: 'cut', enabled: at.editFlags.canCut },
+          { role: 'copy', enabled: at.editFlags.canCopy },
+          { role: 'paste', enabled: at.editFlags.canPaste },
+          { type: 'separator' },
+          { role: 'selectAll', enabled: at.editFlags.canSelectAll },
+        ]
+      : at.selectionText.trim()
+        ? [{ role: 'copy' }]
+        : []
+    if (items.length) Menu.buildFromTemplate(items).popup({ window: win })
   })
   if (process.env.ELECTRON_RENDERER_URL) void win.loadURL(process.env.ELECTRON_RENDERER_URL)
   else void win.loadFile(join(import.meta.dirname, '../renderer/index.html'))
@@ -74,6 +91,8 @@ ipcMain.handle('bosun:install-service', async () => {
 })
 
 void app.whenReady().then(() => {
+  // The app is not packaged, so the Dock would show Electron's own icon.
+  if (process.platform === 'darwin') app.dock?.setIcon(icon)
   createWindow()
   app.on('activate', () => {
     if (BrowserWindow.getAllWindows().length === 0) createWindow()

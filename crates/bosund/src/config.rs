@@ -84,6 +84,8 @@ pub struct Config {
     pub browser_root: PathBuf,
     /// Tests only: the browser's cookie password, instead of asking the Keychain for it.
     pub safe_storage_password: Option<String>,
+    /// Where newer model prices come from (OpenRouter's public models list). `None` = never ask.
+    pub price_url: Option<String>,
 }
 
 pub const DEFAULT_PORT: u16 = 7717;
@@ -112,11 +114,12 @@ impl Config {
                 .unwrap_or_default()
                 .join("Library/Application Support"),
             safe_storage_password: None,
+            price_url: None,
         }
     }
 
     /// Config from the environment: `BOSUN_HOME`, `BOSUN_PORT`, `BOSUN_BIND`, `BOSUN_FAKE_HARNESS`,
-    /// `BOSUN_HOST_NAME`, `BOSUN_GH`, `BOSUN_CLAUDE`, `BOSUN_CODEX`, `BOSUN_DOCKER`, `BOSUN_COMPUTER_IDLE_SECS`, `BOSUN_VAULT_KEY` (`keychain` or `file`; the Keychain is the
+    /// `BOSUN_PRICE_URL` (`off` = never fetch prices), `BOSUN_HOST_NAME`, `BOSUN_GH`, `BOSUN_CLAUDE`, `BOSUN_CODEX`, `BOSUN_DOCKER`, `BOSUN_COMPUTER_IDLE_SECS`, `BOSUN_VAULT_KEY` (`keychain` or `file`; the Keychain is the
     /// default on macOS).
     pub fn from_env() -> Self {
         let home = std::env::var_os("BOSUN_HOME").map(PathBuf::from).unwrap_or_else(default_home);
@@ -149,6 +152,11 @@ impl Config {
         if let Some(codex) = std::env::var_os("BOSUN_CODEX") {
             c.codex_bin = PathBuf::from(codex);
         }
+        c.price_url = match std::env::var("BOSUN_PRICE_URL") {
+            Ok(v) if v == "off" || v.is_empty() => None,
+            Ok(v) => Some(v),
+            Err(_) => Some(crate::usage::PRICE_URL.to_string()),
+        };
         c.claude_config_dir =
             std::env::var_os("CLAUDE_CONFIG_DIR").filter(|d| !d.is_empty()).map(PathBuf::from);
         c

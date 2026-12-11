@@ -47,7 +47,7 @@ test('the right panel follows what is open, folds, resizes and remembers', async
     await page.locator('[data-testid="bot-row"][data-bot="Atlas"]').click()
     await expect(panel).toHaveAttribute('data-kind', 'personal')
     await expect(page.getByTestId('panel-status')).toHaveText('Idle')
-    expect(await sections()).toEqual(['items', 'routines'])
+    expect(await sections()).toEqual(['usage', 'items', 'routines'])
     await expect(section('items').getByTestId('item')).toHaveText('Renew the domain')
     await expect(panel.locator('textarea, input, select')).toHaveCount(0)
     await shot(page, 'm12-panel-bot.png')
@@ -55,13 +55,13 @@ test('the right panel follows what is open, folds, resizes and remembers', async
     // An automation: Routines first, then its computer, then Items.
     await page.locator('[data-testid="bot-row"][data-bot="Nightwatch"]').click()
     await expect(panel).toHaveAttribute('data-kind', 'automation')
-    expect(await sections()).toEqual(['routines', 'computer', 'items'])
+    expect(await sections()).toEqual(['usage', 'routines', 'computer', 'items'])
     await expect(section('routines').getByTestId('routine')).toContainText('Morning builds')
 
     // A project's chat: the repo's state, then Workers, Pull requests, Items, Run commands, Routines.
     await page.locator('[data-testid="project-row"][data-project="Harbor"]').click()
     await expect(panel).toHaveAttribute('data-kind', 'project')
-    expect(await sections()).toEqual(['workers', 'pulls', 'items', 'commands', 'routines'])
+    expect(await sections()).toEqual(['usage', 'workers', 'pulls', 'items', 'commands', 'routines'])
     await expect(page.getByTestId('panel-git')).toHaveAttribute('data-branch', 'main')
     await expect(page.getByTestId('git-ahead')).toHaveText('1')
     await expect(page.getByTestId('git-behind')).toHaveText('0')

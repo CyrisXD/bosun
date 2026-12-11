@@ -2,7 +2,7 @@
 // The left column: projects (each with its manager), bots, automations and groups, per host.
 import type { Bot } from '@bosun/client'
 import { BotFace, faceForStatus } from '@bosun/ui'
-import { ChevronRight, Monitor, Plus, Search, Settings } from 'lucide-vue-next'
+import { ChartNoAxesColumn, ChevronRight, Monitor, Plus, Search, Settings } from 'lucide-vue-next'
 import { DropdownMenuContent, DropdownMenuItem, DropdownMenuPortal, DropdownMenuRoot, DropdownMenuTrigger } from 'reka-ui'
 import { computed, ref } from 'vue'
 import { shortTime, untilTime } from '../lib/time'
@@ -162,6 +162,9 @@ const MENU_ITEM = 'flex h-8 cursor-default items-center rounded-lg px-2.5 outlin
       </button>
       <button type="button" data-testid="open-computers" class="grid size-8 place-items-center rounded-lg text-muted-foreground hover:bg-accent hover:text-foreground" aria-label="Computers" title="Computers" @click="app.computers = {}">
         <Monitor :size="16" :stroke-width="1.75" />
+      </button>
+      <button type="button" data-testid="open-usage" class="grid size-8 place-items-center rounded-lg text-muted-foreground hover:bg-accent hover:text-foreground" aria-label="Usage" title="Usage" @click="app.usageOpen = true">
+        <ChartNoAxesColumn :size="16" :stroke-width="1.75" />
       </button>
     </div>
   </aside>

@@ -240,3 +240,36 @@ Every call takes `{project_id, worker_id?}`: the project's folder, or that worke
 - `project.worktrees.prune {id}` → how many stale worktrees were forgotten. `project.status`
   lists stale worktrees with `stale: true`.
 - A worker carries `task`, the text it was started with.
+
+## Usage, cost and budgets (M16)
+- `usage.summary {from?, to?}` → `{from, to, total, days[], bots[], projects[], models[],
+  providers[]}`; each bucket is `{key, name, calls, input_tokens, output_tokens, cache_tokens,
+  cost_usd, included_usd, unknown_calls}`. `cost_usd` is money that is charged (reported,
+  estimated, reported by the bot); `included_usd` is what a subscription covered. Times are ms;
+  without `from` the range is this month. Every day of the range has a bucket.
+- `usage.list {from?, to?, limit?}` → rows, newest first: `{id, at, bot_id, project_id, chat_id,
+  message_id, worker_id, run_id, harness, provider, account, model, input_tokens, output_tokens,
+  cache_read_tokens, cache_write_tokens, cost_usd|null, source: reported|estimated|included|
+  reported_by_bot|unknown, request_id, what, quantity|null, unit}`.
+- `usage.by {key: message|worker|run, chat_id?}` → `[{id, input_tokens, output_tokens,
+  cache_tokens, cost_usd|null, source}]` (`source` is `mixed` when rows differ).
+- `usage.bot {id}` → `{bot: BudgetState, project: BudgetState|null}`.
+  `usage.limits` → `[{harness, account, limited, used_percent|null, resets_at|null, note, seen_at}]`.
+- `budget.get {scope: bot|project, scope_id}` and `budget.set {scope, scope_id, daily_usd?,
+  monthly_usd?}` → `{budget{scope, scope_id, daily_usd|null, monthly_usd|null}, today_usd,
+  month_usd, today_included_usd, month_included_usd, state: ok|warn|over, period: daily|monthly|""}`.
+  An empty or zero limit means none.
+- `account.add` also takes `{kind: "api", provider: anthropic|openai|openrouter|compatible,
+  base_url?, vault_key, model?}`; `vault_key` is the id of an API key in the vault.
+  `account.balance {id}` → `{account_id, label, usage_usd, limit_usd|null, remaining_usd|null,
+  is_free_tier, checked_at, error|null}` (OpenRouter accounts; cached 10 minutes).
+- `prices.info` and `prices.refresh` → `{date, models, refreshed_at|null}`.
+- `changed {topic: "usage"}` is sent when a row or a budget changes.
+- A card of kind `budget` is a block `{type: "budget", card_id, scope, name, period: "today"|
+  "this month", spent_usd, limit_usd, raise_to_usd, decision, expires_at}`. Answer it with
+  `card.answer {card_id, answer: once|raise|stop}`.
+- MCP tool `usage_record {provider, what, quantity?, unit?, cost_usd?}`: a bot reports something
+  it paid for outside its own model calls.
+- The API proxy: `ANY /proxy/<account id>/<path>` with the turn's token as `x-api-key` or a
+  bearer token. Only a live turn's token is accepted (401 otherwise); the daemon forwards to the
+  account's base URL with the real key and records usage from the answer.

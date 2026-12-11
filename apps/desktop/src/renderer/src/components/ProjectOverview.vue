@@ -8,6 +8,7 @@ import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { commandLog, ctl, loadCommands, loadCommits, loadPulls, startCommand, stopCommand } from '../lib/control'
 import { reviewWorker } from '../lib/source'
 import { shortTime } from '../lib/time'
+import { costLine, costShort, live } from '../lib/usage'
 import { RUNNING, app, openWorker, refreshGit, selectedBot, selectedGit, selectedHost, selectedProject, setView } from '../store'
 import ViewHeader from './ViewHeader.vue'
 
@@ -194,6 +195,7 @@ const LIST = 'divide-y divide-border rounded-xl border border-border'
               <span v-if="treeOf(w.id) && (treeOf(w.id)!.insertions || treeOf(w.id)!.deletions)" class="shrink-0 text-xs tabular-nums" data-testid="overview-worker-diff">
                 <span class="text-success">+{{ treeOf(w.id)!.insertions }}</span> <span class="text-destructive">−{{ treeOf(w.id)!.deletions }}</span>
               </span>
+              <span v-if="live.workers[w.id]" class="shrink-0 text-xs text-muted-foreground tabular-nums" :title="costLine(live.workers[w.id]!)" data-testid="overview-worker-cost">{{ costShort(live.workers[w.id]) }}</span>
               <span class="w-9 shrink-0 text-right text-xs text-faint-foreground" title="Started">{{ shortTime(w.created_at) }}</span>
             </div>
             <p v-if="w.task || w.status_line" class="selectable mt-0.5 line-clamp-2 pl-3.5 text-[13px] leading-[18px] text-muted-foreground" data-testid="overview-worker-task">{{ w.task || w.status_line }}</p>

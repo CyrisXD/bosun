@@ -5,6 +5,7 @@ import { ChevronDown, ChevronUp, Search, Settings2, SquareTerminal, X } from 'lu
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { RUNNING, app, loadOlder, openWorker, selectedBot, selectedChat, selectedChatId, selectedGroup, selectedHost, selectedProject, setView } from '../store'
 import Composer from './Composer.vue'
+import { live } from '../lib/usage'
 import MessageRow from './MessageRow.vue'
 import TerminalDrawer from './TerminalDrawer.vue'
 import ViewHeader from './ViewHeader.vue'
@@ -177,7 +178,7 @@ watch(matches, (m) => m.length && void goTo(m.length - 1))
         </p>
         <MessageRow
           v-for="m in rows" :key="m.id" :message="m" :bot="m.bot_id ? (botsById.get(m.bot_id) ?? bot) : bot" :show-name="!!group"
-          :find="query.trim().length >= 2 ? query.trim() : undefined" :current="m.id === currentId"
+          :find="query.trim().length >= 2 ? query.trim() : undefined" :current="m.id === currentId" :usage="live.messages[m.id]"
           @open-worker="openWorker" />
       </div>
     </div>

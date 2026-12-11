@@ -8,6 +8,7 @@ import { computed, onBeforeUnmount, onMounted, watch } from 'vue'
 import { ctl, loadCommands, startCommand, stopCommand } from '../lib/control'
 import { reviewWorker } from '../lib/source'
 import { shortTime } from '../lib/time'
+import { budgetBars, budgetWarning, costLine, costShort, live, usd } from '../lib/usage'
 import { RUNNING, app, openWorker, refreshGit, selectedBot, selectedGit, selectedHost, selectedProject, setView } from '../store'
 import ComputerView from './ComputerView.vue'
 import RoutineList from './RoutineList.vue'
@@ -61,6 +62,16 @@ const statusLine = computed(() => {
     }
   }
 })
+
+// ---- what the bot spent today and this month, against its budget (and its project's) ----
+const spend = computed(() => {
+  const u = live.bot
+  if (!u || !bot.value) return []
+  const rows = budgetBars(u.bot).map((b) => ({ ...b, key: `bot:${b.label}`, label: b.label }))
+  const shared = u.project ? budgetBars(u.project).filter((b) => b.limit) : []
+  return [...rows, ...shared.map((b) => ({ ...b, key: `project:${b.label}`, label: `Project, ${b.label.toLowerCase()}` }))]
+})
+const spendWarning = computed(() => budgetWarning(live.bot?.bot, bot.value?.name ?? '') || budgetWarning(live.bot?.project, 'The project'))
 
 // ---- the repo's state: read when a project comes on screen, then every few seconds ----
 function readGit(): void {
@@ -161,6 +172,23 @@ function prNumber(url: string): string {
         <span v-if="git" class="shrink-0 text-muted-foreground" data-testid="git-changed">{{ git.changed ? `${git.changed} changed` : 'Clean' }}</span>
       </div>
 
+      <PanelSection id="usage" title="Usage">
+        <div v-for="s in spend" :key="s.key" class="px-2 py-1" data-testid="panel-usage" :data-period="s.label" :data-state="s.state">
+          <div class="flex items-baseline gap-2 text-[13px]">
+            <span class="min-w-0 flex-1 truncate text-muted-foreground">{{ s.label }}</span>
+            <span class="shrink-0 tabular-nums" :title="s.included ? `Plus ${usd(s.included)} covered by a subscription` : 'Money that is charged: reported and estimated costs'">
+              {{ usd(s.spent) }}<span v-if="s.limit" class="text-muted-foreground"> of {{ usd(s.limit) }}</span>
+            </span>
+          </div>
+          <div v-if="s.limit" class="mt-1 h-1 overflow-hidden rounded-full bg-secondary" role="progressbar" :aria-valuenow="Math.round(s.share * 100)" aria-valuemin="0" aria-valuemax="100" :aria-label="`${s.label} budget`" data-testid="budget-bar">
+            <div class="h-full rounded-full" :class="s.state === 'over' ? 'bg-destructive' : s.state === 'warn' ? 'bg-warning' : 'bg-foreground'" :style="{ width: `${Math.min(100, s.share * 100)}%` }" />
+          </div>
+          <div v-else-if="s.included" class="text-xs text-faint-foreground">{{ usd(s.included) }} covered by a subscription</div>
+        </div>
+        <p v-if="spendWarning" class="px-2 pt-1 text-[13px] leading-[18px]" :class="spendWarning.includes('over') ? 'text-destructive' : 'text-warning'" data-testid="panel-budget-warning">{{ spendWarning }}</p>
+        <button type="button" class="mt-1 flex h-7 w-full items-center rounded-lg px-2 text-[13px] text-muted-foreground hover:bg-secondary hover:text-foreground" data-testid="panel-open-usage" @click="app.usageOpen = true">All usage</button>
+      </PanelSection>
+
       <PanelSection v-if="bot.kind === 'automation'" id="routines" title="Routines" :count="routineCount">
         <RoutineList :host="host" :bot-id="bot.id" />
       </PanelSection>
@@ -174,7 +202,7 @@ function prNumber(url: string): string {
               <i class="size-1.5 shrink-0 rounded-full" :class="DOT[w.status] ?? 'bg-faint-foreground'" />
               <span class="min-w-0 flex-1">
                 <span class="block truncate">{{ w.name }}</span>
-                <span class="block truncate text-[13px] leading-[18px] text-muted-foreground">{{ w.branch }} · {{ w.status }}</span>
+                <span class="block truncate text-[13px] leading-[18px] text-muted-foreground" :title="live.workers[w.id] && costLine(live.workers[w.id]!)">{{ w.branch }} · {{ w.status }}<template v-if="live.workers[w.id]"> · <span data-testid="worker-cost">{{ costShort(live.workers[w.id]) }}</span></template></span>
               </span>
               <span v-if="treeOf(w.id) && (treeOf(w.id)!.insertions || treeOf(w.id)!.deletions)" class="shrink-0 text-xs tabular-nums" data-testid="worker-diff">
                 <span class="text-success">+{{ treeOf(w.id)!.insertions }}</span> <span class="text-destructive">−{{ treeOf(w.id)!.deletions }}</span>

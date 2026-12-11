@@ -102,7 +102,7 @@ test('every settings section saves and survives a restart', async () => {
     await page.locator('[data-testid="bot-row"][data-bot="Atlas"]').click()
     await page.getByTestId('open-bot-settings').click()
     await expect(page.getByTestId('settings-nav').locator('[data-section]')).toHaveText([
-      'Profile', 'Agent', 'Instructions', 'Memory', 'Skills and tools', 'Routines', 'Vault access', 'Approvals', 'Danger',
+      'Profile', 'Agent', 'Instructions', 'Memory', 'Skills and tools', 'Routines', 'Vault access', 'Approvals', 'Usage and budget', 'Danger',
     ])
 
     // Profile.

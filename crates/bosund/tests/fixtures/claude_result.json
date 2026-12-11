@@ -1,0 +1,40 @@
+{
+  "type": "result",
+  "subtype": "success",
+  "is_error": false,
+  "duration_ms": 8421,
+  "num_turns": 3,
+  "result": "pong",
+  "session_id": "7f1c1f0e-0000-4000-8000-000000000001",
+  "total_cost_usd": 0.031,
+  "usage": {
+    "input_tokens": 842,
+    "cache_creation_input_tokens": 3100,
+    "cache_read_input_tokens": 15200,
+    "output_tokens": 955,
+    "server_tool_use": { "web_search_requests": 0 },
+    "service_tier": "standard"
+  },
+  "modelUsage": {
+    "claude-test-1-20260101": {
+      "inputTokens": 42,
+      "outputTokens": 910,
+      "cacheReadInputTokens": 15200,
+      "cacheCreationInputTokens": 3100,
+      "webSearchRequests": 0,
+      "costUSD": 0.0301,
+      "contextWindow": 200000
+    },
+    "claude-small-1": {
+      "inputTokens": 800,
+      "outputTokens": 45,
+      "cacheReadInputTokens": 0,
+      "cacheCreationInputTokens": 0,
+      "webSearchRequests": 0,
+      "costUSD": 0.0009,
+      "contextWindow": 200000
+    }
+  },
+  "permission_denials": [],
+  "uuid": "00000000-0000-4000-8000-000000000002"
+}

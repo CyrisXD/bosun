@@ -367,6 +367,7 @@ impl Daemon {
                  Answer in your reply; you cannot message other bots from here.",
                 from.name
             ),
+            run_id: ctx.run_id.clone(),
         });
         match tokio::time::timeout(ASK_TIMEOUT, turn).await {
             Err(_) => Err(format!("{} did not answer in time", peer.name)),
@@ -447,6 +448,7 @@ impl Daemon {
             unattended: ctx.unattended,
             approval_mode: None,
             extra_system: String::new(),
+            run_id: None,
         });
         Ok(format!("Handed to {}. It has the item \"{}\" and is starting now.", peer.name, it.title))
     }

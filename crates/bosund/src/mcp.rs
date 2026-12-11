@@ -101,6 +101,15 @@ pub fn tool_defs() -> Vec<Value> {
         ),
         tool("routine_list", "List your routines with their triggers and next run.", json!({}), &[]),
         tool(
+            "usage_record",
+            "Tell the owner about something you used that costs money outside your own model calls (an API you called, \
+             a paid service). It shows on the Usage page and counts toward budgets.",
+            json!({ "provider": s("Who charges for it, e.g. elevenlabs."), "what": s("What was used, e.g. speech synthesis."),
+                "quantity": { "type": "number", "description": "How much." }, "unit": s("In what unit, e.g. characters."),
+                "cost_usd": { "type": "number", "description": "What it cost in US dollars, if you know." } }),
+            &["provider", "what"],
+        ),
+        tool(
             "worker_start",
             "Start a worker: a coding agent in its own git worktree and branch of your project. Does not block: \
              you get a report as a new message when it finishes.",
@@ -377,6 +386,7 @@ pub async fn call_tool(d: &Arc<Daemon>, ctx: &TurnCtx, name: &str, args: Value) 
             d.vault_request(ctx, arg(&args, "entry")?, opt(&args, "reason").unwrap_or("")).await
         }
         "http_request" => d.vault_http(ctx, &args).await,
+        "usage_record" => d.usage_record_tool(ctx, &args),
         "bot_message" => d.bot_message(ctx, arg(&args, "to")?, arg(&args, "message")?).await,
         "hand_off" => d.hand_off(ctx, arg(&args, "to")?, arg(&args, "task")?, opt(&args, "item")),
         "group_memory_read" => {

@@ -305,6 +305,7 @@ impl Daemon {
             unattended: false,
             approval_mode: None,
             extra_system: String::new(),
+            run_id: None,
         });
     }
 

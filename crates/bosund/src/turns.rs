@@ -27,6 +27,8 @@ pub struct TurnSpec {
     pub approval_mode: Option<ApprovalMode>,
     /// Extra system-prompt text for this turn (group rules, routine context).
     pub extra_system: String,
+    /// The routine run this turn belongs to, so its usage is counted for the run.
+    pub run_id: Option<String>,
 }
 
 #[derive(Debug, Clone)]
@@ -47,6 +49,23 @@ pub struct TurnCtx {
     pub approval_mode: Option<ApprovalMode>,
     /// What the bot was asked this turn. The Auto approval mode judges tool calls against it.
     pub request: String,
+    pub run_id: Option<String>,
+}
+
+/// One account a turn may run on.
+#[derive(Debug, Clone)]
+pub struct Route {
+    /// Empty = the CLI's default sign-in.
+    pub name: String,
+    pub dir: Option<PathBuf>,
+    /// The account's row, if it has one.
+    pub account: Option<Account>,
+}
+
+impl Route {
+    pub fn is_api(&self) -> bool {
+        self.account.as_ref().is_some_and(|a| a.kind == "api")
+    }
 }
 
 #[derive(Default)]
@@ -111,14 +130,23 @@ impl Daemon {
 
     /// Accounts to try, in order: the bot's own (or the user's default), then the fallback list.
     pub fn account_chain(&self, bot: &Bot) -> Vec<(String, Option<PathBuf>)> {
+        self.account_routes(bot).into_iter().map(|r| (r.name, r.dir)).collect()
+    }
+
+    /// The same list with each account's row, so a turn knows which are API-key accounts.
+    pub fn account_routes(&self, bot: &Bot) -> Vec<Route> {
         let accounts: Vec<Account> =
             self.db.accounts().unwrap_or_default().into_iter().filter(|a| a.harness == bot.harness).collect();
-        let dir = |a: &Account| (!a.config_dir.is_empty()).then(|| PathBuf::from(&a.config_dir));
+        let route = |a: &Account| Route {
+            name: a.name.clone(),
+            dir: (!a.config_dir.is_empty()).then(|| PathBuf::from(&a.config_dir)),
+            account: Some(a.clone()),
+        };
         let own =
             bot.account.as_ref().and_then(|key| accounts.iter().find(|a| &a.id == key || &a.name == key));
         let mut chain = match own {
-            Some(a) => vec![(a.name.clone(), dir(a))],
-            None => vec![(String::new(), None)],
+            Some(a) => vec![route(a)],
+            None => vec![Route { name: String::new(), dir: None, account: None }],
         };
         // Then the fallbacks: the ones this bot names, in its order, or else every account.
         let named = &bot.settings.fallback_accounts;
@@ -128,8 +156,8 @@ impl Daemon {
             named.iter().filter_map(|key| accounts.iter().find(|a| &a.id == key || &a.name == key)).collect()
         };
         for a in fallbacks {
-            if !chain.iter().any(|(name, _)| name == &a.name) {
-                chain.push((a.name.clone(), dir(a)));
+            if !chain.iter().any(|r| r.name == a.name) {
+                chain.push(route(a));
             }
         }
         chain
@@ -229,11 +257,11 @@ impl Daemon {
         message_id: &str,
         bot_id: &str,
         event: HarnessEvent,
-        usage: &mut Option<Usage>,
+        usage: &mut Vec<Usage>,
     ) {
         match event {
-            HarnessEvent::Session(_) => {}
-            HarnessEvent::Usage(u) => *usage = Some(u),
+            HarnessEvent::Session(_) | HarnessEvent::Limit { .. } => {}
+            HarnessEvent::Usage(u) => usage.push(u),
             HarnessEvent::Text(text) => {
                 let text = self.redact(&text);
                 if let Some(m) = lock(&self.turns.live).get_mut(message_id) {
@@ -297,16 +325,20 @@ impl Daemon {
             unattended: spec.unattended,
             approval_mode: spec.approval_mode.clone(),
             request: spec.prompt.clone(),
+            run_id: spec.run_id.clone(),
         };
         lock(&self.turns.mcp).insert(token.clone(), ctx.clone());
         let cancel = CancellationToken::new();
         lock(&self.turns.cancels).insert(spec.chat_id.clone(), cancel.clone());
         let started = std::time::Instant::now();
         let scratch = self.config.home.join("run").join(&msg.id);
-        let mut usage = None;
+        let mut usage: Vec<Usage> = vec![];
         let mut error: Option<String> = None;
 
+        // A bot or project that has spent its budget waits here for the owner.
+        let held = self.budget_gate(&ctx, &bot).await.err();
         match self.harness(&bot.harness) {
+            _ if held.is_some() => error = held,
             Err(e) => error = Some(e.message),
             Ok(harness) => {
                 let memory = self.memory_read(&bot.id).unwrap_or_default();
@@ -321,8 +353,46 @@ impl Daemon {
                     spec.extra_system
                 );
                 let system_prompt = crate::prompt::system_prompt(&bot, &memory, &extra);
-                let chain = self.account_chain(&bot);
-                for (i, (account, account_dir)) in chain.iter().enumerate() {
+                let chain = self.account_routes(&bot);
+                for (i, route) in chain.iter().enumerate() {
+                    let (account, account_dir) = (&route.name, &route.dir);
+                    usage.clear();
+                    // An API-key account: the agent's model calls go through Bosun's proxy with
+                    // this turn's token. The key itself stays in the daemon.
+                    let mut env = vec![];
+                    let mut account_dir = account_dir.clone();
+                    let mut model = bot.model.clone();
+                    if let Some(a) = route.account.as_ref().filter(|a| a.kind == "api") {
+                        if let Err(e) = self.account_key(a) {
+                            error = Some(format!("The account {} cannot be used: {}", a.name, e.message));
+                            break;
+                        }
+                        lock(&self.usage.proxy).insert(
+                            token.clone(),
+                            crate::usage::ProxyCtx {
+                                who: crate::usage::Who::turn(&ctx),
+                                account_id: a.id.clone(),
+                                harness: bot.harness.clone(),
+                            },
+                        );
+                        if bot.harness == "codex" {
+                            match self.codex_home_for(a) {
+                                Ok(dir) => account_dir = Some(dir),
+                                Err(e) => {
+                                    error = Some(e.message);
+                                    break;
+                                }
+                            }
+                            env.push(("BOSUN_API_TOKEN".to_string(), token.clone()));
+                        } else {
+                            env.push(("ANTHROPIC_BASE_URL".to_string(), self.proxy_base(&a.id)));
+                            env.push(("ANTHROPIC_AUTH_TOKEN".to_string(), token.clone()));
+                            // Must be set and empty, or Claude Code prefers a key it finds elsewhere.
+                            env.push(("ANTHROPIC_API_KEY".to_string(), String::new()));
+                        }
+                        model = model.or_else(|| Some(a.model.clone()).filter(|m| !m.is_empty()));
+                    }
+                    let account_dir = &account_dir;
                     // A project's folder must be trusted by this Claude Code account first.
                     if bot.harness == "claude" && bot.project_id.is_some() {
                         let folder = self.bot_cwd(&bot);
@@ -339,11 +409,12 @@ impl Daemon {
                         prompt: prompt.clone(),
                         system_prompt: system_prompt.clone(),
                         session_id,
-                        model: bot.model.clone(),
+                        model: model.clone(),
                         effort: Some(bot.settings.effort.clone()).filter(|e| !e.is_empty()),
                         extra_mcp: bot.settings.mcp_servers.iter().filter(|m| m.enabled).cloned().collect(),
                         cwd: self.bot_cwd(&bot),
                         account_dir: account_dir.clone(),
+                        env,
                         mcp_url: self.mcp_url(&token),
                         isolated: self.is_isolated(&bot),
                         scratch: scratch.clone(),
@@ -357,14 +428,31 @@ impl Daemon {
                         if let HarnessEvent::Session(sid) = &event {
                             let _ = self.db.set_session(&spec.chat_id, &bot.id, &bot.harness, account, sid);
                         }
+                        if let HarnessEvent::Limit { used_percent, resets_at } = &event {
+                            self.note_limit(AccountLimit {
+                                harness: bot.harness.clone(),
+                                account: account.clone(),
+                                limited: used_percent.is_some_and(|p| p >= 100.0),
+                                used_percent: *used_percent,
+                                resets_at: *resets_at,
+                                note: String::new(),
+                                seen_at: self.now(),
+                            });
+                        }
                         self.apply_event(&spec.chat_id, &msg.id, &bot.id, event, &mut usage);
                     }
-                    match run.await {
+                    let result = run.await;
+                    self.record_turn_usage(&ctx, &bot, route, model.as_deref(), &mut usage);
+                    match result {
                         Ok(Ok(())) => {
+                            self.clear_limit(&bot.harness, account);
                             error = None;
                             break;
                         }
                         Ok(Err(e)) => {
+                            if e.kind == FailKind::UsageLimit {
+                                self.note_limit_error(&bot.harness, account, &e.message);
+                            }
                             if e.kind == FailKind::UsageLimit && i + 1 < chain.len() {
                                 tracing::info!(
                                     "account {account:?} hit its usage limit; trying the next one"
@@ -410,6 +498,8 @@ impl Daemon {
         }
         let _ = self.db.save_message(&done);
         lock(&self.turns.mcp).remove(&token);
+        lock(&self.usage.proxy).remove(&token);
+        lock(&self.usage.allowed).remove(&done.id);
         lock(&self.turns.cancels).remove(&spec.chat_id);
         let _ = std::fs::remove_dir_all(&scratch);
         let status = if error.is_some() {
@@ -420,11 +510,70 @@ impl Daemon {
             BotStatus::Idle
         };
         lock(&self.statuses).insert(bot.id.clone(), status);
-        self.hub.chat(&spec.chat_id, ChatEvent::Done { message: done.clone(), usage });
+        // The turn's totals for whoever is watching; the rows are stored already.
+        let total = (!usage.is_empty()).then(|| {
+            let mut t = Usage::default();
+            for u in &usage {
+                t.input_tokens += u.input_tokens;
+                t.output_tokens += u.output_tokens;
+                t.cache_read_tokens += u.cache_read_tokens;
+                t.cache_write_tokens += u.cache_write_tokens;
+                if let Some(c) = u.cost_usd {
+                    t.cost_usd = Some(t.cost_usd.unwrap_or(0.0) + c);
+                }
+            }
+            t.model = usage.iter().find_map(|u| u.model.clone());
+            t
+        });
+        self.hub.chat(&spec.chat_id, ChatEvent::Done { message: done.clone(), usage: total });
         self.hub.changed(format!("chat:{}", spec.chat_id));
         self.hub.changed("bots");
         self.hub.changed("groups");
         TurnResult { message_id: done.id.clone(), text: message_text(&done.blocks), error }
+    }
+
+    /// Store what the harness said one account's run used. Calls that went through the API
+    /// proxy are stored already, one row each with the provider's own numbers, so the harness's
+    /// totals for the same turn are not added again.
+    fn record_turn_usage(
+        &self,
+        ctx: &TurnCtx,
+        bot: &Bot,
+        route: &Route,
+        model: Option<&str>,
+        usage: &mut [Usage],
+    ) {
+        let who = crate::usage::Who::turn(ctx);
+        let proxied = route.is_api()
+            && self
+                .db
+                .with(|c| {
+                    c.query_row(
+                        "SELECT COUNT(*) FROM usage WHERE message_id = ?1 AND account = ?2 AND request_id != ''",
+                        [&ctx.message_id, &route.name],
+                        |r| r.get::<_, i64>(0),
+                    )
+                })
+                .unwrap_or(0)
+                > 0;
+        if proxied {
+            return;
+        }
+        let provider = match &route.account {
+            Some(a) if a.kind == "api" => a.provider.clone(),
+            _ if bot.harness == "codex" => "openai".into(),
+            _ => "anthropic".into(),
+        };
+        for u in usage.iter_mut() {
+            if u.model.is_none() {
+                u.model = model.map(str::to_string);
+            }
+            let stored =
+                self.record_tokens(&who, &bot.harness, &provider, &route.name, u, !route.is_api(), "");
+            if let Err(e) = stored {
+                tracing::warn!("could not store usage: {}", e.message);
+            }
+        }
     }
 
     /// Project-bound bots get only Bosun's and the project's tools (M4).
@@ -464,6 +613,7 @@ impl Daemon {
                 unattended: false,
                 approval_mode: None,
                 extra_system: String::new(),
+                run_id: None,
             })
             .collect();
         self.spawn_turns_in_order(specs);

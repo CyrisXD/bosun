@@ -1,5 +1,13 @@
 import type {
   Account,
+  AccountLimit,
+  BotUsage,
+  BudgetState,
+  KeyBalance,
+  PriceInfo,
+  UsageRow,
+  UsageSummary,
+  UsageTotal,
   Bot,
   BrowserProfiles,
   BotCreate,
@@ -52,6 +60,12 @@ export interface GitScope {
   worker_id?: string
 }
 
+/** A time range in ms since the epoch. Left out: from the start of this month until now. */
+export interface UsageRange {
+  from?: number
+  to?: number
+}
+
 export interface Attachment {
   name: string
   path: string
@@ -96,8 +110,33 @@ export interface Methods {
   'git.stash.pop': [GitScope & { index?: number }, null]
   'git.push': [GitScope, string]
   'account.list': [void, Account[]]
-  'account.add': [{ name: string; harness: string; config_dir?: string; fallback_order?: number }, Account]
+  'account.add': [
+    {
+      name: string
+      harness: string
+      config_dir?: string
+      fallback_order?: number
+      /** "login" (default) or "api". */
+      kind?: string
+      provider?: string
+      base_url?: string
+      /** Name or id of the vault entry that holds the key. */
+      vault_key?: string
+      model?: string
+    },
+    Account,
+  ]
   'account.remove': [{ id: string }, null]
+  'account.balance': [{ id: string }, KeyBalance]
+  'usage.summary': [UsageRange, UsageSummary]
+  'usage.list': [UsageRange & { limit?: number }, UsageRow[]]
+  'usage.by': [{ key: 'message' | 'worker' | 'run'; chat_id?: string }, UsageTotal[]]
+  'usage.bot': [{ id: string }, BotUsage]
+  'usage.limits': [void, AccountLimit[]]
+  'budget.get': [{ scope: 'bot' | 'project'; scope_id: string }, BudgetState]
+  'budget.set': [{ scope: 'bot' | 'project'; scope_id: string; daily_usd?: number | null; monthly_usd?: number | null }, BudgetState]
+  'prices.info': [void, PriceInfo]
+  'prices.refresh': [void, PriceInfo]
   'bot.list': [void, Bot[]]
   'bot.get': [{ id: string }, Bot]
   'bot.create': [Loose<BotCreate>, Bot]

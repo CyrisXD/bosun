@@ -67,6 +67,16 @@ pub const METHODS: &[&str] = &[
     "account.list",
     "account.add",
     "account.remove",
+    "account.balance",
+    "usage.summary",
+    "usage.list",
+    "usage.by",
+    "usage.bot",
+    "usage.limits",
+    "budget.get",
+    "budget.set",
+    "prices.info",
+    "prices.refresh",
     "bot.list",
     "bot.get",
     "bot.create",
@@ -140,6 +150,7 @@ pub fn router(daemon: Arc<Daemon>) -> Router {
         .merge(crate::workers::routes())
         .merge(crate::routines::routes())
         .merge(crate::screens::routes())
+        .merge(crate::proxy::routes())
         .with_state(daemon)
 }
 
@@ -483,13 +494,50 @@ pub async fn dispatch(
                 config_dir: String,
                 #[serde(default)]
                 fallback_order: i64,
+                #[serde(default)]
+                kind: String,
+                #[serde(default)]
+                provider: String,
+                #[serde(default)]
+                base_url: String,
+                #[serde(default)]
+                vault_key: String,
+                #[serde(default)]
+                model: String,
             }
-            let P { name, harness, config_dir, fallback_order } = p(params)?;
-            let a = Account { id: crate::db::new_id("acct"), name, harness, config_dir, fallback_order };
-            d.db.add_account(&a)?;
-            d.hub.changed("accounts");
-            ok(a)
+            let P { name, harness, config_dir, fallback_order, kind, provider, base_url, vault_key, model } =
+                p(params)?;
+            ok(d.add_account(Account {
+                id: String::new(),
+                name,
+                harness,
+                config_dir,
+                fallback_order,
+                kind,
+                provider,
+                base_url,
+                vault_key,
+                model,
+            })?)
         }
+        "account.balance" => ok(d.key_balance(&p::<IdP>(params)?.id).await?),
+        "usage.summary" => ok(d.usage_summary(p(params)?)?),
+        "usage.list" => ok(d.usage_list(p(params)?)?),
+        "usage.by" => ok(d.usage_by(p(params)?)?),
+        "usage.bot" => ok(d.bot_usage(&p::<IdP>(params)?.id)?),
+        "usage.limits" => ok(d.account_limits()?),
+        "budget.get" => {
+            #[derive(Deserialize)]
+            struct P {
+                scope: String,
+                scope_id: String,
+            }
+            let P { scope, scope_id } = p(params)?;
+            ok(d.budget_state(&scope, &scope_id)?)
+        }
+        "budget.set" => ok(d.set_budget(p(params)?)?),
+        "prices.info" => ok(d.price_info()),
+        "prices.refresh" => ok(d.refresh_prices().await?),
         "account.remove" => {
             d.db.remove_account(&p::<IdP>(params)?.id)?;
             d.hub.changed("accounts");

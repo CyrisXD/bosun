@@ -531,3 +531,56 @@ Each entry: date, choice, why, how to change. Newest last.
   itself experimental, so a Codex update may need changes here. `codex exec` is no longer used for
   chat turns (workers still start `codex` in a terminal).
 - **Real runs**: one each, on the owner's signed-in CLIs, small prompts, Claude on `haiku`.
+
+## 2026-12-12 Usage and cost (M16)
+- **Where a cost comes from** is stored with every row: `reported` (the provider or the CLI gave
+  the amount), `estimated` (tokens times the price table), `included` (a subscription covers it),
+  `reported_by_bot` (the `usage_record` tool) or `unknown` (no price for the model). A sign-in
+  account, and the CLI's default sign-in, count as a subscription: the amount shown is what the
+  API would have charged, and budgets skip it. Budgets count everything else, including what a
+  bot reports itself.
+- **API-key accounts go through a proxy in the daemon**, not straight to the provider. The agent
+  gets a base URL on the daemon (`http://127.0.0.1:<port>/proxy/<account>`) and the turn's own
+  token; the daemon swaps in the key from the vault (`x-api-key` for Anthropic, a bearer token
+  for the others), streams the answer back and reads tokens, cost and the request id from it.
+  Why: the bot never holds the key (the vault's rule), the token dies with the turn, and usage
+  is exact per call instead of a total at the end. When the proxy has rows for a turn, the CLI's
+  own totals for that turn are not stored again.
+- **Claude Code on an API account**: `ANTHROPIC_BASE_URL=<proxy base>`,
+  `ANTHROPIC_AUTH_TOKEN=<turn token>`, `ANTHROPIC_API_KEY=""`. For OpenRouter directly (per its
+  docs, and what the proxy forwards to) the settings are `ANTHROPIC_BASE_URL=https://openrouter.ai/api`
+  (not `/api/v1`), `ANTHROPIC_AUTH_TOKEN=<OpenRouter key>`, `ANTHROPIC_API_KEY=""` (set and
+  empty, so a saved Anthropic login is not used); models are chosen with
+  `ANTHROPIC_DEFAULT_OPUS_MODEL`, `ANTHROPIC_DEFAULT_SONNET_MODEL`, `ANTHROPIC_DEFAULT_HAIKU_MODEL`
+  and `CLAUDE_CODE_SUBAGENT_MODEL`, or the account's default model as `--model`.
+- **Codex on an API account**: a `CODEX_HOME` Bosun owns (`<home>/accounts/<id>/codex`), with a
+  `config.toml` written before each turn: `model_provider = "bosun"`, `model = "<default>"`, and
+  `[model_providers.bosun]` with `name`, `base_url = "<proxy base>/v1"`,
+  `env_key = "BOSUN_API_TOKEN"`, `wire_api = "responses"`. The turn token is in
+  `BOSUN_API_TOKEN`. The installed Codex (0.153) refuses `wire_api = "chat"`, so the provider
+  must speak the Responses API; OpenRouter does. The provider keys were read from the installed
+  binary because the docs pages did not list them.
+- **Base URLs** are stored without `/v1` (Anthropic `https://api.anthropic.com`, OpenAI
+  `https://api.openai.com`, OpenRouter `https://openrouter.ai/api`); a typed `/v1` is dropped.
+  Claude Code takes Anthropic, OpenRouter or a compatible API; Codex takes OpenAI, OpenRouter or
+  a compatible API.
+- **OpenRouter**: the cost is `usage.cost` in the answer (Chat Completions and Responses API);
+  balance and limit are `GET <base>/v1/key`, cached for 10 minutes; prices are
+  `GET https://openrouter.ai/api/v1/models` (`pricing.prompt`, `completion`,
+  `input_cache_read`, `input_cache_write`, US dollars per token).
+- **Price table**: `crates/bosund/prices.json` is bundled with only models whose list price was
+  certain; a refresh is kept in `<home>/prices.json` and wins. It refreshes when the Usage page
+  is opened and the table is over a day old, or on request. `BOSUN_PRICE_URL=off` turns that
+  off; tests never use the network.
+- **Budgets hold, they do not kill**: a running turn is never stopped. The check is before a turn,
+  a worker start and a routine run. "Allow this once" covers that one turn (and a worker it
+  starts); "Raise budget" doubles the limit that was hit until it is above what is spent; an
+  unanswered card on a routine run expires after 30 minutes and the run ends as an error.
+- **Subscription limits** are only what the CLIs say: Claude Code's usage-limit error (with its
+  reset time) and Codex's `account/rateLimits/updated`. Nothing is scraped.
+- **Workers**: an interactive worker has no result event, so its usage is read from Claude Code's
+  session log for the worktree when the worker stops.
+- **Hosts**: each daemon keeps its own usage and budgets; the app adds hosts up on the Usage page
+  and writes the host's name in the CSV.
+- **The chart** is plain HTML bars (charged on top of subscription-covered), no chart library.
+- **CSV export** is built in the app and saved through a save dialog (`BOSUN_SAVE_DIR` in tests).

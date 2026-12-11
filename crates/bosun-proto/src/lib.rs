@@ -32,6 +32,21 @@ impl Default for BotSettings {
     }
 }
 
+// The `proto!` macro sets the derives, so this one is written out.
+#[allow(clippy::derivable_impls)]
+impl Default for Usage {
+    fn default() -> Self {
+        Self {
+            input_tokens: 0,
+            output_tokens: 0,
+            cost_usd: None,
+            cache_read_tokens: 0,
+            cache_write_tokens: 0,
+            model: None,
+        }
+    }
+}
+
 macro_rules! proto {
     ($($item:item)*) => {$(
         #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS)]
@@ -689,6 +704,22 @@ proto! {
             decision: Option<String>,
             expires_at: Option<i64>,
         },
+        /// A bot or project has spent its budget: allow this once, raise the budget, or stop.
+        Budget {
+            card_id: String,
+            /// "bot" or "project".
+            scope: String,
+            name: String,
+            /// "today" or "this month".
+            period: String,
+            spent_usd: f64,
+            limit_usd: f64,
+            /// What "raise budget" sets the limit to.
+            raise_to_usd: f64,
+            /// "once", "raise", "stop" or "expired" once decided.
+            decision: Option<String>,
+            expires_at: Option<i64>,
+        },
         /// A request to use a vault entry on one origin. The value is never shown.
         Vault { card_id: String, entry: String, origin: String, decision: Option<String> },
         Item { item_id: String, title: String, status: ItemStatus },
@@ -849,12 +880,161 @@ proto! {
         pub config_dir: String,
         /// Lower runs first when falling back after a usage-limit error.
         pub fallback_order: i64,
+        /// "login" (the CLI's own sign-in, usually a subscription) or "api" (an API key).
+        #[serde(default)]
+        pub kind: String,
+        /// For API accounts: "anthropic", "openai", "openrouter" or "compatible".
+        #[serde(default)]
+        pub provider: String,
+        /// For API accounts: the API's address without the `/v1` part. Empty = the provider's own.
+        #[serde(default)]
+        pub base_url: String,
+        /// For API accounts: id of the vault entry that holds the key.
+        #[serde(default)]
+        pub vault_key: String,
+        /// For API accounts: the model a bot gets when it names none.
+        #[serde(default)]
+        pub model: String,
     }
 
+    /// Tokens and cost of one turn, or of one model within it.
     pub struct Usage {
+        /// Input tokens that were not read from or written to a cache.
         pub input_tokens: i64,
         pub output_tokens: i64,
         pub cost_usd: Option<f64>,
+        #[serde(default)]
+        pub cache_read_tokens: i64,
+        #[serde(default)]
+        pub cache_write_tokens: i64,
+        #[serde(default)]
+        pub model: Option<String>,
+    }
+
+    /// One model call or turn, as stored. `source` says where the cost comes from: "reported"
+    /// (the provider or CLI gave it), "estimated" (tokens times the price table), "included"
+    /// (covered by a subscription; the cost is what the API would have charged),
+    /// "reported_by_bot" (the bot told us through `usage_record`) or "unknown" (no price known).
+    pub struct UsageRow {
+        pub id: String,
+        pub at: i64,
+        pub bot_id: String,
+        pub project_id: String,
+        pub chat_id: String,
+        pub message_id: String,
+        pub worker_id: String,
+        pub run_id: String,
+        pub harness: String,
+        pub provider: String,
+        pub account: String,
+        pub model: String,
+        pub input_tokens: i64,
+        pub output_tokens: i64,
+        pub cache_read_tokens: i64,
+        pub cache_write_tokens: i64,
+        pub cost_usd: Option<f64>,
+        pub source: String,
+        pub request_id: String,
+        /// For `usage_record`: what was used, how much, in what unit.
+        pub what: String,
+        pub quantity: Option<f64>,
+        pub unit: String,
+    }
+
+    /// Usage added up under one key (a day, a bot, a project, a model or a provider).
+    pub struct UsageBucket {
+        pub key: String,
+        pub name: String,
+        pub calls: i64,
+        pub input_tokens: i64,
+        pub output_tokens: i64,
+        pub cache_tokens: i64,
+        /// Money that was or will be charged: reported, estimated and bot-reported costs.
+        pub cost_usd: f64,
+        /// What subscription-covered calls would have cost on the API. Not charged.
+        pub included_usd: f64,
+        /// Calls whose cost is not known.
+        pub unknown_calls: i64,
+    }
+
+    pub struct UsageSummary {
+        pub from: i64,
+        pub to: i64,
+        pub total: UsageBucket,
+        /// One bucket per day in the host's timezone, oldest first, days without usage included.
+        pub days: Vec<UsageBucket>,
+        pub bots: Vec<UsageBucket>,
+        pub projects: Vec<UsageBucket>,
+        pub models: Vec<UsageBucket>,
+        pub providers: Vec<UsageBucket>,
+    }
+
+    /// Usage of one message, worker or routine run.
+    pub struct UsageTotal {
+        pub id: String,
+        pub input_tokens: i64,
+        pub output_tokens: i64,
+        pub cache_tokens: i64,
+        pub cost_usd: Option<f64>,
+        /// One source, or "mixed".
+        pub source: String,
+    }
+
+    pub struct Budget {
+        /// "bot" or "project".
+        pub scope: String,
+        pub scope_id: String,
+        pub daily_usd: Option<f64>,
+        pub monthly_usd: Option<f64>,
+    }
+
+    pub struct BudgetState {
+        pub budget: Budget,
+        pub today_usd: f64,
+        pub month_usd: f64,
+        pub today_included_usd: f64,
+        pub month_included_usd: f64,
+        /// "ok", "warn" (80% of a limit is spent) or "over".
+        pub state: String,
+        /// The limit that set the state: "daily", "monthly" or "".
+        pub period: String,
+    }
+
+    pub struct BotUsage {
+        pub bot: BudgetState,
+        pub project: Option<BudgetState>,
+    }
+
+    /// What an OpenRouter key has used and may still use.
+    pub struct KeyBalance {
+        pub account_id: String,
+        pub label: String,
+        pub usage_usd: f64,
+        pub limit_usd: Option<f64>,
+        pub remaining_usd: Option<f64>,
+        pub is_free_tier: bool,
+        pub checked_at: i64,
+        /// Why the balance could not be read, if it could not.
+        pub error: String,
+    }
+
+    /// The usage-limit state a CLI last reported for an account. Nothing is scraped.
+    pub struct AccountLimit {
+        pub harness: String,
+        /// Account name; empty = the CLI's default sign-in.
+        pub account: String,
+        pub limited: bool,
+        pub used_percent: Option<f64>,
+        pub resets_at: Option<i64>,
+        pub note: String,
+        pub seen_at: i64,
+    }
+
+    pub struct PriceInfo {
+        /// Date of the price table in use.
+        pub date: String,
+        pub models: u32,
+        pub refreshed_at: Option<i64>,
     }
 
     /// Live events of a chat turn, sent to clients subscribed to the chat.

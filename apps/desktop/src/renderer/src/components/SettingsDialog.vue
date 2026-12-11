@@ -2,6 +2,7 @@
 import { UiButton } from '@bosun/ui'
 import { ref } from 'vue'
 import { app, setShowTools, setTheme } from '../store'
+import AccountsSettings from './AccountsSettings.vue'
 import HostsSettings from './HostsSettings.vue'
 import ModalShell from './ModalShell.vue'
 import VaultSettings from './VaultSettings.vue'
@@ -15,8 +16,8 @@ async function install(): Promise<void> {
 </script>
 
 <template>
-  <ModalShell v-model:open="app.settingsOpen" title="Settings" width="520px">
-    <div class="p-6" data-testid="settings">
+  <ModalShell v-model:open="app.settingsOpen" title="Settings" width="520px" top="8%" max-height="86vh">
+    <div class="scroll max-h-[86vh] overflow-y-auto p-6" data-testid="settings">
       <h2 class="mb-4 text-[17px] leading-6 font-medium">Settings</h2>
       <div class="divide-y divide-border rounded-xl border border-border">
         <div class="flex h-[52px] items-center px-4">
@@ -40,10 +41,15 @@ async function install(): Promise<void> {
           </div>
           <UiButton class="ml-auto" size="sm" @click="install">Install</UiButton>
         </div>
+        <div class="flex h-[52px] items-center px-4">
+          <span>Usage and cost</span>
+          <UiButton class="ml-auto" size="sm" data-testid="settings-open-usage" @click="((app.settingsOpen = false), (app.usageOpen = true))">Open</UiButton>
+        </div>
         <slot name="rows" />
       </div>
       <HostsSettings />
       <VaultSettings />
+      <AccountsSettings />
       <slot />
     </div>
   </ModalShell>

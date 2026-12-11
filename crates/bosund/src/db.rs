@@ -19,6 +19,7 @@ const MIGRATIONS: &[&str] = &[
     include_str!("../migrations/006_bot_settings.sql"),
     include_str!("../migrations/007_worker_task.sql"),
     include_str!("../migrations/008_devices.sql"),
+    include_str!("../migrations/009_usage.sql"),
 ];
 
 pub struct Db {
@@ -491,7 +492,8 @@ impl Db {
         self.with(|c| {
             list(
                 c,
-                "SELECT id, name, harness, config_dir, fallback_order FROM accounts ORDER BY fallback_order, name",
+                "SELECT id, name, harness, config_dir, fallback_order, kind, provider, base_url, vault_key, model \
+                 FROM accounts ORDER BY fallback_order, name",
                 [],
                 |r| {
                     Ok(Account {
@@ -500,6 +502,11 @@ impl Db {
                         harness: r.get(2)?,
                         config_dir: r.get(3)?,
                         fallback_order: r.get(4)?,
+                        kind: r.get(5)?,
+                        provider: r.get(6)?,
+                        base_url: r.get(7)?,
+                        vault_key: r.get(8)?,
+                        model: r.get(9)?,
                     })
                 },
             )
@@ -508,8 +515,20 @@ impl Db {
     pub fn add_account(&self, a: &Account) -> RpcResult<()> {
         self.with(|c| {
             c.execute(
-                "INSERT INTO accounts (id, name, harness, config_dir, fallback_order) VALUES (?1, ?2, ?3, ?4, ?5)",
-                params![a.id, a.name, a.harness, a.config_dir, a.fallback_order],
+                "INSERT INTO accounts (id, name, harness, config_dir, fallback_order, kind, provider, base_url, vault_key, model) \
+                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10)",
+                params![
+                    a.id,
+                    a.name,
+                    a.harness,
+                    a.config_dir,
+                    a.fallback_order,
+                    a.kind,
+                    a.provider,
+                    a.base_url,
+                    a.vault_key,
+                    a.model
+                ],
             )
         })
         .map_err(|e| RpcErr::invalid(format!("could not add account: {}", e.message)))?;

@@ -80,6 +80,7 @@ impl Daemon {
             Block::Decision { card_id, answer, .. } if *card_id == id => *answer = Some(value.clone()),
             Block::Approval { card_id, decision, .. } if *card_id == id => *decision = Some(value.clone()),
             Block::Vault { card_id, decision, .. } if *card_id == id => *decision = Some(value.clone()),
+            Block::Budget { card_id, decision, .. } if *card_id == id => *decision = Some(value.clone()),
             _ => {}
         })
     }
@@ -150,6 +151,7 @@ impl Daemon {
                     unattended: false,
                     approval_mode: None,
                     extra_system: String::new(),
+                    run_id: None,
                 });
             }
             "approval" | "approve" | "vault" | "trust" => {
@@ -197,8 +199,25 @@ impl Daemon {
                             unattended: false,
                             approval_mode: None,
                             extra_system: String::new(),
+                            run_id: None,
                         });
                     }
+                }
+            }
+            // Over budget: allow this once, raise the budget, or stop. The held turn or worker
+            // is waiting on the card; if it is gone, a raise still counts for next time.
+            "budget" => {
+                if !matches!(answer, "once" | "raise" | "stop") {
+                    return Err(RpcErr::invalid("answer with once, raise or stop"));
+                }
+                if answer == "raise" {
+                    self.apply_budget_card(&card.payload)?;
+                }
+                self.db.close_card(card_id, "answered", answer)?;
+                self.set_card_block(&card, answer)?;
+                self.refresh_waiting(&card.bot_id);
+                if let Some(tx) = lock(&self.turns.waiters).remove(card_id) {
+                    let _ = tx.send(answer.to_string());
                 }
             }
             other => return Err(RpcErr::invalid(format!("unknown card kind {other}"))),
@@ -287,6 +306,7 @@ impl Daemon {
             extra_mcp: vec![],
             cwd: self.config.home.clone(),
             account_dir: self.account_chain(bot).into_iter().next().and_then(|(_, dir)| dir),
+            env: vec![],
             // A URL no turn owns: the judge cannot call Bosun's tools.
             mcp_url: self.mcp_url("judge"),
             isolated: true,

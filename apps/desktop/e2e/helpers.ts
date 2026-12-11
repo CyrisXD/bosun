@@ -37,6 +37,9 @@ export async function launch(extraEnv: Record<string, string> = {}, sameHome?: s
     // Never the real Keychain in tests.
     BOSUN_VAULT_KEY: 'file',
     BOSUN_HOST_NAME: 'Studio',
+    // Never the network in tests, and no save dialogs.
+    BOSUN_PRICE_URL: 'off',
+    BOSUN_SAVE_DIR: join(home, 'saved'),
     ...extraEnv,
   }
   delete (env as Record<string, string | undefined>).BOSUN_URL

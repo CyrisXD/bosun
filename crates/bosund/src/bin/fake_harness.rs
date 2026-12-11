@@ -5,6 +5,10 @@
 //! - `[[show:TOOL {json}]]`  call a tool and add its result to the reply
 //! - `[[permission:TOOL {json}]]`  ask the permission-prompt tool, reply "allowed"/"denied"
 //! - `[[say:TEXT]]`          reply with exactly TEXT instead of the echo
+//! - `[[usage:{json}]]`      put these fields in the result event (`total_cost_usd`, `usage`, `modelUsage`)
+//! - `[[api:MODEL]]`         make one model call to `$ANTHROPIC_BASE_URL/v1/messages` with
+//!   `$ANTHROPIC_AUTH_TOKEN`, the way Claude Code does on an API-key account, and reply with the answer's text
+//! - `[[env:NAME]]`          reply with that environment variable, or "(unset)"
 //! - `[[sleep:MS]]`, `[[error:MESSAGE]]`, `[[args]]` (reply with the CLI arguments), `[[mcp]]`
 //!   (reply with the names of the MCP servers it was given),
 //!   `[[context]]` (reply with what Bosun put before the owner's words)
@@ -260,6 +264,9 @@ async fn turn(args: &Args, sid: &str, prompt: &str, context: &str) {
                 None
             }
             "args" => Some(args.all.join(" ")),
+            "env" => Some(std::env::var(body).unwrap_or_else(|_| "(unset)".into())),
+            "api" => Some(api_call(body).await),
+            "usage" => None,
             "mcp" => Some(args.mcp_servers.join(" ")),
             "context" => Some(context.to_string()),
             "error" => {
@@ -277,10 +284,41 @@ async fn turn(args: &Args, sid: &str, prompt: &str, context: &str) {
             full.push_str(&extra);
         }
     }
-    emit(
-        json!({ "type": "result", "subtype": "success", "is_error": false, "session_id": sid, "result": full,
-        "total_cost_usd": 0.0, "usage": { "input_tokens": prompt.len() / 4 + 1, "output_tokens": full.len() / 4 + 1 } }),
-    );
+    let mut result = json!({ "type": "result", "subtype": "success", "is_error": false, "session_id": sid, "result": full,
+        "total_cost_usd": 0.0, "usage": { "input_tokens": prompt.len() / 4 + 1, "output_tokens": full.len() / 4 + 1 } });
+    for (_, body) in found.iter().filter(|(k, _)| k == "usage") {
+        if let (Some(into), Ok(Value::Object(from))) = (result.as_object_mut(), serde_json::from_str(body)) {
+            into.extend(from);
+        }
+    }
+    emit(result);
+}
+
+/// One model call, the way Claude Code makes it on an API-key account.
+async fn api_call(model: &str) -> String {
+    let base = std::env::var("ANTHROPIC_BASE_URL").unwrap_or_default();
+    let token = std::env::var("ANTHROPIC_AUTH_TOKEN").unwrap_or_default();
+    let body =
+        json!({ "model": model, "max_tokens": 16, "messages": [{ "role": "user", "content": "ping" }] });
+    let sent = reqwest::Client::new()
+        .post(format!("{base}/v1/messages"))
+        .bearer_auth(token)
+        .header("anthropic-version", "2023-06-01")
+        .json(&body)
+        .send()
+        .await;
+    match sent {
+        Err(e) => format!("api error: {e}"),
+        Ok(res) => {
+            let status = res.status().as_u16();
+            let v: Value = res.json().await.unwrap_or(Value::Null);
+            let text = v["content"][0]["text"].as_str().or(v["choices"][0]["message"]["content"].as_str());
+            match text {
+                Some(t) => format!("api {status}: {t}"),
+                None => format!("api {status}: {}", v["error"]["message"].as_str().unwrap_or("no text")),
+            }
+        }
+    }
 }
 
 async fn hook(event: &str, body: Value) {

@@ -299,6 +299,7 @@ impl Daemon {
             extra_system: "This turn was started by one of your routines; nobody is watching right now. \
                            Do the work, then report the result in a few lines. Cards you post expire after 30 minutes."
                 .into(),
+            run_id: Some(run.id.clone()),
         };
         let (d, run_id) = (self.clone(), run.id.clone());
         let done = self.start_turn(spec);

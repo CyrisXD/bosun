@@ -19,6 +19,7 @@ pub mod hub;
 pub mod mcp;
 pub mod ops;
 pub mod prompt;
+pub mod proxy;
 pub mod routines;
 pub mod rpc;
 pub mod sandbox;
@@ -26,6 +27,7 @@ pub mod screens;
 pub mod term;
 pub mod trust;
 pub mod turns;
+pub mod usage;
 pub mod vault;
 pub mod workers;
 
@@ -73,6 +75,8 @@ pub struct Daemon {
     pub pulls: Mutex<HashMap<String, bosun_proto::ProjectPulls>>,
     /// One folder watcher per project, by project id.
     pub watchers: Mutex<HashMap<String, notify::RecommendedWatcher>>,
+    /// Prices, proxy tokens, budgets that were allowed once, key balances.
+    pub usage: usage::UsageState,
     pub addr: std::sync::OnceLock<SocketAddr>,
     pub shutdown: CancellationToken,
 }
@@ -200,6 +204,7 @@ pub async fn start(config: Config) -> anyhow::Result<Handle> {
         watchers: Mutex::new(HashMap::new()),
         commands: Mutex::new(HashMap::new()),
         pulls: Mutex::new(HashMap::new()),
+        usage: usage::UsageState::new(&config.home),
         addr: std::sync::OnceLock::new(),
         shutdown: CancellationToken::new(),
     });

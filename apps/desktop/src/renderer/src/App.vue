@@ -14,6 +14,7 @@ import RightPanel from './components/RightPanel.vue'
 import ComputersOverlay from './components/ComputersOverlay.vue'
 import SettingsDialog from './components/SettingsDialog.vue'
 import Sidebar from './components/Sidebar.vue'
+import UsageView from './components/UsageView.vue'
 import { allBots, app, selectedBot, selectedGroup, selectedProject, togglePanel } from './store'
 
 function onKey(e: KeyboardEvent): void {
@@ -68,5 +69,6 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onKey))
     <CommandPalette />
     <SettingsDialog />
     <ComputersOverlay />
+    <UsageView />
   </div>
 </template>

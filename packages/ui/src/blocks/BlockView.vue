@@ -4,6 +4,7 @@
 import type { Block } from '@bosun/client'
 import { ArrowLeftRight, CircleAlert, Clock, Paperclip } from 'lucide-vue-next'
 import ApprovalCard from './ApprovalCard.vue'
+import BudgetCard from './BudgetCard.vue'
 import ChartBlock from './ChartBlock.vue'
 import DecisionCard from './DecisionCard.vue'
 import DiffSummary from './DiffSummary.vue'
@@ -36,6 +37,9 @@ const STATUS: Record<string, string> = { needs_you: 'Needs you', in_progress: 'I
   <ApprovalCard
     v-else-if="block.type === 'vault'" :card-id="block.card_id" :intent="`Use ${block.entry} on ${block.origin}`" preview="" :decision="block.decision" always
     @answer="(c, a) => $emit('answer', c, a)" />
+  <BudgetCard
+    v-else-if="block.type === 'budget'" :card-id="block.card_id" :scope="block.scope" :name="block.name" :period="block.period" :spent-usd="block.spent_usd"
+    :limit-usd="block.limit_usd" :raise-to-usd="block.raise_to_usd" :decision="block.decision" @answer="(c, a) => $emit('answer', c, a)" />
   <span v-else-if="block.type === 'item'" data-block="item" class="inline-flex h-7 items-center gap-2 rounded-full border border-border px-3 text-[13px]">
     <i class="size-1.5 rounded-full" :class="block.status === 'needs_you' ? 'bg-warning' : block.status === 'done' ? 'bg-success' : 'bg-faint-foreground'" />
     {{ block.title }}<span class="text-muted-foreground">{{ STATUS[block.status] }}</span>

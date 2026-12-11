@@ -7,6 +7,7 @@
 //!   [[fail:MESSAGE]]     the turn fails
 //!   [[args]]             reply with the arguments and CODEX_HOME it was started with
 //!   [[system]]           reply with the first line of the developer instructions
+//!   [[config]]           reply with `$CODEX_HOME/config.toml` and whether it got a token for the API proxy
 //! Anything else is answered with "pong: <text>".
 
 use std::io::{BufRead, Write};
@@ -173,6 +174,19 @@ fn main() {
                         "args: {} | home: {}",
                         args.join(" "),
                         std::env::var("CODEX_HOME").unwrap_or_default()
+                    ));
+                }
+                if text.contains("[[config]]") {
+                    let home = std::env::var("CODEX_HOME").unwrap_or_default();
+                    let config = std::fs::read_to_string(std::path::Path::new(&home).join("config.toml"));
+                    reply.push_str(&format!(
+                        "token: {}\n{}",
+                        if std::env::var("BOSUN_API_TOKEN").is_ok_and(|t| t.starts_with("turn_")) {
+                            "set"
+                        } else {
+                            "unset"
+                        },
+                        config.unwrap_or_else(|_| "(no config.toml)".into())
                     ));
                 }
                 if text.contains("[[system]]") {

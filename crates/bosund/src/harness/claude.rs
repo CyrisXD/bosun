@@ -89,13 +89,7 @@ impl StreamParser {
                 if let Some(sid) = v["session_id"].as_str() {
                     out.push(HarnessEvent::Session(sid.to_string()));
                 }
-                if let Some(u) = v.get("usage").filter(|u| u.is_object()) {
-                    out.push(HarnessEvent::Usage(Usage {
-                        input_tokens: u["input_tokens"].as_i64().unwrap_or(0),
-                        output_tokens: u["output_tokens"].as_i64().unwrap_or(0),
-                        cost_usd: v["total_cost_usd"].as_f64(),
-                    }));
-                }
+                out.extend(result_usage(&v).into_iter().map(HarnessEvent::Usage));
                 let text = v["result"].as_str().unwrap_or("").to_string();
                 self.result = Some(if v["is_error"].as_bool() == Some(true) {
                     let msg = if text.is_empty() {
@@ -115,6 +109,38 @@ impl StreamParser {
             _ => {}
         }
         out
+    }
+}
+
+/// Usage in a result event: one entry per model when Claude Code lists them (`modelUsage`, each
+/// with its own cost), or else the turn's totals.
+pub fn result_usage(v: &Value) -> Vec<Usage> {
+    let per_model: Vec<Usage> = v["modelUsage"]
+        .as_object()
+        .into_iter()
+        .flatten()
+        .map(|(model, m)| Usage {
+            input_tokens: m["inputTokens"].as_i64().unwrap_or(0),
+            output_tokens: m["outputTokens"].as_i64().unwrap_or(0),
+            cost_usd: m["costUSD"].as_f64(),
+            cache_read_tokens: m["cacheReadInputTokens"].as_i64().unwrap_or(0),
+            cache_write_tokens: m["cacheCreationInputTokens"].as_i64().unwrap_or(0),
+            model: Some(model.clone()),
+        })
+        .collect();
+    if !per_model.is_empty() {
+        return per_model;
+    }
+    match v.get("usage").filter(|u| u.is_object()) {
+        Some(u) => vec![Usage {
+            input_tokens: u["input_tokens"].as_i64().unwrap_or(0),
+            output_tokens: u["output_tokens"].as_i64().unwrap_or(0),
+            cost_usd: v["total_cost_usd"].as_f64(),
+            cache_read_tokens: u["cache_read_input_tokens"].as_i64().unwrap_or(0),
+            cache_write_tokens: u["cache_creation_input_tokens"].as_i64().unwrap_or(0),
+            model: None,
+        }],
+        None => vec![],
     }
 }
 
@@ -172,6 +198,7 @@ impl Harness for ClaudeHarness {
         if let Some(dir) = &req.account_dir {
             cmd.env("CLAUDE_CONFIG_DIR", dir);
         }
+        cmd.envs(req.env.iter().map(|(k, v)| (k.as_str(), v.as_str())));
         // Don't let a parent Claude Code session leak into the child.
         for var in ["CLAUDECODE", "CLAUDE_CODE_ENTRYPOINT", "CLAUDE_CODE_SSE_PORT"] {
             cmd.env_remove(var);
@@ -267,6 +294,31 @@ mod tests {
         }
         assert_eq!(text, "pong\n\ndone");
         assert!(matches!(p.result, Some(Ok(()))));
+    }
+
+    #[test]
+    fn a_recorded_result_event_gives_usage_per_model() {
+        let recorded: Value =
+            serde_json::from_str(include_str!("../../tests/fixtures/claude_result.json")).unwrap();
+        let found = result_usage(&recorded);
+        assert_eq!(found.len(), 2);
+        let main = found.iter().find(|u| u.model.as_deref() == Some("claude-test-1-20260101")).unwrap();
+        assert_eq!(
+            (main.input_tokens, main.output_tokens, main.cache_read_tokens, main.cache_write_tokens),
+            (42, 910, 15200, 3100)
+        );
+        assert_eq!(main.cost_usd, Some(0.0301));
+        let small = found.iter().find(|u| u.model.as_deref() == Some("claude-small-1")).unwrap();
+        assert_eq!((small.input_tokens, small.cost_usd), (800, Some(0.0009)));
+        // Without the per-model list the totals are used.
+        let mut plain = recorded.clone();
+        plain.as_object_mut().unwrap().remove("modelUsage");
+        let found = result_usage(&plain);
+        assert_eq!(found.len(), 1);
+        assert_eq!(
+            (found[0].input_tokens, found[0].cache_read_tokens, found[0].cost_usd),
+            (842, 15200, Some(0.031))
+        );
     }
 
     #[test]

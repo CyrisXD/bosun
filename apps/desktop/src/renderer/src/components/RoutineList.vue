@@ -4,6 +4,7 @@ import type { Routine, Trigger } from '@bosun/client'
 import { UiButton } from '@bosun/ui'
 import { computed, ref } from 'vue'
 import { fullTime, shortTime, untilTime } from '../lib/time'
+import { costLine, costShort, live } from '../lib/usage'
 import type { HostConn } from '../store'
 
 const props = defineProps<{ host: HostConn; botId: string }>()
@@ -50,9 +51,10 @@ const call = props.host.client.call.bind(props.host.client)
           <UiButton size="xs" variant="ghost" @click="call('routine.delete', { id: r.id })">Delete</UiButton>
         </div>
         <ul v-if="runsOf(r.id).length" class="mt-2 space-y-1" data-testid="runs">
-          <li v-for="run in runsOf(r.id)" :key="run.id" class="flex items-baseline gap-2" :title="run.summary" data-testid="run" :data-status="run.status">
+          <li v-for="run in runsOf(r.id)" :key="run.id" class="flex items-baseline gap-2" :title="[run.summary, live.runs[run.id] && costLine(live.runs[run.id]!)].filter(Boolean).join('\n')" data-testid="run" :data-status="run.status">
             <i class="size-1.5 shrink-0 translate-y-[-1px] rounded-full" :class="{ done: 'bg-success', error: 'bg-destructive', running: 'bg-warning' }[run.status] ?? 'bg-faint-foreground'" />
             <span class="min-w-0 flex-1 truncate">{{ run.status === 'skipped' ? run.summary : run.summary || run.trigger }}</span>
+            <span v-if="live.runs[run.id]" class="shrink-0 text-xs text-faint-foreground tabular-nums" data-testid="run-cost">{{ costShort(live.runs[run.id]) }}</span>
             <span class="shrink-0 text-xs text-faint-foreground">{{ shortTime(run.started_at) }}</span>
           </li>
         </ul>

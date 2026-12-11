@@ -8,7 +8,36 @@ config_dir: string,
 /**
  * Lower runs first when falling back after a usage-limit error.
  */
-fallback_order: number, };
+fallback_order: number, 
+/**
+ * "login" (the CLI's own sign-in, usually a subscription) or "api" (an API key).
+ */
+kind: string, 
+/**
+ * For API accounts: "anthropic", "openai", "openrouter" or "compatible".
+ */
+provider: string, 
+/**
+ * For API accounts: the API's address without the `/v1` part. Empty = the provider's own.
+ */
+base_url: string, 
+/**
+ * For API accounts: id of the vault entry that holds the key.
+ */
+vault_key: string, 
+/**
+ * For API accounts: the model a bot gets when it names none.
+ */
+model: string, };
+
+/**
+ * The usage-limit state a CLI last reported for an account. Nothing is scraped.
+ */
+export type AccountLimit = { harness: string, 
+/**
+ * Account name; empty = the CLI's default sign-in.
+ */
+account: string, limited: boolean, used_percent: number | null, resets_at: number | null, note: string, seen_at: number, };
 
 export type ApprovalMode = "ask" | "auto" | "never";
 
@@ -30,6 +59,22 @@ status: string, status_line: string, } | { "type": "diff", files: Array<DiffFile
 kind: string, labels: Array<string>, series: Array<ChartSeries>, } | { "type": "image", url: string, alt: string, } | { "type": "decision", card_id: string, question: string, options: Array<string>, answer: string | null, } | { "type": "approval", card_id: string, tool: string, intent: string, preview: string, 
 /**
  * "allow", "always", "deny" or "expired" once decided.
+ */
+decision: string | null, expires_at: number | null, } | { "type": "budget", card_id: string, 
+/**
+ * "bot" or "project".
+ */
+scope: string, name: string, 
+/**
+ * "today" or "this month".
+ */
+period: string, spent_usd: number, limit_usd: number, 
+/**
+ * What "raise budget" sets the limit to.
+ */
+raise_to_usd: number, 
+/**
+ * "once", "raise", "stop" or "expired" once decided.
  */
 decision: string | null, expires_at: number | null, } | { "type": "vault", card_id: string, entry: string, origin: string, decision: string | null, } | { "type": "item", item_id: string, title: string, status: ItemStatus, } | { "type": "bot_message", direction: string, peer_bot_id: string, peer_name: string, text: string, } | { "type": "routine_event", routine_id: string, name: string, trigger: string, } | { "type": "attachment", name: string, path: string, } | { "type": "error", message: string, };
 
@@ -103,10 +148,28 @@ export type BotUpdate = { id: string, name: string | null, colour: string | null
  */
 settings: BotSettings | null, };
 
+export type BotUsage = { bot: BudgetState, project: BudgetState | null, };
+
 /**
  * A browser on this machine whose cookies can be imported, with its profiles.
  */
 export type BrowserProfiles = { browser: string, profiles: Array<string>, };
+
+export type Budget = { 
+/**
+ * "bot" or "project".
+ */
+scope: string, scope_id: string, daily_usd: number | null, monthly_usd: number | null, };
+
+export type BudgetState = { budget: Budget, today_usd: number, month_usd: number, today_included_usd: number, month_included_usd: number, 
+/**
+ * "ok", "warn" (80% of a limit is spent) or "over".
+ */
+state: string, 
+/**
+ * The limit that set the state: "daily", "monthly" or "".
+ */
+period: string, };
 
 /**
  * `changed` notification: something under `topic` changed; re-read it.
@@ -301,6 +364,15 @@ export type ItemComment = { at: number, text: string, };
 export type ItemStatus = "needs_you" | "in_progress" | "waiting" | "done";
 
 /**
+ * What an OpenRouter key has used and may still use.
+ */
+export type KeyBalance = { account_id: string, label: string, usage_usd: number, limit_usd: number | null, remaining_usd: number | null, is_free_tier: boolean, checked_at: number, 
+/**
+ * Why the balance could not be read, if it could not.
+ */
+error: string, };
+
+/**
  * One more MCP server a bot's agent is given. Either a command to start or a URL.
  */
 export type McpServer = { name: string, command: string, url: string, enabled: boolean, };
@@ -328,6 +400,12 @@ export type PrCheck = { name: string,
  * "pass", "fail" or "pending".
  */
 status: string, };
+
+export type PriceInfo = { 
+/**
+ * Date of the price table in use.
+ */
+date: string, models: number, refreshed_at: number | null, };
 
 /**
  * A folder with a git repo on this host. It has exactly one bot: its project manager.
@@ -493,7 +571,58 @@ export type ToolStep = { name: string, summary: string, };
  */
 export type Trigger = { "type": "cron", expr: string, } | { "type": "at", at: number, } | { "type": "deadline", at: number, } | { "type": "webhook", secret: string, } | { "type": "github", repo: string, events: Array<string>, } | { "type": "watch", command: string | null, file: string | null, every_secs: number, };
 
-export type Usage = { input_tokens: number, output_tokens: number, cost_usd: number | null, };
+/**
+ * Tokens and cost of one turn, or of one model within it.
+ */
+export type Usage = { 
+/**
+ * Input tokens that were not read from or written to a cache.
+ */
+input_tokens: number, output_tokens: number, cost_usd: number | null, cache_read_tokens: number, cache_write_tokens: number, model: string | null, };
+
+/**
+ * Usage added up under one key (a day, a bot, a project, a model or a provider).
+ */
+export type UsageBucket = { key: string, name: string, calls: number, input_tokens: number, output_tokens: number, cache_tokens: number, 
+/**
+ * Money that was or will be charged: reported, estimated and bot-reported costs.
+ */
+cost_usd: number, 
+/**
+ * What subscription-covered calls would have cost on the API. Not charged.
+ */
+included_usd: number, 
+/**
+ * Calls whose cost is not known.
+ */
+unknown_calls: number, };
+
+/**
+ * One model call or turn, as stored. `source` says where the cost comes from: "reported"
+ * (the provider or CLI gave it), "estimated" (tokens times the price table), "included"
+ * (covered by a subscription; the cost is what the API would have charged),
+ * "reported_by_bot" (the bot told us through `usage_record`) or "unknown" (no price known).
+ */
+export type UsageRow = { id: string, at: number, bot_id: string, project_id: string, chat_id: string, message_id: string, worker_id: string, run_id: string, harness: string, provider: string, account: string, model: string, input_tokens: number, output_tokens: number, cache_read_tokens: number, cache_write_tokens: number, cost_usd: number | null, source: string, request_id: string, 
+/**
+ * For `usage_record`: what was used, how much, in what unit.
+ */
+what: string, quantity: number | null, unit: string, };
+
+export type UsageSummary = { from: number, to: number, total: UsageBucket, 
+/**
+ * One bucket per day in the host's timezone, oldest first, days without usage included.
+ */
+days: Array<UsageBucket>, bots: Array<UsageBucket>, projects: Array<UsageBucket>, models: Array<UsageBucket>, providers: Array<UsageBucket>, };
+
+/**
+ * Usage of one message, worker or routine run.
+ */
+export type UsageTotal = { id: string, input_tokens: number, output_tokens: number, cache_tokens: number, cost_usd: number | null, 
+/**
+ * One source, or "mixed".
+ */
+source: string, };
 
 export type VaultAdd = { 
 /**

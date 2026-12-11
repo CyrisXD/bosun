@@ -32,6 +32,9 @@ pub struct TurnRequest {
     pub cwd: PathBuf,
     /// Config dir of the account to run as (`CLAUDE_CONFIG_DIR` / `CODEX_HOME`). `None` = the user's default.
     pub account_dir: Option<PathBuf>,
+    /// More environment for the CLI: where an API-key account's model calls go, and the turn's
+    /// token for them.
+    pub env: Vec<(String, String)>,
     /// The Bosun MCP endpoint for this turn (the turn's token is in the URL).
     pub mcp_url: String,
     /// Give the agent only Bosun's and the project's tools, not the user's global ones.
@@ -66,7 +69,13 @@ pub enum HarnessEvent {
         name: String,
         summary: String,
     },
+    /// Tokens (and cost, if the CLI knows it) of the turn, or of one model within it.
     Usage(Usage),
+    /// What the CLI says about the account's usage limit.
+    Limit {
+        used_percent: Option<f64>,
+        resets_at: Option<i64>,
+    },
 }
 
 #[derive(Debug, Clone, PartialEq)]

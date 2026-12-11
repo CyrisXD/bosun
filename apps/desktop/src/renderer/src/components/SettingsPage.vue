@@ -9,6 +9,7 @@ import ComputerView from './ComputerView.vue'
 import ViewHeader from './ViewHeader.vue'
 import SectionAgent from './settings/SectionAgent.vue'
 import SectionApprovals from './settings/SectionApprovals.vue'
+import SectionBudget from './settings/SectionBudget.vue'
 import SectionDanger from './settings/SectionDanger.vue'
 import SectionInstructions from './settings/SectionInstructions.vue'
 import SectionMemory from './settings/SectionMemory.vue'
@@ -33,6 +34,7 @@ const sections = computed<Section[]>(() => {
   const pm = !!project.value
   const list: (Section | false)[] = [
     pm && { id: 'project', label: 'Project', group: 'Project' },
+    pm && { id: 'project-budget', label: 'Usage and budget' },
     { id: 'profile', label: 'Profile', group: pm ? 'Project manager' : undefined },
     pm && { id: 'workers', label: 'Workers' },
     { id: 'agent', label: 'Agent' },
@@ -43,6 +45,7 @@ const sections = computed<Section[]>(() => {
     bot.value?.kind === 'automation' && { id: 'computer', label: 'Computer' },
     { id: 'vault', label: 'Vault access' },
     { id: 'approvals', label: 'Approvals' },
+    { id: 'budget', label: 'Usage and budget' },
     { id: 'danger', label: 'Danger', group: pm ? 'Project' : undefined },
   ]
   return list.filter((s): s is Section => !!s)
@@ -71,7 +74,7 @@ const open = computed(() => sections.value.find((s) => s.id === app.settingsSect
         </template>
       </nav>
       <div class="scroll min-w-0 flex-1">
-        <div class="mx-auto w-full max-w-2xl px-6 pt-1 pb-12" :data-testid="open.id === 'project' || open.id === 'danger' ? undefined : 'bot-settings'" :data-open="open.id">
+        <div class="mx-auto w-full max-w-2xl px-6 pt-1 pb-12" :data-testid="open.id === 'project' || open.id === 'project-budget' || open.id === 'danger' ? undefined : 'bot-settings'" :data-open="open.id">
           <h2 class="pb-4 text-[17px] leading-6 font-medium" data-testid="settings-title">{{ open.label }}</h2>
           <SectionProject v-if="open.id === 'project'" />
           <SectionProfile v-else-if="open.id === 'profile'" :host="host" :bot="bot" />
@@ -86,6 +89,8 @@ const open = computed(() => sections.value.find((s) => s.id === app.settingsSect
           </div>
           <SectionVault v-else-if="open.id === 'vault'" :host="host" :bot="bot" />
           <SectionApprovals v-else-if="open.id === 'approvals'" :host="host" :bot="bot" />
+          <SectionBudget v-else-if="open.id === 'budget'" :host="host" scope="bot" :scope-id="bot.id" :name="bot.name" />
+          <SectionBudget v-else-if="open.id === 'project-budget' && project" :host="host" scope="project" :scope-id="project.id" :name="`The project ${project.name}`" />
           <SectionDanger v-else :host="host" :bot="bot" :project="project" />
         </div>
       </div>

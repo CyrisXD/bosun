@@ -11,6 +11,8 @@ const shell = {
   started: () => ipcRenderer.invoke('bosun:started') as Promise<number>,
   pickFolder: () => ipcRenderer.invoke('bosun:pick-folder') as Promise<string | null>,
   pickFiles: () => ipcRenderer.invoke('bosun:pick-files') as Promise<{ name: string; path: string }[]>,
+  /** Save text as a file. Returns where it went, or null if the owner cancelled. */
+  saveText: (name: string, text: string) => ipcRenderer.invoke('bosun:save-text', name, text) as Promise<string | null>,
   openExternal: (url: string) => ipcRenderer.invoke('bosun:open-external', url) as Promise<void>,
   installService: () => ipcRenderer.invoke('bosun:install-service') as Promise<{ path: string } | { error: string }>,
 }

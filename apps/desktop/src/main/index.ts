@@ -1,4 +1,5 @@
 import { app, BrowserWindow, dialog, ipcMain, nativeTheme, shell } from 'electron'
+import { mkdirSync, writeFileSync } from 'node:fs'
 import { basename, join } from 'node:path'
 import { bosunHome, daemonBinary, ensureLocalDaemon, stopOwnDaemon } from './daemon'
 import { loadHosts, saveHosts } from './hosts'
@@ -43,6 +44,21 @@ ipcMain.handle('bosun:pick-folder', async () => {
 ipcMain.handle('bosun:pick-files', async () => {
   const r = await dialog.showOpenDialog({ properties: ['openFile', 'multiSelections'] })
   return r.canceled ? [] : r.filePaths.map((path) => ({ name: basename(path), path }))
+})
+// Save text the app made (an export) where the owner chooses. Tests name a folder instead.
+ipcMain.handle('bosun:save-text', async (_e, name: string, text: string) => {
+  const safe = basename(String(name)).replace(/[^A-Za-z0-9_.-]+/g, '-') || 'export.txt'
+  let path: string | undefined
+  if (process.env.BOSUN_SAVE_DIR) {
+    mkdirSync(process.env.BOSUN_SAVE_DIR, { recursive: true })
+    path = join(process.env.BOSUN_SAVE_DIR, safe)
+  } else {
+    const r = await dialog.showSaveDialog({ defaultPath: join(app.getPath('downloads'), safe) })
+    if (!r.canceled) path = r.filePath
+  }
+  if (!path) return null
+  writeFileSync(path, String(text))
+  return path
 })
 ipcMain.handle('bosun:open-external', (_e, url: string) => {
   if (/^https?:/.test(url)) void shell.openExternal(url)

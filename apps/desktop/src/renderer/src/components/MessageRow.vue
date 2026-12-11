@@ -1,13 +1,14 @@
 <script setup lang="ts">
-import type { Bot, Message } from '@bosun/client'
+import type { Bot, Message, UsageTotal } from '@bosun/client'
 import { BlockView, BotFace, ToolSteps, faceForStatus } from '@bosun/ui'
 import { computed } from 'vue'
 import { reviewWorker } from '../lib/source'
 import { fullTime } from '../lib/time'
+import { costLine } from '../lib/usage'
 import { answerCard, app, imageUrl } from '../store'
 import MarkdownText from './MarkdownText.vue'
 
-const props = defineProps<{ message: Message; bot: Bot | null; showName?: boolean; find?: string; current?: boolean }>()
+const props = defineProps<{ message: Message; bot: Bot | null; showName?: boolean; find?: string; current?: boolean; usage?: UsageTotal }>()
 defineEmits<{ 'open-worker': [workerId: string] }>()
 
 const streaming = computed(() => props.message.status === 'streaming')
@@ -20,6 +21,8 @@ const visible = computed(() =>
     .filter((b) => b.type !== 'tools' || app.showTools)
     .map((b) => (b.type === 'image' ? { ...b, url: imageUrl(b.url) } : b)),
 )
+// Hovering a reply shows when it was sent and what the turn used and cost.
+const hover = computed(() => [fullTime(props.message.created_at), props.usage && costLine(props.usage)].filter(Boolean).join(' · '))
 const openUrl = (url: string) => void window.bosunShell.openExternal(url)
 </script>
 
@@ -45,7 +48,7 @@ const openUrl = (url: string) => void window.bosunShell.openExternal(url)
     </BlockView>
   </div>
   <!-- A bot: face on the left, plain text and blocks. No bubble. -->
-  <div v-else :data-mid="message.id" data-role="bot" :data-status="message.status" class="flex gap-3 py-2.5" :title="fullTime(message.created_at)">
+  <div v-else :data-mid="message.id" data-role="bot" :data-status="message.status" :data-cost="usage?.cost_usd ?? undefined" class="flex gap-3 py-2.5" :title="hover">
     <BotFace :state="face" :color="bot?.colour" :size="28" :still="!streaming" class="mt-0.5" />
     <div class="flex min-w-0 flex-1 flex-col items-start gap-2" :class="current && 'rounded-lg ring-2 ring-warning/60 ring-offset-4 ring-offset-background'">
       <div v-if="showName" class="text-[13px] leading-[18px] font-medium" :style="{ color: bot?.colour }">{{ bot?.name }}</div>

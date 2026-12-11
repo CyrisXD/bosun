@@ -271,6 +271,8 @@ impl Daemon {
         if p.task.trim().is_empty() {
             return Err(RpcErr::invalid("a worker needs a task"));
         }
+        // A worker spends too: over budget, it waits for the owner like a turn does.
+        self.budget_gate(ctx, &bot).await.map_err(RpcErr::refused)?;
         let running = self
             .db
             .workers(Some(&bot.id))?
@@ -463,7 +465,7 @@ impl Daemon {
             ),
             unattended: false,
             approval_mode: None,
-            extra_system: String::new(),
+            extra_system: String::new(), run_id: None,
         });
     }
 
@@ -478,6 +480,7 @@ impl Daemon {
         }
         r.w.finished_at.get_or_insert(self.now());
         self.save_and_show(&r)?;
+        self.record_worker_usage(&r.w.bot_id, &r.w.id, Path::new(&r.w.worktree));
         if was == "working" || was == "waiting" {
             self.report(&r);
             self.spawn_pr_check(id);
@@ -500,6 +503,7 @@ impl Daemon {
                 r.w.summary = said.filter(|s| !s.trim().is_empty()).unwrap_or(screen);
                 r.w.finished_at = Some(self.now());
                 self.save_and_show(&r)?;
+                self.record_worker_usage(&r.w.bot_id, &r.w.id, Path::new(&r.w.worktree));
                 self.report(&r);
                 self.spawn_pr_check(&r.w.id);
             }

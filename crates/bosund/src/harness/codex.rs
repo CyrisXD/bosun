@@ -162,9 +162,24 @@ impl CodexParser {
             // Sent after each model call of the turn: add them up.
             "thread/tokenUsage/updated" => {
                 let last = &p["tokenUsage"]["last"];
-                let u = self.usage.get_or_insert(Usage { input_tokens: 0, output_tokens: 0, cost_usd: None });
-                u.input_tokens += last["inputTokens"].as_i64().unwrap_or(0);
-                u.output_tokens += last["outputTokens"].as_i64().unwrap_or(0);
+                let n = |k: &str| last[k].as_i64().unwrap_or(0);
+                let u = self.usage.get_or_insert_with(Usage::default);
+                // Codex counts cached tokens inside the input tokens; they are stored apart.
+                u.input_tokens +=
+                    (n("inputTokens") - n("cachedInputTokens") - n("cacheWriteInputTokens")).max(0);
+                u.output_tokens += n("outputTokens");
+                u.cache_read_tokens += n("cachedInputTokens");
+                u.cache_write_tokens += n("cacheWriteInputTokens");
+            }
+            // The account's usage limit as the service reports it (times are in seconds).
+            "account/rateLimits/updated" => {
+                let window = &p["rateLimits"]["primary"];
+                if window.is_object() {
+                    out.push(HarnessEvent::Limit {
+                        used_percent: window["usedPercent"].as_f64(),
+                        resets_at: window["resetsAt"].as_i64().map(|t| t * 1000),
+                    });
+                }
             }
             "error" if p["willRetry"] != true => {
                 self.last_error = p["error"]["message"].as_str().map(str::to_string);
@@ -268,6 +283,7 @@ impl Harness for CodexHarness {
         if let Some(dir) = &req.account_dir {
             cmd.env("CODEX_HOME", dir);
         }
+        cmd.envs(req.env.iter().map(|(k, v)| (k.as_str(), v.as_str())));
         cmd.current_dir(&req.cwd)
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
@@ -438,7 +454,11 @@ mod tests {
             ),
             (
                 "thread/tokenUsage/updated",
-                json!({ "tokenUsage": { "last": { "inputTokens": 30, "outputTokens": 5 } } }),
+                json!({ "tokenUsage": { "last": { "totalTokens": 35, "inputTokens": 30, "cachedInputTokens": 20, "cacheWriteInputTokens": 0, "outputTokens": 5, "reasoningOutputTokens": 1 } } }),
+            ),
+            (
+                "account/rateLimits/updated",
+                json!({ "rateLimits": { "primary": { "usedPercent": 41.5, "windowDurationMins": 300, "resetsAt": 1765500000 }, "secondary": null } }),
             ),
             ("turn/completed", json!({ "turn": { "id": "u", "status": "completed", "error": null } })),
         ] {
@@ -457,11 +477,19 @@ mod tests {
             })
             .collect();
         assert_eq!(steps, [("shell", "ls -la"), ("bosun.item_add", "Ship"), ("edit", "a.rs, b.rs")]);
+        // Cached tokens are taken out of the input count and kept apart.
         assert!(events.contains(&HarnessEvent::Usage(Usage {
-            input_tokens: 40,
+            input_tokens: 20,
             output_tokens: 7,
-            cost_usd: None
+            cache_read_tokens: 20,
+            ..Usage::default()
         })));
+        assert!(
+            events.contains(&HarnessEvent::Limit {
+                used_percent: Some(41.5),
+                resets_at: Some(1_765_500_000_000)
+            })
+        );
         assert!(matches!(p.result, Some(Ok(()))));
     }
 

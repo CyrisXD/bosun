@@ -42,7 +42,7 @@ async fn restart_keeps_data() {
     let c = client(&h).await;
     let bot = make_bot(&c, "Keeper").await;
     let chat = bot["chat_id"].as_str().unwrap().to_string();
-    c.call("chat.send", json!({ "chat_id": chat, "text": "remember me" })).await.unwrap();
+    say(&c, &chat, "remember me").await;
     c.call("item.add", json!({ "bot_id": bot["id"], "title": "Ship it", "status": "needs_you" }))
         .await
         .unwrap();
@@ -58,7 +58,7 @@ async fn restart_keeps_data() {
     assert_eq!(c.call("host.info", Value::Null).await.unwrap()["id"], host["id"]);
     let bots = c.call("bot.list", Value::Null).await.unwrap();
     assert_eq!(bots[0]["name"], "Keeper");
-    assert_eq!(bots[0]["last_message"], "remember me");
+    assert_eq!(bots[0]["last_message"], "You said: remember me");
     let msgs = c.call("chat.messages", json!({ "chat_id": chat })).await.unwrap();
     assert_eq!(msgs[0]["blocks"][0]["text"], "remember me");
     let items = c.call("item.list", json!({ "bot_id": bot["id"] })).await.unwrap();

@@ -1,0 +1,161 @@
+//! Agent harnesses: the coding-agent CLIs that do a bot's thinking.
+//!
+//! A harness runs one chat turn in structured (non-interactive) mode and reports what happens as
+//! [`HarnessEvent`]s. Interactive runs in a terminal (workers) live in the `workers` module.
+
+pub mod claude;
+pub mod codex;
+
+use std::path::PathBuf;
+use std::sync::Arc;
+
+use async_trait::async_trait;
+use bosun_proto::Usage;
+use tokio::sync::mpsc;
+use tokio_util::sync::CancellationToken;
+
+use crate::Daemon;
+use crate::error::{RpcErr, RpcResult};
+
+/// Everything a harness needs to run one turn.
+#[derive(Debug, Clone)]
+pub struct TurnRequest {
+    pub prompt: String,
+    pub system_prompt: String,
+    /// Session to resume, if this chat already has one with this harness and account.
+    pub session_id: Option<String>,
+    pub model: Option<String>,
+    pub cwd: PathBuf,
+    /// Config dir of the account to run as (`CLAUDE_CONFIG_DIR` / `CODEX_HOME`). `None` = the user's default.
+    pub account_dir: Option<PathBuf>,
+    /// The Bosun MCP endpoint for this turn (the turn's token is in the URL).
+    pub mcp_url: String,
+    /// Give the agent only Bosun's and the project's tools, not the user's global ones.
+    pub isolated: bool,
+    /// Scratch dir for config files the harness needs.
+    pub scratch: PathBuf,
+    pub cancel: CancellationToken,
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub enum HarnessEvent {
+    Session(String),
+    /// More reply text (append).
+    Text(String),
+    ToolStep {
+        name: String,
+        summary: String,
+    },
+    Usage(Usage),
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub enum FailKind {
+    /// The account is out of quota; another account may work.
+    UsageLimit,
+    /// The CLI is not signed in.
+    Auth,
+    /// The CLI is not installed.
+    Missing,
+    Cancelled,
+    Other,
+}
+
+#[derive(Debug, Clone)]
+pub struct HarnessError {
+    pub kind: FailKind,
+    pub message: String,
+}
+
+impl HarnessError {
+    pub fn new(kind: FailKind, message: impl Into<String>) -> Self {
+        Self { kind, message: message.into() }
+    }
+    /// Classify an error message from a CLI.
+    pub fn classify(message: impl Into<String>) -> Self {
+        let message = message.into();
+        let m = message.to_lowercase();
+        let kind = if m.contains("usage limit")
+            || m.contains("rate limit")
+            || m.contains("hit your limit")
+            || m.contains("quota")
+        {
+            FailKind::UsageLimit
+        } else if m.contains("not logged in")
+            || m.contains("please run /login")
+            || m.contains("unauthorized")
+            || m.contains("invalid api key")
+            || m.contains("authentication")
+        {
+            FailKind::Auth
+        } else {
+            FailKind::Other
+        };
+        Self { kind, message }
+    }
+}
+
+#[async_trait]
+pub trait Harness: Send + Sync {
+    fn name(&self) -> &str;
+    /// Run one turn to the end, sending events as they happen.
+    async fn run_turn(
+        &self,
+        req: TurnRequest,
+        events: mpsc::Sender<HarnessEvent>,
+    ) -> Result<(), HarnessError>;
+}
+
+/// Keep the last lines of a process's stderr for error messages.
+pub(crate) fn tail(text: &str, lines: usize) -> String {
+    let all: Vec<&str> = text.lines().filter(|l| !l.trim().is_empty()).collect();
+    all[all.len().saturating_sub(lines)..].join("\n")
+}
+
+/// One line that says what a tool call does, for the folded tool list.
+pub(crate) fn summarize_input(input: &serde_json::Value) -> String {
+    let pick = [
+        "command",
+        "file_path",
+        "path",
+        "pattern",
+        "url",
+        "query",
+        "description",
+        "title",
+        "question",
+        "name",
+    ];
+    let s =
+        pick.iter().find_map(|k| input.get(k).and_then(|v| v.as_str())).map(str::to_string).unwrap_or_else(
+            || match input {
+                serde_json::Value::Object(m) if m.is_empty() => String::new(),
+                other => other.to_string(),
+            },
+        );
+    let line = s.lines().next().unwrap_or("").to_string();
+    if line.chars().count() > 100 { line.chars().take(99).collect::<String>() + "…" } else { line }
+}
+
+impl Daemon {
+    /// The harness called `name`: "claude", "codex", or "fake" when a fake binary is configured.
+    pub fn harness(&self, name: &str) -> RpcResult<Arc<dyn Harness>> {
+        match name {
+            "claude" => Ok(Arc::new(claude::ClaudeHarness::new("claude", "claude".into()))),
+            "codex" => Ok(Arc::new(codex::CodexHarness::new("codex".into()))),
+            "fake" => match &self.config.fake_harness {
+                Some(bin) => Ok(Arc::new(claude::ClaudeHarness::new("fake", bin.clone()))),
+                None => Err(RpcErr::invalid("the fake harness is not configured")),
+            },
+            other => Err(RpcErr::invalid(format!("unknown harness {other}"))),
+        }
+    }
+
+    pub fn harness_names(&self) -> Vec<&'static str> {
+        let mut names = vec!["claude", "codex"];
+        if self.config.fake_harness.is_some() {
+            names.push("fake");
+        }
+        names
+    }
+}

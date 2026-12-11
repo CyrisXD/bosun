@@ -1,0 +1,278 @@
+//! The Bosun MCP server: how bots act on Bosun. Each turn gets its own URL (`/mcp/<turn token>`),
+//! so a tool call always knows which bot, chat and message it belongs to.
+//!
+//! This is MCP's Streamable HTTP transport with plain JSON responses: `initialize`, `tools/list`
+//! and `tools/call`. Tool names use `_` (agent CLIs don't accept dots): `memory_read`, not
+//! `memory.read`.
+
+use std::sync::Arc;
+
+use axum::Json;
+use axum::Router;
+use axum::extract::{Path, State};
+use axum::http::StatusCode;
+use axum::response::{IntoResponse, Response};
+use axum::routing::post;
+use bosun_proto::*;
+use serde_json::{Value, json};
+
+use crate::turns::TurnCtx;
+use crate::{Daemon, lock};
+
+pub fn routes() -> Router<Arc<Daemon>> {
+    Router::new().route("/mcp/{token}", post(handle).get(|| async { StatusCode::METHOD_NOT_ALLOWED }))
+}
+
+fn tool(name: &str, description: &str, properties: Value, required: &[&str]) -> Value {
+    json!({
+        "name": name,
+        "description": description,
+        "inputSchema": { "type": "object", "properties": properties, "required": required },
+    })
+}
+
+fn s(desc: &str) -> Value {
+    json!({ "type": "string", "description": desc })
+}
+
+/// Every tool a bot can call.
+pub fn tool_defs() -> Vec<Value> {
+    let status = json!({ "type": "string", "enum": ["needs_you", "in_progress", "waiting", "done"] });
+    vec![
+        tool("memory_read", "Read your markdown memory.", json!({}), &[]),
+        tool(
+            "memory_write",
+            "Replace your markdown memory. One fact per line; rewrite rather than append.",
+            json!({ "text": s("The whole new memory.") }),
+            &["text"],
+        ),
+        tool(
+            "item_add",
+            "Add an item the owner can see in your panel (a piece of work or something you need from them).",
+            json!({ "title": s("Short title."), "body": s("Optional detail."), "status": status }),
+            &["title"],
+        ),
+        tool(
+            "item_set",
+            "Change an item's status, title or body.",
+            json!({ "item": s("Item id or exact title."), "status": status, "title": s("New title."), "body": s("New body.") }),
+            &["item"],
+        ),
+        tool(
+            "item_comment",
+            "Add a short note to an item.",
+            json!({ "item": s("Item id or exact title."), "text": s("The note.") }),
+            &["item", "text"],
+        ),
+        tool("item_list", "List your items.", json!({}), &[]),
+        tool(
+            "card_ask",
+            "Ask the owner a question with option buttons. Does not block: end your turn after asking; the answer arrives as a new message.",
+            json!({ "question": s("The question."), "options": { "type": "array", "items": { "type": "string" }, "description": "2 to 4 short options." } }),
+            &["question", "options"],
+        ),
+        tool(
+            "card_approve",
+            "Ask the owner to approve something you want to do. Does not block: end your turn; the verdict arrives as a new message.",
+            json!({ "action": s("One line: what you want to do."), "details": s("Exactly what will happen or be sent.") }),
+            &["action"],
+        ),
+        tool(
+            "chat_block",
+            "Post a rich block in the chat. `block` is an object with a `type`: \
+             table {title?, columns[], rows[][]}, chart {title?, kind: line|bar, labels[], series[{name, values[]}]}, \
+             diff {files[{path, added, removed}]}, pr {title, url, branch, number, state, checks[{name, status}]}, \
+             image {url, alt}, text {text}.",
+            json!({ "block": { "type": "object", "description": "The block." } }),
+            &["block"],
+        ),
+        tool(
+            "approval_prompt",
+            "Permission prompt for agent tools. Called by the agent runtime, not by you.",
+            json!({ "tool_name": s("Tool asking for permission."), "input": { "type": "object" }, "tool_use_id": s("Id of the call.") }),
+            &["tool_name", "input"],
+        ),
+    ]
+}
+
+async fn handle(
+    State(d): State<Arc<Daemon>>,
+    Path(token): Path<String>,
+    Json(body): Json<Value>,
+) -> Response {
+    let ctx = lock(&d.turns.mcp).get(&token).cloned();
+    let Some(ctx) = ctx else {
+        return (StatusCode::UNAUTHORIZED, "unknown or finished turn").into_response();
+    };
+    let Some(id) = body.get("id").cloned().filter(|v| !v.is_null()) else {
+        // Notifications need no answer.
+        return StatusCode::ACCEPTED.into_response();
+    };
+    let result = match body["method"].as_str().unwrap_or("") {
+        "initialize" => {
+            let version = body["params"]["protocolVersion"].as_str().unwrap_or("2025-06-18");
+            Ok(json!({
+                "protocolVersion": version,
+                "capabilities": { "tools": { "listChanged": false } },
+                "serverInfo": { "name": "bosun", "version": crate::VERSION },
+            }))
+        }
+        "ping" => Ok(json!({})),
+        "tools/list" => Ok(json!({ "tools": tool_defs() })),
+        "tools/call" => {
+            let name = body["params"]["name"].as_str().unwrap_or("").to_string();
+            let args = body["params"].get("arguments").cloned().unwrap_or_else(|| json!({}));
+            let (text, is_error) = match call_tool(&d, &ctx, &name, args).await {
+                Ok(t) => (t, false),
+                Err(t) => (t, true),
+            };
+            Ok(json!({ "content": [{ "type": "text", "text": text }], "isError": is_error }))
+        }
+        other => Err(json!({ "code": -32601, "message": format!("unknown method {other}") })),
+    };
+    Json(match result {
+        Ok(r) => json!({ "jsonrpc": "2.0", "id": id, "result": r }),
+        Err(e) => json!({ "jsonrpc": "2.0", "id": id, "error": e }),
+    })
+    .into_response()
+}
+
+fn arg<'a>(args: &'a Value, key: &str) -> Result<&'a str, String> {
+    args.get(key).and_then(Value::as_str).filter(|s| !s.is_empty()).ok_or_else(|| format!("missing `{key}`"))
+}
+
+fn opt<'a>(args: &'a Value, key: &str) -> Option<&'a str> {
+    args.get(key).and_then(Value::as_str)
+}
+
+fn err(e: impl std::fmt::Display) -> String {
+    e.to_string()
+}
+
+/// Find one of the bot's items by id or exact title.
+fn find_item(d: &Daemon, bot_id: &str, key: &str) -> Result<Item, String> {
+    let items = d.db.items(Some(bot_id)).map_err(err)?;
+    items
+        .into_iter()
+        .find(|i| i.id == key || i.title.eq_ignore_ascii_case(key))
+        .ok_or_else(|| format!("no item called {key:?}"))
+}
+
+/// Run a tool for the bot behind `ctx`. `Err` is a message the agent sees as a tool error.
+pub async fn call_tool(d: &Arc<Daemon>, ctx: &TurnCtx, name: &str, args: Value) -> Result<String, String> {
+    match name {
+        "memory_read" => d.memory_read(&ctx.bot_id).map_err(err),
+        "memory_write" => {
+            d.memory_write(&ctx.bot_id, arg(&args, "text")?).map_err(err)?;
+            Ok("Memory saved.".into())
+        }
+        "item_add" => {
+            let status = match args.get("status") {
+                Some(v) if !v.is_null() => serde_json::from_value(v.clone()).map_err(err)?,
+                _ => ItemStatus::InProgress,
+            };
+            let item = d
+                .add_item(&ctx.bot_id, arg(&args, "title")?, opt(&args, "body").unwrap_or(""), status)
+                .map_err(err)?;
+            Ok(format!("Added item {} ({}).", item.title, item.id))
+        }
+        "item_set" => {
+            let item = find_item(d, &ctx.bot_id, arg(&args, "item")?)?;
+            let status = match args.get("status") {
+                Some(v) if !v.is_null() => Some(serde_json::from_value(v.clone()).map_err(err)?),
+                _ => None,
+            };
+            let item = d
+                .set_item(
+                    &item.id,
+                    status,
+                    opt(&args, "title").map(str::to_string),
+                    opt(&args, "body").map(str::to_string),
+                )
+                .map_err(err)?;
+            Ok(format!("Item {} updated.", item.title))
+        }
+        "item_comment" => {
+            let item = find_item(d, &ctx.bot_id, arg(&args, "item")?)?;
+            d.comment_item(&item.id, arg(&args, "text")?).map_err(err)?;
+            Ok("Note added.".into())
+        }
+        "item_list" => {
+            let items = d.db.items(Some(&ctx.bot_id)).map_err(err)?;
+            if items.is_empty() {
+                return Ok("No items.".into());
+            }
+            Ok(items
+                .iter()
+                .map(|i| {
+                    format!(
+                        "- [{}] {} ({})",
+                        serde_json::to_value(&i.status)
+                            .ok()
+                            .and_then(|v| v.as_str().map(str::to_string))
+                            .unwrap_or_default(),
+                        i.title,
+                        i.id
+                    )
+                })
+                .collect::<Vec<_>>()
+                .join("\n"))
+        }
+        "card_ask" => {
+            let question = arg(&args, "question")?.to_string();
+            let options: Vec<String> =
+                serde_json::from_value(args.get("options").cloned().unwrap_or(Value::Null))
+                    .map_err(|_| "`options` must be a list of strings".to_string())?;
+            if options.len() < 2 {
+                return Err("give at least two options".into());
+            }
+            let payload = json!({ "question": question, "options": options });
+            d.post_card(ctx, "decision", payload, |id, _| Block::Decision {
+                card_id: id.into(),
+                question,
+                options,
+                answer: None,
+            })
+            .map_err(err)?;
+            Ok("Asked. The owner's answer will arrive as a new message. End your turn unless you have other work.".into())
+        }
+        "card_approve" => {
+            let action = arg(&args, "action")?.to_string();
+            let details = opt(&args, "details").unwrap_or("").to_string();
+            let payload = json!({ "intent": action });
+            d.post_card(ctx, "approve", payload, |id, expires_at| Block::Approval {
+                card_id: id.into(),
+                tool: String::new(),
+                intent: action,
+                preview: details,
+                decision: None,
+                expires_at,
+            })
+            .map_err(err)?;
+            Ok("Approval requested. The verdict will arrive as a new message. End your turn unless you have other work.".into())
+        }
+        "chat_block" => {
+            let block: Block = serde_json::from_value(args.get("block").cloned().unwrap_or(Value::Null))
+                .map_err(|e| format!("not a valid block: {e}"))?;
+            if matches!(
+                block,
+                Block::Decision { .. } | Block::Approval { .. } | Block::Vault { .. } | Block::Tools { .. }
+            ) {
+                return Err("use card_ask or card_approve for cards".into());
+            }
+            d.push_block(&ctx.chat_id, &ctx.message_id, block).map_err(err)?;
+            Ok("Posted.".into())
+        }
+        "approval_prompt" => {
+            let tool = arg(&args, "tool_name")?;
+            let input = args.get("input").cloned().unwrap_or_else(|| json!({}));
+            let (allowed, reason) = d.ask_permission(ctx, tool, &input).await.map_err(err)?;
+            Ok(if allowed {
+                json!({ "behavior": "allow", "updatedInput": input }).to_string()
+            } else {
+                json!({ "behavior": "deny", "message": reason }).to_string()
+            })
+        }
+        other => Err(format!("unknown tool {other}")),
+    }
+}

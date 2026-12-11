@@ -1,2 +1,233 @@
-//! A stand-in for a coding agent CLI. The real behaviour arrives in M2.
-fn main() {}
+//! A stand-in for a coding agent CLI, for tests. It speaks Claude Code's stream-json format on
+//! stdin/stdout and is scripted by directives in the prompt:
+//!
+//! - `[[do:TOOL {json}]]`    call a Bosun MCP tool, say nothing about the result
+//! - `[[show:TOOL {json}]]`  call a tool and add its result to the reply
+//! - `[[permission:TOOL {json}]]`  ask the permission-prompt tool, reply "allowed"/"denied"
+//! - `[[say:TEXT]]`          reply with exactly TEXT instead of the echo
+//! - `[[sleep:MS]]`, `[[error:MESSAGE]]`, `[[args]]` (reply with the CLI arguments)
+//!
+//! Without `[[say]]` it replies "You said: <prompt>" and "(turn N)" from the second turn of a
+//! resumed session. A config dir (`CLAUDE_CONFIG_DIR`) holding a file `usage-limited` makes every
+//! turn fail with a usage-limit error, to test account fallback.
+
+use std::io::{BufRead, Write};
+
+use serde_json::{Value, json};
+
+struct Args {
+    resume: Option<String>,
+    mcp_url: Option<String>,
+    permission_tool: Option<String>,
+    all: Vec<String>,
+}
+
+fn parse_args() -> Args {
+    let all: Vec<String> = std::env::args().skip(1).collect();
+    let value = |flag: &str| all.iter().position(|a| a == flag).and_then(|i| all.get(i + 1)).cloned();
+    let mcp_url = value("--mcp-config").and_then(|path| {
+        let raw = std::fs::read_to_string(&path).unwrap_or(path);
+        let v: Value = serde_json::from_str(&raw).ok()?;
+        v["mcpServers"]["bosun"]["url"].as_str().map(str::to_string)
+    });
+    Args { resume: value("--resume"), mcp_url, permission_tool: value("--permission-prompt-tool"), all }
+}
+
+fn emit(v: Value) {
+    let mut out = std::io::stdout().lock();
+    let _ = writeln!(out, "{v}");
+    let _ = out.flush();
+}
+
+async fn mcp_call(url: &str, tool: &str, args: Value) -> Result<String, String> {
+    let body = json!({ "jsonrpc": "2.0", "id": 1, "method": "tools/call", "params": { "name": tool, "arguments": args } });
+    let res = reqwest::Client::new()
+        .post(url)
+        .header("accept", "application/json, text/event-stream")
+        .json(&body)
+        .send()
+        .await
+        .map_err(|e| e.to_string())?;
+    let v: Value = res.json().await.map_err(|e| e.to_string())?;
+    if let Some(e) = v.get("error") {
+        return Err(e["message"].as_str().unwrap_or("error").to_string());
+    }
+    let text = v["result"]["content"][0]["text"].as_str().unwrap_or("").to_string();
+    if v["result"]["isError"].as_bool() == Some(true) { Err(text) } else { Ok(text) }
+}
+
+/// Split a prompt into plain text and `[[kind:body]]` directives, in order.
+fn directives(prompt: &str) -> (String, Vec<(String, String)>) {
+    let (mut text, mut found, mut rest) = (String::new(), vec![], prompt);
+    while let Some(start) = rest.find("[[") {
+        text.push_str(&rest[..start]);
+        let after = &rest[start + 2..];
+        // JSON bodies can contain "]]": take the first closing that leaves valid JSON.
+        let ends: Vec<usize> = after.match_indices("]]").map(|(i, _)| i).collect();
+        let valid = |end: &&usize| {
+            let inner = &after[..**end];
+            let body = inner.split_once(':').map(|(_, b)| b.trim()).unwrap_or("");
+            match body.split_once(' ') {
+                Some((_, json)) if json.trim_start().starts_with(['{', '[']) => {
+                    serde_json::from_str::<Value>(json).is_ok()
+                }
+                _ => true,
+            }
+        };
+        let Some(end) = ends.iter().find(valid).or(ends.first()).copied() else { break };
+        let inner = &after[..end];
+        let (kind, body) = inner.split_once(':').unwrap_or((inner, ""));
+        found.push((kind.trim().to_string(), body.trim().to_string()));
+        rest = &after[end + 2..];
+    }
+    text.push_str(rest);
+    (text.split_whitespace().collect::<Vec<_>>().join(" "), found)
+}
+
+fn split_tool(body: &str) -> (String, Value) {
+    let (tool, raw) = body.split_once(' ').unwrap_or((body, "{}"));
+    (tool.to_string(), serde_json::from_str(raw).unwrap_or_else(|_| json!({})))
+}
+
+fn state_dir() -> std::path::PathBuf {
+    std::env::var_os("BOSUN_FAKE_STATE")
+        .map(Into::into)
+        .unwrap_or_else(|| std::env::temp_dir().join("bosun-fake-harness"))
+}
+
+fn stream_text(sid: &str, index: usize, text: &str) {
+    emit(json!({ "type": "stream_event", "session_id": sid,
+        "event": { "type": "content_block_start", "index": index, "content_block": { "type": "text", "text": "" } } }));
+    let words: Vec<&str> = text.split_inclusive(' ').collect();
+    for chunk in words.chunks(2) {
+        emit(json!({ "type": "stream_event", "session_id": sid,
+            "event": { "type": "content_block_delta", "index": index, "delta": { "type": "text_delta", "text": chunk.concat() } } }));
+        std::thread::sleep(std::time::Duration::from_millis(4));
+    }
+    emit(json!({ "type": "assistant", "session_id": sid,
+        "message": { "role": "assistant", "content": [{ "type": "text", "text": text }] } }));
+}
+
+async fn turn(args: &Args, sid: &str, prompt: &str) {
+    let limited = std::env::var_os("CLAUDE_CONFIG_DIR")
+        .is_some_and(|d| std::path::Path::new(&d).join("usage-limited").exists());
+    if limited {
+        emit(
+            json!({ "type": "result", "subtype": "error_during_execution", "is_error": true, "session_id": sid,
+            "result": "Claude AI usage limit reached|1765500000" }),
+        );
+        return;
+    }
+    let dir = state_dir();
+    let _ = std::fs::create_dir_all(&dir);
+    let count_file = dir.join(format!("{sid}.count"));
+    let n: u32 =
+        std::fs::read_to_string(&count_file).ok().and_then(|s| s.trim().parse().ok()).unwrap_or(0) + 1;
+    let _ = std::fs::write(&count_file, n.to_string());
+
+    let (clean, found) = directives(prompt);
+    let said = found.iter().find(|(k, _)| k == "say").map(|(_, b)| b.clone());
+    let mut reply = match said {
+        Some(s) => s,
+        None if clean.to_lowercase().contains("reply with the word pong") => "pong".into(),
+        None if clean.is_empty() => "Done.".into(),
+        None => format!("You said: {clean}"),
+    };
+    if n > 1 {
+        reply.push_str(&format!(" (turn {n})"));
+    }
+    stream_text(sid, 0, &reply);
+    let mut full = reply;
+    let mut index = 1;
+
+    for (i, (kind, body)) in found.iter().enumerate() {
+        let extra = match kind.as_str() {
+            "do" | "show" => {
+                let (tool, input) = split_tool(body);
+                let id = format!("toolu_fake_{i}");
+                emit(json!({ "type": "assistant", "session_id": sid, "message": { "role": "assistant",
+                    "content": [{ "type": "tool_use", "id": id, "name": format!("mcp__bosun__{tool}"), "input": input }] } }));
+                let result = match &args.mcp_url {
+                    Some(url) => mcp_call(url, &tool, input).await,
+                    None => Err("no bosun MCP server configured".into()),
+                };
+                let text = match &result {
+                    Ok(t) => t.clone(),
+                    Err(e) => format!("error: {e}"),
+                };
+                emit(json!({ "type": "user", "session_id": sid, "message": { "role": "user",
+                    "content": [{ "type": "tool_result", "tool_use_id": id, "content": text, "is_error": result.is_err() }] } }));
+                (kind == "show" || result.is_err()).then(|| format!("{tool} → {text}"))
+            }
+            "permission" => {
+                let (tool, input) = split_tool(body);
+                let verdict = match (&args.mcp_url, &args.permission_tool) {
+                    (Some(url), Some(ptool)) => {
+                        let name = ptool.rsplit("__").next().unwrap_or(ptool).to_string();
+                        let res = mcp_call(url, &name, json!({ "tool_name": tool, "input": input, "tool_use_id": format!("toolu_fake_{i}") })).await;
+                        match res.map(|t| serde_json::from_str::<Value>(&t).unwrap_or(Value::Null)) {
+                            Ok(v) if v["behavior"] == "allow" => "allowed".to_string(),
+                            Ok(v) => format!("denied: {}", v["message"].as_str().unwrap_or("no answer")),
+                            Err(e) => format!("denied: error: {e}"),
+                        }
+                    }
+                    _ => "denied: no permission tool".to_string(),
+                };
+                Some(format!("{tool} {verdict}"))
+            }
+            "sleep" => {
+                tokio::time::sleep(std::time::Duration::from_millis(body.parse().unwrap_or(100))).await;
+                None
+            }
+            "args" => Some(args.all.join(" ")),
+            "error" => {
+                emit(
+                    json!({ "type": "result", "subtype": "error_during_execution", "is_error": true, "session_id": sid, "result": body }),
+                );
+                return;
+            }
+            _ => None,
+        };
+        if let Some(extra) = extra {
+            stream_text(sid, index, &extra);
+            index += 1;
+            full.push_str("\n\n");
+            full.push_str(&extra);
+        }
+    }
+    emit(
+        json!({ "type": "result", "subtype": "success", "is_error": false, "session_id": sid, "result": full,
+        "total_cost_usd": 0.0, "usage": { "input_tokens": prompt.len() / 4 + 1, "output_tokens": full.len() / 4 + 1 } }),
+    );
+}
+
+#[tokio::main(flavor = "current_thread")]
+async fn main() {
+    let args = parse_args();
+    if args.all.iter().any(|a| a == "--version") {
+        println!("0.0.0 (bosun fake harness)");
+        return;
+    }
+    let sid = args.resume.clone().unwrap_or_else(|| uuid::Uuid::new_v4().to_string());
+    emit(json!({ "type": "system", "subtype": "init", "session_id": sid, "model": "fake-1", "tools": [],
+        "mcp_servers": [{ "name": "bosun", "status": if args.mcp_url.is_some() { "connected" } else { "missing" } }] }));
+    let stdin = std::io::stdin();
+    for line in stdin.lock().lines() {
+        let Ok(line) = line else { break };
+        let Ok(v) = serde_json::from_str::<Value>(&line) else { continue };
+        if v["type"] != "user" {
+            continue;
+        }
+        let content = &v["message"]["content"];
+        let prompt = match content {
+            Value::String(s) => s.clone(),
+            Value::Array(parts) => {
+                parts.iter().filter_map(|p| p["text"].as_str()).collect::<Vec<_>>().join("\n")
+            }
+            _ => String::new(),
+        };
+        // Only the owner's words script the fake: skip the context Bosun adds before a marker line.
+        let prompt = prompt.rsplit("\n---\n").next().unwrap_or(&prompt).to_string();
+        turn(&args, &sid, &prompt).await;
+    }
+}

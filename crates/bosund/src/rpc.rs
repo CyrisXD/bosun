@@ -45,6 +45,11 @@ pub const METHODS: &[&str] = &[
     "chat.send",
     "chat.subscribe",
     "chat.unsubscribe",
+    "chat.cancel",
+    "card.answer",
+    "harness.list",
+    "approval.rules",
+    "approval.rule.set",
     "item.list",
     "item.add",
     "item.set",
@@ -57,7 +62,11 @@ pub const METHODS: &[&str] = &[
 ];
 
 pub fn router(daemon: Arc<Daemon>) -> Router {
-    Router::new().route("/rpc", get(ws_handler)).route("/health", get(|| async { "ok" })).with_state(daemon)
+    Router::new()
+        .route("/rpc", get(ws_handler))
+        .route("/health", get(|| async { "ok" }))
+        .merge(crate::mcp::routes())
+        .with_state(daemon)
 }
 
 /// Compare without leaking where the strings differ.
@@ -301,7 +310,7 @@ pub async fn dispatch(
                 limit: Option<i64>,
             }
             let P { chat_id, before_seq, limit } = p(params)?;
-            ok(d.db.messages(&chat_id, before_seq, limit.unwrap_or(100).clamp(1, 1000))?)
+            ok(d.chat_messages(&chat_id, before_seq, limit.unwrap_or(100).clamp(1, 1000))?)
         }
         "chat.send" => {
             #[derive(Deserialize)]
@@ -310,11 +319,10 @@ pub async fn dispatch(
                 text: String,
             }
             let P { chat_id, text } = p(params)?;
-            d.db.chat(&chat_id)?;
             if text.trim().is_empty() {
                 return Err(RpcErr::invalid("empty message"));
             }
-            ok(d.post_message(&chat_id, Role::User, None, vec![Block::Text { text }])?)
+            ok(d.user_message(&chat_id, &text)?)
         }
         "chat.subscribe" => {
             let chat_id = p::<ChatP>(params)?.chat_id;
@@ -328,6 +336,41 @@ pub async fn dispatch(
             if let Some(c) = conn {
                 lock(&c.subs).remove(&chat_id);
             }
+            ok(())
+        }
+        "chat.cancel" => ok(d.cancel_turn(&p::<ChatP>(params)?.chat_id)),
+        "card.answer" => {
+            #[derive(Deserialize)]
+            struct P {
+                card_id: String,
+                answer: String,
+            }
+            let P { card_id, answer } = p(params)?;
+            ok(d.answer_card(&card_id, &answer)?)
+        }
+        "harness.list" => ok(d.harness_names()),
+        "approval.rules" => {
+            let rules = d.db.approval_rules(&p::<BotP>(params)?.bot_id)?;
+            ok(rules
+                .into_iter()
+                .map(|(tool, rule)| json!({ "tool": tool, "rule": rule }))
+                .collect::<Vec<_>>())
+        }
+        "approval.rule.set" => {
+            #[derive(Deserialize)]
+            struct P {
+                bot_id: String,
+                tool: String,
+                /// "allow", "block", or "" to remove the rule.
+                rule: String,
+            }
+            let P { bot_id, tool, rule } = p(params)?;
+            match rule.as_str() {
+                "" => d.db.remove_approval_rule(&bot_id, &tool)?,
+                "allow" | "block" => d.db.set_approval_rule(&bot_id, &tool, &rule, d.now())?,
+                _ => return Err(RpcErr::invalid("rule must be allow, block or empty")),
+            }
+            d.hub.changed("approvals");
             ok(())
         }
         "item.list" => ok(d.db.items(p::<OptBotP>(params)?.bot_id.as_deref())?),

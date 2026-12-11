@@ -1,0 +1,242 @@
+//! Cards: questions, approvals and vault requests that sit in a chat until the owner answers.
+//! A card never blocks the chat. Only the one tool call that needs the answer waits.
+
+use std::sync::Arc;
+
+use bosun_proto::*;
+use serde_json::{Value, json};
+use tokio::sync::oneshot;
+
+use crate::db::{Card, new_id};
+use crate::error::{RpcErr, RpcResult};
+use crate::turns::{TurnCtx, TurnSpec};
+use crate::{Daemon, lock};
+
+/// Unattended cards (from routines and webhooks) expire after this long.
+pub const UNATTENDED_EXPIRY_MS: i64 = 30 * 60 * 1000;
+
+impl Daemon {
+    /// Put a card in the chat as a block of the turn's message. Returns the card id.
+    pub fn post_card(
+        &self,
+        ctx: &TurnCtx,
+        kind: &str,
+        payload: Value,
+        make: impl FnOnce(&str, Option<i64>) -> Block,
+    ) -> RpcResult<String> {
+        let id = new_id("card");
+        let now = self.now();
+        let expires_at = ctx.unattended.then_some(now + UNATTENDED_EXPIRY_MS);
+        self.db.insert_card(&Card {
+            id: id.clone(),
+            chat_id: ctx.chat_id.clone(),
+            message_id: ctx.message_id.clone(),
+            bot_id: ctx.bot_id.clone(),
+            kind: kind.into(),
+            payload,
+            status: "pending".into(),
+            answer: None,
+            created_at: now,
+            expires_at,
+        })?;
+        self.push_block(&ctx.chat_id, &ctx.message_id, make(&id, expires_at))?;
+        self.set_status(&ctx.bot_id, BotStatus::Waiting);
+        Ok(id)
+    }
+
+    /// Wait for the owner's answer to a card. Unattended cards give up at their expiry.
+    pub async fn wait_card(&self, card_id: &str, expires_at: Option<i64>) -> String {
+        let (tx, rx) = oneshot::channel();
+        lock(&self.turns.waiters).insert(card_id.to_string(), tx);
+        let wait_ms = expires_at.map(|at| (at - self.now()).max(0) as u64);
+        let answer = match wait_ms {
+            Some(ms) => tokio::select! {
+                a = rx => a.ok(),
+                _ = tokio::time::sleep(std::time::Duration::from_millis(ms)) => None,
+                _ = self.shutdown.cancelled() => None,
+            },
+            None => tokio::select! {
+                a = rx => a.ok(),
+                _ = self.shutdown.cancelled() => None,
+            },
+        };
+        match answer {
+            Some(a) => a,
+            None => {
+                lock(&self.turns.waiters).remove(card_id);
+                let _ = self.expire_card(card_id);
+                "expired".into()
+            }
+        }
+    }
+
+    fn set_card_block(&self, card: &Card, value: &str) -> RpcResult<()> {
+        let (id, value) = (card.id.clone(), value.to_string());
+        self.edit_blocks(&card.chat_id, &card.message_id, move |b| match b {
+            Block::Decision { card_id, answer, .. } if *card_id == id => *answer = Some(value.clone()),
+            Block::Approval { card_id, decision, .. } if *card_id == id => *decision = Some(value.clone()),
+            Block::Vault { card_id, decision, .. } if *card_id == id => *decision = Some(value.clone()),
+            _ => {}
+        })
+    }
+
+    /// Mark a card expired: the action it guarded is not done.
+    pub fn expire_card(&self, card_id: &str) -> RpcResult<()> {
+        let card = self.db.card(card_id)?;
+        if card.status != "pending" {
+            return Ok(());
+        }
+        self.db.close_card(card_id, "expired", "expired")?;
+        self.set_card_block(&card, "expired")?;
+        self.refresh_waiting(&card.bot_id);
+        Ok(())
+    }
+
+    /// Expire every pending card whose time has passed.
+    pub fn expire_due_cards(&self) -> RpcResult<usize> {
+        let now = self.now();
+        let due: Vec<Card> = self
+            .db
+            .pending_cards()?
+            .into_iter()
+            .filter(|c| c.expires_at.is_some_and(|at| at <= now))
+            .collect();
+        for card in &due {
+            if let Some(tx) = lock(&self.turns.waiters).remove(&card.id) {
+                let _ = tx.send("expired".into());
+            }
+            self.expire_card(&card.id)?;
+        }
+        Ok(due.len())
+    }
+
+    fn refresh_waiting(&self, bot_id: &str) {
+        let waiting = self.db.pending_cards_for(bot_id).unwrap_or(0) > 0;
+        let current = lock(&self.statuses).get(bot_id).cloned().unwrap_or(BotStatus::Idle);
+        if !waiting && current == BotStatus::Waiting {
+            self.set_status(bot_id, BotStatus::Idle);
+        }
+    }
+
+    /// The owner answered a card.
+    pub fn answer_card(self: &Arc<Self>, card_id: &str, answer: &str) -> RpcResult<()> {
+        let card = self.db.card(card_id)?;
+        if card.status != "pending" {
+            return Err(RpcErr::refused(format!("this card is already {}", card.status)));
+        }
+        if card.expires_at.is_some_and(|at| at <= self.now()) {
+            self.expire_card(card_id)?;
+            return Err(RpcErr::refused("this card has expired"));
+        }
+        match card.kind.as_str() {
+            "decision" => {
+                let options: Vec<String> =
+                    serde_json::from_value(card.payload["options"].clone()).unwrap_or_default();
+                if !options.is_empty() && !options.iter().any(|o| o == answer) {
+                    return Err(RpcErr::invalid(format!("{answer:?} is not one of the options")));
+                }
+                self.db.close_card(card_id, "answered", answer)?;
+                self.set_card_block(&card, answer)?;
+                self.refresh_waiting(&card.bot_id);
+                let question = card.payload["question"].as_str().unwrap_or("");
+                self.spawn_turn(TurnSpec {
+                    chat_id: card.chat_id.clone(),
+                    bot_id: card.bot_id.clone(),
+                    prompt: format!("[card answer] You asked: {question}\n---\nThe owner chose: {answer}"),
+                    unattended: false,
+                    extra_system: String::new(),
+                });
+            }
+            "approval" | "approve" | "vault" => {
+                if !matches!(answer, "allow" | "always" | "deny") {
+                    return Err(RpcErr::invalid("answer with allow, always or deny"));
+                }
+                self.db.close_card(card_id, "answered", answer)?;
+                self.set_card_block(&card, answer)?;
+                if answer == "always"
+                    && let Some(tool) = card.payload["rule_key"].as_str()
+                {
+                    self.db.set_approval_rule(&card.bot_id, tool, "allow", self.now())?;
+                }
+                self.refresh_waiting(&card.bot_id);
+                let waiter = lock(&self.turns.waiters).remove(card_id);
+                match waiter {
+                    // A tool call is waiting on this card: let it go on.
+                    Some(tx) => {
+                        let _ = tx.send(answer.to_string());
+                    }
+                    // Nothing is waiting (the bot ended its turn): tell it in a new turn.
+                    None => {
+                        let what = card.payload["intent"].as_str().unwrap_or("your request");
+                        let verdict = if answer == "deny" { "denied" } else { "approved" };
+                        self.spawn_turn(TurnSpec {
+                            chat_id: card.chat_id.clone(),
+                            bot_id: card.bot_id.clone(),
+                            prompt: format!(
+                                "[card answer] You asked to: {what}\n---\nThe owner {verdict} it."
+                            ),
+                            unattended: false,
+                            extra_system: String::new(),
+                        });
+                    }
+                }
+            }
+            other => return Err(RpcErr::invalid(format!("unknown card kind {other}"))),
+        }
+        Ok(())
+    }
+
+    /// A harness asks permission to use a tool. Returns "allow" or "deny" (with a reason).
+    pub async fn ask_permission(
+        &self,
+        ctx: &TurnCtx,
+        tool: &str,
+        input: &Value,
+    ) -> RpcResult<(bool, String)> {
+        let bot = self.db.bot(&ctx.bot_id)?;
+        match self.db.approval_rule(&bot.id, tool)?.as_deref() {
+            Some("block") => return Ok((false, format!("{tool} is on this bot's block list."))),
+            Some("allow") => return Ok((true, String::new())),
+            _ => {}
+        }
+        if let Some(verdict) = self.approval_mode_verdict(&bot, ctx, tool, input).await {
+            return Ok(verdict);
+        }
+        let preview = match input {
+            Value::Object(m) if m.len() == 1 => m
+                .values()
+                .next()
+                .map(|v| v.as_str().map(str::to_string).unwrap_or_else(|| v.to_string()))
+                .unwrap_or_default(),
+            other => serde_json::to_string_pretty(other).unwrap_or_default(),
+        };
+        let (tool_s, intent) = (tool.to_string(), format!("{} wants to use {tool}", bot.name));
+        let payload = json!({ "tool": tool, "rule_key": tool, "intent": intent });
+        let mut expiry = None;
+        let card_id = self.post_card(ctx, "approval", payload, |id, expires_at| {
+            expiry = expires_at;
+            Block::Approval { card_id: id.into(), tool: tool_s, intent, preview, decision: None, expires_at }
+        })?;
+        let answer = self.wait_card(&card_id, expiry).await;
+        self.set_status(&bot.id, BotStatus::Working);
+        Ok(match answer.as_str() {
+            "allow" | "always" => (true, String::new()),
+            "expired" => (false, "Nobody answered in time, so this was not done.".into()),
+            _ => (false, "The owner denied this.".into()),
+        })
+    }
+
+    /// Approval modes other than Ask. `None` means "ask the owner with a card".
+    pub async fn approval_mode_verdict(
+        &self,
+        bot: &Bot,
+        _ctx: &TurnCtx,
+        _tool: &str,
+        _input: &Value,
+    ) -> Option<(bool, String)> {
+        match bot.approval_mode {
+            ApprovalMode::Never => Some((true, String::new())),
+            _ => None,
+        }
+    }
+}

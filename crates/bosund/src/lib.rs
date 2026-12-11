@@ -1,11 +1,16 @@
 //! The Bosun daemon library. `main.rs` is a thin wrapper so tests can run a daemon in-process.
 
+pub mod cards;
 pub mod config;
 pub mod db;
 pub mod error;
+pub mod harness;
 pub mod hub;
+pub mod mcp;
 pub mod ops;
+pub mod prompt;
 pub mod rpc;
+pub mod turns;
 
 use std::collections::HashMap;
 use std::net::SocketAddr;
@@ -31,6 +36,7 @@ pub struct Daemon {
     pub host: Mutex<HostInfo>,
     /// What each bot is doing right now (not stored).
     pub statuses: Mutex<HashMap<String, BotStatus>>,
+    pub turns: turns::Turns,
     pub addr: std::sync::OnceLock<SocketAddr>,
     pub shutdown: CancellationToken,
 }
@@ -135,6 +141,7 @@ pub async fn start(config: Config) -> anyhow::Result<Handle> {
         token,
         host: Mutex::new(host),
         statuses: Mutex::new(HashMap::new()),
+        turns: turns::Turns::default(),
         addr: std::sync::OnceLock::new(),
         shutdown: CancellationToken::new(),
     });

@@ -10,7 +10,8 @@ use serde::de::DeserializeOwned;
 
 use crate::error::{RpcErr, RpcResult};
 
-const MIGRATIONS: &[&str] = &[include_str!("../migrations/001_init.sql")];
+const MIGRATIONS: &[&str] =
+    &[include_str!("../migrations/001_init.sql"), include_str!("../migrations/002_agents.sql")];
 
 pub struct Db {
     conn: Mutex<Connection>,
@@ -470,7 +471,15 @@ impl Db {
     }
     /// Messages left "streaming" by a daemon that stopped mid-turn become errors.
     pub fn close_stale_messages(&self) -> RpcResult<()> {
-        self.with(|c| c.execute("UPDATE messages SET status = 'error' WHERE status = 'streaming'", []))?;
+        let stale = self.with(|c| {
+            list(c, &format!("SELECT {MSG_COLS} FROM messages WHERE status = 'streaming'"), [], msg_row)
+        })?;
+        for mut m in stale {
+            m.status = MessageStatus::Error;
+            m.blocks
+                .push(Block::Error { message: "Interrupted: the daemon stopped during this turn.".into() });
+            self.save_message(&m)?;
+        }
         Ok(())
     }
 
@@ -540,6 +549,52 @@ impl Db {
             c.execute("UPDATE cards SET status = ?2, answer = ?3 WHERE id = ?1", [id, status, answer])
         })?;
         Ok(())
+    }
+
+    pub fn pending_cards_for(&self, bot_id: &str) -> RpcResult<i64> {
+        self.with(|c| {
+            c.query_row(
+                "SELECT COUNT(*) FROM cards WHERE status = 'pending' AND bot_id = ?1",
+                [bot_id],
+                |r| r.get(0),
+            )
+        })
+    }
+
+    // ---- approval rules ----
+    /// `Some("allow")`, `Some("block")` or `None` for a tool.
+    pub fn approval_rule(&self, bot_id: &str, tool: &str) -> RpcResult<Option<String>> {
+        self.with(|c| {
+            c.query_row(
+                "SELECT rule FROM approval_rules WHERE bot_id = ?1 AND tool = ?2",
+                [bot_id, tool],
+                |r| r.get(0),
+            )
+            .optional()
+        })
+    }
+    pub fn set_approval_rule(&self, bot_id: &str, tool: &str, rule: &str, now: i64) -> RpcResult<()> {
+        self.with(|c| {
+            c.execute(
+                "INSERT INTO approval_rules (bot_id, tool, rule, created_at) VALUES (?1, ?2, ?3, ?4)
+                 ON CONFLICT(bot_id, tool) DO UPDATE SET rule = ?3",
+                params![bot_id, tool, rule, now],
+            )
+        })?;
+        Ok(())
+    }
+    pub fn remove_approval_rule(&self, bot_id: &str, tool: &str) -> RpcResult<()> {
+        self.with(|c| {
+            c.execute("DELETE FROM approval_rules WHERE bot_id = ?1 AND tool = ?2", [bot_id, tool])
+        })?;
+        Ok(())
+    }
+    pub fn approval_rules(&self, bot_id: &str) -> RpcResult<Vec<(String, String)>> {
+        self.with(|c| {
+            list(c, "SELECT tool, rule FROM approval_rules WHERE bot_id = ?1 ORDER BY tool", [bot_id], |r| {
+                Ok((r.get(0)?, r.get(1)?))
+            })
+        })
     }
 
     // ---- items ----

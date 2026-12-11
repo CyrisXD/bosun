@@ -26,3 +26,44 @@ Each entry: date, choice, why, how to change. Newest last.
 ## 2026-12-11 `check` is `pnpm check`
 - Choice: `scripts/check.sh`, not a justfile. `just` is not installed.
 - Change: add a justfile that calls the same script.
+
+## 2026-12-11 The Bosun MCP server is hand-written, not `rmcp`
+- Choice: `crates/bosund/src/mcp.rs` implements MCP's Streamable HTTP transport (JSON responses;
+  `initialize`, `tools/list`, `tools/call`) on the daemon's own axum server.
+- Why: each turn gets its own URL (`/mcp/<turn token>`) so a call is tied to a bot, chat and message;
+  approval prompts hold one call open for a long time; and the fake harness can call it with plain
+  HTTP. Doing this by hand was lower risk for an unattended run than fitting it to `rmcp`'s session
+  model. Checked against real Claude Code and Codex (both list and call the tools).
+- Change: swap `mcp.rs` for an `rmcp` `ServerHandler`; `call_tool` and `tool_defs` stay as they are.
+
+## 2026-12-11 MCP tool names use `_`, not `.`
+- Choice: `memory_read`, `card_ask`, `chat_block`, `worker_start`, … (the plan wrote `memory.read`).
+- Why: agent CLIs only accept `[a-zA-Z0-9_-]` in tool names.
+
+## 2026-12-11 The turn token is in the MCP URL
+- Choice: `http://127.0.0.1:<port>/mcp/<token>`; the token lives for one turn.
+- Why: works the same for Claude Code (`--mcp-config`) and Codex (`-c mcp_servers.bosun.url=`)
+  with no header support needed. The daemon listens on loopback by default.
+- Change: accept `Authorization: Bearer` too and drop the path token.
+
+## 2026-12-11 One CLI process per turn
+- Choice: each chat turn starts the CLI, sends one prompt and resumes the stored session id
+  (`--resume` / `codex exec resume`). Sessions are stored per chat, bot, harness and account.
+- Why: simplest lifecycle; a crash loses one turn; account fallback is just "run again as the next
+  account". Start-up cost is a few hundred ms.
+- Change: keep a long-lived process per chat (`claude` stream-json input stays open; `codex app-server`).
+
+## 2026-12-11 The fake harness speaks Claude Code's stream format
+- Choice: `bosun-fake-harness` is a Rust binary; harness "fake" is the Claude harness pointed at it.
+  Prompts script it with `[[do:tool {json}]]`, `[[show:…]]`, `[[permission:…]]`, `[[say:…]]`.
+- Why: tests exercise the real Claude stream parser and process handling without quota.
+
+## 2026-12-11 Codex runs through `codex exec --json`
+- Choice: not `codex app-server`. The system prompt is sent as a preface on a new session.
+- Why: `exec --json` is small and stable. Cost: Codex approval requests are not mapped to cards;
+  in `exec` mode commands outside the sandbox fail instead of asking.
+- Change: add an app-server harness behind the same `Harness` trait.
+
+## 2026-12-11 Approval rules are per bot and per tool name
+- Choice: "Always allow" stores `(bot, tool) → allow`. A block rule denies without asking.
+- Change: add argument patterns (for example Bash command prefixes) to the rule key.

@@ -37,6 +37,10 @@ const PAGE = 80
 
 export type MainView = 'chat' | 'overview' | 'source' | 'settings'
 
+// Declared before the state below, which reads them as it is made.
+export const SIDEBAR_MIN = 220
+export const SIDEBAR_MAX = 440
+
 export const app = reactive({
   ready: false,
   error: '',
@@ -140,8 +144,6 @@ function readJson<T>(key: string, otherwise: T): T {
 
 // ---- the left column: its width, folders and sort ----
 
-export const SIDEBAR_MIN = 220
-export const SIDEBAR_MAX = 440
 function clampSidebar(px: number): number {
   return Math.min(SIDEBAR_MAX, Math.max(SIDEBAR_MIN, Math.round(px)))
 }

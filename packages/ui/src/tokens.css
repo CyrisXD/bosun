@@ -1,0 +1,94 @@
+/* Bosun design tokens. Names follow shadcn so shadcn-vue components work as they are.
+   Surfaces are opaque. Text, borders, hover and selection are ink at an opacity, so they read the
+   same on any surface. Surfaces step toward ink as they rise (page < card < popover) in both themes.
+   Colour is only for bot identity and status. */
+:root {
+  color-scheme: dark;
+  --ink: 236 236 238;
+  --background: #0b0c0e;
+  --foreground: rgb(var(--ink));
+  --sidebar: #0b0c0e;
+  --card: #15161a;
+  --card-foreground: var(--foreground);
+  --popover: #1b1c21;
+  --popover-foreground: var(--foreground);
+  --dialog: #131418;
+  --muted: #15161a;
+  --muted-foreground: rgb(var(--ink) / 0.62);
+  --faint-foreground: rgb(var(--ink) / 0.42);
+  --border: rgb(var(--ink) / 0.09);
+  --input: rgb(var(--ink) / 0.18);
+  --accent: rgb(var(--ink) / 0.07);
+  --accent-foreground: var(--foreground);
+  --secondary: rgb(var(--ink) / 0.06);
+  --secondary-foreground: var(--foreground);
+  --primary: rgb(var(--ink));
+  --primary-foreground: #0f1012;
+  --ring: #4d9bff;
+  --link: #74b3ff;
+  --success: #37c978;
+  --warning: #e2a03f;
+  --destructive: #ff6b61;
+  --chat-user: #25262b;
+  --chat-user-foreground: var(--foreground);
+  --radius: 0.75rem;
+}
+
+[data-theme='light'] {
+  color-scheme: light;
+  --ink: 27 28 31;
+  --background: #ffffff;
+  --sidebar: #fafafa;
+  --card: #f3f3f5;
+  --popover: #ffffff;
+  --dialog: #ffffff;
+  --muted: #f3f3f5;
+  --border: rgb(var(--ink) / 0.11);
+  --input: rgb(var(--ink) / 0.22);
+  --accent: rgb(var(--ink) / 0.06);
+  --secondary: rgb(var(--ink) / 0.05);
+  --primary-foreground: #ffffff;
+  --ring: #1f7df5;
+  --link: #1a6fe0;
+  --success: #12965a;
+  --warning: #b96f00;
+  --destructive: #d93a30;
+  --chat-user: #1b1c1f;
+  --chat-user-foreground: #ffffff;
+}
+
+@theme inline {
+  --color-background: var(--background);
+  --color-foreground: var(--foreground);
+  --color-sidebar: var(--sidebar);
+  --color-card: var(--card);
+  --color-card-foreground: var(--card-foreground);
+  --color-popover: var(--popover);
+  --color-popover-foreground: var(--popover-foreground);
+  --color-dialog: var(--dialog);
+  --color-muted: var(--muted);
+  --color-muted-foreground: var(--muted-foreground);
+  --color-faint-foreground: var(--faint-foreground);
+  --color-border: var(--border);
+  --color-input: var(--input);
+  --color-accent: var(--accent);
+  --color-accent-foreground: var(--accent-foreground);
+  --color-secondary: var(--secondary);
+  --color-secondary-foreground: var(--secondary-foreground);
+  --color-primary: var(--primary);
+  --color-primary-foreground: var(--primary-foreground);
+  --color-ring: var(--ring);
+  --color-link: var(--link);
+  --color-success: var(--success);
+  --color-warning: var(--warning);
+  --color-destructive: var(--destructive);
+  --color-chat-user: var(--chat-user);
+  --color-chat-user-foreground: var(--chat-user-foreground);
+  --radius-sm: calc(var(--radius) - 4px);
+  --radius-md: calc(var(--radius) - 2px);
+  --radius-lg: var(--radius);
+  --radius-xl: calc(var(--radius) + 4px);
+  --radius-2xl: calc(var(--radius) + 8px);
+  --radius-bubble: 18px;
+  --radius-composer: 22px;
+}

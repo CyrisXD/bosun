@@ -1,3 +1,12 @@
+export { default as BotFace } from './BotFace.vue'
+export { default as UiButton } from './UiButton.vue'
+export { default as BlockView } from './blocks/BlockView.vue'
+export { default as ToolSteps } from './blocks/ToolSteps.vue'
+export { default as DecisionCard } from './blocks/DecisionCard.vue'
+export { default as ApprovalCard } from './blocks/ApprovalCard.vue'
+export { BOT_STATES, faceForStatus, ticker } from './botface'
+export type { BotFaceState } from './botface'
+
 /** Bot glow colours. Never amber or green: those mean warning and success. */
 export const BOT_COLORS = [
   { name: 'Cyan', hex: '#44e3ff' },

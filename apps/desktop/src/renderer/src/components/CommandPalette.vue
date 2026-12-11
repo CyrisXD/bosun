@@ -1,0 +1,75 @@
+<script setup lang="ts">
+import { computed, nextTick, ref, watch } from 'vue'
+import { allBots, app, selectBot, setTheme, togglePanel } from '../store'
+import ModalShell from './ModalShell.vue'
+
+interface Command {
+  label: string
+  hint?: string
+  run: () => void
+}
+
+const query = ref('')
+const index = ref(0)
+const input = ref<HTMLInputElement>()
+
+const commands = computed<Command[]>(() => [
+  ...allBots.value.map(({ host, bot }) => ({ label: bot.name, hint: host.info?.tag, run: () => void selectBot(host.key, bot.id) })),
+  { label: 'New bot', run: () => (app.createOpen = true) },
+  { label: 'Find in chat', hint: '⌘F', run: () => (app.findOpen = true) },
+  { label: app.panelOpen ? 'Hide bot panel' : 'Show bot panel', run: togglePanel },
+  { label: app.drawerOpen ? 'Hide terminals' : 'Show terminals', run: () => (app.drawerOpen = !app.drawerOpen) },
+  { label: app.theme === 'dark' ? 'Use light theme' : 'Use dark theme', run: () => setTheme(app.theme === 'dark' ? 'light' : 'dark') },
+  { label: 'Settings', hint: '⌘,', run: () => (app.settingsOpen = true) },
+])
+const shown = computed(() => {
+  const q = query.value.trim().toLowerCase()
+  return q ? commands.value.filter((c) => c.label.toLowerCase().includes(q)) : commands.value
+})
+
+watch(
+  () => app.paletteOpen,
+  async (open) => {
+    if (!open) return
+    query.value = ''
+    index.value = 0
+    await nextTick()
+    setTimeout(() => input.value?.focus(), 30)
+  },
+)
+watch(query, () => (index.value = 0))
+
+function run(c: Command | undefined): void {
+  if (!c) return
+  app.paletteOpen = false
+  c.run()
+}
+
+function onKey(e: KeyboardEvent): void {
+  const n = shown.value.length
+  if (e.key === 'ArrowDown') index.value = (index.value + 1) % Math.max(1, n)
+  else if (e.key === 'ArrowUp') index.value = (index.value - 1 + n) % Math.max(1, n)
+  else if (e.key === 'Enter') run(shown.value[index.value])
+  else return
+  e.preventDefault()
+}
+</script>
+
+<template>
+  <ModalShell v-model:open="app.paletteOpen" title="Command palette" width="520px" top="14%">
+    <div data-testid="palette">
+      <input
+        ref="input" v-model="query" placeholder="Jump to a bot or run a command" aria-label="Command"
+        class="selectable h-12 w-full border-b border-border bg-transparent px-4 text-[15px] outline-none placeholder:text-faint-foreground" @keydown="onKey" />
+      <ul class="scroll max-h-[320px] p-1.5" role="listbox">
+        <li
+          v-for="(c, i) in shown" :key="c.label + i" role="option" :aria-selected="i === index"
+          class="flex h-9 items-center rounded-lg px-3" :class="i === index && 'bg-accent'" @mousemove="index = i" @click="run(c)">
+          <span class="truncate">{{ c.label }}</span>
+          <span v-if="c.hint" class="ml-auto text-xs text-faint-foreground">{{ c.hint }}</span>
+        </li>
+        <li v-if="!shown.length" class="px-3 py-2 text-[13px] text-muted-foreground">Nothing matches.</li>
+      </ul>
+    </div>
+  </ModalShell>
+</template>

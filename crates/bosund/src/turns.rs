@@ -376,15 +376,32 @@ impl Daemon {
     }
 
     /// The owner said something in a chat: store it and start the bot's turn.
-    pub fn user_message(self: &Arc<Self>, chat_id: &str, text: &str) -> RpcResult<Message> {
+    /// `files` are `(name, path)` attachments on this machine.
+    pub fn user_message(
+        self: &Arc<Self>,
+        chat_id: &str,
+        text: &str,
+        files: Vec<(String, String)>,
+    ) -> RpcResult<Message> {
         let chat = self.db.chat(chat_id)?;
-        let msg =
-            self.post_message(chat_id, Role::User, None, vec![Block::Text { text: text.to_string() }])?;
+        let mut blocks = vec![];
+        if !text.trim().is_empty() {
+            blocks.push(Block::Text { text: text.to_string() });
+        }
+        let mut prompt = text.to_string();
+        if !files.is_empty() {
+            prompt.push_str("\n\nAttached files:");
+        }
+        for (name, path) in files {
+            prompt.push_str(&format!("\n- {path}"));
+            blocks.push(Block::Attachment { name, path });
+        }
+        let msg = self.post_message(chat_id, Role::User, None, blocks)?;
         for bot_id in self.responders(&chat, text) {
             self.spawn_turn(TurnSpec {
                 chat_id: chat_id.to_string(),
                 bot_id,
-                prompt: text.to_string(),
+                prompt: prompt.clone(),
                 unattended: false,
                 extra_system: String::new(),
             });

@@ -1,0 +1,70 @@
+import { type ElectronApplication, type Page, _electron as electron } from '@playwright/test'
+import { execFileSync } from 'node:child_process'
+import { mkdtempSync, rmSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+
+export const ROOT = join(import.meta.dirname, '../../..')
+export const SHOTS = join(ROOT, 'docs/screenshots')
+const BIN = join(ROOT, 'target/debug')
+
+export interface Launched {
+  app: ElectronApplication
+  page: Page
+  home: string
+  /** Milliseconds from process start to the first usable screen. */
+  coldStartMs: number
+  /** Call the daemon the app started. */
+  rpc: <T>(method: string, params?: unknown) => T
+  close: () => Promise<void>
+}
+
+/** Start the app against a fresh home and the fake agent. Nothing touches the owner's real data. */
+export async function launch(extraEnv: Record<string, string> = {}): Promise<Launched> {
+  const home = mkdtempSync(join(tmpdir(), 'bosun-e2e-'))
+  const env = {
+    ...(process.env as Record<string, string>),
+    BOSUN_E2E: '1',
+    BOSUN_HOME: join(home, 'home'),
+    BOSUN_PORT: '0',
+    BOSUN_BIN: join(BIN, 'bosund'),
+    BOSUN_FAKE_HARNESS: join(BIN, 'bosun-fake-harness'),
+    BOSUN_FAKE_STATE: join(home, 'fake'),
+    BOSUN_DEFAULT_HARNESS: 'fake',
+    BOSUN_FAKE_SCENES: '1',
+    BOSUN_HOST_NAME: 'Studio',
+    ...extraEnv,
+  }
+  delete (env as Record<string, string | undefined>).BOSUN_URL
+  delete (env as Record<string, string | undefined>).BOSUN_TOKEN
+  const app = await electron.launch({
+    args: [join(import.meta.dirname, '../out/main/index.js'), `--user-data-dir=${join(home, 'electron')}`],
+    env,
+  })
+  const page = await app.firstWindow()
+  await page.waitForSelector('[data-ready="1"]')
+  const started = await page.evaluate(() => window.bosunShell.started())
+  const coldStartMs = Date.now() - started
+  return {
+    app,
+    page,
+    home,
+    coldStartMs,
+    rpc: <T>(method: string, params: unknown = {}) =>
+      JSON.parse(execFileSync(join(BIN, 'bosun'), ['--home', env.BOSUN_HOME, 'rpc', method, JSON.stringify(params)], { encoding: 'utf8' })) as T,
+    close: async () => {
+      await app.close()
+      rmSync(home, { recursive: true, force: true })
+    },
+  }
+}
+
+/** Screenshots are only written on request, so a plain test run leaves the repo clean. */
+export async function shot(page: Page, name: string): Promise<void> {
+  if (process.env.BOSUN_SHOTS) await page.screenshot({ path: join(SHOTS, name) })
+}
+
+export async function say(page: Page, text: string): Promise<void> {
+  await page.getByTestId('composer').fill(text)
+  await page.getByTestId('composer').press('Enter')
+}

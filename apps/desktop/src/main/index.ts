@@ -1,20 +1,58 @@
-import { app, BrowserWindow } from 'electron'
-import { join } from 'node:path'
+import { app, BrowserWindow, dialog, ipcMain, nativeTheme, shell } from 'electron'
+import { basename, join } from 'node:path'
+import { bosunHome, daemonBinary, ensureLocalDaemon, stopOwnDaemon } from './daemon'
+import { installService } from './service'
 
-// The main process stays thin: window, tray, deep links, daemon launch. Nothing else.
+// The main process stays thin: window, deep links, daemon launch. Everything else is in the daemon.
+const started = Date.now()
+
 function createWindow(): void {
   const win = new BrowserWindow({
-    width: 1280,
-    height: 800,
-    minWidth: 900,
+    width: 1320,
+    height: 840,
+    minWidth: 920,
     minHeight: 560,
-    backgroundColor: '#0a0a0a',
+    backgroundColor: nativeTheme.shouldUseDarkColors ? '#0b0c0e' : '#ffffff',
     titleBarStyle: 'hiddenInset',
+    trafficLightPosition: { x: 16, y: 16 },
     webPreferences: { preload: join(import.meta.dirname, '../preload/index.mjs'), sandbox: false },
+  })
+  win.webContents.setWindowOpenHandler(({ url }) => {
+    if (/^https?:/.test(url)) void shell.openExternal(url)
+    return { action: 'deny' }
   })
   if (process.env.ELECTRON_RENDERER_URL) void win.loadURL(process.env.ELECTRON_RENDERER_URL)
   else void win.loadFile(join(import.meta.dirname, '../renderer/index.html'))
 }
+
+ipcMain.handle('bosun:local', async () => {
+  try {
+    return await ensureLocalDaemon(app.getAppPath(), process.resourcesPath)
+  } catch (e) {
+    return { error: (e as Error).message }
+  }
+})
+ipcMain.handle('bosun:started', () => started)
+ipcMain.handle('bosun:pick-folder', async () => {
+  const r = await dialog.showOpenDialog({ properties: ['openDirectory'] })
+  return r.canceled ? null : (r.filePaths[0] ?? null)
+})
+ipcMain.handle('bosun:pick-files', async () => {
+  const r = await dialog.showOpenDialog({ properties: ['openFile', 'multiSelections'] })
+  return r.canceled ? [] : r.filePaths.map((path) => ({ name: basename(path), path }))
+})
+ipcMain.handle('bosun:open-external', (_e, url: string) => {
+  if (/^https?:/.test(url)) void shell.openExternal(url)
+})
+ipcMain.handle('bosun:install-service', async () => {
+  const bin = daemonBinary(app.getAppPath(), process.resourcesPath)
+  if (!bin) return { error: 'Could not find the bosund binary.' }
+  try {
+    return { path: await installService(bin, bosunHome()) }
+  } catch (e) {
+    return { error: (e as Error).message }
+  }
+})
 
 void app.whenReady().then(() => {
   createWindow()
@@ -25,4 +63,7 @@ void app.whenReady().then(() => {
 
 app.on('window-all-closed', () => {
   if (process.platform !== 'darwin' || process.env.BOSUN_E2E) app.quit()
+})
+app.on('will-quit', () => {
+  if (process.env.BOSUN_E2E) stopOwnDaemon()
 })

@@ -1,0 +1,288 @@
+// App state. The daemon owns the truth; this is a cache of what the app shows, refreshed when the
+// daemon signals a change. Several hosts can be connected at once.
+import {
+  type Account, type Attachment, type Block, type Bot, BosunClient, type ChatEvent, type ConnState, type HostInfo,
+  type Item, type Loose, type BotCreate, type Message, type Project, type Routine,
+} from '@bosun/client'
+import { type Raw, computed, markRaw, reactive } from 'vue'
+
+export interface HostConn {
+  /** Stable key in this app (not the daemon's id, which we only know once connected). */
+  key: string
+  url: string
+  token: string
+  local: boolean
+  client: Raw<BosunClient>
+  state: ConnState
+  info: HostInfo | null
+  bots: Bot[]
+  projects: Project[]
+  items: Item[]
+  routines: Routine[]
+  accounts: Account[]
+  harnesses: string[]
+}
+
+export interface ChatState {
+  messages: Message[]
+  loaded: boolean
+  /** Older messages exist on the daemon. */
+  more: boolean
+}
+
+const PAGE = 80
+
+export const app = reactive({
+  ready: false,
+  error: '',
+  hosts: [] as HostConn[],
+  sel: null as { host: string; botId: string } | null,
+  chats: {} as Record<string, ChatState>,
+  panelOpen: localStorage.getItem('bosun.panel') !== '0',
+  drawerOpen: false,
+  theme: (localStorage.getItem('bosun.theme') ?? 'dark') as 'dark' | 'light',
+  showTools: localStorage.getItem('bosun.tools') === '1',
+  paletteOpen: false,
+  createOpen: false,
+  settingsOpen: false,
+  findOpen: false,
+})
+
+export const selectedHost = computed(() => app.hosts.find((h) => h.key === app.sel?.host) ?? null)
+export const selectedBot = computed(() => selectedHost.value?.bots.find((b) => b.id === app.sel?.botId) ?? null)
+export const selectedChat = computed(() => {
+  const bot = selectedBot.value
+  return bot && app.sel ? (app.chats[chatKey(app.sel.host, bot.chat_id)] ?? null) : null
+})
+export const allBots = computed(() => app.hosts.flatMap((h) => h.bots.map((bot) => ({ host: h, bot }))))
+
+export function chatKey(host: string, chatId: string): string {
+  return `${host}:${chatId}`
+}
+
+export function setTheme(theme: 'dark' | 'light'): void {
+  app.theme = theme
+  localStorage.setItem('bosun.theme', theme)
+  document.documentElement.dataset.theme = theme
+}
+
+export function setShowTools(on: boolean): void {
+  app.showTools = on
+  localStorage.setItem('bosun.tools', on ? '1' : '0')
+}
+
+export function togglePanel(): void {
+  app.panelOpen = !app.panelOpen
+  localStorage.setItem('bosun.panel', app.panelOpen ? '1' : '0')
+}
+
+// ---- hosts ----
+
+async function refresh(host: HostConn, topic: string): Promise<void> {
+  const c = host.client
+  const all = topic === '*'
+  try {
+    if (all || topic === 'bots') host.bots = await c.call('bot.list')
+    if (all || topic === 'projects') host.projects = await c.call('project.list')
+    if (all || topic === 'items') host.items = await c.call('item.list', {})
+    if (all || topic === 'routines' || topic === 'runs') host.routines = await c.call('routine.list', {})
+    if (all || topic === 'accounts') host.accounts = await c.call('account.list')
+    if (all || topic === 'host') host.info = await c.call('host.info')
+    if (all) host.harnesses = await c.call('harness.list')
+    if (topic.startsWith('chat:')) await reloadChat(host, topic.slice(5))
+    if (all) for (const key of Object.keys(app.chats)) if (key.startsWith(`${host.key}:`)) await reloadChat(host, key.slice(host.key.length + 1))
+  } catch {
+    // A dropped connection is handled by the client's reconnect; the re-read happens then.
+  }
+  if (!app.sel) {
+    const first = allBots.value[0]
+    if (first) void selectBot(first.host.key, first.bot.id)
+  }
+}
+
+/** Connect to a daemon and keep its data fresh. */
+export function addHost(def: { key: string; url: string; token: string; local: boolean }): HostConn {
+  const client = markRaw(new BosunClient({ url: def.url, token: def.token }))
+  const host = reactive<HostConn>({
+    ...def, client, state: 'connecting', info: null, bots: [], projects: [], items: [], routines: [], accounts: [], harnesses: [],
+  }) as HostConn
+  app.hosts.push(host)
+  client.on('state', (s) => (host.state = s))
+  client.on('changed', (topic) => void refresh(host, topic))
+  client.on('chat', (chatId, event) => onChatEvent(host, chatId, event))
+  void client
+    .connect()
+    .then((info) => (host.info = info))
+    .catch(() => {})
+  return host
+}
+
+export function removeHost(key: string): void {
+  const i = app.hosts.findIndex((h) => h.key === key)
+  if (i < 0) return
+  app.hosts[i]!.client.close()
+  app.hosts.splice(i, 1)
+  if (app.sel?.host === key) app.sel = null
+}
+
+// ---- chats ----
+
+function chatState(host: HostConn, chatId: string): ChatState {
+  const key = chatKey(host.key, chatId)
+  return (app.chats[key] ??= { messages: [], loaded: false, more: false })
+}
+
+async function reloadChat(host: HostConn, chatId: string): Promise<void> {
+  const chat = app.chats[chatKey(host.key, chatId)]
+  if (!chat) return
+  const fresh = await host.client.call('chat.messages', { chat_id: chatId, limit: PAGE })
+  if (!chat.loaded) {
+    chat.messages = fresh
+    chat.more = fresh.length === PAGE
+    chat.loaded = true
+    return
+  }
+  for (const m of fresh) upsert(chat, m)
+}
+
+function upsert(chat: ChatState, m: Message): void {
+  const i = chat.messages.findIndex((x) => x.id === m.id)
+  if (i >= 0) {
+    // A streaming message is ahead of the stored copy: don't let a re-read roll it back.
+    if (chat.messages[i]!.status === 'streaming' && m.status === 'streaming') return
+    chat.messages[i] = m
+  } else {
+    chat.messages.push(m)
+    chat.messages.sort((a, b) => a.seq - b.seq)
+  }
+}
+
+/** Load older messages of the selected chat. Returns how many arrived. */
+export async function loadOlder(all = false): Promise<number> {
+  const host = selectedHost.value
+  const bot = selectedBot.value
+  const chat = selectedChat.value
+  if (!host || !bot || !chat || !chat.more) return 0
+  let added = 0
+  do {
+    const first = chat.messages[0]
+    const older = await host.client.call('chat.messages', { chat_id: bot.chat_id, before_seq: first?.seq, limit: all ? 500 : PAGE })
+    chat.messages.unshift(...older)
+    chat.more = older.length === (all ? 500 : PAGE)
+    added += older.length
+  } while (all && chat.more)
+  return added
+}
+
+// Text arrives in many small pieces. Collect them and touch the DOM once per frame.
+const pendingText = new Map<string, { chat: ChatState; text: string }>()
+let flushQueued = false
+
+function flushText(): void {
+  flushQueued = false
+  for (const [id, { chat, text }] of pendingText) {
+    const m = chat.messages.find((x) => x.id === id)
+    if (!m) continue
+    const last = m.blocks[m.blocks.length - 1]
+    if (last?.type === 'text') last.text += text
+    else m.blocks.push({ type: 'text', text: text.replace(/^\n+/, '') })
+  }
+  pendingText.clear()
+}
+
+function onChatEvent(host: HostConn, chatId: string, e: ChatEvent): void {
+  const chat = app.chats[chatKey(host.key, chatId)]
+  if (!chat) return
+  switch (e.type) {
+    case 'turn_started':
+      upsert(chat, e.message)
+      break
+    case 'text': {
+      const p = pendingText.get(e.message_id)
+      if (p) p.text += e.text
+      else pendingText.set(e.message_id, { chat, text: e.text })
+      if (!flushQueued) {
+        flushQueued = true
+        requestAnimationFrame(flushText)
+      }
+      break
+    }
+    case 'tool_step': {
+      const m = chat.messages.find((x) => x.id === e.message_id)
+      if (!m) break
+      if (m.blocks[0]?.type !== 'tools') m.blocks.unshift({ type: 'tools', steps: [], duration_ms: 0 })
+      const tools = m.blocks[0] as Extract<Block, { type: 'tools' }>
+      tools.steps.push(e.step)
+      break
+    }
+    case 'block': {
+      flushText()
+      const m = chat.messages.find((x) => x.id === e.message_id)
+      if (m) m.blocks[e.index] = e.block
+      break
+    }
+    case 'done': {
+      pendingText.delete(e.message.id)
+      const i = chat.messages.findIndex((x) => x.id === e.message.id)
+      if (i >= 0) chat.messages[i] = e.message
+      else upsert(chat, e.message)
+      break
+    }
+    case 'error':
+      break
+  }
+}
+
+export async function selectBot(hostKey: string, botId: string): Promise<void> {
+  const host = app.hosts.find((h) => h.key === hostKey)
+  const bot = host?.bots.find((b) => b.id === botId)
+  if (!host || !bot) return
+  app.sel = { host: hostKey, botId }
+  app.findOpen = false
+  const chat = chatState(host, bot.chat_id)
+  await host.client.call('chat.subscribe', { chat_id: bot.chat_id }).catch(() => {})
+  if (!chat.loaded) await reloadChat(host, bot.chat_id).catch(() => {})
+}
+
+export async function send(text: string, attachments: Attachment[] = []): Promise<void> {
+  const host = selectedHost.value
+  const bot = selectedBot.value
+  if (!host || !bot) return
+  const m = await host.client.call('chat.send', { chat_id: bot.chat_id, text, attachments })
+  upsert(chatState(host, bot.chat_id), m)
+}
+
+export function stopTurn(): void {
+  const host = selectedHost.value
+  const bot = selectedBot.value
+  if (host && bot) void host.client.call('chat.cancel', { chat_id: bot.chat_id })
+}
+
+export function answerCard(cardId: string, answer: string): void {
+  void selectedHost.value?.client.call('card.answer', { card_id: cardId, answer }).catch(() => {})
+}
+
+export async function createBot(hostKey: string, params: Loose<BotCreate>): Promise<void> {
+  const host = app.hosts.find((h) => h.key === hostKey)
+  if (!host) return
+  const bot = await host.client.call('bot.create', params)
+  host.bots = await host.client.call('bot.list')
+  await selectBot(hostKey, bot.id)
+}
+
+/** Connect to the local daemon. Called once at start. */
+export async function boot(): Promise<void> {
+  setTheme(app.theme)
+  const local = await window.bosunShell.local()
+  if ('error' in local) {
+    app.error = local.error
+    app.ready = true
+    return
+  }
+  const host = addHost({ key: 'local', url: local.url, token: local.token, local: true })
+  const off = host.client.on('changed', () => {
+    off()
+    // First read done (or under way): the app is usable.
+    setTimeout(() => (app.ready = true), 0)
+  })
+}

@@ -1,9 +1,54 @@
 <script setup lang="ts">
-import { PROTOCOL_VERSION } from '@bosun/client'
+import { BotFace, UiButton } from '@bosun/ui'
+import { onBeforeUnmount, onMounted } from 'vue'
+import ChatView from './components/ChatView.vue'
+import CommandPalette from './components/CommandPalette.vue'
+import CreateBotDialog from './components/CreateBotDialog.vue'
+import RightPanel from './components/RightPanel.vue'
+import SettingsDialog from './components/SettingsDialog.vue'
+import Sidebar from './components/Sidebar.vue'
+import { allBots, app, selectedBot } from './store'
+
+function onKey(e: KeyboardEvent): void {
+  if (!e.metaKey && !e.ctrlKey) return
+  const key = e.key.toLowerCase()
+  if (key === 'k') app.paletteOpen = !app.paletteOpen
+  else if (key === 'f' && selectedBot.value) app.findOpen = true
+  else if (key === 'n') app.createOpen = true
+  else if (key === ',') app.settingsOpen = true
+  else return
+  e.preventDefault()
+}
+onMounted(() => window.addEventListener('keydown', onKey))
+onBeforeUnmount(() => window.removeEventListener('keydown', onKey))
 </script>
 
 <template>
-  <main class="grid h-full place-items-center">
-    <p data-testid="skeleton">Bosun skeleton · protocol {{ PROTOCOL_VERSION }}</p>
-  </main>
+  <div class="flex h-full" :data-ready="app.ready ? '1' : undefined" data-testid="app">
+    <template v-if="app.ready">
+      <main v-if="app.error" class="grid flex-1 place-items-center px-10 text-center" data-testid="daemon-error">
+        <div>
+          <p class="font-medium">Bosun could not start its daemon.</p>
+          <p class="selectable mt-1 text-[13px] text-muted-foreground">{{ app.error }}</p>
+        </div>
+      </main>
+      <template v-else-if="allBots.length">
+        <Sidebar />
+        <ChatView v-if="selectedBot" />
+        <main v-else class="flex-1" />
+        <RightPanel v-if="app.panelOpen" />
+      </template>
+      <main v-else class="drag grid flex-1 place-items-center" data-testid="empty">
+        <div class="no-drag flex flex-col items-center">
+          <BotFace state="sleeping" :size="96" />
+          <p class="mt-6 text-[17px] leading-6 font-medium">No bots yet</p>
+          <p class="mt-1 text-muted-foreground">A bot remembers its job and works while you are away.</p>
+          <UiButton class="mt-5" variant="primary" size="lg" data-testid="empty-new-bot" @click="app.createOpen = true">New bot</UiButton>
+        </div>
+      </main>
+    </template>
+    <CreateBotDialog />
+    <CommandPalette />
+    <SettingsDialog />
+  </div>
 </template>

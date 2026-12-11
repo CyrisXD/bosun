@@ -46,6 +46,7 @@ pub const METHODS: &[&str] = &[
     "chat.subscribe",
     "chat.unsubscribe",
     "chat.cancel",
+    "chat.seed",
     "card.answer",
     "harness.list",
     "approval.rules",
@@ -317,12 +318,20 @@ pub async fn dispatch(
             struct P {
                 chat_id: String,
                 text: String,
+                #[serde(default)]
+                attachments: Vec<Attachment>,
             }
-            let P { chat_id, text } = p(params)?;
-            if text.trim().is_empty() {
+            #[derive(Deserialize)]
+            struct Attachment {
+                name: String,
+                path: String,
+            }
+            let P { chat_id, text, attachments } = p(params)?;
+            if text.trim().is_empty() && attachments.is_empty() {
                 return Err(RpcErr::invalid("empty message"));
             }
-            ok(d.user_message(&chat_id, &text)?)
+            let files = attachments.into_iter().map(|a| (a.name, a.path)).collect();
+            ok(d.user_message(&chat_id, &text, files)?)
         }
         "chat.subscribe" => {
             let chat_id = p::<ChatP>(params)?.chat_id;
@@ -337,6 +346,41 @@ pub async fn dispatch(
                 lock(&c.subs).remove(&chat_id);
             }
             ok(())
+        }
+        "chat.seed" => {
+            // Test helper: fill a chat with messages. Only when the fake harness is configured.
+            #[derive(Deserialize)]
+            struct P {
+                chat_id: String,
+                count: u32,
+            }
+            let P { chat_id, count } = p(params)?;
+            if d.config.fake_harness.is_none() {
+                return Err(RpcErr::refused("chat.seed is only for test daemons"));
+            }
+            let chat = d.db.chat(&chat_id)?;
+            let bot = chat.bot_ids.first().cloned();
+            for i in 0..count {
+                let (role, bot_id) = if i % 2 == 0 { (Role::User, None) } else { (Role::Bot, bot.clone()) };
+                let text = format!(
+                    "Seeded message {} of {count}. **Markdown** with `code` and a [link](https://example.com).",
+                    i + 1
+                );
+                let mut m = Message {
+                    id: crate::db::new_id("msg"),
+                    chat_id: chat_id.clone(),
+                    seq: 0,
+                    role,
+                    bot_id,
+                    blocks: vec![Block::Text { text }],
+                    status: MessageStatus::Done,
+                    created_at: d.now(),
+                };
+                d.db.insert_message(&mut m)?;
+            }
+            d.hub.changed(format!("chat:{chat_id}"));
+            d.hub.changed("bots");
+            ok(count)
         }
         "chat.cancel" => ok(d.cancel_turn(&p::<ChatP>(params)?.chat_id)),
         "card.answer" => {

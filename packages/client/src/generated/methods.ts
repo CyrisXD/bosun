@@ -22,6 +22,7 @@ export const METHODS = [
   'chat.subscribe',
   'chat.unsubscribe',
   'chat.cancel',
+  'chat.seed',
   'card.answer',
   'harness.list',
   'approval.rules',

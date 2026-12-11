@@ -1,0 +1,74 @@
+import type {
+  Account,
+  Bot,
+  BotCreate,
+  BotUpdate,
+  Chat,
+  HostInfo,
+  Item,
+  ItemStatus,
+  Message,
+  Project,
+  Routine,
+  Run,
+} from './generated/proto'
+import type { METHODS } from './generated/methods'
+
+/** Fields that may be `null` on the wire can be left out of params. */
+export type Loose<T> = { [K in keyof T as null extends T[K] ? never : K]: T[K] } & {
+  [K in keyof T as null extends T[K] ? K : never]?: T[K]
+}
+
+export interface Attachment {
+  name: string
+  path: string
+}
+
+/** Every RPC method: `[params, result]`. Checked against the daemon's list below. */
+export interface Methods {
+  auth: [{ token: string }, { host: HostInfo }]
+  'host.info': [void, HostInfo]
+  'host.rename': [{ name: string; tag: string }, HostInfo]
+  'project.list': [void, Project[]]
+  'project.add': [{ path: string; name?: string }, Project]
+  'project.remove': [{ id: string }, null]
+  'account.list': [void, Account[]]
+  'account.add': [{ name: string; harness: string; config_dir?: string; fallback_order?: number }, Account]
+  'account.remove': [{ id: string }, null]
+  'bot.list': [void, Bot[]]
+  'bot.get': [{ id: string }, Bot]
+  'bot.create': [Loose<BotCreate>, Bot]
+  'bot.update': [Loose<BotUpdate>, Bot]
+  'bot.delete': [{ id: string }, null]
+  'chat.list': [void, Chat[]]
+  'chat.get': [{ chat_id: string }, Chat]
+  'chat.messages': [{ chat_id: string; before_seq?: number; limit?: number }, Message[]]
+  'chat.send': [{ chat_id: string; text: string; attachments?: Attachment[] }, Message]
+  'chat.subscribe': [{ chat_id: string }, null]
+  'chat.unsubscribe': [{ chat_id: string }, null]
+  'chat.cancel': [{ chat_id: string }, boolean]
+  'chat.seed': [{ chat_id: string; count: number }, number]
+  'card.answer': [{ card_id: string; answer: string }, null]
+  'harness.list': [void, string[]]
+  'approval.rules': [{ bot_id: string }, { tool: string; rule: string }[]]
+  'approval.rule.set': [{ bot_id: string; tool: string; rule: string }, null]
+  'item.list': [{ bot_id?: string }, Item[]]
+  'item.add': [{ bot_id: string; title: string; body?: string; status?: ItemStatus }, Item]
+  'item.set': [{ id: string; status?: ItemStatus; title?: string; body?: string }, Item]
+  'item.comment': [{ id: string; text: string }, Item]
+  'item.delete': [{ id: string }, null]
+  'memory.read': [{ bot_id: string }, string]
+  'memory.write': [{ bot_id: string; text: string }, null]
+  'routine.list': [{ bot_id?: string }, Routine[]]
+  'run.list': [{ routine_id?: string; limit?: number }, Run[]]
+}
+
+export type Method = keyof Methods
+export type Params<M extends Method> = Methods[M][0]
+export type Result<M extends Method> = Methods[M][1]
+
+// The daemon's list and this map must name the same methods.
+type Daemon = (typeof METHODS)[number]
+type Missing = Exclude<Daemon, Method>
+type Extra = Exclude<Method, Daemon>
+export const methodsInStep: [Missing, Extra] extends [never, never] ? true : { missing: Missing; extra: Extra } = true

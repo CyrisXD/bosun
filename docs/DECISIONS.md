@@ -67,3 +67,29 @@ Each entry: date, choice, why, how to change. Newest last.
 ## 2026-12-11 Approval rules are per bot and per tool name
 - Choice: "Always allow" stores `(bot, tool) → allow`. A block rule denies without asking.
 - Change: add argument patterns (for example Bash command prefixes) to the rule key.
+
+## 2026-12-11 Hand-written UI primitives on reka-ui, not the shadcn-vue CLI
+- Choice: `packages/ui` has its own small `UiButton`, cards and blocks; dialogs use `reka-ui`
+  directly. Tokens keep shadcn names.
+- Why: the shadcn-vue CLI wants an interactive init and a Tailwind 3 style config; the app needs a
+  handful of controls. Generated components can still be added later because the tokens match.
+- Change: run `shadcn-vue init` in `packages/ui` and replace `UiButton`/`ModalShell`.
+
+## 2026-12-11 The chat shows a window of rows instead of a virtual list
+- Choice: only the last 60 messages are in the DOM; scrolling up reveals 40 more at a time and then
+  pages older ones from the daemon. Find loads the whole chat first.
+- Why: chat rows have unknown, changing heights (streaming text, charts, diagrams). A window keeps
+  stick-to-bottom exact with no measuring. Typing in a 500-message chat: worst frame 10 ms.
+- Change: a measuring virtualiser if chats with thousands of loaded rows become common.
+
+## 2026-12-11 Streamed text is batched per frame
+- Choice: text deltas are collected and applied once per animation frame; a finished message
+  replaces the streamed one.
+- Why: agent CLIs send many small deltas; one DOM update per frame keeps typing smooth.
+
+## 2026-12-11 The fake harness answers a few plain sentences
+- Choice: "status report", "should we ship", "track X" run scripted tool calls, so app tests and
+  screenshots look like a real chat without directives in the bubbles.
+
+## 2026-12-11 Screenshots are written only with BOSUN_SHOTS=1
+- Why: a plain `pnpm e2e` must leave `git status` clean.

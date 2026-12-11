@@ -7,6 +7,10 @@
 //! - `[[say:TEXT]]`          reply with exactly TEXT instead of the echo
 //! - `[[sleep:MS]]`, `[[error:MESSAGE]]`, `[[args]]` (reply with the CLI arguments)
 //!
+//! With `BOSUN_FAKE_SCENES` set a few plain sentences are scripted too, so demos and app tests read like a real chat:
+//! "status report" (table, chart and PR card), "should we ship" (a decision card), "track X" (an
+//! item) and the answer to a card.
+//!
 //! Without `[[say]]` it replies "You said: <prompt>" and "(turn N)" from the second turn of a
 //! resumed session. A config dir (`CLAUDE_CONFIG_DIR`) holding a file `usage-limited` makes every
 //! turn fail with a usage-limit error, to test account fallback.
@@ -84,6 +88,44 @@ fn directives(prompt: &str) -> (String, Vec<(String, String)>) {
     (text.split_whitespace().collect::<Vec<_>>().join(" "), found)
 }
 
+/// Plain sentences that stand for a scripted turn. Returns the directives to run instead.
+fn scene(prompt: &str) -> Option<String> {
+    if prompt.contains("[[") || std::env::var_os("BOSUN_FAKE_SCENES").is_none() {
+        return None;
+    }
+    let text = prompt.trim();
+    let lower = text.to_lowercase();
+    if lower.contains("status report") {
+        let table = json!({ "block": { "type": "table", "title": "Open work", "columns": ["Task", "Owner", "State"],
+            "rows": [["Sign-in flow", "worker-1", "In review"], ["Billing page", "worker-2", "Building"], ["Docs", "you", "Waiting"]] } });
+        let chart = json!({ "block": { "type": "chart", "title": "Tests passing", "kind": "line",
+            "labels": ["Mon", "Tue", "Wed", "Thu", "Fri"], "series": [{ "name": "Passing", "values": [212, 218, 231, 240, 252] }] } });
+        let pr = json!({ "block": { "type": "pr", "title": "Add sign-in flow", "url": "https://github.com/example/app/pull/42",
+            "branch": "bosun/sign-in", "number": 42, "state": "open",
+            "checks": [{ "name": "build", "status": "pass" }, { "name": "test", "status": "pass" }, { "name": "lint", "status": "pending" }] } });
+        return Some(format!(
+            "[[say:Here is where the release stands. **Two of three** tasks are moving, and the sign-in PR is ready for you.]] \
+             [[do:chat_block {table}]] [[do:chat_block {chart}]] [[do:chat_block {pr}]]"
+        ));
+    }
+    if lower.contains("should we ship") {
+        let card = json!({ "question": "Ship the sign-in flow today?", "options": ["Ship it", "Wait for lint", "Not yet"] });
+        return Some(format!(
+            "[[say:Lint is still running. Everything else passed.]] [[do:card_ask {card}]]"
+        ));
+    }
+    if let Some(rest) = lower.strip_prefix("track ") {
+        let title = &text[text.len() - rest.len()..];
+        let item = json!({ "title": title.trim_end_matches('.') });
+        return Some(format!("[[say:Tracking it.]] [[do:item_add {item}]]"));
+    }
+    if let Some(rest) = lower.strip_prefix("the owner chose: ") {
+        let choice = &text[text.len() - rest.len()..];
+        return Some(format!("[[say:Going with \"{choice}\".]]"));
+    }
+    None
+}
+
 fn split_tool(body: &str) -> (String, Value) {
     let (tool, raw) = body.split_once(' ').unwrap_or((body, "{}"));
     (tool.to_string(), serde_json::from_str(raw).unwrap_or_else(|_| json!({})))
@@ -125,7 +167,8 @@ async fn turn(args: &Args, sid: &str, prompt: &str) {
         std::fs::read_to_string(&count_file).ok().and_then(|s| s.trim().parse().ok()).unwrap_or(0) + 1;
     let _ = std::fs::write(&count_file, n.to_string());
 
-    let (clean, found) = directives(prompt);
+    let scripted = scene(prompt);
+    let (clean, found) = directives(scripted.as_deref().unwrap_or(prompt));
     let said = found.iter().find(|(k, _)| k == "say").map(|(_, b)| b.clone());
     let mut reply = match said {
         Some(s) => s,
@@ -133,7 +176,7 @@ async fn turn(args: &Args, sid: &str, prompt: &str) {
         None if clean.is_empty() => "Done.".into(),
         None => format!("You said: {clean}"),
     };
-    if n > 1 {
+    if n > 1 && scripted.is_none() {
         reply.push_str(&format!(" (turn {n})"));
     }
     stream_text(sid, 0, &reply);

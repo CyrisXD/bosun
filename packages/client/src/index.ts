@@ -1,2 +1,8 @@
+export * from './client'
+export type * from './generated/proto'
+export { METHODS } from './generated/methods'
+export { methodsInStep } from './methods'
+export type { Attachment, Loose, Method, Methods, Params, Result } from './methods'
+
 /** Wire protocol version this client speaks. Must match `bosun_proto::PROTOCOL_VERSION`. */
 export const PROTOCOL_VERSION = 1

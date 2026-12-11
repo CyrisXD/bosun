@@ -98,6 +98,8 @@ const MAX_WORKER_CARDS: usize = 8;
 const MAX_NOTES: usize = 4;
 /// How much of one field of a request a card shows.
 const SHOWN: usize = 4000;
+/// Fields of a tool's input a card lists beside the main one.
+const MAX_FIELDS: usize = 8;
 
 fn clip(s: &str, max: usize) -> String {
     s.chars().take(max).collect()
@@ -139,13 +141,19 @@ fn describe_request(worker: &str, tool: &str, input: &Value) -> (String, String)
         return (intent, shorten(&serde_json::to_string_pretty(input).unwrap_or_default(), SHOWN));
     };
     let mut preview = shorten(first, SHOWN);
-    for (key, value) in input.as_object().into_iter().flatten() {
-        // The agent's own words about the command are not part of what runs.
-        if key == main || (tool == "Bash" && key == "description") {
-            continue;
+    // The agent's own words about the command are not part of what runs.
+    let others = input
+        .as_object()
+        .into_iter()
+        .flatten()
+        .filter(|(key, _)| *key != main && !(tool == "Bash" && *key == "description"));
+    for (n, (key, value)) in others.enumerate() {
+        if n == MAX_FIELDS {
+            preview.push_str("\n\n(more fields are in the terminal)");
+            break;
         }
         let text = value.as_str().map(str::to_string).unwrap_or_else(|| value.to_string());
-        preview.push_str(&format!("\n\n{key}: {}", shorten(&text, SHOWN / 4)));
+        preview.push_str(&format!("\n\n{}: {}", one_line(key, 60), shorten(&text, SHOWN / 4)));
     }
     (intent, preview)
 }
@@ -483,6 +491,17 @@ impl Daemon {
             let _ = git(&repo, &["branch", "-D", &branch]).await;
             return Err(e);
         }
+        // What its requests are judged by comes from the turn that started it. In place before the
+        // program runs: its first request must not be judged by anything else.
+        lock(&self.worker_asks).insert(
+            id.clone(),
+            WorkerAsk {
+                approval_mode: ctx.approval_mode.clone(),
+                unattended: ctx.unattended,
+                request: ctx.request.clone(),
+                ..Default::default()
+            },
+        );
         let spawned =
             self.worker_command(&harness, &model, oneshot, &task, true).and_then(|(program, args)| {
                 let mut env = vec![
@@ -512,6 +531,7 @@ impl Daemon {
         let term = match spawned {
             Ok(t) => t,
             Err(e) => {
+                lock(&self.worker_asks).remove(&id);
                 let _ = git(&repo, &["worktree", "remove", "--force", &worktree.to_string_lossy()]).await;
                 let _ = git(&repo, &["branch", "-D", &branch]).await;
                 return Err(e);
@@ -545,16 +565,6 @@ impl Daemon {
             hook_token,
         };
         self.db.insert_worker(&row)?;
-        // What its requests are judged by comes from the turn that started it.
-        lock(&self.worker_asks).insert(
-            id.clone(),
-            WorkerAsk {
-                approval_mode: ctx.approval_mode.clone(),
-                unattended: ctx.unattended,
-                request: ctx.request.clone(),
-                ..Default::default()
-            },
-        );
         self.push_block(&ctx.chat_id, &ctx.message_id, worker_block(&row.w))?;
         self.hub.changed("workers");
 
@@ -772,7 +782,7 @@ impl Daemon {
                 && q["multiSelect"].as_bool() != Some(true)
                 && q["options"].as_array().is_some_and(|o| {
                     (1..=8).contains(&o.len())
-                        && o.iter().all(|x| x["label"].as_str().is_some_and(|l| !l.is_empty()))
+                        && o.iter().all(|x| x["label"].as_str().is_some_and(|l| !one_line(l, 200).is_empty()))
                 })
         };
         // Options that read the same on a card cannot be told apart by the owner.
@@ -828,6 +838,10 @@ impl Daemon {
             let answer = self.ask_owner(asking, r, &asked, card_id.clone(), expires_at).await;
             // Only an option the owner picked on this card: a closed card's value is not one.
             let picked = self.db.card(&card_id).is_ok_and(|c| c.status == "answered");
+            if !picked && answer == "expired" {
+                let why = "Nobody answered in time.";
+                return Ok(Some(hook_decision(json!({ "behavior": "deny", "message": why }))));
+            }
             if !picked || !options.contains(&answer) {
                 return Ok(None);
             }

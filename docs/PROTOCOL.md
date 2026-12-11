@@ -131,7 +131,7 @@ Nothing a worker needs is only in its terminal:
 - **Any other wait** (`notify`) is a message "Worker <name> is waiting for you in its terminal."
   with a `worker` block, once per wait. It is not a card.
 - While a card of a worker is open or a worker is `waiting`, its manager's status is `waiting`,
-  also in the middle of the manager's own turn.
+  also in the middle of the manager's own turn and when the owner writes to it meanwhile.
 - A card whose asker no longer waits closes with `decision` / `answer` `"gone"`: the request
   was answered in the terminal, the worker's turn or the worker ended, or the daemon restarted.
   At most 8 cards per worker are open at once; past that its requests stay in its terminal.

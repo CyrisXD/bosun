@@ -188,9 +188,24 @@ impl Daemon {
     /// A turn made progress. "Needs you" stays up while something of this bot waits for the
     /// owner (a worker's card, say): the turn going on does not make that less true.
     fn set_working(&self, bot_id: &str) {
-        if lock(&self.statuses).get(bot_id) != Some(&BotStatus::Waiting) {
-            self.set_status(bot_id, BotStatus::Working);
+        let changed = {
+            let mut all = lock(&self.statuses);
+            let stays = matches!(all.get(bot_id), Some(BotStatus::Waiting | BotStatus::Working));
+            if !stays {
+                all.insert(bot_id.to_string(), BotStatus::Working);
+            }
+            !stays
+        };
+        if changed {
+            self.hub.changed("bots");
         }
+    }
+
+    /// A turn starts or goes on after a card of its own: show that, unless something else of
+    /// this bot (a worker's card, a waiting worker) still needs the owner.
+    pub fn set_going(&self, bot_id: &str, status: BotStatus) {
+        let status = if self.needs_owner(bot_id) { BotStatus::Waiting } else { status };
+        self.set_status(bot_id, status);
     }
 
     /// Is a turn of this bot running right now.
@@ -328,7 +343,7 @@ impl Daemon {
         lock(&self.turns.live).insert(msg.id.clone(), msg.clone());
         self.hub.chat(&spec.chat_id, ChatEvent::TurnStarted { message: msg.clone() });
         self.hub.changed(format!("chat:{}", spec.chat_id));
-        self.set_status(&bot.id, BotStatus::Thinking);
+        self.set_going(&bot.id, BotStatus::Thinking);
 
         let token = new_id("turn");
         let ctx = TurnCtx {

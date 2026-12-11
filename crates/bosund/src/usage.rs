@@ -754,7 +754,7 @@ impl Daemon {
             })
             .map_err(|e| e.message)?;
         let answer = self.wait_card(&card_id, expiry).await;
-        self.set_status(&bot.id, BotStatus::Thinking);
+        self.set_going(&bot.id, BotStatus::Thinking);
         match answer.as_str() {
             "once" => {
                 lock(&self.usage.allowed).insert(ctx.message_id.clone());

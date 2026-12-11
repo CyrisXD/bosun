@@ -75,6 +75,15 @@ impl Rig {
         eventually(|| async { (self.bot_status().await == status).then_some(()) }).await
     }
 
+    /// "Needs you" holds for this long, looked at many times.
+    async fn stays_waiting(&self, ms: u64) {
+        let until = std::time::Instant::now() + std::time::Duration::from_millis(ms);
+        while std::time::Instant::now() < until {
+            assert_eq!(self.bot_status().await, "waiting");
+            tokio::time::sleep(std::time::Duration::from_millis(40)).await;
+        }
+    }
+
     async fn pending(&self) -> Vec<Value> {
         self.c.call("card.pending", Value::Null).await.unwrap().as_array().cloned().unwrap()
     }
@@ -405,17 +414,14 @@ async fn a_manager_in_the_middle_of_a_turn_still_shows_it_needs_the_owner() {
     let rig = Rig::new(&h, &repo).await;
     // The manager starts a worker and goes on with its turn: more text, another tool call.
     let start = json!({ "name": "Rig", "task": "ship [[permission:Bash make deploy]] [[sleep:60000]]" });
-    let turn = format!("[[do:worker_start {start}]] [[sleep:1500]] [[show:worker_list {{}}]] [[sleep:5000]]");
+    let step = "[[sleep:600]] [[show:worker_list {}]] ";
+    let turn = format!("[[do:worker_start {start}]] {}[[sleep:4000]]", step.repeat(8));
     rig.c.call("chat.subscribe", json!({ "chat_id": rig.chat })).await.unwrap();
     rig.c.call("chat.send", json!({ "chat_id": rig.chat, "text": turn })).await.unwrap();
     let card = rig.card().await;
     rig.bot_is("waiting").await;
     // Its own turn going on does not take "needs you" away.
-    let until = std::time::Instant::now() + std::time::Duration::from_millis(2200);
-    while std::time::Instant::now() < until {
-        assert_eq!(rig.bot_status().await, "waiting");
-        tokio::time::sleep(std::time::Duration::from_millis(40)).await;
-    }
+    rig.stays_waiting(2200).await;
     // Answered while the turn still runs: back to work, and to rest when the turn ends.
     rig.answer(&card, "allow").await;
     rig.bot_is("working").await;
@@ -435,5 +441,28 @@ async fn a_daemon_that_listens_on_one_address_is_reached_there_by_its_workers() 
     rig.worker("ship [[permission:Bash make deploy]] [[sleep:60000]]").await;
     let card = rig.card().await;
     assert_eq!(card["block"]["preview"], "make deploy");
+    h.stop().await;
+}
+
+#[tokio::test]
+async fn a_new_turn_of_the_manager_does_not_hide_a_workers_card() {
+    let (home, repo) = (tempfile::tempdir().unwrap(), tempfile::tempdir().unwrap());
+    let repo = repo.path().canonicalize().unwrap();
+    make_repo(&repo);
+    let h = start(home.path()).await;
+    let rig = Rig::new(&h, &repo).await;
+    rig.worker("ship [[permission:Bash make deploy]] [[sleep:60000]]").await;
+    let card = rig.card().await;
+    rig.bot_is("waiting").await;
+    // The owner writes to the manager instead of answering: the card still waits, and it shows.
+    rig.c
+        .call("chat.send", json!({ "chat_id": rig.chat, "text": "[[sleep:1200]] [[show:worker_list {}]]" }))
+        .await
+        .unwrap();
+    rig.stays_waiting(900).await;
+    wait_done(&rig.c, &rig.chat).await;
+    rig.stays_waiting(200).await;
+    rig.answer(&card, "deny").await;
+    rig.bot_is("idle").await;
     h.stop().await;
 }

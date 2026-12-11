@@ -352,7 +352,7 @@ impl Daemon {
             Block::Approval { card_id: id.into(), tool: tool_s, intent, preview, decision: None, expires_at }
         })?;
         let answer = self.wait_card(&card_id, expiry).await;
-        self.set_status(&bot.id, BotStatus::Working);
+        self.set_going(&bot.id, BotStatus::Working);
         Ok(match answer.as_str() {
             "allow" | "always" => (true, String::new()),
             "expired" => (false, "Nobody answered in time, so this was not done.".into()),

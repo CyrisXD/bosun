@@ -438,6 +438,16 @@ impl Db {
     pub fn chat(&self, id: &str) -> RpcResult<Chat> {
         self.chats()?.into_iter().find(|c| c.id == id).ok_or_else(|| RpcErr::not_found("chat"))
     }
+    /// Make sure a chat row exists (for chats that are not a bot's or a group's).
+    pub fn ensure_chat(&self, id: &str, kind: &ChatKind, title: &str, now: i64) -> RpcResult<()> {
+        self.with(|c| {
+            c.execute(
+                "INSERT OR IGNORE INTO chats (id, kind, title, created_at) VALUES (?1, ?2, ?3, ?4)",
+                params![id, es(kind), title, now],
+            )
+        })?;
+        Ok(())
+    }
     pub fn insert_group(&self, chat: &Chat) -> RpcResult<()> {
         self.with(|c| {
             c.execute(

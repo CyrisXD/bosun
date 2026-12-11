@@ -9,6 +9,7 @@ pub mod hub;
 pub mod mcp;
 pub mod ops;
 pub mod prompt;
+pub mod routines;
 pub mod rpc;
 pub mod term;
 pub mod turns;
@@ -41,6 +42,8 @@ pub struct Daemon {
     pub turns: turns::Turns,
     /// Live terminals by id (a worker's terminal has the worker's id).
     pub terms: Mutex<HashMap<String, Arc<term::Terminal>>>,
+    /// Held while a scheduler pass runs.
+    pub scheduler_lock: tokio::sync::Mutex<()>,
     pub addr: std::sync::OnceLock<SocketAddr>,
     pub shutdown: CancellationToken,
 }
@@ -152,6 +155,7 @@ pub async fn start(config: Config) -> anyhow::Result<Handle> {
         statuses: Mutex::new(HashMap::new()),
         turns: turns::Turns::default(),
         terms: Mutex::new(HashMap::new()),
+        scheduler_lock: tokio::sync::Mutex::new(()),
         addr: std::sync::OnceLock::new(),
         shutdown: CancellationToken::new(),
     });
@@ -166,6 +170,7 @@ pub async fn start(config: Config) -> anyhow::Result<Handle> {
 
     if config.background {
         workers::spawn_pr_poller(daemon.clone());
+        routines::spawn_scheduler(daemon.clone());
     }
     let app = rpc::router(daemon.clone());
     let shutdown = daemon.shutdown.clone();

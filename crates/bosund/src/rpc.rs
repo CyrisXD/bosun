@@ -59,6 +59,10 @@ pub const METHODS: &[&str] = &[
     "memory.read",
     "memory.write",
     "routine.list",
+    "routine.create",
+    "routine.update",
+    "routine.delete",
+    "routine.run",
     "run.list",
     "worker.list",
     "worker.read",
@@ -75,6 +79,7 @@ pub fn router(daemon: Arc<Daemon>) -> Router {
         .route("/health", get(|| async { "ok" }))
         .merge(crate::mcp::routes())
         .merge(crate::workers::routes())
+        .merge(crate::routines::routes())
         .with_state(daemon)
 }
 
@@ -484,6 +489,29 @@ pub async fn dispatch(
             }
             let P { routine_id, limit } = p(params)?;
             ok(d.db.runs(routine_id.as_deref(), limit.unwrap_or(50))?)
+        }
+        "routine.create" => ok(d.create_routine(p(params)?)?),
+        "routine.update" => {
+            let id = params
+                .get("id")
+                .and_then(Value::as_str)
+                .ok_or_else(|| RpcErr::invalid("missing id"))?
+                .to_string();
+            ok(d.update_routine(&id, &params)?)
+        }
+        "routine.delete" => {
+            d.delete_routine(&p::<IdP>(params)?.id)?;
+            ok(())
+        }
+        "routine.run" => {
+            #[derive(Deserialize)]
+            struct P {
+                id: String,
+                #[serde(default)]
+                test: bool,
+            }
+            let P { id, test } = p(params)?;
+            ok(d.run_routine_now(&id, test)?)
         }
         "worker.list" => ok(d.list_workers(p::<OptBotP>(params)?.bot_id.as_deref())?),
         "worker.read" => {

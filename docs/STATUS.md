@@ -9,7 +9,7 @@ Updated 2026-12-11.
 | M2 Agents and MCP | done | Claude Code + Codex harnesses, accounts with fallback, fake harness, Bosun MCP, approval cards. Gap: Codex approvals are not mapped to cards (needs `codex app-server`) |
 | M3 Desktop app | done | Electron + Vue app: bot list, chat with streaming and rich blocks, cards, items panel, bot settings, create dialog, palette, find, light/dark. Cold start 0.4 to 1.0 s; typing in a 500-message chat: worst frame 10 ms. Gaps: start-at-login installer written but never run; terminal drawer is empty until M4 |
 | M4 Project bots and workers | done | Project bots with memory/chat index/skills in `.bosun/`, worktree workers in a PTY, terminal stream to the app, worker and PR cards, repo fence, project-manager template (its routines arrive with M5). Gaps: terminal state is `alacritty_terminal` (libghostty-vt needs Zig); interactive Claude Code and Codex workers only ran against the fake agent; no UI for the fence switch |
-| M5 Automations | not started | |
+| M5 Automations | done | Routines with cron (timezone), one-off, deadline, webhook (signed), GitHub (polls `gh`) and watch triggers; filters and seen-item memory before any model call; run history; run now, pause, delete in the bot panel; project-manager template adds its four routines. Gaps: no creation form (bots make routines in chat); GitHub trigger tested on recorded `gh` answers only; webhook secret sits in the database until the vault (M7) |
 | M6 Bot groups | not started | |
 | M7 Vault, approvals, cookies | not started | |
 | M8 Micro VM computers | not started | |
@@ -27,6 +27,12 @@ BOSUN_SHOTS=1 pnpm e2e   # same, and rewrite docs/screenshots
 The daemon keeps its data in `~/.bosun` (`BOSUN_HOME` to change).
 
 ## Verified
+- M5: `crates/bosund/tests/m5_routines.rs` (4 tests): cron fires once per slot with a fake clock,
+  survives a restart, skips a missed run, pause stops it; webhook refuses a bad or missing signature,
+  a filtered event starts no turn, a repeated item is skipped; GitHub events from recorded `gh` JSON;
+  one-off time, watched file, test run, run now, bad cron refused, routine made by a bot over MCP,
+  project-manager routines. App: `apps/desktop/e2e/routines.spec.ts` (list, run now, run history,
+  pause); screenshot `docs/screenshots/m5-routines.png`.
 - M4: `crates/bosund/tests/m4_workers.rs` (4 tests): worktree + branch + copied `.env`, terminal
   snapshot and stream over `/term/<id>`, done card and report turn, follow-up by bot and by keys,
   memory in the repo, remove cleans the worktree, repo fence, failed worker, PR card from a recorded

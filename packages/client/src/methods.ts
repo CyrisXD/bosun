@@ -10,7 +10,9 @@ import type {
   Message,
   Project,
   Routine,
+  RoutineCreate,
   Run,
+  Trigger,
   Worker,
 } from './generated/proto'
 import type { METHODS } from './generated/methods'
@@ -61,6 +63,13 @@ export interface Methods {
   'memory.read': [{ bot_id: string }, string]
   'memory.write': [{ bot_id: string; text: string }, null]
   'routine.list': [{ bot_id?: string }, Routine[]]
+  'routine.create': [Loose<RoutineCreate>, Routine]
+  'routine.update': [
+    { id: string; name?: string; prompt?: string; triggers?: Trigger[]; filters?: string[]; timezone?: string; active?: boolean; in_chat?: boolean; remember_items?: boolean },
+    Routine,
+  ]
+  'routine.delete': [{ id: string }, null]
+  'routine.run': [{ id: string; test?: boolean }, Run]
   'run.list': [{ routine_id?: string; limit?: number }, Run[]]
   'worker.list': [{ bot_id?: string }, Worker[]]
   'worker.read': [{ id: string; lines?: number }, string]

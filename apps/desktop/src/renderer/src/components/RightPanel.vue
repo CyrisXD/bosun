@@ -5,6 +5,7 @@ import { BotFace, UiButton, faceForStatus } from '@bosun/ui'
 import { Check, ChevronRight } from 'lucide-vue-next'
 import { computed, ref, watch } from 'vue'
 import { app, selectedBot, selectedHost } from '../store'
+import RoutineList from './RoutineList.vue'
 
 const bot = selectedBot
 const host = selectedHost
@@ -19,7 +20,6 @@ const groups = computed(() =>
   GROUPS.map((g) => ({ ...g, items: items.value.filter((i) => i.status === g.status) })).filter((g) => g.items.length),
 )
 const doneCount = computed(() => items.value.filter((i) => i.status === 'done').length)
-const routines = computed(() => (host.value?.routines ?? []).filter((r) => r.bot_id === bot.value?.id))
 const openItem = ref('')
 
 function finish(item: Item): void {
@@ -105,14 +105,7 @@ async function remove(): Promise<void> {
       <p v-if="doneCount" class="px-2 text-xs text-faint-foreground" data-testid="items-done">{{ doneCount }} done</p>
     </section>
 
-    <section v-if="routines.length" class="px-3 pb-4" data-testid="routines">
-      <h2 class="px-2 pb-1 text-xs text-faint-foreground">Routines</h2>
-      <slot name="routines" :routines="routines">
-        <div v-for="r in routines" :key="r.id" class="flex h-8 items-center px-2">
-          <span class="truncate">{{ r.name }}</span>
-        </div>
-      </slot>
-    </section>
+    <RoutineList :host="host" :bot-id="bot.id" :class="bot.kind === 'automation' && 'order-first'" />
 
     <slot />
 

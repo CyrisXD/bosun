@@ -88,6 +88,11 @@ impl Daemon {
         if let Some(pid) = &bot.project_id {
             self.write_chat_index(pid);
         }
+        if p.template.as_deref() == Some("project-manager") {
+            let repo = bot.project_id.as_ref().and_then(|id| self.db.project(id).ok());
+            let slug = repo.and_then(|p| crate::routines::github_slug(std::path::Path::new(&p.path)));
+            self.add_project_manager_routines(&bot.id, slug);
+        }
         self.hub.changed("bots");
         Ok(bot)
     }

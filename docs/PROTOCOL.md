@@ -82,3 +82,17 @@ Client frames: binary = keys to the program; text = `{"resize": [cols, rows]}`.
 ### Agent hooks
 `POST /worker-hook/<token>/<stop|notify|working>` on loopback. The token is per worker and is given
 to the agent in `BOSUN_WORKER_HOOK`.
+
+## Routines (M5)
+RPC: `routine.list {bot_id?}`, `routine.create {bot_id, name, prompt, triggers, filters?, timezone?,
+in_chat?, remember_items?, active?}`, `routine.update {id, …fields}`, `routine.delete {id}`,
+`routine.run {id, test?}`, `run.list {routine_id?, limit?}`. Signals: `changed {topic: "routines"}`,
+`changed {topic: "runs"}`. MCP tools for bots: `routine_create`, `routine_list`.
+
+Triggers: `{type:"cron", expr}`, `{type:"at", at}`, `{type:"deadline", at}`, `{type:"webhook", secret}`,
+`{type:"github", repo, events}`, `{type:"watch", command?|file?, every_secs}`.
+
+### Webhooks
+`POST /hooks/<routine id>` with the raw body and `X-Bosun-Signature: sha256=<hex hmac-sha256(secret, body)>`
+(or `X-Hub-Signature-256`). Answers: `202 {"status": "running"|"skipped"}`, `401` bad or missing
+signature, `404` unknown or paused routine.

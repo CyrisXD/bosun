@@ -136,3 +136,34 @@ Each entry: date, choice, why, how to change. Newest last.
 - Choice: when a worker finishes, and every minute for a day or while the PR is open, the daemon runs
   `gh pr view <branch> --json number,title,url,state,headRefName,statusCheckRollup` in the worktree.
   `BOSUN_GH` swaps the program (tests use a script that prints a recorded answer).
+
+## 2026-12-11 Routines are made in chat, not in a form
+- Choice: bots create routines with the `routine_create` MCP tool (the owner asks in plain words);
+  the app lists them with next run, run now, pause, delete and the last runs. No creation form.
+- Change: add a form if asking the bot proves too slow for simple schedules.
+
+## 2026-12-11 Schedules are cron lines with an IANA timezone
+- Choice: `croner` parses 5- or 6-field cron; times are worked out in the routine's timezone
+  (`chrono-tz`, default: the host's). No RRULE. One-off `at` and `deadline` triggers take an
+  ISO time; a deadline fires like a one-off.
+- A run missed by more than 10 minutes (daemon was off) is skipped, not replayed. Each cron slot
+  fires once: the fired slot is stored in the routine's state, so a restart does not repeat it.
+
+## 2026-12-11 Filters and "remember items" run before any model call
+- Choice: an event that fails the routine's filters (plain substrings, any match) or whose key was
+  seen before is stored as a run with status `skipped` and starts no turn. Seen keys cap at 500.
+
+## 2026-12-11 Webhooks are signed with a per-routine secret
+- Choice: `POST /hooks/<routine id>` needs `X-Bosun-Signature: sha256=<hmac of the body>` (GitHub's
+  `X-Hub-Signature-256` also works). The secret is made by the daemon and kept with the routine's
+  triggers in the database; it moves to the vault when M7 lands.
+
+## 2026-12-11 GitHub triggers poll `gh`
+- Choice: no public webhook endpoint needed. At most once a minute the daemon lists PRs, issues and
+  runs with `gh ... --json`; the first poll is a baseline and fires nothing. Tested against recorded
+  `gh` answers only (no real GitHub call in tests).
+
+## 2026-12-11 Where a routine's run shows up
+- Choice: `in_chat: true` (default) posts a small "routine" line and the bot's reply in the bot's
+  chat. `in_chat: false` and test runs go to a hidden report chat `runs_<routine id>`; the run row
+  keeps the summary either way.

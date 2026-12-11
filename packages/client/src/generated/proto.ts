@@ -73,7 +73,7 @@ export type ChatEvent = { "type": "turn_started", message: Message, } | { "type"
  */
 export type ChatEventNote = { chat_id: string, event: ChatEvent, };
 
-export type ChatKind = "bot" | "group";
+export type ChatKind = "bot" | "group" | "runs";
 
 export type DiffFile = { path: string, added: number, removed: number, };
 

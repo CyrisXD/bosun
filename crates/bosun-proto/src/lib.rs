@@ -135,6 +135,8 @@ proto! {
     pub enum ChatKind {
         Bot,
         Group,
+        /// Holds a routine's run reports when they do not go into the bot's chat.
+        Runs,
     }
 
     pub struct Chat {

@@ -130,6 +130,9 @@ fn scene(prompt: &str) -> Option<String> {
         let start = json!({ "name": job, "task": format!("{job} [[sleep:2500]] [[write:notes.txt done]]") });
         return Some(format!("[[say:On it. A worker has the job.]] [[do:worker_start {start}]]"));
     }
+    if lower.starts_with("[routine: ") {
+        return Some("[[say:All builds are green. Nothing needs you.]]".into());
+    }
     if let Some(rest) = lower.strip_prefix("done: ") {
         let job = &text[text.len() - rest.len()..];
         return Some(format!("[[say:The worker finished: {job}.]]"));

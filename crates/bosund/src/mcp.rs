@@ -87,6 +87,20 @@ pub fn tool_defs() -> Vec<Value> {
             &["block"],
         ),
         tool(
+            "routine_create",
+            "Create a routine: a prompt you will get whenever one of its triggers fires. Triggers are objects with a `type`: \
+             cron {expr} (five fields, owner's timezone), at {at} (ms since 1970), deadline {at}, webhook {secret: \"\"}, \
+             github {repo: \"owner/name\", events: [pr_opened|pr_merged|ci_passed|ci_failed|issue_opened]}, \
+             watch {command or file, every_secs}. Filters are keywords: an event must contain one to start you.",
+            json!({ "name": s("Short name."), "prompt": s("What to do when it fires."),
+                "triggers": { "type": "array", "items": { "type": "object" } },
+                "filters": { "type": "array", "items": { "type": "string" } },
+                "in_chat": { "type": "boolean", "description": "Post results in the chat (default) or only in the run history." },
+                "remember_items": { "type": "boolean", "description": "Never fire twice for the same event." } }),
+            &["name", "prompt", "triggers"],
+        ),
+        tool("routine_list", "List your routines with their triggers and next run.", json!({}), &[]),
+        tool(
             "worker_start",
             "Start a worker: a coding agent in its own git worktree and branch of your project. Does not block: \
              you get a report as a new message when it finishes.",
@@ -301,6 +315,49 @@ pub async fn call_tool(d: &Arc<Daemon>, ctx: &TurnCtx, name: &str, args: Value) 
             } else {
                 json!({ "behavior": "deny", "message": reason }).to_string()
             })
+        }
+        "routine_create" => {
+            let mut p = args.clone();
+            p["bot_id"] = json!(ctx.bot_id);
+            let p = serde_json::from_value(p).map_err(|e| format!("not a valid routine: {e}"))?;
+            let r = d.create_routine(p).map_err(err)?;
+            let has_hook = r.triggers.iter().any(|t| matches!(t, bosun_proto::Trigger::Webhook { .. }));
+            let hook = if has_hook {
+                format!(
+                    " Webhook: POST http://127.0.0.1:{}/hooks/{} (the owner can see the signing secret).",
+                    d.port(),
+                    r.id
+                )
+            } else {
+                String::new()
+            };
+            Ok(format!("Created routine {} ({}).{hook}", r.name, r.id))
+        }
+        "routine_list" => {
+            let all = d.db.routines(Some(&ctx.bot_id)).map_err(err)?;
+            if all.is_empty() {
+                return Ok("No routines.".into());
+            }
+            let line = |r: &bosun_proto::Routine| {
+                let kinds: Vec<String> = r
+                    .triggers
+                    .iter()
+                    .map(|t| {
+                        serde_json::to_value(t)
+                            .ok()
+                            .and_then(|v| v["type"].as_str().map(str::to_string))
+                            .unwrap_or_default()
+                    })
+                    .collect();
+                format!(
+                    "{} [{}] {}{}",
+                    r.name,
+                    kinds.join(", "),
+                    if r.active { "" } else { "(paused) " },
+                    r.next_run_at.map(|t| format!("next at {t}")).unwrap_or_default()
+                )
+            };
+            Ok(all.iter().map(line).collect::<Vec<_>>().join("\n"))
         }
         "worker_start" => {
             let w = d

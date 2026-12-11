@@ -159,6 +159,19 @@ export type CronPreview = { valid: boolean,
  */
 words: string, next: Array<number>, };
 
+/**
+ * A client paired with this host: another machine's app, a phone, a CLI.
+ */
+export type Device = { id: string, name: string, created_at: number, 
+/**
+ * When it last connected or disconnected.
+ */
+last_seen: number, 
+/**
+ * Connected right now.
+ */
+online: boolean, };
+
 export type DiffFile = { path: string, added: number, removed: number, };
 
 export type GitBranch = { name: string, remote: boolean, head: string, upstream: string | null, ahead: number, behind: number, current: boolean, worker_id: string | null, };

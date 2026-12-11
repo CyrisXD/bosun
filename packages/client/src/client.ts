@@ -30,7 +30,10 @@ interface SocketLike {
 
 export interface ClientOptions {
   url: string
+  /** This device's token for the host. Empty while pairing: `pair` fills it in. */
   token: string
+  /** A pairing link's one-time code and this device's name: the first connect pairs with them. */
+  pair?: { code: string; name: string }
   /** Reconnect after a drop. Default true. */
   reconnect?: boolean
   /** For tests. Defaults to the global WebSocket. */
@@ -73,6 +76,11 @@ export class BosunClient {
     this.emit('state', state)
   }
 
+  /** This device's token for the host (set by pairing). */
+  get token(): string {
+    return this.opts.token
+  }
+
   /** Open the socket and authenticate. Resolves with the host once ready. */
   connect(): Promise<HostInfo> {
     this.stopped = false
@@ -90,8 +98,12 @@ export class BosunClient {
       this.ws = ws
       let settled = false
       ws.onopen = () => {
-        this.raw('auth', { token: this.opts.token })
+        const pairing = this.opts.token ? undefined : this.opts.pair
+        void (pairing ? this.raw('pair', pairing) : this.raw('auth', { token: this.opts.token }))
           .then((r) => {
+            // Pairing answers with the token this device uses from now on.
+            const token = (r as { token?: string }).token
+            if (pairing && token) this.opts.token = token
             this.host = (r as { host: HostInfo }).host
             this.retry = 0
             this.setState('open')

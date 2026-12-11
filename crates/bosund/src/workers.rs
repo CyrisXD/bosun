@@ -228,7 +228,7 @@ impl Daemon {
                 if isolated {
                     args.extend(s(&["--strict-mcp-config", "--setting-sources", "project,local"]));
                 }
-                Ok(("claude".into(), args))
+                Ok((self.config.claude_bin.to_string_lossy().into(), args))
             }
             "codex" => Ok((
                 "codex".into(),
@@ -347,15 +347,27 @@ impl Daemon {
         let oneshot = p.mode.as_deref() == Some("oneshot");
         let id = new_id("wrk");
         let hook_token = format!("{}", uuid::Uuid::new_v4().simple());
+        // Claude Code in a terminal stops at "trust this folder?" for a folder it has not seen.
+        // Ask the owner here instead, once per project.
+        if harness == "claude"
+            && let Err(e) = self.ensure_claude_trust(ctx, &bot, None, &repo, Some(&worktree)).await
+        {
+            let _ = git(&repo, &["worktree", "remove", "--force", &worktree.to_string_lossy()]).await;
+            let _ = git(&repo, &["branch", "-D", &branch]).await;
+            return Err(e);
+        }
         let spawned =
             self.worker_command(&harness, &model, oneshot, &task, true).and_then(|(program, args)| {
-                let env = vec![
+                let mut env = vec![
                     (
                         "BOSUN_WORKER_HOOK".to_string(),
                         format!("http://127.0.0.1:{}/worker-hook/{hook_token}", self.port()),
                     ),
                     ("BOSUN_WORKER".to_string(), id.clone()),
                 ];
+                if let Some(dir) = &self.config.claude_config_dir {
+                    env.push(("CLAUDE_CONFIG_DIR".to_string(), dir.to_string_lossy().into()));
+                }
                 Terminal::spawn(
                     &id,
                     Spawn {
@@ -758,10 +770,11 @@ async fn term_ws(
     ws: WebSocketUpgrade,
     State(d): State<Arc<Daemon>>,
     UrlPath(id): UrlPath<String>,
+    axum::extract::ConnectInfo(peer): axum::extract::ConnectInfo<std::net::SocketAddr>,
     headers: HeaderMap,
 ) -> Response {
-    let authed = crate::rpc::bearer_ok(&headers, &d.token);
-    ws.on_upgrade(move |socket| term_socket(socket, d, id, authed))
+    let who = crate::rpc::bearer_who(&d, &headers, &peer);
+    ws.on_upgrade(move |socket| term_socket(socket, d, id, who, peer.ip().is_loopback()))
 }
 
 fn data_frame(kind: u8, seq: u64, bytes: &[u8]) -> WsMessage {
@@ -775,25 +788,50 @@ fn data_frame(kind: u8, seq: u64, bytes: &[u8]) -> WsMessage {
 /// The terminal stream. Client first sends `{"token": …}` (unless it sent a bearer header). Then:
 /// server → client binary frames `[kind][seq u64 BE][bytes]` with kind 0 = snapshot, 1 = output,
 /// 2 = exited (bytes = exit code as text); client → server binary = keys, text = `{"resize":[cols,rows]}`.
-async fn term_socket(mut socket: WebSocket, d: Arc<Daemon>, id: String, mut authed: bool) {
+async fn term_socket(
+    mut socket: WebSocket,
+    d: Arc<Daemon>,
+    id: String,
+    mut who: Option<crate::devices::Who>,
+    local_peer: bool,
+) {
     // The first message may also carry the client's size, so the snapshot fits its screen.
     let mut size: Option<(u16, u16)> = None;
-    if !authed {
+    if who.is_none() {
         let first = tokio::time::timeout(std::time::Duration::from_secs(10), socket.recv()).await;
         if let Ok(Some(Ok(WsMessage::Text(text)))) = first {
             let v = serde_json::from_str::<Value>(&text).unwrap_or(Value::Null);
-            authed = v["token"].as_str().is_some_and(|t| crate::rpc::token_eq(t, &d.token));
+            who = v["token"].as_str().and_then(|t| d.check_token(t, local_peer).ok());
             let n = |i: usize| v["resize"][i].as_u64().unwrap_or(0).min(500) as u16;
             size = Some((n(0), n(1))).filter(|(c, r)| *c > 1 && *r > 1);
         }
     }
-    if !authed {
+    let Some(who) = who else {
         let _ = socket.send(WsMessage::Close(None)).await;
         return;
+    };
+    // A paired device's stream ends when the device is revoked.
+    let device = match &who {
+        crate::devices::Who::Device(device) => Some((device.clone(), d.device_joined(device))),
+        crate::devices::Who::Local => None,
+    };
+    let revoked = device.as_ref().map(|(_, kick)| kick.clone()).unwrap_or_default();
+    term_stream(&mut socket, &d, &id, size, &revoked).await;
+    if let Some((device, kick)) = device {
+        d.device_left(&device, &kick);
     }
-    let Some(term) = lock(&d.terms).get(&id).cloned() else {
+}
+
+async fn term_stream(
+    socket: &mut WebSocket,
+    d: &Arc<Daemon>,
+    id: &str,
+    size: Option<(u16, u16)>,
+    revoked: &tokio_util::sync::CancellationToken,
+) {
+    let Some(term) = lock(&d.terms).get(id).cloned() else {
         // Not running: show what it last printed, then say it has ended.
-        let last = d.db.worker(&id).map(|r| r.w.summary).unwrap_or_default().replace('\n', "\r\n");
+        let last = d.db.worker(id).map(|r| r.w.summary).unwrap_or_default().replace('\n', "\r\n");
         let _ = socket.send(data_frame(0, 0, last.as_bytes())).await;
         let _ = socket.send(data_frame(2, 0, b"0")).await;
         return;
@@ -807,6 +845,7 @@ async fn term_socket(mut socket: WebSocket, d: Arc<Daemon>, id: String, mut auth
     }
     loop {
         tokio::select! {
+            _ = revoked.cancelled() => return,
             frame = rx.recv() => match frame {
                 Ok(Frame::Data { seq: s, bytes }) => {
                     // Frames from before the snapshot are already in it.

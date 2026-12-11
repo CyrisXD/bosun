@@ -39,6 +39,22 @@ pub struct TurnRequest {
     /// Scratch dir for config files the harness needs.
     pub scratch: PathBuf,
     pub cancel: CancellationToken,
+    /// Asks whether the agent may use a tool, for harnesses that ask over their own protocol
+    /// (Codex). Claude Code asks through Bosun's MCP server instead. `None` = say no.
+    pub approver: Option<Approver>,
+}
+
+pub type ApprovalFuture = std::pin::Pin<Box<dyn std::future::Future<Output = (bool, String)> + Send>>;
+
+/// Decides one tool call: `(tool, input)` to `(allowed, reason when not)`. It may take as long as
+/// the owner takes to answer a card.
+#[derive(Clone)]
+pub struct Approver(pub Arc<dyn Fn(String, serde_json::Value) -> ApprovalFuture + Send + Sync>);
+
+impl std::fmt::Debug for Approver {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("Approver")
+    }
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -145,8 +161,8 @@ impl Daemon {
     /// The harness called `name`: "claude", "codex", or "fake" when a fake binary is configured.
     pub fn harness(&self, name: &str) -> RpcResult<Arc<dyn Harness>> {
         match name {
-            "claude" => Ok(Arc::new(claude::ClaudeHarness::new("claude", "claude".into()))),
-            "codex" => Ok(Arc::new(codex::CodexHarness::new("codex".into()))),
+            "claude" => Ok(Arc::new(claude::ClaudeHarness::new("claude", self.config.claude_bin.clone()))),
+            "codex" => Ok(Arc::new(codex::CodexHarness::new(self.config.codex_bin.clone()))),
             "fake" => match &self.config.fake_harness {
                 Some(bin) => Ok(Arc::new(claude::ClaudeHarness::new("fake", bin.clone()))),
                 None => Err(RpcErr::invalid("the fake harness is not configured")),

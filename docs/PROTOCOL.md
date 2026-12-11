@@ -210,6 +210,23 @@ Every call takes `{project_id, worker_id?}`: the project's folder, or that worke
 - `changed {topic: "git:<project_id>"}` is sent after every write and when files in the
   project's folder change.
 
+## Pairing and devices (M15)
+- `host.pair_link {address?}` → `{link, loopback_only, expires_at}`. The link is
+  `bosun://pair/<host:port>?code=<code>`; the code works once, until `expires_at`.
+- Before anything else a new client sends `pair {code, name}` → `{host, token, device}` and is
+  authenticated. Later connections send `auth {token}` with that token. A wrong, used or late
+  code, an unknown or revoked token, and the host's own token from another machine all answer
+  `-32001` with a message for the person, and the socket is closed.
+- `device.list` → `[{id, name, created_at, last_seen, online}]`. `device.revoke {id}` closes that
+  device's connections. `device.leave` revokes the caller's own device.
+  `changed {topic: "devices"}` on every change.
+- The terminal socket takes the same tokens (`{"token": …}` first, or a bearer header).
+
+## Cards from the host itself (M15)
+- A card of kind `trust` is an `approval` block with an empty `tool`: "Trust <folder> for <bot>'s
+  Claude Code?". Answer `allow` or `deny` with `card.answer`.
+- Codex approval requests arrive as ordinary `approval` blocks with tool `shell` or `edit`.
+
 ## Project control (M14)
 - `command.list {project_id}` → `[{name, command, status: running|stopped|failed, term_id,
   started_at, exit_code, ports[]}]`, one per run command in the project's settings.

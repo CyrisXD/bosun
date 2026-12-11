@@ -19,7 +19,7 @@ Updated 2026-12-12.
 | M12 Right panel | done | The right panel is context for what is open, with no forms: a project chat shows the manager, a status line, the branch with ahead/behind and changed files, then Workers (state and +/− lines), Pull requests, Items, Run commands, Routines; a personal bot shows Items and Routines; an automation shows Routines, Computer, Items; a group shows members (editable), memory and the members' items; the Overview tab shows worktrees and recent activity. Sections fold and are remembered per kind of view; the panel resizes from 260 to 420 px and remembers its width; the header button and `⌘.` toggle it. `project.status` reads the repo (read-only git). Gaps: Pull requests lists workers' PR links only and Run commands has no Start/Stop until M14; the Source control tab's panel is filled in M13; the Computer block does not fold |
 | M13 Source control view | done | The Source control tab has two panes. Changes: staged and unstaged files with status letters, stage/unstage (one or all), discard (asks first), a commit box with Commit and "Commit and push" (asks first), a branch switcher with "new branch from here", stash and pop. History: the commit graph as coloured lanes with merge curves, labels as pills (branch checked out, branches, remote branches, tags; a worker's branch and a branch in another worktree get an icon), author, date, all/current filter, search by message or hash; only the rows on screen are in the page and older pages load on scroll. A commit fills the right panel (message, author, parents, files with +/−); ⌘-click a second commit shows the diff between the two. The diff viewer has unified and split, syntax colours (shiki, loaded on first use), changed words marked, unchanged stretches folded with a "whole file" switch, and a file list with +/−. The same view opens on a worker's worktree ("Review changes" on the worker card, the panel's worker row and the Overview). The daemon watches each project folder and signals `git:<project>`, so edits and commits made anywhere show up by themselves. Measured on a generated 10,000-commit repo: history first paint 204 ms; scrolling a screen per frame for 2 s: median frame 8.3 ms, p95 9.5 ms, worst 10.3 ms; `git.log` 87 ms for the first page, 107 ms for the page at 9,000 (CLI start included). Gaps: no pull, fetch, merge or rebase buttons; a file in conflict is shown against our side only and cannot be resolved in the app; hunks cannot be staged one by one; a worktree kept outside the project folder is not watched (it refreshes on the next change inside it or on a click); push was only ever run against a bare repo in a temp folder |
 | M14 Project control | done | The Overview tab is the project's control page. Workers: name, state, branch, task, +/− lines, age, with Terminal, Review changes, Message, Stop and Remove worktree (asks first). Pull requests: the repo's open PRs from `gh pr list` (title, branch, author, draft, checks, review state, conflicts; a PR on a worker's branch names the worker), read on open, every 5 minutes and on the refresh button; a row opens to its list of checks and "Open in browser". Read-only. Run commands: each command from the settings with Start/Stop, a status dot, its log and links to the ports it printed; the chat's right panel has the same Start/Stop. Items by status. Activity: recent commits, worker starts and finishes, routine runs. Worktrees: every worktree of the repo, also ones not made by Bosun; "Prune stale" (asks first) forgets those whose folder is gone and keeps their branches. Gaps: a run command's state lives in memory, so after a daemon restart it shows as not started and its log is gone (the process is stopped with the daemon); ports are read from the command's output, not from the system; the log is plain text read every 2 s, not a live terminal; `gh` was only ever a script printing a recorded answer in this run, so the real `gh` and a repo without a GitHub remote were not tried; PRs cannot be merged or commented on from the app |
-| M15 Real-agent hardening | not started | |
+| M15 Real-agent hardening | done | **Folder trust**: before Claude Code works in a project folder its account has not trusted (a project bot's turn, or a Claude Code worker), Bosun shows one card, "Trust <folder> for <bot>'s Claude Code?"; Allow writes `hasTrustDialogAccepted` for the folder (and a worker's worktree) into that account's `.claude.json`, keeping the rest of the file; Deny runs nothing there. **Codex approvals**: Codex now runs through `codex app-server` (JSON-RPC over stdio) instead of `codex exec`; its requests to run a command outside the sandbox or change a file it may not become approval cards (tools `shell` and `edit`), under the bot's rules and approval mode. **Per-device tokens**: every paired client has its own token (only its SHA-256 is stored); a pairing link holds a one-time code, works once and for 15 minutes; Settings > Hosts lists the devices paired with this Mac with last seen and Revoke (asks first), and a revoke closes that device's connections at once; the host's own token only works from the host itself, so links from before are refused with words that say what to do; removing a host in the app hands its access back. The CLI pairs with `--link` and reuses its token with `--host`. **QR code** of the pairing link in Settings > Hosts. **Real runs**: one each, all passed: Codex through app-server ("pong", 5.7 s), two Claude Code bots taking a turn each in a group ("alpha", "beta", 12.6 s), a routine run on Claude Code ("pong", 5.0 s). Gaps: the trust card was only run against temp config dirs with the fake agent standing in for `claude`, so a real interactive Claude Code worker starting without its own trust question is not proven (Bosun treats a folder as trusted when a folder above it is, as Claude Code is understood to); real Codex only did a plain round trip, its approval requests were only seen from the fake app-server; Codex's "request more permissions" and "ask the user" requests are refused, not shown; Codex through app-server no longer ignores the user's global Codex config for isolated bots; a revoke closes the device's RPC and terminal connections but a screen stream already open stays until it ends; any paired device can list and revoke devices and make links |
 | M16 Usage and cost | not started | |
 | M17 Phone app trial | not started | |
 | M18 Finish | not started | |
@@ -49,6 +49,37 @@ docker exec -it bosund claude                  # sign Claude Code in there, once
 The daemon keeps its data in `~/.bosun` (`BOSUN_HOME` to change).
 
 ## Verified
+- M15: `crates/bosund/tests/m15_devices.rs`: a pairing link holds a code, not the host's token;
+  pairing gives a 64-character token of the device's own and only its hash is in the database;
+  the same link and a made-up code are refused; the token opens new connections and moves "last
+  seen"; a second device has another token; revoke closes both of the first device's connections,
+  its token is refused with "revoked", the other device goes on; a device can leave by itself; a
+  link works one second before 15 minutes and not at 15; nothing is answered before pairing or
+  auth; the host's own token is the local app from this machine and an "old link" from any other;
+  unused links do not survive a restart, paired devices do. `m15_trust.rs` (temp config dirs, fake
+  agent as `claude`): a project bot's first turn brings one card naming the folder and the bot;
+  Deny runs nothing and writes nothing; Allow writes the flag and the turn goes on; no card the
+  next time; another account is asked for itself and its config keeps what it had; a bot without a
+  project is not asked; a Claude Code worker is refused on Deny (worktree and branch removed) and
+  starts on Allow with project and worktree trusted; the next worker asks nothing. Unit test:
+  trust read through parent folders, written without losing other settings, file mode 0600, a
+  non-JSON file left alone. `m15_codex.rs` (fake app-server): a turn streams, the next resumes its
+  thread, the server is started with Bosun's MCP URL and the account's `CODEX_HOME`, new threads
+  get the bot's instructions, a failed turn shows the server's words, a missing program says so; a
+  command request becomes a card with the command and reason, Allow runs it and lists the step,
+  Deny declines; a file change is its own tool; "Always allow" needs no card next time; the older
+  form of the question is answered in its words; an unknown request is refused and the turn goes
+  on; a bot that never asks gets no card. Unit tests: notifications to events, failures,
+  request and answer mapping. Playwright `hosts.spec.ts` (2 tests): a wrong code and an old-style
+  link are refused with their own words, the real link pairs, the other host lists "Bosun on
+  Studio" as online, the used link fails for a second machine (CLI), a revoke on the other host
+  drops the app's connection and the row says "Access was revoked there"; the QR code in Settings
+  is read from its pixels (jsQR) and gives the link, a phone-like client pairs with it and shows
+  as online, the code is spent, Revoke (after asking) closes the phone's socket and its token is
+  refused. Screenshot `docs/screenshots/m15-devices.png`. Real agents, one run each:
+  `cargo test -p bosund --test smoke_real -- --ignored` tests `codex_round_trips_pong`,
+  `claude_code_bots_take_a_turn_each_in_a_group`, `claude_code_runs_a_routine`: all passed. Full
+  e2e: 17 passed.
 - M14: `crates/bosund/tests/m14_control.rs`, on temp repos: a run command starts, its log and
   the port it printed are read, it stops (stopped, not failed), a command that exits non-zero
   shows failed with its code, an unknown name is refused, and after a daemon restart every
@@ -219,12 +250,13 @@ No milestone ended partial or blocked. No check was abandoned after three tries.
 or not proven, by milestone, is in the "Gaps" of the table above. The ones that matter most:
 - Never run, by the plan's rules: the Keychain path of the vault, a real browser cookie import, the
   start-at-login installer.
-- Only run against the fake agent: groups, routines, interactive workers. Real Claude Code and Codex
-  ran in the smoke tests only (a round trip each, one worker, one approval judge).
-- Codex approvals are not mapped to cards. Bosun does not answer Claude Code's "trust this folder"
-  prompt; a new project folder must be trusted once by hand.
-- Helium and Safari cookies, the Apple `container` provider, libghostty-vt and a QR pairing code
-  were not built.
+- Only run against the fake agent: interactive workers, and Codex's approval requests. Real Claude
+  Code and Codex ran in the smoke tests only (a round trip each, one worker, one approval judge,
+  one group exchange, one routine run).
+- The Claude Code trust card writes the same flag Claude Code writes, but no real interactive
+  Claude Code session was started after it (that needs the owner's real config, which tests do
+  not touch).
+- Helium and Safari cookies, the Apple `container` provider and libghostty-vt were not built.
 - Docker checks (M8 computers, the daemon image) are not part of `pnpm check`.
 
 ## Left on this Mac outside the repo
@@ -235,9 +267,10 @@ or not proven, by milestone, is in the "Gaps" of the table above. The ones that 
 
 ## Next three steps
 1. Use it for a day with real agents: `cargo build --release`, `pnpm dev`, make one project bot and
-   one automation bot, and note what breaks. Trust each project folder in Claude Code once first.
+   one automation bot, and note what breaks. The first message in a project asks to trust its
+   folder for Claude Code; check that a worker then starts without Claude Code asking again.
 2. Run the paths the overnight run was not allowed to: vault key in the Keychain, a cookie import
    from a real browser profile, the start-at-login installer, then a second real machine over
    Tailscale with a pairing link.
-3. Close the biggest gaps: Codex approvals as cards (`codex app-server`), per-device tokens that can
-   be revoked, a form for making routines, and editing group members in the app.
+3. Close the biggest gaps: a form for making routines, pull/fetch in Source control, and Codex's
+   "more permissions" requests as cards.

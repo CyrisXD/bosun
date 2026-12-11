@@ -1,0 +1,152 @@
+//! M15 checks: Codex runs through `codex app-server` and its approval requests become cards.
+//! The app-server here is a fake that speaks the same lines; no real Codex, no network.
+
+mod common;
+
+use bosun_cli::Client;
+use common::*;
+use serde_json::{Value, json};
+
+async fn codex_host(home: &std::path::Path) -> bosund::Handle {
+    start_with(home, |c| c.codex_bin = env!("CARGO_BIN_EXE_bosun-fake-codex").into()).await
+}
+
+async fn codex_bot(c: &Client, name: &str) -> (Value, String) {
+    let bot = c
+        .call(
+            "bot.create",
+            json!({ "name": name, "colour": "#44e3ff", "kind": "personal", "harness": "codex" }),
+        )
+        .await
+        .unwrap();
+    let chat = bot["chat_id"].as_str().unwrap().to_string();
+    (bot, chat)
+}
+
+/// Send a message and wait for the approval card it brings up.
+async fn card_after(c: &Client, chat: &str, text: &str) -> Value {
+    c.call("chat.subscribe", json!({ "chat_id": chat })).await.unwrap();
+    c.call("chat.send", json!({ "chat_id": chat, "text": text })).await.unwrap();
+    let (_, p) = c
+        .wait_note(WAIT, |m, p| m == "chat.event" && p["event"]["block"]["type"] == "approval")
+        .await
+        .expect("an approval card");
+    p["event"]["block"].clone()
+}
+
+async fn answer(c: &Client, card: &Value, answer: &str) {
+    c.call("card.answer", json!({ "card_id": card["card_id"], "answer": answer })).await.unwrap();
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_codex_turn_streams_resumes_and_carries_the_bots_setup() {
+    let home = tempfile::tempdir().unwrap();
+    let h = codex_host(home.path()).await;
+    let c = client(&h).await;
+    let (bot, chat) = codex_bot(&c, "Cody").await;
+
+    // A plain turn: the reply streams in and its usage is kept.
+    let done = say(&c, &chat, "hello").await;
+    assert_eq!(text_of(&done), "pong: hello");
+    assert_eq!(done["status"], "done");
+
+    // The next turn resumes the same thread instead of starting over.
+    let done = say(&c, &chat, "again").await;
+    assert_eq!(text_of(&done), "pong: again (resumed)");
+
+    // The app-server is started with Bosun's MCP server for this turn, and as the bot's account.
+    let account = home.path().join("codex-work");
+    c.call("account.add", json!({ "name": "Work", "harness": "codex", "config_dir": account }))
+        .await
+        .unwrap();
+    c.call("bot.update", json!({ "id": bot["id"], "account": "Work" })).await.unwrap();
+    let text = text_of(&say(&c, &chat, "[[args]]").await);
+    assert!(text.starts_with("args: app-server -c mcp_servers.bosun.url=\"http://127.0.0.1:"), "{text}");
+    assert!(text.contains(&format!("home: {}", account.display())), "{text}");
+    // A new thread (new account) gets the bot's instructions as developer instructions.
+    let text = text_of(&say(&c, &chat, "[[system]]").await);
+    assert!(text.starts_with("system: ") && text.len() > "system: ".len(), "{text}");
+
+    // A failed turn shows the server's words.
+    let done = say(&c, &chat, "[[fail:The model is overloaded.]]").await;
+    assert_eq!(done["status"], "error");
+    assert_eq!(block(&done, "error").unwrap()["message"], "The model is overloaded.");
+    h.stop().await;
+
+    // Without the program, the chat says so.
+    let home = tempfile::tempdir().unwrap();
+    let h = start_with(home.path(), |c| c.codex_bin = "/nowhere/codex".into()).await;
+    let c = client(&h).await;
+    let (_, chat) = codex_bot(&c, "Cody").await;
+    let done = say(&c, &chat, "hello").await;
+    assert_eq!(block(&done, "error").unwrap()["message"], "The codex CLI is not installed.");
+    h.stop().await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn codex_approval_requests_become_cards() {
+    let home = tempfile::tempdir().unwrap();
+    let h = codex_host(home.path()).await;
+    let c = client(&h).await;
+    let (bot, chat) = codex_bot(&c, "Cody").await;
+
+    // A command outside the sandbox: the card shows the command and why; Allow lets it run.
+    let card = card_after(&c, &chat, "[[approve:curl https://example.com]]").await;
+    assert_eq!(
+        (card["tool"].as_str(), card["intent"].as_str()),
+        (Some("shell"), Some("Cody wants to use shell"))
+    );
+    let preview = card["preview"].as_str().unwrap();
+    assert!(
+        preview.contains("curl https://example.com") && preview.contains("needs the network"),
+        "{preview}"
+    );
+    answer(&c, &card, "allow").await;
+    let done = wait_done(&c, &chat).await;
+    assert_eq!(text_of(&done), "ran: curl https://example.com");
+    let tools = block(&done, "tools").expect("the command is listed as a step");
+    assert_eq!(tools["steps"][0]["name"], "shell");
+    assert_eq!(block(&done, "approval").unwrap()["decision"], "allow");
+
+    // Deny: the command does not run and Codex is told.
+    let card = card_after(&c, &chat, "[[approve:rm -rf build]]").await;
+    answer(&c, &card, "deny").await;
+    let done = wait_done(&c, &chat).await;
+    assert!(text_of(&done).starts_with("declined: rm -rf build"), "{done}");
+
+    // A file change it may not make by itself is its own tool, asked on its own.
+    let card = card_after(&c, &chat, "[[patch:/etc/hosts]]").await;
+    assert_eq!(card["tool"], "edit");
+    assert!(card["preview"].as_str().unwrap().contains("/etc/hosts is outside the project"));
+    answer(&c, &card, "deny").await;
+    assert!(text_of(&wait_done(&c, &chat).await).starts_with("patch declined: /etc/hosts"));
+
+    // "Always allow" grows the bot's allow list: the next command needs no card.
+    let card = card_after(&c, &chat, "[[approve:git fetch]]").await;
+    answer(&c, &card, "always").await;
+    assert!(text_of(&wait_done(&c, &chat).await).starts_with("ran: git fetch"));
+    let done = say(&c, &chat, "[[approve:git pull]]").await;
+    assert!(block(&done, "approval").is_none());
+    assert!(text_of(&done).starts_with("ran: git pull"));
+    let rules = c.call("approval.rules", json!({ "bot_id": bot["id"] })).await.unwrap();
+    assert_eq!(rules[0], json!({ "tool": "shell", "rule": "allow" }));
+
+    // The protocol's older form of the question is answered in its own words.
+    let card = card_after(&c, &chat, "[[patch:a.txt]] [[old-approve:make install]]").await;
+    answer(&c, &card, "allow").await;
+    let text = text_of(&wait_done(&c, &chat).await);
+    assert!(text.contains("patched: a.txt") && text.contains("old ran"), "{text}");
+
+    // A request Bosun has no answer for is refused, and the turn goes on.
+    let text = text_of(&say(&c, &chat, "[[ask:Which colour?]]").await);
+    assert!(text.starts_with("unanswered: Bosun does not answer item/tool/requestUserInput"), "{text}");
+
+    // A bot that never asks: no card at all.
+    let (free, free_chat) = codex_bot(&c, "Free").await;
+    c.call("bot.update", json!({ "id": free["id"], "approval_mode": "never" })).await.unwrap();
+    let done = say(&c, &free_chat, "[[approve:curl https://example.com]] [[patch:/etc/hosts]]").await;
+    assert!(block(&done, "approval").is_none());
+    let text = text_of(&done);
+    assert!(text.contains("ran: curl https://example.com") && text.contains("patched: /etc/hosts"), "{text}");
+    h.stop().await;
+}

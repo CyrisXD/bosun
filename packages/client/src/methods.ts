@@ -7,6 +7,7 @@ import type {
   Chat,
   CronPreview,
   CommandState,
+  Device,
   GitCommitDetail,
   GitDiff,
   GitLog,
@@ -59,9 +60,13 @@ export interface Attachment {
 /** Every RPC method: `[params, result]`. Checked against the daemon's list below. */
 export interface Methods {
   auth: [{ token: string }, { host: HostInfo }]
+  pair: [{ code: string; name: string }, { host: HostInfo; token: string; device: Device }]
+  'device.list': [void, Device[]]
+  'device.revoke': [{ id: string }, Record<string, never>]
+  'device.leave': [void, Record<string, never>]
   'host.info': [void, HostInfo]
   'host.rename': [{ name: string; tag: string }, HostInfo]
-  'host.pair_link': [{ address?: string } | void, { link: string; loopback_only: boolean }]
+  'host.pair_link': [{ address?: string } | void, { link: string; loopback_only: boolean; expires_at: number }]
   'project.list': [void, Project[]]
   'project.get': [{ id: string }, Project]
   'project.check': [{ path: string }, ProjectCheck]

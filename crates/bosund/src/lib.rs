@@ -8,6 +8,7 @@ pub mod config;
 pub mod control;
 pub mod cookies;
 pub mod db;
+pub mod devices;
 pub mod error;
 pub mod git;
 pub mod gitlog;
@@ -23,6 +24,7 @@ pub mod rpc;
 pub mod sandbox;
 pub mod screens;
 pub mod term;
+pub mod trust;
 pub mod turns;
 pub mod vault;
 pub mod workers;
@@ -46,8 +48,10 @@ pub struct Daemon {
     pub config: Config,
     pub db: db::Db,
     pub hub: hub::Hub,
-    /// Bearer token clients must present.
+    /// This machine's own token: what the local app and CLI present. Other clients pair and get
+    /// a token each (see `devices`).
     pub token: String,
+    pub devices: devices::Devices,
     pub host: Mutex<HostInfo>,
     /// What each bot is doing right now (not stored).
     pub statuses: Mutex<HashMap<String, BotStatus>>,
@@ -83,23 +87,6 @@ impl Daemon {
     /// Port the daemon listens on (0 before it is bound).
     pub fn port(&self) -> u16 {
         self.addr.get().map(|a| a.port()).unwrap_or(0)
-    }
-    /// A link another machine can paste into its app to add this host. `address` is the name or IP
-    /// this machine is reached at (a Tailscale name, say), with or without a port.
-    pub fn pair_link(&self, address: Option<&str>) -> Result<serde_json::Value, error::RpcErr> {
-        let loopback = self.config.bind.is_loopback();
-        let address = match address.map(str::trim).filter(|a| !a.is_empty()) {
-            Some(a) => a.to_string(),
-            None if self.config.bind.is_unspecified() => machine_name(),
-            None => self.config.bind.to_string(),
-        };
-        let has_port = address.rsplit_once(':').is_some_and(|(_, p)| p.parse::<u16>().is_ok());
-        let authority = if has_port { address } else { format!("{address}:{}", self.port()) };
-        let link = bosun_proto::pair_link(&authority, &self.token);
-        if bosun_proto::parse_pair_link(&link).is_none() {
-            return Err(error::RpcErr::invalid("That is not a host name or IP address."));
-        }
-        Ok(serde_json::json!({ "link": link, "loopback_only": loopback }))
     }
 }
 
@@ -166,7 +153,7 @@ pub fn write_private(path: &std::path::Path, contents: &str) -> anyhow::Result<(
     Ok(())
 }
 
-fn machine_name() -> String {
+pub(crate) fn machine_name() -> String {
     std::process::Command::new("hostname")
         .arg("-s")
         .output()
@@ -194,6 +181,7 @@ pub async fn start(config: Config) -> anyhow::Result<Handle> {
         db,
         hub: hub::Hub::new(),
         token,
+        devices: devices::Devices::default(),
         host: Mutex::new(host),
         statuses: Mutex::new(HashMap::new()),
         turns: turns::Turns::default(),
@@ -235,8 +223,8 @@ pub async fn start(config: Config) -> anyhow::Result<Handle> {
     let app = rpc::router(daemon.clone());
     let shutdown = daemon.shutdown.clone();
     let task = tokio::spawn(async move {
-        let serve =
-            axum::serve(listener, app).with_graceful_shutdown(async move { shutdown.cancelled().await });
+        let serve = axum::serve(listener, app.into_make_service_with_connect_info::<SocketAddr>())
+            .with_graceful_shutdown(async move { shutdown.cancelled().await });
         if let Err(e) = serve.await {
             tracing::error!("server stopped: {e}");
         }

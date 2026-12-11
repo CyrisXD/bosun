@@ -1,7 +1,7 @@
 // App state. The daemon owns the truth; this is a cache of what the app shows, refreshed when the
 // daemon signals a change. Several hosts can be connected at once.
 import {
-  type Account, type Attachment, type Block, type Bot, BosunClient, type ChatEvent, type ConnState, type Group, type HostInfo,
+  type Account, type Attachment, type Block, type Bot, BosunClient, type ChatEvent, type ConnState, type Device, type Group, type HostInfo, isOldPairLink,
   type Item, type Loose, type BotCreate, type Message, type Methods, parsePairLink, type Project, type ProjectStatus, type Routine, RpcError, type Run, type Sandbox, UNAUTHORIZED, type VaultEntry, type Worker,
 } from '@bosun/client'
 import { type Raw, computed, markRaw, reactive } from 'vue'
@@ -26,6 +26,8 @@ export interface HostConn {
   computers: Sandbox[]
   accounts: Account[]
   harnesses: string[]
+  /** Clients paired with this host. */
+  devices: Device[]
 }
 
 export interface ChatState {
@@ -176,6 +178,7 @@ async function refresh(host: HostConn, topic: string): Promise<void> {
     if (all || topic === 'computers') host.computers = await c.call('computer.list')
     if (all || topic === 'vault') host.vault = await c.call('vault.list')
     if (all || topic === 'accounts') host.accounts = await c.call('account.list')
+    if (all || topic === 'devices') host.devices = await c.call('device.list')
     if (all || topic === 'host') host.info = await c.call('host.info')
     if (all) host.harnesses = await c.call('harness.list')
     if (topic.startsWith('group-memory:')) app.groupMemoryTick++
@@ -200,7 +203,7 @@ async function refresh(host: HostConn, topic: string): Promise<void> {
 export function addHost(def: { key: string; url: string; token: string; local: boolean }): HostConn {
   const client = markRaw(new BosunClient({ url: def.url, token: def.token }))
   const host = reactive<HostConn>({
-    ...def, client, state: 'connecting', info: null, bots: [], groups: [], projects: [], items: [], routines: [], runs: [], workers: [], vault: [], computers: [], accounts: [], harnesses: [],
+    ...def, client, state: 'connecting', info: null, bots: [], groups: [], projects: [], items: [], routines: [], runs: [], workers: [], vault: [], computers: [], accounts: [], harnesses: [], devices: [],
   }) as HostConn
   app.hosts.push(host)
   client.on('state', (s) => (host.state = s))
@@ -227,10 +230,13 @@ function saveHosts(): void {
 
 /** Add a remote host from a pairing link. Checks the link works before keeping it. */
 export async function pairHost(link: string): Promise<void> {
+  if (isOldPairLink(link)) throw new Error('This link is from an older Bosun. Make a new one on that host: Settings, Hosts, "Make a pairing link".')
   const parsed = parsePairLink(link)
   if (!parsed) throw new Error('That is not a Bosun pairing link.')
   if (app.hosts.some((h) => h.url === parsed.url)) throw new Error('That host is already here.')
-  const probe = new BosunClient({ ...parsed, reconnect: false })
+  // The link's code is traded for a token of this app's own. The code works once.
+  const me = app.hosts.find((h) => h.local)?.info?.name
+  const probe = new BosunClient({ url: parsed.url, token: '', pair: { code: parsed.code, name: me ? `Bosun on ${me}` : 'Bosun desktop app' }, reconnect: false })
   let info: HostInfo
   try {
     info = await Promise.race([
@@ -238,18 +244,27 @@ export async function pairHost(link: string): Promise<void> {
       new Promise<never>((_, reject) => setTimeout(() => reject(new Error('timeout')), 8000)),
     ])
   } catch (e) {
-    throw new Error(e instanceof RpcError && e.code === UNAUTHORIZED ? 'That host refused the link. Make a new one there with `bosun pair`.' : 'Could not reach that host.')
-  } finally {
     probe.close()
+    throw new Error(e instanceof RpcError && e.code === UNAUTHORIZED ? 'That host refused the link: it has expired or was already used. Make a new one there.' : 'Could not reach that host.')
   }
-  if (app.hosts.some((h) => h.info?.id === info.id)) throw new Error(`${info.name} is already here.`)
-  addHost({ key: `h_${info.id}`, ...parsed, local: false })
+  const token = probe.token
+  if (app.hosts.some((h) => h.info?.id === info.id)) {
+    // Give the fresh access back; this host is already paired.
+    await probe.call('device.leave').catch(() => {})
+    probe.close()
+    throw new Error(`${info.name} is already here.`)
+  }
+  probe.close()
+  addHost({ key: `h_${info.id}`, url: parsed.url, token, local: false })
   saveHosts()
 }
 
 /** Drop a remote host from this app. Nothing on that host changes. */
-export function forgetHost(key: string): void {
-  if (app.hosts.find((h) => h.key === key)?.local) return
+export async function forgetHost(key: string): Promise<void> {
+  const host = app.hosts.find((h) => h.key === key)
+  if (!host || host.local) return
+  // Hand this app's access back, so the host does not keep a device nobody uses.
+  if (host.state === 'open') await Promise.race([host.client.call('device.leave').catch(() => {}), new Promise((r) => setTimeout(r, 1500))])
   removeHost(key)
   saveHosts()
   if (!app.sel) {

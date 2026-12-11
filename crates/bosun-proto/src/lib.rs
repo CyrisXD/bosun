@@ -830,6 +830,17 @@ proto! {
         pub finished_at: Option<i64>,
     }
 
+    /// A client paired with this host: another machine's app, a phone, a CLI.
+    pub struct Device {
+        pub id: String,
+        pub name: String,
+        pub created_at: i64,
+        /// When it last connected or disconnected.
+        pub last_seen: i64,
+        /// Connected right now.
+        pub online: bool,
+    }
+
     pub struct Account {
         pub id: String,
         pub name: String,
@@ -899,17 +910,27 @@ pub struct RpcResponse {
 
 /// A pairing link: everything another machine needs to reach this daemon.
 /// `bosun://pair/<host:port>#<token>`. Whoever has the link can use the host, so treat it like a password.
-pub fn pair_link(authority: &str, token: &str) -> String {
-    format!("bosun://pair/{authority}#{token}")
+pub fn pair_link(authority: &str, code: &str) -> String {
+    format!("bosun://pair/{authority}?code={code}")
 }
 
-/// The RPC address and token in a pairing link, or `None` if it is not one.
-pub fn parse_pair_link(link: &str) -> Option<(String, String)> {
-    let (authority, token) = link.trim().strip_prefix("bosun://pair/")?.split_once('#')?;
+fn pair_link_parts(link: &str, mark: &str) -> Option<(String, String)> {
+    let (authority, secret) = link.trim().strip_prefix("bosun://pair/")?.split_once(mark)?;
     let ok_host = !authority.is_empty()
         && authority.chars().all(|c| c.is_ascii_alphanumeric() || matches!(c, '.' | '-' | ':' | '[' | ']'));
-    let ok_token = token.len() >= 16 && token.chars().all(|c| c.is_ascii_alphanumeric());
-    (ok_host && ok_token).then(|| (format!("ws://{authority}/rpc"), token.to_string()))
+    let ok_secret = secret.len() >= 16 && secret.chars().all(|c| c.is_ascii_alphanumeric());
+    (ok_host && ok_secret).then(|| (format!("ws://{authority}/rpc"), secret.to_string()))
+}
+
+/// The RPC address and one-time code in a pairing link, or `None` if it is not one.
+pub fn parse_pair_link(link: &str) -> Option<(String, String)> {
+    pair_link_parts(link, "?code=")
+}
+
+/// A link from before every device had its own token (`bosun://pair/<host>#<token>`). These are
+/// refused: the host's one token was in them.
+pub fn is_old_pair_link(link: &str) -> bool {
+    pair_link_parts(link, "#").is_some()
 }
 
 #[cfg(test)]
@@ -937,7 +958,11 @@ mod tests {
     #[test]
     fn pairing_links_round_trip_and_reject_junk() {
         let link = pair_link("mini.tail1234.ts.net:7717", "0123456789abcdef0123456789abcdef");
-        assert_eq!(link, "bosun://pair/mini.tail1234.ts.net:7717#0123456789abcdef0123456789abcdef");
+        assert_eq!(link, "bosun://pair/mini.tail1234.ts.net:7717?code=0123456789abcdef0123456789abcdef");
+        assert!(!is_old_pair_link(&link));
+        let old = "bosun://pair/mini.tail1234.ts.net:7717#0123456789abcdef0123456789abcdef";
+        assert!(is_old_pair_link(old));
+        assert_eq!(parse_pair_link(old), None);
         assert_eq!(
             parse_pair_link(&format!("  {link}\n")),
             Some(("ws://mini.tail1234.ts.net:7717/rpc".into(), "0123456789abcdef0123456789abcdef".into()))
@@ -946,9 +971,10 @@ mod tests {
             "",
             "https://example.com",
             "bosun://pair/host:1",
-            "bosun://pair/#0123456789abcdef",
-            "bosun://pair/a b:1#0123456789abcdef",
-            "bosun://pair/host/x:1#0123456789abcdef",
+            "bosun://pair/?code=0123456789abcdef",
+            "bosun://pair/a b:1?code=0123456789abcdef",
+            "bosun://pair/host/x:1?code=0123456789abcdef",
+            "bosun://pair/host:1?code=short",
         ] {
             assert_eq!(parse_pair_link(bad), None, "{bad}");
         }

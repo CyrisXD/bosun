@@ -18,6 +18,7 @@ const MIGRATIONS: &[&str] = &[
     include_str!("../migrations/005_projects.sql"),
     include_str!("../migrations/006_bot_settings.sql"),
     include_str!("../migrations/007_worker_task.sql"),
+    include_str!("../migrations/008_devices.sql"),
 ];
 
 pub struct Db {
@@ -428,6 +429,61 @@ impl Db {
             c.execute("DELETE FROM kv WHERE key LIKE 'm10_moved:%'", [])?;
             Ok(rows)
         })
+    }
+
+    // ---- paired devices ----
+    /// Devices that still have access, newest first.
+    pub fn devices(&self) -> RpcResult<Vec<bosun_proto::Device>> {
+        self.with(|c| {
+            list(
+                c,
+                "SELECT id, name, created_at, last_seen FROM devices WHERE revoked_at IS NULL ORDER BY created_at DESC, id",
+                [],
+                |r| {
+                    Ok(bosun_proto::Device {
+                        id: r.get(0)?,
+                        name: r.get(1)?,
+                        created_at: r.get(2)?,
+                        last_seen: r.get(3)?,
+                        online: false,
+                    })
+                },
+            )
+        })
+    }
+    pub fn add_device(&self, d: &bosun_proto::Device, token_hash: &str) -> RpcResult<()> {
+        self.with(|c| {
+            c.execute(
+                "INSERT INTO devices (id, name, token_hash, created_at, last_seen) VALUES (?1, ?2, ?3, ?4, ?5)",
+                params![d.id, d.name, token_hash, d.created_at, d.last_seen],
+            )
+        })?;
+        Ok(())
+    }
+    /// The device a token's hash belongs to, unless it was revoked.
+    pub fn device_by_hash(&self, token_hash: &str) -> RpcResult<Option<String>> {
+        self.with(|c| {
+            c.query_row(
+                "SELECT id FROM devices WHERE token_hash = ?1 AND revoked_at IS NULL",
+                [token_hash],
+                |r| r.get(0),
+            )
+            .optional()
+        })
+    }
+    pub fn touch_device(&self, id: &str, now: i64) -> RpcResult<()> {
+        self.with(|c| c.execute("UPDATE devices SET last_seen = ?2 WHERE id = ?1", params![id, now]))?;
+        Ok(())
+    }
+    /// Returns false when there is no such device with access.
+    pub fn revoke_device(&self, id: &str, now: i64) -> RpcResult<bool> {
+        let n = self.with(|c| {
+            c.execute(
+                "UPDATE devices SET revoked_at = ?2 WHERE id = ?1 AND revoked_at IS NULL",
+                params![id, now],
+            )
+        })?;
+        Ok(n > 0)
     }
 
     // ---- accounts ----

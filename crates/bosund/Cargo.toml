@@ -17,6 +17,10 @@ path = "src/main.rs"
 name = "bosun-fake-harness"
 path = "src/bin/fake_harness.rs"
 
+[[bin]]
+name = "bosun-fake-codex"
+path = "src/bin/fake_codex.rs"
+
 [dependencies]
 aes = "0.9.4"
 alacritty_terminal = "0.26.0"

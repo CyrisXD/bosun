@@ -48,13 +48,15 @@ async fn a_pairing_link_opens_its_host_and_a_wrong_token_is_refused() {
     let b = start(home_b.path()).await;
     let cb = client(&b).await;
 
-    // The default link for a loopback daemon points at loopback and says so.
+    // The default link for a loopback daemon points at loopback and says so. Since M15 it holds
+    // a one-time code, never the host's own token.
     let r = cb.call("host.pair_link", Value::Null).await.unwrap();
     assert_eq!(r["loopback_only"], true);
     let link = r["link"].as_str().unwrap();
-    assert_eq!(link, format!("bosun://pair/127.0.0.1:{}#{}", b.addr.port(), b.token()));
-    let (url, token) = bosun_proto::parse_pair_link(link).expect("a pairing link");
-    let paired = Client::connect(&url, &token).await.expect("the link works");
+    assert!(link.starts_with(&format!("bosun://pair/127.0.0.1:{}?code=", b.addr.port())), "{link}");
+    assert!(!link.contains(b.token()));
+    let (url, code) = bosun_proto::parse_pair_link(link).expect("a pairing link");
+    let (paired, _token) = Client::pair(&url, &code, "Studio").await.expect("the link works");
     assert_eq!(
         paired.call("host.info", Value::Null).await.unwrap()["id"],
         cb.call("host.info", Value::Null).await.unwrap()["id"]
@@ -62,17 +64,21 @@ async fn a_pairing_link_opens_its_host_and_a_wrong_token_is_refused() {
 
     // A given address is used as is; the port is added when missing.
     let r = cb.call("host.pair_link", json!({ "address": "mini.tail1234.ts.net" })).await.unwrap();
-    assert_eq!(r["link"], format!("bosun://pair/mini.tail1234.ts.net:{}#{}", b.addr.port(), b.token()));
+    let link = r["link"].as_str().unwrap();
+    assert!(
+        link.starts_with(&format!("bosun://pair/mini.tail1234.ts.net:{}?code=", b.addr.port())),
+        "{link}"
+    );
     let r = cb.call("host.pair_link", json!({ "address": "100.64.0.7:9000" })).await.unwrap();
-    assert_eq!(r["link"], format!("bosun://pair/100.64.0.7:9000#{}", b.token()));
+    assert!(r["link"].as_str().unwrap().starts_with("bosun://pair/100.64.0.7:9000?code="));
     assert!(cb.call("host.pair_link", json!({ "address": "not a host/" })).await.is_err());
 
-    // Host A's token does not open host B, and a link with a changed token is refused.
+    // Host A's token does not open host B, and a code host B never gave out is refused.
     let err = Client::connect(&b.url(), a.token()).await.err().expect("refused");
     assert_eq!(err.code, bosun_proto::codes::UNAUTHORIZED as i64);
     let forged = bosun_proto::pair_link(&format!("127.0.0.1:{}", b.addr.port()), a.token());
-    let (url, token) = bosun_proto::parse_pair_link(&forged).unwrap();
-    let err = Client::connect(&url, &token).await.err().expect("refused");
+    let (url, code) = bosun_proto::parse_pair_link(&forged).unwrap();
+    let err = Client::pair(&url, &code, "Forged").await.err().expect("refused");
     assert_eq!(err.code, bosun_proto::codes::UNAUTHORIZED as i64);
 
     a.stop().await;

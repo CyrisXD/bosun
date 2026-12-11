@@ -1,15 +1,16 @@
-//! Codex in structured mode: `codex exec --json`, resumed with `codex exec resume <id>`.
-//!
-//! Codex approvals are not mapped to cards yet: `exec` is non-interactive, so commands outside the
-//! sandbox fail instead of asking. Mapping them needs `codex app-server` (see docs/DECISIONS.md).
+//! Codex through `codex app-server`: JSON-RPC over the child's stdin and stdout, one JSON value
+//! per line. Unlike `codex exec`, the app-server asks before it runs a command outside its
+//! sandbox or changes a file it may not, and Bosun answers from the bot's approval rules or a
+//! card. The shapes here follow the protocol the CLI itself documents (`codex app-server
+//! generate-ts`, read from codex-cli 0.153).
 
 use std::path::PathBuf;
 use std::process::Stdio;
 
 use async_trait::async_trait;
 use bosun_proto::Usage;
-use serde_json::Value;
-use tokio::io::{AsyncBufReadExt, AsyncReadExt, BufReader};
+use serde_json::{Value, json};
+use tokio::io::{AsyncBufReadExt, AsyncReadExt, AsyncWriteExt, BufReader};
 use tokio::sync::mpsc;
 
 use super::{FailKind, Harness, HarnessError, HarnessEvent, TurnRequest, tail};
@@ -24,80 +25,220 @@ impl CodexHarness {
     }
 }
 
-/// Turns `codex exec --json` lines into harness events.
+/// What an approval request from the app-server asks for, as a Bosun tool name and its input.
+/// `None` for requests Bosun does not answer.
+pub fn approval_request(method: &str, params: &Value) -> Option<(String, Value)> {
+    let text = |k: &str| params[k].as_str().filter(|s| !s.is_empty());
+    let mut input = serde_json::Map::new();
+    let tool = match method {
+        "item/commandExecution/requestApproval" => {
+            input.insert("command".into(), json!(text("command").unwrap_or("(a command)")));
+            if let Some(host) = params["networkApprovalContext"]["host"].as_str() {
+                input.insert("network".into(), json!(host));
+            }
+            "shell"
+        }
+        // The older form of the same question: the command comes as its arguments.
+        "execCommandApproval" => {
+            let words: Vec<&str> =
+                params["command"].as_array().into_iter().flatten().filter_map(Value::as_str).collect();
+            input.insert("command".into(), json!(words.join(" ")));
+            "shell"
+        }
+        "item/fileChange/requestApproval" => {
+            if let Some(root) = text("grantRoot") {
+                input.insert("write_under".into(), json!(root));
+            }
+            "edit"
+        }
+        "applyPatchApproval" => {
+            let files: Vec<&String> =
+                params["fileChanges"].as_object().map(|m| m.keys().collect()).unwrap_or_default();
+            if !files.is_empty() {
+                input.insert("files".into(), json!(files));
+            }
+            "edit"
+        }
+        _ => return None,
+    };
+    if let Some(cwd) = text("cwd") {
+        input.insert("cwd".into(), json!(cwd));
+    }
+    if let Some(reason) = text("reason") {
+        input.insert("reason".into(), json!(reason));
+    }
+    if tool == "edit" && input.is_empty() {
+        input.insert("change".into(), json!("files outside what Codex may write by itself"));
+    }
+    Some((tool.into(), Value::Object(input)))
+}
+
+/// The answer the app-server expects to an approval request.
+pub fn approval_response(method: &str, allowed: bool, reason: &str) -> Value {
+    match method {
+        "execCommandApproval" | "applyPatchApproval" => {
+            if allowed {
+                json!({ "decision": "approved" })
+            } else {
+                json!({ "decision": { "denied": { "rejection": reason } } })
+            }
+        }
+        _ => json!({ "decision": if allowed { "accept" } else { "decline" } }),
+    }
+}
+
+/// Turns the app-server's notifications into harness events.
 #[derive(Default)]
 pub struct CodexParser {
     any_text: bool,
+    /// The agent message that streamed text last, so the next one starts a new paragraph.
+    streaming: Option<String>,
+    usage: Option<Usage>,
+    /// An error the server reported and will not retry.
+    last_error: Option<String>,
     pub result: Option<Result<(), HarnessError>>,
 }
 
 impl CodexParser {
-    pub fn line(&mut self, line: &str) -> Vec<HarnessEvent> {
-        let Ok(v) = serde_json::from_str::<Value>(line) else { return vec![] };
+    fn text(&mut self, item: &str, text: &str, out: &mut Vec<HarnessEvent>) {
+        if text.is_empty() {
+            return;
+        }
+        if self.any_text && self.streaming.as_deref() != Some(item) {
+            out.push(HarnessEvent::Text("\n\n".into()));
+        }
+        self.any_text = true;
+        self.streaming = Some(item.to_string());
+        out.push(HarnessEvent::Text(text.to_string()));
+    }
+
+    pub fn note(&mut self, method: &str, p: &Value) -> Vec<HarnessEvent> {
         let mut out = vec![];
-        match v["type"].as_str().unwrap_or("") {
-            "thread.started" => {
-                if let Some(id) = v["thread_id"].as_str() {
-                    out.push(HarnessEvent::Session(id.to_string()));
-                }
+        match method {
+            "item/agentMessage/delta" => {
+                let (item, delta) = (p["itemId"].as_str().unwrap_or(""), p["delta"].as_str().unwrap_or(""));
+                self.text(item, delta, &mut out);
             }
-            "item.completed" => {
-                let item = &v["item"];
+            "item/completed" => {
+                let item = &p["item"];
+                let id = item["id"].as_str().unwrap_or("");
                 match item["type"].as_str().unwrap_or("") {
-                    "agent_message" => {
-                        if let Some(t) = item["text"].as_str().filter(|t| !t.is_empty()) {
-                            if self.any_text {
-                                out.push(HarnessEvent::Text("\n\n".into()));
-                            }
-                            self.any_text = true;
-                            out.push(HarnessEvent::Text(t.to_string()));
-                        }
+                    // Only if it did not stream: the text was sent as it came.
+                    "agentMessage" if self.streaming.as_deref() != Some(id) => {
+                        self.text(id, item["text"].as_str().unwrap_or(""), &mut out);
                     }
-                    "command_execution" => out.push(HarnessEvent::ToolStep {
+                    "commandExecution" => out.push(HarnessEvent::ToolStep {
                         name: "shell".into(),
                         summary: item["command"].as_str().unwrap_or("").chars().take(100).collect(),
                     }),
-                    "mcp_tool_call" => out.push(HarnessEvent::ToolStep {
+                    "mcpToolCall" => out.push(HarnessEvent::ToolStep {
                         name: format!(
                             "{}.{}",
                             item["server"].as_str().unwrap_or("mcp"),
                             item["tool"].as_str().unwrap_or("tool")
                         ),
-                        summary: String::new(),
+                        summary: super::summarize_input(&item["arguments"]),
                     }),
-                    "file_change" => {
-                        out.push(HarnessEvent::ToolStep { name: "edit".into(), summary: String::new() })
-                    }
-                    "web_search" => out.push(HarnessEvent::ToolStep {
+                    "fileChange" => out.push(HarnessEvent::ToolStep {
+                        name: "edit".into(),
+                        summary: item["changes"]
+                            .as_array()
+                            .into_iter()
+                            .flatten()
+                            .filter_map(|c| c["path"].as_str())
+                            .collect::<Vec<_>>()
+                            .join(", ")
+                            .chars()
+                            .take(100)
+                            .collect(),
+                    }),
+                    "webSearch" => out.push(HarnessEvent::ToolStep {
                         name: "web_search".into(),
                         summary: item["query"].as_str().unwrap_or("").to_string(),
                     }),
                     _ => {}
                 }
             }
-            "turn.completed" => {
-                let u = &v["usage"];
-                out.push(HarnessEvent::Usage(Usage {
-                    input_tokens: u["input_tokens"].as_i64().unwrap_or(0),
-                    output_tokens: u["output_tokens"].as_i64().unwrap_or(0),
-                    cost_usd: None,
-                }));
-                self.result = Some(Ok(()));
+            // Sent after each model call of the turn: add them up.
+            "thread/tokenUsage/updated" => {
+                let last = &p["tokenUsage"]["last"];
+                let u = self.usage.get_or_insert(Usage { input_tokens: 0, output_tokens: 0, cost_usd: None });
+                u.input_tokens += last["inputTokens"].as_i64().unwrap_or(0);
+                u.output_tokens += last["outputTokens"].as_i64().unwrap_or(0);
             }
-            "turn.failed" => {
-                let msg = v["error"]["message"].as_str().unwrap_or("the turn failed").to_string();
-                self.result = Some(Err(HarnessError::classify(msg)));
+            "error" if p["willRetry"] != true => {
+                self.last_error = p["error"]["message"].as_str().map(str::to_string);
             }
-            "error" => {
-                let msg = v["message"].as_str().unwrap_or("error").to_string();
-                // Codex also reports retries as errors; only keep it if nothing better arrives.
-                if self.result.is_none() {
-                    self.result = Some(Err(HarnessError::classify(msg)));
+            "turn/completed" => {
+                if let Some(u) = self.usage.take() {
+                    out.push(HarnessEvent::Usage(u));
                 }
+                let turn = &p["turn"];
+                self.result = Some(match turn["status"].as_str().unwrap_or("") {
+                    "completed" => Ok(()),
+                    "interrupted" => Err(HarnessError::new(FailKind::Cancelled, "stopped")),
+                    _ => Err(HarnessError::classify(
+                        turn["error"]["message"]
+                            .as_str()
+                            .map(str::to_string)
+                            .or_else(|| self.last_error.clone())
+                            .unwrap_or_else(|| "the turn failed".into()),
+                    )),
+                });
             }
             _ => {}
         }
         out
+    }
+}
+
+type Lines = tokio::io::Lines<BufReader<tokio::process::ChildStdout>>;
+
+/// The child's two pipes and the id of the next request.
+struct Wire {
+    stdin: tokio::process::ChildStdin,
+    lines: Lines,
+    next_id: u64,
+}
+
+impl Wire {
+    async fn send(&mut self, v: Value) -> Result<(), HarnessError> {
+        let mut line = v.to_string();
+        line.push('\n');
+        self.stdin
+            .write_all(line.as_bytes())
+            .await
+            .map_err(|e| HarnessError::new(FailKind::Other, format!("codex stopped listening: {e}")))
+    }
+
+    async fn next(&mut self) -> Option<Value> {
+        loop {
+            let line = self.lines.next_line().await.ok()??;
+            if let Ok(v) = serde_json::from_str::<Value>(&line) {
+                return Some(v);
+            }
+        }
+    }
+
+    /// Send a request and wait for its answer. Nothing else is expected before a turn starts;
+    /// what arrives in between is dropped.
+    async fn call(&mut self, method: &str, params: Value) -> Result<Value, HarnessError> {
+        self.next_id += 1;
+        let id = self.next_id;
+        self.send(json!({ "id": id, "method": method, "params": params })).await?;
+        loop {
+            let Some(v) = self.next().await else {
+                return Err(HarnessError::new(FailKind::Other, String::new()));
+            };
+            if v["id"].as_u64() == Some(id) && v.get("method").is_none() {
+                return match v.get("error") {
+                    Some(e) => Err(HarnessError::classify(
+                        e["message"].as_str().unwrap_or("codex refused").to_string(),
+                    )),
+                    None => Ok(v["result"].clone()),
+                };
+            }
+        }
     }
 }
 
@@ -113,16 +254,7 @@ impl Harness for CodexHarness {
         events: mpsc::Sender<HarnessEvent>,
     ) -> Result<(), HarnessError> {
         let mut cmd = tokio::process::Command::new(&self.bin);
-        cmd.arg("exec");
-        // Codex has no system-prompt flag: a new session gets the bot's prompt as a preface.
-        let prompt = match &req.session_id {
-            Some(sid) => {
-                cmd.args(["resume", sid]);
-                req.prompt.clone()
-            }
-            None => format!("{}\n\n---\n{}", req.system_prompt, req.prompt),
-        };
-        cmd.args(["--json", "--skip-git-repo-check"]);
+        cmd.arg("app-server");
         cmd.arg("-c").arg(format!("mcp_servers.bosun.url=\"{}\"", req.mcp_url));
         for m in &req.extra_mcp {
             if m.url.is_empty() {
@@ -133,21 +265,11 @@ impl Harness for CodexHarness {
                 cmd.arg("-c").arg(format!("mcp_servers.{}.url=\"{}\"", m.name, m.url));
             }
         }
-        if let Some(model) = &req.model {
-            cmd.args(["-m", model]);
-        }
-        if let Some(effort) = &req.effort {
-            cmd.arg("-c").arg(format!("model_reasoning_effort=\"{effort}\""));
-        }
-        if req.isolated {
-            cmd.arg("--ignore-user-config");
-        }
-        cmd.arg(prompt);
         if let Some(dir) = &req.account_dir {
             cmd.env("CODEX_HOME", dir);
         }
         cmd.current_dir(&req.cwd)
-            .stdin(Stdio::null())
+            .stdin(Stdio::piped())
             .stdout(Stdio::piped())
             .stderr(Stdio::piped())
             .kill_on_drop(true);
@@ -157,38 +279,127 @@ impl Harness for CodexHarness {
                 if e.kind() == std::io::ErrorKind::NotFound { FailKind::Missing } else { FailKind::Other };
             HarnessError::new(kind, format!("could not start {}: {e}", self.bin.display()))
         })?;
-        let stdout = child.stdout.take().ok_or_else(|| HarnessError::new(FailKind::Other, "no stdout"))?;
-        let mut stderr =
-            child.stderr.take().ok_or_else(|| HarnessError::new(FailKind::Other, "no stderr"))?;
+        let pipe = |what: &str| HarnessError::new(FailKind::Other, format!("no {what}"));
+        let stdin = child.stdin.take().ok_or_else(|| pipe("stdin"))?;
+        let stdout = child.stdout.take().ok_or_else(|| pipe("stdout"))?;
+        let mut stderr = child.stderr.take().ok_or_else(|| pipe("stderr"))?;
         let stderr_task = tokio::spawn(async move {
             let mut buf = String::new();
             let _ = stderr.read_to_string(&mut buf).await;
             buf
         });
+        let mut wire = Wire { stdin, lines: BufReader::new(stdout).lines(), next_id: 0 };
+
+        let run = self.converse(&mut wire, &req, &events);
+        let result = tokio::select! {
+            r = run => r,
+            _ = req.cancel.cancelled() => Err(HarnessError::new(FailKind::Cancelled, "stopped")),
+        };
+        let _ = child.kill().await;
+        match result {
+            // The server went away without saying why: its last words are on stderr.
+            Err(e) if e.kind == FailKind::Other && e.message.is_empty() => {
+                let err = tail(&stderr_task.await.unwrap_or_default(), 6);
+                Err(HarnessError::classify(if err.is_empty() {
+                    "codex stopped without a result".to_string()
+                } else {
+                    err
+                }))
+            }
+            other => other,
+        }
+    }
+}
+
+impl CodexHarness {
+    /// One turn: open or resume the thread, send the message, then follow what the server says
+    /// until the turn is over, answering its approval requests on the way.
+    async fn converse(
+        &self,
+        wire: &mut Wire,
+        req: &TurnRequest,
+        events: &mpsc::Sender<HarnessEvent>,
+    ) -> Result<(), HarnessError> {
+        let client = json!({ "name": "bosun", "title": "Bosun", "version": crate::VERSION });
+        wire.call("initialize", json!({ "clientInfo": client, "capabilities": null })).await?;
+        wire.send(json!({ "method": "initialized" })).await?;
+
+        // Codex works in the folder and asks before it leaves its sandbox; Bosun answers.
+        let mut thread = json!({
+            "cwd": req.cwd,
+            "approvalPolicy": "on-request",
+            "sandbox": "workspace-write",
+        });
+        if let Some(model) = &req.model {
+            thread["model"] = json!(model);
+        }
+        let opened = match &req.session_id {
+            Some(id) => {
+                thread["threadId"] = json!(id);
+                wire.call("thread/resume", thread).await?
+            }
+            None => {
+                thread["developerInstructions"] = json!(req.system_prompt);
+                wire.call("thread/start", thread).await?
+            }
+        };
+        let Some(thread_id) = opened["thread"]["id"].as_str().map(str::to_string) else {
+            return Err(HarnessError::new(FailKind::Other, "codex did not open a thread"));
+        };
+        let _ = events.send(HarnessEvent::Session(thread_id.clone())).await;
+
+        let mut turn = json!({
+            "threadId": thread_id,
+            "input": [{ "type": "text", "text": req.prompt, "text_elements": [] }],
+        });
+        if let Some(effort) = &req.effort {
+            turn["effort"] = json!(effort);
+        }
+        wire.next_id += 1;
+        let turn_request = wire.next_id;
+        wire.send(json!({ "id": turn_request, "method": "turn/start", "params": turn })).await?;
 
         let mut parser = CodexParser::default();
-        let mut lines = BufReader::new(stdout).lines();
         loop {
-            let line = tokio::select! {
-                l = lines.next_line() => l,
-                _ = req.cancel.cancelled() => {
-                    let _ = child.kill().await;
-                    return Err(HarnessError::new(FailKind::Cancelled, "stopped"));
-                }
+            let Some(v) = wire.next().await else {
+                return Err(HarnessError::new(FailKind::Other, String::new()));
             };
-            let Ok(Some(line)) = line else { break };
-            for event in parser.line(&line) {
-                let _ = events.send(event).await;
-            }
-        }
-        let status = child.wait().await.ok();
-        match parser.result {
-            Some(r) => r,
-            None => {
-                let err = tail(&stderr_task.await.unwrap_or_default(), 6);
-                let msg =
-                    if err.is_empty() { format!("codex stopped without a result ({status:?})") } else { err };
-                Err(HarnessError::classify(msg))
+            let method = v["method"].as_str();
+            match (method, v.get("id")) {
+                // The server asks something.
+                (Some(method), Some(id)) if !id.is_null() => {
+                    let answer = match approval_request(method, &v["params"]) {
+                        Some((tool, input)) => {
+                            let (allowed, reason) = match &req.approver {
+                                Some(ask) => (ask.0)(tool, input).await,
+                                None => (false, "Nobody is here to approve this.".into()),
+                            };
+                            json!({ "id": id, "result": approval_response(method, allowed, &reason) })
+                        }
+                        None => json!({
+                            "id": id,
+                            "error": { "code": -32601, "message": format!("Bosun does not answer {method}") },
+                        }),
+                    };
+                    wire.send(answer).await?;
+                }
+                (Some(method), _) => {
+                    for event in parser.note(method, &v["params"]) {
+                        let _ = events.send(event).await;
+                    }
+                    if let Some(result) = parser.result.take() {
+                        return result;
+                    }
+                }
+                // The answer to `turn/start`: only a refusal matters.
+                (None, Some(id)) if id.as_u64() == Some(turn_request) => {
+                    if let Some(e) = v.get("error") {
+                        return Err(HarnessError::classify(
+                            e["message"].as_str().unwrap_or("codex refused the turn").to_string(),
+                        ));
+                    }
+                }
+                _ => {}
             }
         }
     }
@@ -199,20 +410,118 @@ mod tests {
     use super::*;
 
     #[test]
-    fn parses_a_codex_turn() {
+    fn a_turns_notifications_become_events() {
         let mut p = CodexParser::default();
         let mut events = vec![];
-        for line in [
-            r#"{"type":"thread.started","thread_id":"0199-abc"}"#,
-            r#"{"type":"turn.started"}"#,
-            r#"{"type":"item.completed","item":{"id":"item_0","type":"command_execution","command":"bash -lc ls","status":"completed"}}"#,
-            r#"{"type":"item.completed","item":{"id":"item_1","type":"agent_message","text":"pong"}}"#,
-            r#"{"type":"turn.completed","usage":{"input_tokens":10,"cached_input_tokens":0,"output_tokens":2}}"#,
+        for (method, params) in [
+            ("turn/started", json!({ "threadId": "t", "turn": { "id": "u" } })),
+            ("item/agentMessage/delta", json!({ "itemId": "m1", "delta": "Look" })),
+            ("item/agentMessage/delta", json!({ "itemId": "m1", "delta": "ing." })),
+            ("item/completed", json!({ "item": { "type": "agentMessage", "id": "m1", "text": "Looking." } })),
+            (
+                "item/completed",
+                json!({ "item": { "type": "commandExecution", "id": "c1", "command": "ls -la" } }),
+            ),
+            (
+                "item/completed",
+                json!({ "item": { "type": "mcpToolCall", "id": "x1", "server": "bosun", "tool": "item_add", "arguments": { "title": "Ship" } } }),
+            ),
+            (
+                "item/completed",
+                json!({ "item": { "type": "fileChange", "id": "f1", "changes": [{ "path": "a.rs" }, { "path": "b.rs" }] } }),
+            ),
+            // A message that did not stream arrives whole.
+            ("item/completed", json!({ "item": { "type": "agentMessage", "id": "m2", "text": "Done." } })),
+            (
+                "thread/tokenUsage/updated",
+                json!({ "tokenUsage": { "last": { "inputTokens": 10, "outputTokens": 2 } } }),
+            ),
+            (
+                "thread/tokenUsage/updated",
+                json!({ "tokenUsage": { "last": { "inputTokens": 30, "outputTokens": 5 } } }),
+            ),
+            ("turn/completed", json!({ "turn": { "id": "u", "status": "completed", "error": null } })),
         ] {
-            events.extend(p.line(line));
+            events.extend(p.note(method, &params));
         }
-        assert_eq!(events[0], HarnessEvent::Session("0199-abc".into()));
-        assert!(events.contains(&HarnessEvent::Text("pong".into())));
+        let text: String = events
+            .iter()
+            .filter_map(|e| if let HarnessEvent::Text(t) = e { Some(t.as_str()) } else { None })
+            .collect();
+        assert_eq!(text, "Looking.\n\nDone.");
+        let steps: Vec<(&str, &str)> = events
+            .iter()
+            .filter_map(|e| match e {
+                HarnessEvent::ToolStep { name, summary } => Some((name.as_str(), summary.as_str())),
+                _ => None,
+            })
+            .collect();
+        assert_eq!(steps, [("shell", "ls -la"), ("bosun.item_add", "Ship"), ("edit", "a.rs, b.rs")]);
+        assert!(events.contains(&HarnessEvent::Usage(Usage {
+            input_tokens: 40,
+            output_tokens: 7,
+            cost_usd: None
+        })));
         assert!(matches!(p.result, Some(Ok(()))));
+    }
+
+    #[test]
+    fn a_failed_or_interrupted_turn_says_so() {
+        let mut p = CodexParser::default();
+        p.note("error", &json!({ "willRetry": true, "error": { "message": "retrying" } }));
+        p.note(
+            "error",
+            &json!({ "willRetry": false, "error": { "message": "You've hit your usage limit." } }),
+        );
+        p.note("turn/completed", &json!({ "turn": { "status": "failed", "error": null } }));
+        let Some(Err(e)) = p.result else { panic!("no failure") };
+        assert_eq!((e.kind, e.message.as_str()), (FailKind::UsageLimit, "You've hit your usage limit."));
+        let mut p = CodexParser::default();
+        p.note("turn/completed", &json!({ "turn": { "status": "interrupted" } }));
+        assert!(matches!(p.result, Some(Err(HarnessError { kind: FailKind::Cancelled, .. }))));
+    }
+
+    #[test]
+    fn approval_requests_map_to_tools_and_answers() {
+        let (tool, input) = approval_request(
+            "item/commandExecution/requestApproval",
+            &json!({ "threadId": "t", "command": "curl https://example.com", "cwd": "/work", "reason": "needs the network" }),
+        )
+        .unwrap();
+        assert_eq!(tool, "shell");
+        assert_eq!(
+            input,
+            json!({ "command": "curl https://example.com", "cwd": "/work", "reason": "needs the network" })
+        );
+        let (tool, input) = approval_request(
+            "item/fileChange/requestApproval",
+            &json!({ "reason": null, "grantRoot": "/etc" }),
+        )
+        .unwrap();
+        assert_eq!((tool.as_str(), input), ("edit", json!({ "write_under": "/etc" })));
+        let (tool, input) = approval_request("item/fileChange/requestApproval", &json!({})).unwrap();
+        assert_eq!(tool, "edit");
+        assert!(input["change"].is_string());
+        let (tool, input) = approval_request(
+            "execCommandApproval",
+            &json!({ "command": ["rm", "-rf", "build"], "cwd": "/w" }),
+        )
+        .unwrap();
+        assert_eq!((tool.as_str(), input), ("shell", json!({ "command": "rm -rf build", "cwd": "/w" })));
+        assert!(approval_request("item/tool/requestUserInput", &json!({})).is_none());
+
+        assert_eq!(
+            approval_response("item/commandExecution/requestApproval", true, ""),
+            json!({ "decision": "accept" })
+        );
+        assert_eq!(
+            approval_response("item/fileChange/requestApproval", false, "no"),
+            json!({ "decision": "decline" })
+        );
+        assert_eq!(approval_response("execCommandApproval", true, ""), json!({ "decision": "approved" }));
+        assert_eq!(
+            approval_response("applyPatchApproval", false, "The owner denied this."),
+            json!({ "decision": { "denied": { "rejection": "The owner denied this." } } })
+        );
     }
 }

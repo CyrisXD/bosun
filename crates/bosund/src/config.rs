@@ -67,6 +67,12 @@ pub struct Config {
     pub host_name: Option<String>,
     /// The `gh` program. Tests point this at a script that prints recorded JSON.
     pub gh_bin: PathBuf,
+    /// The Claude Code program. Tests point this at the fake agent.
+    pub claude_bin: PathBuf,
+    /// The Codex program. Tests point this at a fake app-server.
+    pub codex_bin: PathBuf,
+    /// Claude Code's config dir for the default account (`CLAUDE_CONFIG_DIR`). `None` = `~`.
+    pub claude_config_dir: Option<PathBuf>,
     pub vault_key: VaultKey,
     /// The `docker` program.
     pub docker_bin: PathBuf,
@@ -94,6 +100,9 @@ impl Config {
             background: true,
             host_name: None,
             gh_bin: PathBuf::from("gh"),
+            claude_bin: PathBuf::from("claude"),
+            codex_bin: PathBuf::from("codex"),
+            claude_config_dir: None,
             vault_key: VaultKey::File,
             docker_bin: PathBuf::from("docker"),
             computer_idle_ms: 10 * 60 * 1000,
@@ -107,7 +116,7 @@ impl Config {
     }
 
     /// Config from the environment: `BOSUN_HOME`, `BOSUN_PORT`, `BOSUN_BIND`, `BOSUN_FAKE_HARNESS`,
-    /// `BOSUN_HOST_NAME`, `BOSUN_GH`, `BOSUN_DOCKER`, `BOSUN_COMPUTER_IDLE_SECS`, `BOSUN_VAULT_KEY` (`keychain` or `file`; the Keychain is the
+    /// `BOSUN_HOST_NAME`, `BOSUN_GH`, `BOSUN_CLAUDE`, `BOSUN_CODEX`, `BOSUN_DOCKER`, `BOSUN_COMPUTER_IDLE_SECS`, `BOSUN_VAULT_KEY` (`keychain` or `file`; the Keychain is the
     /// default on macOS).
     pub fn from_env() -> Self {
         let home = std::env::var_os("BOSUN_HOME").map(PathBuf::from).unwrap_or_else(default_home);
@@ -134,6 +143,14 @@ impl Config {
         if let Some(gh) = std::env::var_os("BOSUN_GH") {
             c.gh_bin = PathBuf::from(gh);
         }
+        if let Some(claude) = std::env::var_os("BOSUN_CLAUDE") {
+            c.claude_bin = PathBuf::from(claude);
+        }
+        if let Some(codex) = std::env::var_os("BOSUN_CODEX") {
+            c.codex_bin = PathBuf::from(codex);
+        }
+        c.claude_config_dir =
+            std::env::var_os("CLAUDE_CONFIG_DIR").filter(|d| !d.is_empty()).map(PathBuf::from);
         c
     }
 

@@ -494,3 +494,40 @@ Each entry: date, choice, why, how to change. Newest last.
   gone and never deletes a folder or a branch.
 - The Overview's right panel still lists worktrees and recent activity (M12). The page now has
   both in full; the panel stays as the short view.
+
+## 2026-12-12 Devices, trust and Codex approvals (M15)
+- **One token per device.** A pairing link is `bosun://pair/<host:port>?code=<one-time code>`.
+  The code lives in memory for 15 minutes and is spent on first use, whether pairing works or
+  not. The client sends `pair {code, name}` and gets a 64-character token; the host stores only
+  its SHA-256. Unused codes do not survive a daemon restart.
+- **The host's own token stays, for the host only.** The app and CLI on the same machine read
+  `~/.bosun/token` as before. From any other address that token is refused: it was inside every
+  link made before M15, so this is what turns old links off. A client behind a proxy on the host
+  itself (ssh tunnel, `tailscale serve`) counts as the host.
+- **Any paired device may list and revoke devices and make links.** Devices are the owner's own;
+  a phone should be able to cut off a lost laptop. A stricter split (owner vs guest) is for when
+  there is a second kind of user.
+- **Revoke closes connections through a cancel handle per connection**, kept per device. The RPC
+  socket and terminal streams end at once. A screen stream opened with a one-time address before
+  the revoke runs to its end; closing it too is left for later.
+- **QR code** is drawn in the app (`qrcode-generator`, level M) as black on white whatever the
+  theme. The e2e test reads it back from a screenshot with `jsqr`.
+- **Claude Code trust.** The flag is `projects["<folder>"].hasTrustDialogAccepted` in
+  `<CLAUDE_CONFIG_DIR>/.claude.json` (`~/.claude.json` for the default account), checked on this
+  Mac's own file (key names only). Bosun asks for project folders only: a project bot's turn and
+  a Claude Code worker. A bot without a project runs in a folder Bosun made, in print mode, and is
+  not asked. Deny stops the turn or the worker; the card comes back next time. A folder counts as
+  trusted when a folder above it is; on Allow for a worker the worktree is written too, in case
+  Claude Code does not look upward. The file is re-read, changed and replaced in one rename, and
+  a file that is not JSON is left alone. Claude Code running at that moment could still overwrite
+  the change; then the card comes back.
+- **Codex runs through `codex app-server`.** One server process per turn: `initialize`,
+  `thread/start` (the bot's prompt as developer instructions) or `thread/resume`, `turn/start`,
+  then notifications until `turn/completed`. Threads start with `approvalPolicy: "on-request"` and
+  `sandbox: "workspace-write"`: Codex works freely inside the folder and asks to leave it, which
+  is the question worth a card. Requests map to tools `shell` (commands) and `edit` (file
+  changes), so the bot's allow and block lists and approval modes apply as for Claude Code. The
+  shapes were read from `codex app-server generate-ts` of codex-cli 0.153.4; the server calls
+  itself experimental, so a Codex update may need changes here. `codex exec` is no longer used for
+  chat turns (workers still start `codex` in a terminal).
+- **Real runs**: one each, on the owner's signed-in CLIs, small prompts, Claude on `haiku`.

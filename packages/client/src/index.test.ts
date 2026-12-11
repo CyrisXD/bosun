@@ -1,5 +1,5 @@
 import { expect, test } from 'vitest'
-import { BosunClient, METHODS, methodsInStep, parsePairLink, PROTOCOL_VERSION, RpcError } from './index'
+import { BosunClient, isOldPairLink, METHODS, methodsInStep, parsePairLink, PROTOCOL_VERSION, RpcError } from './index'
 
 /** A socket that answers like the daemon would. */
 function fakeSocket(token: string) {
@@ -67,8 +67,11 @@ test('a wrong token is reported as unauthorized and not retried', async () => {
 
 test('a pairing link gives an address and a token, and junk gives nothing', () => {
   const token = '0123456789abcdef0123456789abcdef'
-  expect(parsePairLink(` bosun://pair/mini.tail1234.ts.net:7717#${token}\n`)).toEqual({ url: 'ws://mini.tail1234.ts.net:7717/rpc', token })
-  for (const bad of ['', 'https://example.com', 'bosun://pair/host:1', `bosun://pair/#${token}`, `bosun://pair/a b:1#${token}`, `bosun://pair/host/x:1#${token}`]) {
+  expect(parsePairLink(` bosun://pair/mini.tail1234.ts.net:7717?code=${token}\n`)).toEqual({ url: 'ws://mini.tail1234.ts.net:7717/rpc', code: token })
+  // A link from before devices had their own tokens is known for what it is, and is not parsed.
+  expect(isOldPairLink(`bosun://pair/mini.tail1234.ts.net:7717#${token}`)).toBe(true)
+  expect(isOldPairLink(`bosun://pair/mini.tail1234.ts.net:7717?code=${token}`)).toBe(false)
+  for (const bad of ['', 'https://example.com', 'bosun://pair/host:1', `bosun://pair/host:1#${token}`, `bosun://pair/?code=${token}`, `bosun://pair/a b:1?code=${token}`, `bosun://pair/host/x:1?code=${token}`]) {
     expect(parsePairLink(bad), bad).toBeNull()
   }
 })

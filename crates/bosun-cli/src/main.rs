@@ -20,7 +20,16 @@ Commands:
   version                print versions
 
 Environment: BOSUN_HOME, or BOSUN_URL + BOSUN_TOKEN for a remote daemon.
---link takes a pairing link from `bosun pair` and talks to that host instead.";
+--link takes a pairing link from `bosun pair` (it works once, for 15 minutes), pairs this
+machine with that host and talks to it. After that, --host <address:port> talks to it again.";
+
+/// Write a secret readable by the owner only.
+fn write_private(path: &std::path::Path, text: &str) -> std::io::Result<()> {
+    use std::io::Write;
+    use std::os::unix::fs::OpenOptionsExt;
+    let mut f = std::fs::OpenOptions::new().write(true).create(true).truncate(true).mode(0o600).open(path)?;
+    f.write_all(text.as_bytes())
+}
 
 #[tokio::main]
 async fn main() {
@@ -42,6 +51,11 @@ async fn run() -> anyhow::Result<()> {
         link = Some(args.remove(1));
         args.remove(0);
     }
+    let mut host = None;
+    if args.first().map(String::as_str) == Some("--host") && args.len() >= 2 {
+        host = Some(args.remove(1));
+        args.remove(0);
+    }
     let cmd = args.first().map(String::as_str).unwrap_or("help");
     if matches!(cmd, "help" | "--help" | "-h") {
         println!("{HELP}");
@@ -51,13 +65,43 @@ async fn run() -> anyhow::Result<()> {
         println!("bosun {} (protocol {})", env!("CARGO_PKG_VERSION"), bosun_proto::PROTOCOL_VERSION);
         return Ok(());
     }
-    let (url, token) = match link {
-        Some(link) => {
-            bosun_proto::parse_pair_link(&link).ok_or_else(|| anyhow::anyhow!("not a pairing link"))?
+    let client = match (link, host) {
+        // A pairing link works once: pair, and keep this machine's token for `--host` later.
+        (Some(link), _) => {
+            if bosun_proto::is_old_pair_link(&link) {
+                anyhow::bail!(
+                    "this link is from an older Bosun; make a new one on the host with `bosun pair`"
+                );
+            }
+            let (url, code) =
+                bosun_proto::parse_pair_link(&link).ok_or_else(|| anyhow::anyhow!("not a pairing link"))?;
+            let me = std::process::Command::new("hostname")
+                .output()
+                .ok()
+                .map(|o| String::from_utf8_lossy(&o.stdout).trim().to_string())
+                .filter(|n| !n.is_empty())
+                .unwrap_or_else(|| "a machine".into());
+            let (client, token) = Client::pair(&url, &code, &format!("bosun CLI on {me}")).await?;
+            let path = bosun_cli::remote_token_path(&bosun_cli::home_dir(home)?, &url);
+            if let Some(dir) = path.parent() {
+                std::fs::create_dir_all(dir)?;
+            }
+            write_private(&path, &token)?;
+            client
         }
-        None => local_endpoint(home)?,
+        (None, Some(host)) => {
+            let url = format!("ws://{host}/rpc");
+            let path = bosun_cli::remote_token_path(&bosun_cli::home_dir(home)?, &url);
+            let token = std::fs::read_to_string(&path).map_err(|_| {
+                anyhow::anyhow!("not paired with {host}; use --link with a pairing link first")
+            })?;
+            Client::connect(&url, token.trim()).await?
+        }
+        (None, None) => {
+            let (url, token) = local_endpoint(home)?;
+            Client::connect(&url, &token).await?
+        }
     };
-    let client = Client::connect(&url, &token).await?;
     match cmd {
         "status" => print(&client.call("host.info", Value::Null).await?),
         "bots" => {

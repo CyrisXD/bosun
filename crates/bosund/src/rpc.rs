@@ -2,12 +2,13 @@
 //! `chat.event` notifications on the same socket.
 
 use std::collections::HashSet;
+use std::net::SocketAddr;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 
 use axum::Router;
-use axum::extract::State;
 use axum::extract::ws::{Message as WsMessage, WebSocket, WebSocketUpgrade};
+use axum::extract::{ConnectInfo, State};
 use axum::http::HeaderMap;
 use axum::response::Response;
 use axum::routing::get;
@@ -18,7 +19,9 @@ use serde::Serialize;
 use serde::de::DeserializeOwned;
 use serde_json::{Value, json};
 use tokio::sync::mpsc;
+use tokio_util::sync::CancellationToken;
 
+use crate::devices::Who;
 use crate::error::{RpcErr, RpcResult};
 use crate::hub::Signal;
 use crate::{Daemon, lock};
@@ -29,6 +32,10 @@ pub const METHODS: &[&str] = &[
     "host.info",
     "host.rename",
     "host.pair_link",
+    "pair",
+    "device.list",
+    "device.revoke",
+    "device.leave",
     "project.list",
     "project.get",
     "project.check",
@@ -141,17 +148,23 @@ pub fn token_eq(a: &str, b: &str) -> bool {
     a.len() == b.len() && a.bytes().zip(b.bytes()).fold(0u8, |acc, (x, y)| acc | (x ^ y)) == 0
 }
 
-pub fn bearer_ok(headers: &HeaderMap, token: &str) -> bool {
-    headers
+/// Who a request's `Authorization: Bearer` header belongs to, if it has a good one.
+pub fn bearer_who(d: &Daemon, headers: &HeaderMap, peer: &SocketAddr) -> Option<Who> {
+    let token = headers
         .get(axum::http::header::AUTHORIZATION)
         .and_then(|v| v.to_str().ok())
-        .and_then(|v| v.strip_prefix("Bearer "))
-        .is_some_and(|t| token_eq(t, token))
+        .and_then(|v| v.strip_prefix("Bearer "))?;
+    d.check_token(token, peer.ip().is_loopback()).ok()
 }
 
-async fn ws_handler(ws: WebSocketUpgrade, State(d): State<Arc<Daemon>>, headers: HeaderMap) -> Response {
-    let authed = bearer_ok(&headers, &d.token);
-    ws.on_upgrade(move |socket| connection(socket, d, authed))
+async fn ws_handler(
+    ws: WebSocketUpgrade,
+    State(d): State<Arc<Daemon>>,
+    ConnectInfo(peer): ConnectInfo<SocketAddr>,
+    headers: HeaderMap,
+) -> Response {
+    let who = bearer_who(&d, &headers, &peer);
+    ws.on_upgrade(move |socket| connection(socket, d, who, peer.ip().is_loopback()))
 }
 
 enum Out {
@@ -162,6 +175,12 @@ enum Out {
 /// Per-socket state.
 pub struct Conn {
     authed: AtomicBool,
+    /// The client is on this machine.
+    local_peer: bool,
+    /// The paired device this connection belongs to, and the handle that closes it on a revoke.
+    device: Mutex<Option<(String, CancellationToken)>>,
+    /// Cancelled to close this connection from the daemon's side.
+    kick: CancellationToken,
     /// Chats whose live events this client wants.
     subs: Mutex<HashSet<String>>,
     out: mpsc::UnboundedSender<Out>,
@@ -174,12 +193,39 @@ impl Conn {
     fn notify(&self, method: &str, params: Value) {
         self.send(json!({ "jsonrpc": "2.0", "method": method, "params": params }));
     }
+    /// Mark the connection as authenticated. A device's connection closes when it is revoked.
+    fn admit(&self, d: &Daemon, who: &Who) {
+        if let Who::Device(id) = who {
+            let handle = d.device_joined(id);
+            let (kick, mine) = (self.kick.clone(), handle.clone());
+            tokio::spawn(async move {
+                mine.cancelled().await;
+                kick.cancel();
+            });
+            *lock(&self.device) = Some((id.clone(), handle));
+        }
+        self.authed.store(true, Ordering::SeqCst);
+    }
+    /// The id of the device this connection belongs to, if it is not this machine's own.
+    pub fn device_id(&self) -> Option<String> {
+        lock(&self.device).as_ref().map(|(id, _)| id.clone())
+    }
 }
 
-async fn connection(socket: WebSocket, d: Arc<Daemon>, authed: bool) {
+async fn connection(socket: WebSocket, d: Arc<Daemon>, who: Option<Who>, local_peer: bool) {
     let (mut sink, mut stream) = socket.split();
     let (out, mut out_rx) = mpsc::unbounded_channel();
-    let conn = Arc::new(Conn { authed: AtomicBool::new(authed), subs: Mutex::new(HashSet::new()), out });
+    let conn = Arc::new(Conn {
+        authed: AtomicBool::new(false),
+        local_peer,
+        device: Mutex::new(None),
+        kick: CancellationToken::new(),
+        subs: Mutex::new(HashSet::new()),
+        out,
+    });
+    if let Some(who) = &who {
+        conn.admit(&d, who);
+    }
 
     let writer = tokio::spawn(async move {
         while let Some(o) = out_rx.recv().await {
@@ -221,6 +267,7 @@ async fn connection(socket: WebSocket, d: Arc<Daemon>, authed: bool) {
         let msg = tokio::select! {
             m = stream.next() => m,
             _ = d.shutdown.cancelled() => None,
+            _ = conn.kick.cancelled() => None,
         };
         match msg {
             Some(Ok(WsMessage::Text(text))) => handle_text(&d, &conn, text.as_str()),
@@ -229,6 +276,11 @@ async fn connection(socket: WebSocket, d: Arc<Daemon>, authed: bool) {
         }
     }
     forward.abort();
+    conn.authed.store(false, Ordering::SeqCst);
+    let device = lock(&conn.device).take();
+    if let Some((id, handle)) = device {
+        d.device_left(&id, &handle);
+    }
     let _ = conn.out.send(Out::Close);
     let _ = writer.await;
 }
@@ -247,13 +299,31 @@ fn handle_text(d: &Arc<Daemon>, conn: &Arc<Conn>, text: &str) {
     };
     let id = req.id.clone().unwrap_or(Value::Null);
     if req.method == "auth" {
-        let ok = req.params.get("token").and_then(Value::as_str).is_some_and(|t| token_eq(t, &d.token));
-        if ok {
-            conn.authed.store(true, Ordering::SeqCst);
-            conn.send(json!({ "jsonrpc": "2.0", "id": id, "result": { "host": d.host_info() } }));
-        } else {
-            conn.send(error_response(id, &RpcErr::new(codes::UNAUTHORIZED, "wrong token")));
-            let _ = conn.out.send(Out::Close);
+        let token = req.params.get("token").and_then(Value::as_str).unwrap_or("");
+        match d.check_token(token, conn.local_peer) {
+            Ok(who) => {
+                conn.admit(d, &who);
+                conn.send(json!({ "jsonrpc": "2.0", "id": id, "result": { "host": d.host_info() } }));
+            }
+            Err(e) => {
+                conn.send(error_response(id, &e));
+                let _ = conn.out.send(Out::Close);
+            }
+        }
+        return;
+    }
+    // A new client trades a pairing link's one-time code for its own token.
+    if req.method == "pair" {
+        let text = |k: &str| req.params.get(k).and_then(Value::as_str).unwrap_or("");
+        match d.pair(text("code"), text("name")) {
+            Ok((device, token)) => {
+                conn.admit(d, &Who::Device(device.id.clone()));
+                conn.send(json!({ "jsonrpc": "2.0", "id": id, "result": { "host": d.host_info(), "token": token, "device": device } }));
+            }
+            Err(e) => {
+                conn.send(error_response(id, &e));
+                let _ = conn.out.send(Out::Close);
+            }
         }
         return;
     }
@@ -329,6 +399,20 @@ pub async fn dispatch(
             }
             let P { address } = if params.is_null() { P::default() } else { p(params)? };
             ok(d.pair_link(address.as_deref())?)
+        }
+        "pair" => Err(RpcErr::refused("this connection is already paired")),
+        "device.list" => ok(d.devices()?),
+        "device.revoke" => {
+            let IdP { id } = p(params)?;
+            d.revoke_device(&id)?;
+            ok(json!({}))
+        }
+        // A device gives up its own access (the app's "remove this host").
+        "device.leave" => {
+            if let Some(id) = conn.and_then(|c| c.device_id()) {
+                d.revoke_device(&id)?;
+            }
+            ok(json!({}))
         }
         "host.rename" => {
             #[derive(Deserialize)]

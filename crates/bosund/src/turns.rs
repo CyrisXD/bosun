@@ -135,6 +135,20 @@ impl Daemon {
         chain
     }
 
+    /// How a harness that asks for approval over its own protocol reaches the owner: the bot's
+    /// rules and approval mode first, then a card in the chat.
+    pub fn approver(self: &Arc<Self>, ctx: &TurnCtx) -> crate::harness::Approver {
+        let (d, ctx) = (self.clone(), ctx.clone());
+        crate::harness::Approver(Arc::new(move |tool, input| {
+            let (d, ctx) = (d.clone(), ctx.clone());
+            Box::pin(async move {
+                d.ask_permission(&ctx, &tool, &input)
+                    .await
+                    .unwrap_or_else(|e| (false, format!("Could not ask the owner: {}", e.message)))
+            })
+        }))
+    }
+
     pub fn mcp_url(&self, token: &str) -> String {
         format!("http://127.0.0.1:{}/mcp/{token}", self.port())
     }
@@ -276,17 +290,15 @@ impl Daemon {
         self.set_status(&bot.id, BotStatus::Thinking);
 
         let token = new_id("turn");
-        lock(&self.turns.mcp).insert(
-            token.clone(),
-            TurnCtx {
-                bot_id: bot.id.clone(),
-                chat_id: spec.chat_id.clone(),
-                message_id: msg.id.clone(),
-                unattended: spec.unattended,
-                approval_mode: spec.approval_mode.clone(),
-                request: spec.prompt.clone(),
-            },
-        );
+        let ctx = TurnCtx {
+            bot_id: bot.id.clone(),
+            chat_id: spec.chat_id.clone(),
+            message_id: msg.id.clone(),
+            unattended: spec.unattended,
+            approval_mode: spec.approval_mode.clone(),
+            request: spec.prompt.clone(),
+        };
+        lock(&self.turns.mcp).insert(token.clone(), ctx.clone());
         let cancel = CancellationToken::new();
         lock(&self.turns.cancels).insert(spec.chat_id.clone(), cancel.clone());
         let started = std::time::Instant::now();
@@ -311,6 +323,16 @@ impl Daemon {
                 let system_prompt = crate::prompt::system_prompt(&bot, &memory, &extra);
                 let chain = self.account_chain(&bot);
                 for (i, (account, account_dir)) in chain.iter().enumerate() {
+                    // A project's folder must be trusted by this Claude Code account first.
+                    if bot.harness == "claude" && bot.project_id.is_some() {
+                        let folder = self.bot_cwd(&bot);
+                        let asked =
+                            self.ensure_claude_trust(&ctx, &bot, account_dir.as_deref(), &folder, None).await;
+                        if let Err(e) = asked {
+                            error = Some(e.message);
+                            break;
+                        }
+                    }
                     let session_id =
                         self.db.session(&spec.chat_id, &bot.id, &bot.harness, account).ok().flatten();
                     let req = TurnRequest {
@@ -326,6 +348,7 @@ impl Daemon {
                         isolated: self.is_isolated(&bot),
                         scratch: scratch.clone(),
                         cancel: cancel.clone(),
+                        approver: Some(self.approver(&ctx)),
                     };
                     let (tx, mut rx) = mpsc::channel(256);
                     let h = harness.clone();

@@ -152,9 +152,14 @@ impl Daemon {
                     extra_system: String::new(),
                 });
             }
-            "approval" | "approve" | "vault" => {
+            "approval" | "approve" | "vault" | "trust" => {
                 if !matches!(answer, "allow" | "always" | "deny" | "never") {
                     return Err(RpcErr::invalid("answer with allow, always, deny or never"));
+                }
+                // Trusting a folder for Claude Code is done here, so it holds even if the turn
+                // that asked is gone.
+                if card.kind == "trust" && matches!(answer, "allow" | "always") {
+                    self.apply_trust_card(&card.payload)?;
                 }
                 self.db.close_card(card_id, "answered", answer)?;
                 self.set_card_block(&card, answer)?;
@@ -177,6 +182,8 @@ impl Daemon {
                     Some(tx) => {
                         let _ = tx.send(answer.to_string());
                     }
+                    // A trust card nobody waits on: the folder is trusted for next time.
+                    None if card.kind == "trust" => {}
                     // Nothing is waiting (the bot ended its turn): tell it in a new turn.
                     None => {
                         let what = card.payload["intent"].as_str().unwrap_or("your request");
@@ -283,6 +290,7 @@ impl Daemon {
             // A URL no turn owns: the judge cannot call Bosun's tools.
             mcp_url: self.mcp_url("judge"),
             isolated: true,
+            approver: None,
             scratch: scratch.clone(),
             cancel: tokio_util::sync::CancellationToken::new(),
         };

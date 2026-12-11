@@ -14,6 +14,15 @@ Updated 2026-12-11.
 | M7 Vault, approvals, cookies | done | Vault sealed with XChaCha20-Poly1305 (key in the Keychain or a 0600 key file), `vault_request` card, value injected by the daemon on the entry's origin only, redaction; approval modes Ask / Auto / Never with allow and block lists and 30-minute expiry; Chromium cookie import into the vault; vault section in Settings. Gaps: the Keychain path and the real cookie import were never run (by the plan's rule); Helium and Safari are not supported; one-time codes are stored but unused until M8's browser; no UI for the allow and block lists |
 | M8 Micro VM computers | done | Reworked after M9 on the Rakazo method (M8 follow-up): a bot's computer is a Linux desktop in hardened Docker containers with no published port; headed Chromium with a kept profile; the bot's shell and its desktop are two containers that share nothing, so the shell cannot reach the screen, the keyboard or the browser's logins; Private (default) or Team shells; shell, browser, whole-screen (`computer_observe`, `computer_act`), `browser_downloads` and `request_takeover` tools over MCP; vault cookies and logins into the browser; start on demand, stop when idle, files kept; live VNC screen in the bot panel, a large view and a "Computers" overview; "Take control" is an exclusive lease during which the bot can neither act nor look. Gaps: no Apple `container` provider (not installed) and no cloud providers; no terminal or file window on the screen, and the shell cannot open windows there; no file upload from the bot's folder into a web form; Team bots can read each other's files in their shared shell; the screen is plain `ws://` like the rest; the Docker checks are not part of `pnpm check`; `browser_fill_login` and `request_takeover` are untested against a real agent |
 | M9 Many hosts | done | The app holds one connection per daemon; bots, groups and chats are listed under their host and every action goes to that host. Add a host by pasting a pairing link (`bosun pair`, or "Copy link for this Mac" in Settings); a wrong token is refused; added hosts are remembered. `bosund` Docker image with a `/data` volume and Claude Code inside. The image builds for amd64 and arm64 (90 s here) and both start. Gaps: no QR code and no `bosun://` handler (the link is pasted); the link carries the host's one token and does not expire; plain `ws://`, so use it over Tailscale only; no real second machine was used (two daemons on this Mac, and one in a container); file attach is hidden for remote hosts; a daemon in the container has no computers (M8) |
+| M10 Projects as first-class | not started | |
+| M11 Creating, viewing and editing bots | not started | |
+| M12 Right panel | not started | |
+| M13 Source control view | not started | |
+| M14 Project control | not started | |
+| M15 Real-agent hardening | not started | |
+| M16 Usage and cost | not started | |
+| M17 Phone app trial | not started | |
+| M18 Finish | not started | |
 
 ## Run it
 ```

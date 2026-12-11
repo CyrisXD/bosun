@@ -92,6 +92,7 @@ test('the chat stays in the middle; the right panel has the tabs; both side colu
       const seen: number[] = []
       for (const tab of tabs) {
         await page.getByTestId(`tab-${tab}`).click()
+        await expect(page.getByTestId(`tab-${tab}`)).toHaveAttribute('aria-selected', 'true')
         seen.push(await width(panel), await width(chat))
       }
       return seen
@@ -120,7 +121,7 @@ test('the chat stays in the middle; the right panel has the tabs; both side colu
         const box = el.getBoundingClientRect()
         return [...el.querySelectorAll('*')]
           .filter((e) => {
-            if (!e.getClientRects().length || e.closest('pre, .cm-editor, [data-scroll-x]')) return false
+            if (!e.getClientRects().length || e.closest('pre, .cm-editor')) return false
             const r = e.getBoundingClientRect()
             return r.width > 0 && (r.right > box.right + 0.5 || r.left < box.left - 3.5)
           })

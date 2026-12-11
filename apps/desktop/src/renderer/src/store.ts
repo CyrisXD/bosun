@@ -39,6 +39,8 @@ export type MainView = 'chat' | 'overview' | 'source' | 'settings'
 
 // Declared before the state below, which reads them as it is made.
 const PANEL_DEFAULT = 420
+// The panel once kept a width per tab; that record is no longer read.
+localStorage.removeItem('bosun.panelWidths')
 export const SIDEBAR_MIN = 220
 export const SIDEBAR_MAX = 440
 

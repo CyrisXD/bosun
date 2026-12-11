@@ -31,6 +31,13 @@ test('add a project, meet its manager, use each tab, change settings and remove 
     // The first thing a new owner can do is add a project.
     await page.getByTestId('empty-new-project').click()
     const dialog = page.getByTestId('new-project-dialog')
+    // The empty state behind the dialog is a window drag region. A drag region takes real clicks
+    // whatever is drawn over it (Playwright's clicks do not go through the window, so they pass
+    // either way): the dialog and its backdrop must be cut out of it.
+    const region = (el: Element): string => getComputedStyle(el).getPropertyValue('app-region') || getComputedStyle(el).getPropertyValue('-webkit-app-region')
+    expect(await page.getByTestId('empty').evaluate(region)).toBe('drag')
+    expect(await page.getByRole('dialog').evaluate(region)).toBe('no-drag')
+    expect(await page.getByRole('dialog').evaluate((el) => getComputedStyle(el.previousElementSibling!).getPropertyValue('app-region') || getComputedStyle(el.previousElementSibling!).getPropertyValue('-webkit-app-region'))).toBe('no-drag')
     await expect(page.getByTestId('new-project-submit')).toBeDisabled()
     await page.getByTestId('new-project-path').fill('/no/such/folder')
     await expect(page.getByTestId('new-project-problem')).toHaveText('There is no folder there.')

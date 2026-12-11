@@ -62,7 +62,7 @@ const MENU_ITEM = 'flex h-8 cursor-default items-center rounded-lg px-2.5 outlin
           <Plus :size="16" :stroke-width="1.75" />
         </DropdownMenuTrigger>
         <DropdownMenuPortal>
-          <DropdownMenuContent align="end" :side-offset="4" class="z-50 w-44 rounded-xl border border-border bg-popover p-1 outline-none">
+          <DropdownMenuContent align="end" :side-offset="4" class="no-drag z-50 w-44 rounded-xl border border-border bg-popover p-1 outline-none">
             <DropdownMenuItem :class="MENU_ITEM" data-testid="new-project" @select="app.projectOpen = true">New project</DropdownMenuItem>
             <DropdownMenuItem :class="MENU_ITEM" data-testid="new-bot" @select="app.createOpen = true">New bot</DropdownMenuItem>
             <DropdownMenuItem v-if="groupable" :class="MENU_ITEM" data-testid="new-group" @select="app.groupOpen = true">New group</DropdownMenuItem>

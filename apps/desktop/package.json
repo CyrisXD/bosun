@@ -1,0 +1,35 @@
+{
+  "name": "desktop",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "main": "out/main/index.js",
+  "scripts": {
+    "dev": "electron-vite dev",
+    "build": "electron-vite build",
+    "start": "electron-vite preview",
+    "typecheck": "vue-tsc --noEmit -p tsconfig.json",
+    "test": "vitest run --passWithNoTests",
+    "e2e": "electron-vite build && playwright test",
+    "predev": "node ../../scripts/ensure-electron.mjs",
+    "pree2e": "node ../../scripts/ensure-electron.mjs"
+  },
+  "dependencies": {
+    "@bosun/client": "workspace:*",
+    "@bosun/ui": "workspace:*",
+    "vue": "^3.5.47"
+  },
+  "devDependencies": {
+    "@playwright/test": "^1.66.0",
+    "@tailwindcss/vite": "^4.3.5",
+    "@types/node": "^24.0.0",
+    "@vitejs/plugin-vue": "^6.1.1",
+    "electron": "^45.7.0",
+    "electron-vite": "^6.0.0",
+    "tailwindcss": "^4.3.5",
+    "typescript": "^6.0.3",
+    "vite": "^8.4.2",
+    "vitest": "^5.1.2",
+    "vue-tsc": "^3.4.1"
+  }
+}

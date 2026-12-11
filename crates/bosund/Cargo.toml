@@ -1,0 +1,17 @@
+[package]
+name = "bosund"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[lib]
+name = "bosund"
+path = "src/lib.rs"
+
+[[bin]]
+name = "bosund"
+path = "src/main.rs"
+
+[dependencies]
+bosun-proto = { path = "../bosun-proto" }

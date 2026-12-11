@@ -1,0 +1,10 @@
+packages:
+  - apps/*
+  - packages/*
+allowBuilds:
+  electron: true
+  esbuild: true
+minimumReleaseAgeExclude:
+  - '@playwright/test@1.66.0'
+  - playwright-core@1.66.0
+  - playwright@1.66.0

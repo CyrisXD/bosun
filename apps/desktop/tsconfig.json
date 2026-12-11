@@ -1,0 +1,5 @@
+{
+  "extends": "../../tsconfig.base.json",
+  "compilerOptions": { "types": ["node", "electron-vite/node"] },
+  "include": ["src", "e2e", "electron.vite.config.ts", "playwright.config.ts", "vitest.config.ts", "env.d.ts"]
+}

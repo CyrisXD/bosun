@@ -11,7 +11,7 @@ Updated 2026-12-11.
 | M4 Project bots and workers | done | Project bots with memory/chat index/skills in `.bosun/`, worktree workers in a PTY, terminal stream to the app, worker and PR cards, repo fence, project-manager template (its routines arrive with M5). Gaps: terminal state is `alacritty_terminal` (libghostty-vt needs Zig); interactive Claude Code and Codex workers only ran against the fake agent; no UI for the fence switch |
 | M5 Automations | done | Routines with cron (timezone), one-off, deadline, webhook (signed), GitHub (polls `gh`) and watch triggers; filters and seen-item memory before any model call; run history; run now, pause, delete in the bot panel; project-manager template adds its four routines. Gaps: no creation form (bots make routines in chat); GitHub trigger tested on recorded `gh` answers only; webhook secret sits in the database until the vault (M7) |
 | M6 Bot groups | done | Group chats of 2 to 10 bots, @mention routing in order, catch-up for each bot, bot-to-bot questions ("Messaged X"), shared group memory, hand-off with an item; groups in the sidebar, a create dialog and a group panel. Gaps: no @name autocomplete in the composer; members cannot be changed in the app (RPC only); only tested with the fake agent |
-| M7 Vault, approvals, cookies | not started | |
+| M7 Vault, approvals, cookies | done | Vault sealed with XChaCha20-Poly1305 (key in the Keychain or a 0600 key file), `vault_request` card, value injected by the daemon on the entry's origin only, redaction; approval modes Ask / Auto / Never with allow and block lists and 30-minute expiry; Chromium cookie import into the vault; vault section in Settings. Gaps: the Keychain path and the real cookie import were never run (by the plan's rule); Helium and Safari are not supported; one-time codes are stored but unused until M8's browser; no UI for the allow and block lists |
 | M8 Micro VM computers | not started | |
 | M9 Many hosts | not started | |
 
@@ -27,6 +27,16 @@ BOSUN_SHOTS=1 pnpm e2e   # same, and rewrite docs/screenshots
 The daemon keeps its data in `~/.bosun` (`BOSUN_HOME` to change).
 
 ## Verified
+- M7: unit tests in `crates/bosund/src/vault.rs` and `cookies.rs` (seal/open, wrong key, tamper,
+  key file mode, redaction, origin rules, RFC 6238 codes, v10 cookie values).
+  `crates/bosund/tests/m7_vault.rs` (3 tests): without approval nothing is returned or sent; after
+  "allow" the key reaches the entry's site only and is `[redacted]` in the chat; another origin and
+  another bot get nothing; login as Basic; "always" skips the card; Auto mode allows a plain call
+  and asks for a risky one; "never" blocks the tool; a routine's card expires after 30 minutes;
+  cookies imported from a fixture Chromium database made in the test. App:
+  `apps/desktop/e2e/vault.spec.ts`; screenshots `docs/screenshots/m7-vault.png`, `m7-vault-card.png`.
+  Real smoke passed once: `cargo test -p bosund --test smoke_real claude_judges -- --ignored`
+  (Auto judge on Claude Code: harmless call allowed in 1.7 s, destructive call sent to the owner).
 - M6: `crates/bosund/tests/m6_groups.rs` (3 tests): two mentioned bots reply in mention order, the
   last speaker answers an unaddressed message, `@all`, catch-up text; bot A asks bot B and B's answer
   is in A's turn, no chains, unknown bot refused; group memory written by one member is read by

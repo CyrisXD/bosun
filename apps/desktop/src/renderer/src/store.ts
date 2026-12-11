@@ -2,7 +2,7 @@
 // daemon signals a change. Several hosts can be connected at once.
 import {
   type Account, type Attachment, type Block, type Bot, BosunClient, type ChatEvent, type ConnState, type Group, type HostInfo,
-  type Item, type Loose, type BotCreate, type Message, type Project, type Routine, type Run, type Worker,
+  type Item, type Loose, type BotCreate, type Message, type Project, type Routine, type Run, type VaultEntry, type Worker,
 } from '@bosun/client'
 import { type Raw, computed, markRaw, reactive } from 'vue'
 
@@ -22,6 +22,7 @@ export interface HostConn {
   routines: Routine[]
   runs: Run[]
   workers: Worker[]
+  vault: VaultEntry[]
   accounts: Account[]
   harnesses: string[]
 }
@@ -101,6 +102,7 @@ async function refresh(host: HostConn, topic: string): Promise<void> {
     if (all || topic === 'routines' || topic === 'runs') host.routines = await c.call('routine.list', {})
     if (all || topic === 'runs') host.runs = await c.call('run.list', { limit: 100 })
     if (all || topic === 'workers') host.workers = await c.call('worker.list', {})
+    if (all || topic === 'vault') host.vault = await c.call('vault.list')
     if (all || topic === 'accounts') host.accounts = await c.call('account.list')
     if (all || topic === 'host') host.info = await c.call('host.info')
     if (all) host.harnesses = await c.call('harness.list')
@@ -120,7 +122,7 @@ async function refresh(host: HostConn, topic: string): Promise<void> {
 export function addHost(def: { key: string; url: string; token: string; local: boolean }): HostConn {
   const client = markRaw(new BosunClient({ url: def.url, token: def.token }))
   const host = reactive<HostConn>({
-    ...def, client, state: 'connecting', info: null, bots: [], groups: [], projects: [], items: [], routines: [], runs: [], workers: [], accounts: [], harnesses: [],
+    ...def, client, state: 'connecting', info: null, bots: [], groups: [], projects: [], items: [], routines: [], runs: [], workers: [], vault: [], accounts: [], harnesses: [],
   }) as HostConn
   app.hosts.push(host)
   client.on('state', (s) => (host.state = s))

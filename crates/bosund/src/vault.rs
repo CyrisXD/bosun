@@ -1,0 +1,565 @@
+//! The vault: logins, API keys and cookies, encrypted at rest.
+//!
+//! - Values are sealed with XChaCha20-Poly1305. The key lives in the macOS Keychain, or in a
+//!   key file only the owner can read (`vault.key`, mode 0600) on other systems and in tests.
+//! - The model never sees a value. A bot asks to use an entry (`vault_request`), the owner
+//!   answers a card, and the daemon then adds the value to requests it makes for the bot
+//!   (`http_request`), only when the URL is on the entry's origin.
+//! - Values the daemon has used are replaced with `[redacted]` in tool results and bot text.
+
+use std::collections::HashMap;
+use std::sync::{Arc, Mutex};
+use std::time::Duration;
+
+use bosun_proto::*;
+use chacha20poly1305::aead::{Aead, KeyInit, Payload};
+use chacha20poly1305::{XChaCha20Poly1305, XNonce};
+use hmac::{Hmac, Mac};
+use reqwest::Url;
+use serde::{Deserialize, Serialize};
+use serde_json::{Value, json};
+use sha1::Sha1;
+
+use crate::config::VaultKey;
+use crate::db::new_id;
+use crate::error::{RpcErr, RpcResult};
+use crate::turns::TurnCtx;
+use crate::{Daemon, lock};
+
+const NONCE_LEN: usize = 24;
+/// How long an "allow once" lasts for one bot and entry.
+const GRANT_MS: i64 = 15 * 60 * 1000;
+const MAX_BODY_CHARS: usize = 20_000;
+pub const REDACTED: &str = "[redacted]";
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct Cookie {
+    pub domain: String,
+    pub name: String,
+    pub value: String,
+    pub path: String,
+    /// Seconds since 1970; 0 for a session cookie.
+    pub expires: i64,
+    pub secure: bool,
+    pub http_only: bool,
+}
+
+/// What is sealed in an entry.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(tag = "kind", rename_all = "snake_case")]
+pub enum Secret {
+    ApiKey { value: String, header: String, prefix: String },
+    Login { password: String, totp_seed: Option<String> },
+    Cookies { cookies: Vec<Cookie> },
+}
+
+/// A stored entry: what clients see plus the sealed secret.
+#[derive(Debug, Clone)]
+pub struct VaultRow {
+    pub entry: VaultEntry,
+    pub sealed: Vec<u8>,
+}
+
+#[derive(Default)]
+pub struct VaultState {
+    key: Mutex<Option<[u8; 32]>>,
+    /// (bot id, entry id) → until when the bot may use the entry.
+    grants: Mutex<HashMap<(String, String), i64>>,
+    /// Values the daemon has put into requests. Never shown again.
+    used: Mutex<Vec<String>>,
+}
+
+// ---- sealing ----
+fn random<const N: usize>() -> RpcResult<[u8; N]> {
+    let mut buf = [0u8; N];
+    getrandom::fill(&mut buf).map_err(|e| RpcErr::internal(format!("no random bytes: {e}")))?;
+    Ok(buf)
+}
+
+/// Encrypt `plain`. `aad` (the entry id) ties the result to its row. Output: nonce, then ciphertext.
+pub fn seal(key: &[u8; 32], aad: &[u8], plain: &[u8]) -> RpcResult<Vec<u8>> {
+    let nonce: [u8; NONCE_LEN] = random()?;
+    let cipher = XChaCha20Poly1305::new_from_slice(key).map_err(RpcErr::internal)?;
+    let sealed = cipher
+        .encrypt(&XNonce::from(nonce), Payload { msg: plain, aad })
+        .map_err(|_| RpcErr::internal("could not encrypt"))?;
+    Ok([nonce.as_slice(), &sealed].concat())
+}
+
+pub fn open(key: &[u8; 32], aad: &[u8], sealed: &[u8]) -> RpcResult<Vec<u8>> {
+    if sealed.len() < NONCE_LEN {
+        return Err(RpcErr::internal("vault entry is damaged"));
+    }
+    let (nonce, body) = sealed.split_at(NONCE_LEN);
+    let nonce: [u8; NONCE_LEN] = nonce.try_into().expect("split at the nonce length");
+    let cipher = XChaCha20Poly1305::new_from_slice(key).map_err(RpcErr::internal)?;
+    cipher
+        .decrypt(&XNonce::from(nonce), Payload { msg: body, aad })
+        .map_err(|_| RpcErr::internal("could not decrypt this vault entry (wrong key or damaged data)"))
+}
+
+fn key_from_hex(text: &str) -> Option<[u8; 32]> {
+    hex::decode(text.trim()).ok()?.try_into().ok()
+}
+
+fn file_key(path: &std::path::Path) -> RpcResult<[u8; 32]> {
+    if let Ok(text) = std::fs::read_to_string(path) {
+        return key_from_hex(&text).ok_or_else(|| RpcErr::internal("vault.key is not a valid key"));
+    }
+    let key: [u8; 32] = random()?;
+    crate::write_private(path, &hex::encode(key)).map_err(RpcErr::internal)?;
+    Ok(key)
+}
+
+/// The key in the login Keychain. macOS decides whether to ask the owner; nothing here gets
+/// around that prompt.
+#[cfg(target_os = "macos")]
+fn keychain_key(account: &str) -> RpcResult<[u8; 32]> {
+    use security_framework::passwords::{get_generic_password, set_generic_password};
+    const SERVICE: &str = "Bosun Vault";
+    if let Ok(stored) = get_generic_password(SERVICE, account) {
+        return String::from_utf8(stored)
+            .ok()
+            .and_then(|t| key_from_hex(&t))
+            .ok_or_else(|| RpcErr::internal("the vault key in the Keychain is not valid"));
+    }
+    let key: [u8; 32] = random()?;
+    set_generic_password(SERVICE, account, hex::encode(key).as_bytes())
+        .map_err(|e| RpcErr::refused(format!("the Keychain did not store the vault key: {e}")))?;
+    Ok(key)
+}
+
+#[cfg(not(target_os = "macos"))]
+fn keychain_key(_account: &str) -> RpcResult<[u8; 32]> {
+    Err(RpcErr::refused("there is no Keychain on this system; use the key file"))
+}
+
+// ---- origins ----
+/// `scheme://host[:port]` of a URL or bare host (`https` when no scheme is given).
+pub fn origin_of(input: &str) -> Result<String, String> {
+    let text = input.trim();
+    let with_scheme = if text.contains("://") { text.to_string() } else { format!("https://{text}") };
+    let url = Url::parse(&with_scheme).map_err(|_| format!("{input:?} is not a site or URL"))?;
+    if !matches!(url.scheme(), "http" | "https") {
+        return Err("only http and https sites can hold secrets".into());
+    }
+    let host = url.host_str().ok_or_else(|| format!("{input:?} has no host"))?.to_lowercase();
+    Ok(match url.port() {
+        Some(port) => format!("{}://{host}:{port}", url.scheme()),
+        None => format!("{}://{host}", url.scheme()),
+    })
+}
+
+/// May this entry's value be sent to `url`? Logins and keys: the exact origin. Cookies: the
+/// entry's domain and its subdomains, over the same scheme.
+pub fn origin_allows(entry: &VaultEntry, url: &Url) -> bool {
+    let Ok(target) = origin_of(url.as_str()) else { return false };
+    if entry.kind != "cookies" {
+        return target == entry.origin;
+    }
+    let Ok(home) = Url::parse(&entry.origin) else { return false };
+    let (Some(domain), Some(host)) = (home.host_str(), url.host_str()) else { return false };
+    let host = host.to_lowercase();
+    home.scheme() == url.scheme()
+        && home.port() == url.port()
+        && (host == domain || host.ends_with(&format!(".{domain}")))
+}
+
+// ---- one-time codes ----
+fn base32_decode(text: &str) -> Option<Vec<u8>> {
+    const ALPHABET: &[u8] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZ234567";
+    let (mut bits, mut count, mut out) = (0u32, 0u32, vec![]);
+    for c in text.bytes().filter(|c| !matches!(c, b' ' | b'-' | b'=')) {
+        let v = ALPHABET.iter().position(|a| *a == c.to_ascii_uppercase())? as u32;
+        bits = (bits << 5) | v;
+        count += 5;
+        if count >= 8 {
+            count -= 8;
+            out.push((bits >> count) as u8);
+            bits &= (1 << count) - 1;
+        }
+    }
+    Some(out)
+}
+
+/// The six-digit code for a base32 seed at a time (RFC 6238: SHA-1, 30 seconds).
+pub fn totp(seed_base32: &str, unix_secs: i64) -> Result<String, String> {
+    let key =
+        base32_decode(seed_base32).filter(|k| !k.is_empty()).ok_or("the one-time code seed is not base32")?;
+    let counter = (unix_secs.max(0) as u64) / 30;
+    let mut mac = Hmac::<Sha1>::new_from_slice(&key).map_err(|e| e.to_string())?;
+    mac.update(&counter.to_be_bytes());
+    let digest = mac.finalize().into_bytes();
+    let at = (digest[digest.len() - 1] & 0x0f) as usize;
+    let code = u32::from_be_bytes([digest[at] & 0x7f, digest[at + 1], digest[at + 2], digest[at + 3]]);
+    Ok(format!("{:06}", code % 1_000_000))
+}
+
+fn base64(bytes: &[u8]) -> String {
+    const ALPHABET: &[u8] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+    let mut out = String::new();
+    for chunk in bytes.chunks(3) {
+        let n = (chunk[0] as u32) << 16
+            | (*chunk.get(1).unwrap_or(&0) as u32) << 8
+            | *chunk.get(2).unwrap_or(&0) as u32;
+        for i in 0..4 {
+            if i <= chunk.len() {
+                out.push(ALPHABET[((n >> (18 - 6 * i)) & 63) as usize] as char);
+            } else {
+                out.push('=');
+            }
+        }
+    }
+    out
+}
+
+/// Replace every secret in `secrets` with `[redacted]`. Short values (under 4 characters) are
+/// left alone: they would blank out ordinary text.
+pub fn redact_with(text: &str, secrets: &[String]) -> String {
+    let mut out = text.to_string();
+    for s in secrets.iter().filter(|s| s.chars().count() >= 4) {
+        if out.contains(s.as_str()) {
+            out = out.replace(s.as_str(), REDACTED);
+        }
+    }
+    out
+}
+
+impl Daemon {
+    fn vault_key(&self) -> RpcResult<[u8; 32]> {
+        if let Some(key) = *lock(&self.vault.key) {
+            return Ok(key);
+        }
+        let key = match self.config.vault_key {
+            VaultKey::File => file_key(&self.config.home.join("vault.key"))?,
+            VaultKey::Keychain => keychain_key(&self.config.home.display().to_string())?,
+        };
+        *lock(&self.vault.key) = Some(key);
+        Ok(key)
+    }
+
+    pub fn vault_list(&self) -> RpcResult<Vec<VaultEntry>> {
+        Ok(self.db.vault_rows()?.into_iter().map(|r| r.entry).collect())
+    }
+
+    /// Seal a secret and store it. `detail` is a note that is safe to show.
+    pub fn vault_put(
+        &self,
+        name: &str,
+        origin: &str,
+        username: Option<String>,
+        detail: &str,
+        secret: &Secret,
+    ) -> RpcResult<VaultEntry> {
+        if name.trim().is_empty() {
+            return Err(RpcErr::invalid("a vault entry needs a name"));
+        }
+        if self.db.vault_rows()?.iter().any(|r| r.entry.name.eq_ignore_ascii_case(name.trim())) {
+            return Err(RpcErr::invalid(format!("there is already an entry called {}", name.trim())));
+        }
+        let kind = match secret {
+            Secret::ApiKey { .. } => "api_key",
+            Secret::Login { .. } => "login",
+            Secret::Cookies { .. } => "cookies",
+        };
+        let entry = VaultEntry {
+            id: new_id("vault"),
+            kind: kind.into(),
+            name: name.trim().to_string(),
+            origin: origin_of(origin).map_err(RpcErr::invalid)?,
+            username: username.filter(|u| !u.trim().is_empty()),
+            detail: detail.to_string(),
+            created_at: self.now(),
+        };
+        let plain = serde_json::to_vec(secret).map_err(RpcErr::internal)?;
+        let sealed = seal(&self.vault_key()?, entry.id.as_bytes(), &plain)?;
+        self.db.insert_vault(&VaultRow { entry: entry.clone(), sealed })?;
+        self.hub.changed("vault");
+        Ok(entry)
+    }
+
+    /// The owner adds a login or an API key.
+    pub fn vault_add(&self, p: VaultAdd) -> RpcResult<VaultEntry> {
+        if p.secret.is_empty() {
+            return Err(RpcErr::invalid("the secret is empty"));
+        }
+        match p.kind.as_str() {
+            "api_key" => {
+                let secret = Secret::ApiKey {
+                    value: p.secret,
+                    header: p
+                        .header
+                        .filter(|h| !h.trim().is_empty())
+                        .unwrap_or_else(|| "Authorization".into()),
+                    prefix: p.prefix.unwrap_or_else(|| "Bearer ".into()),
+                };
+                self.vault_put(&p.name, &p.origin, None, "", &secret)
+            }
+            "login" => {
+                let seed = p.totp_seed.filter(|s| !s.trim().is_empty());
+                if let Some(seed) = &seed {
+                    totp(seed, 0).map_err(RpcErr::invalid)?;
+                }
+                let detail = if seed.is_some() { "with one-time codes" } else { "" };
+                let secret = Secret::Login { password: p.secret, totp_seed: seed };
+                self.vault_put(&p.name, &p.origin, p.username, detail, &secret)
+            }
+            other => Err(RpcErr::invalid(format!("unknown kind {other}: use api_key or login"))),
+        }
+    }
+
+    pub fn vault_delete(&self, id: &str) -> RpcResult<()> {
+        self.db.delete_vault(id)?;
+        lock(&self.vault.grants).retain(|(_, entry), _| entry != id);
+        self.hub.changed("vault");
+        Ok(())
+    }
+
+    /// Open an entry's secret. Daemon-internal: nothing that calls this may hand the value to a
+    /// client or a model.
+    pub fn vault_secret(&self, row: &VaultRow) -> RpcResult<Secret> {
+        let plain = open(&self.vault_key()?, row.entry.id.as_bytes(), &row.sealed)?;
+        serde_json::from_slice(&plain).map_err(RpcErr::internal)
+    }
+
+    fn vault_find(&self, key: &str) -> Result<VaultRow, String> {
+        let key = key.trim();
+        self.db
+            .vault_rows()
+            .map_err(|e| e.message)?
+            .into_iter()
+            .find(|r| r.entry.id == key || r.entry.name.eq_ignore_ascii_case(key))
+            .ok_or_else(|| format!("no vault entry called {key:?}"))
+    }
+
+    fn vault_rule_key(entry: &VaultEntry) -> String {
+        format!("vault:{}", entry.id)
+    }
+
+    /// May this bot use this entry right now?
+    pub fn vault_granted(&self, bot_id: &str, entry: &VaultEntry) -> bool {
+        if self.db.approval_rule(bot_id, &Self::vault_rule_key(entry)).ok().flatten().as_deref()
+            == Some("allow")
+        {
+            return true;
+        }
+        let until = lock(&self.vault.grants).get(&(bot_id.to_string(), entry.id.clone())).copied();
+        until.is_some_and(|t| t > self.now())
+    }
+
+    /// A bot asks to use an entry. The owner answers a card; the bot only learns yes or no.
+    pub async fn vault_request(
+        self: &Arc<Self>,
+        ctx: &TurnCtx,
+        entry: &str,
+        reason: &str,
+    ) -> Result<String, String> {
+        let row = self.vault_find(entry)?;
+        let e = row.entry;
+        let how = format!(
+            "Call `http_request` with vault=\"{}\"; the value is added for you, only on {}. You never see it.",
+            e.name, e.origin
+        );
+        match self.db.approval_rule(&ctx.bot_id, &Self::vault_rule_key(&e)).map_err(|e| e.message)?.as_deref()
+        {
+            Some("allow") => return Ok(format!("Already approved. {how}")),
+            Some("block") => return Err(format!("The owner has blocked {} for you.", e.name)),
+            _ => {}
+        }
+        if self.vault_granted(&ctx.bot_id, &e) {
+            return Ok(format!("Already approved. {how}"));
+        }
+        let bot = self.db.bot(&ctx.bot_id).map_err(|e| e.message)?;
+        let intent = format!("{} wants to use {} on {}", bot.name, e.name, e.origin);
+        let payload = json!({ "entry_id": e.id, "rule_key": Self::vault_rule_key(&e), "intent": intent, "reason": reason });
+        let mut expiry = None;
+        let (name, origin) = (e.name.clone(), e.origin.clone());
+        let card_id = self
+            .post_card(ctx, "vault", payload, |id, expires_at| {
+                expiry = expires_at;
+                Block::Vault { card_id: id.into(), entry: name, origin, decision: None }
+            })
+            .map_err(|e| e.message)?;
+        let answer = self.wait_card(&card_id, expiry).await;
+        self.set_status(&bot.id, BotStatus::Working);
+        match answer.as_str() {
+            "allow" | "always" => {
+                lock(&self.vault.grants).insert((bot.id.clone(), e.id.clone()), self.now() + GRANT_MS);
+                Ok(format!("Approved. {how}"))
+            }
+            "expired" => Err("Nobody answered in time, so you may not use it.".into()),
+            _ => Err("The owner said no.".into()),
+        }
+    }
+
+    /// Make an HTTP request for a bot with a vault entry's value added by the daemon. Nothing is
+    /// sent unless the owner approved the entry for this bot and the URL is on its origin.
+    pub async fn vault_http(self: &Arc<Self>, ctx: &TurnCtx, args: &Value) -> Result<String, String> {
+        let text = |k: &str| args.get(k).and_then(Value::as_str).filter(|s| !s.is_empty());
+        let url = Url::parse(text("url").ok_or("missing `url`")?).map_err(|e| format!("bad url: {e}"))?;
+        let row = self.vault_find(text("vault").ok_or("missing `vault`: name the entry to use")?)?;
+        let e = &row.entry;
+        if !self.vault_granted(&ctx.bot_id, e) {
+            return Err(format!(
+                "Not approved. Ask with vault_request for {:?} first. Nothing was sent.",
+                e.name
+            ));
+        }
+        if !origin_allows(e, &url) {
+            return Err(format!("{} may only be used on {}. Nothing was sent.", e.name, e.origin));
+        }
+        let method = reqwest::Method::from_bytes(text("method").unwrap_or("GET").to_uppercase().as_bytes())
+            .map_err(|_| "bad method".to_string())?;
+        // No redirects: a redirect could carry the value to another site.
+        let client = reqwest::Client::builder()
+            .redirect(reqwest::redirect::Policy::none())
+            .timeout(Duration::from_secs(30))
+            .build()
+            .map_err(|e| e.to_string())?;
+        let mut req = client.request(method, url.clone());
+        if let Some(Value::Object(headers)) = args.get("headers") {
+            for (k, v) in headers {
+                if let Some(v) = v.as_str() {
+                    req = req.header(k.as_str(), v);
+                }
+            }
+        }
+        if let Some(body) = text("body") {
+            req = req.body(body.to_string());
+        }
+        let mut used = vec![];
+        match self.vault_secret(&row).map_err(|e| e.message)? {
+            Secret::ApiKey { value, header, prefix } => {
+                req = req.header(header.as_str(), format!("{prefix}{value}"));
+                used.push(value);
+            }
+            Secret::Login { password, .. } => {
+                let pair =
+                    base64(format!("{}:{password}", e.username.clone().unwrap_or_default()).as_bytes());
+                req = req.header("Authorization", format!("Basic {pair}"));
+                used.extend([password, pair]);
+            }
+            Secret::Cookies { cookies } => {
+                let host = url.host_str().unwrap_or("").to_lowercase();
+                let now = self.now() / 1000;
+                let line: Vec<String> = cookies
+                    .iter()
+                    .filter(|c| {
+                        let d = c.domain.trim_start_matches('.').to_lowercase();
+                        (host == d || host.ends_with(&format!(".{d}")))
+                            && (c.expires == 0 || c.expires > now)
+                            && (!c.secure || url.scheme() == "https")
+                    })
+                    .map(|c| format!("{}={}", c.name, c.value))
+                    .collect();
+                req = req.header("Cookie", line.join("; "));
+                used.extend(cookies.into_iter().map(|c| c.value));
+            }
+        }
+        {
+            let mut seen = lock(&self.vault.used);
+            for v in used {
+                if !seen.contains(&v) {
+                    seen.push(v);
+                }
+            }
+        }
+        let res = req.send().await.map_err(|e| self.redact(&format!("the request failed: {e}")))?;
+        let status = res.status();
+        let body = res.text().await.unwrap_or_default();
+        let shown: String = body.chars().take(MAX_BODY_CHARS).collect();
+        let more = if body.chars().count() > MAX_BODY_CHARS { "\n… (cut)" } else { "" };
+        Ok(self.redact(&format!("HTTP {}\n{shown}{more}", status.as_u16())))
+    }
+
+    /// Hide every value the vault has handed out.
+    pub fn redact(&self, text: &str) -> String {
+        let used = lock(&self.vault.used);
+        if used.is_empty() { text.to_string() } else { redact_with(text, &used) }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn sealed_values_open_only_with_the_same_key_and_row() {
+        let key = [7u8; 32];
+        let sealed = seal(&key, b"vault_1", b"hunter2-but-longer").unwrap();
+        assert!(!sealed.windows(7).any(|w| w == b"hunter2"), "the plain text is not in the output");
+        assert_eq!(open(&key, b"vault_1", &sealed).unwrap(), b"hunter2-but-longer");
+        // Another seal of the same text differs (fresh nonce).
+        assert_ne!(seal(&key, b"vault_1", b"hunter2-but-longer").unwrap(), sealed);
+        assert!(open(&[8u8; 32], b"vault_1", &sealed).is_err(), "wrong key");
+        assert!(open(&key, b"vault_2", &sealed).is_err(), "moved to another row");
+        let mut bent = sealed.clone();
+        *bent.last_mut().unwrap() ^= 1;
+        assert!(open(&key, b"vault_1", &bent).is_err(), "tampered");
+        assert!(open(&key, b"vault_1", &sealed[..10]).is_err(), "cut short");
+    }
+
+    #[test]
+    fn the_key_file_is_private_and_stable() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("vault.key");
+        let key = file_key(&path).unwrap();
+        assert_eq!(file_key(&path).unwrap(), key);
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            assert_eq!(std::fs::metadata(&path).unwrap().permissions().mode() & 0o777, 0o600);
+        }
+    }
+
+    #[test]
+    fn redaction_hides_used_values() {
+        let secrets = vec!["sk-test-abc123".to_string(), "pw".to_string()];
+        assert_eq!(
+            redact_with("got sk-test-abc123, twice: sk-test-abc123", &secrets),
+            "got [redacted], twice: [redacted]"
+        );
+        assert_eq!(redact_with("pw is too short to hide", &secrets), "pw is too short to hide");
+        assert_eq!(redact_with("nothing here", &secrets), "nothing here");
+    }
+
+    #[test]
+    fn origins_are_exact_for_keys_and_by_domain_for_cookies() {
+        assert_eq!(origin_of("api.Example.com").unwrap(), "https://api.example.com");
+        assert_eq!(origin_of("http://127.0.0.1:8080/path?q=1").unwrap(), "http://127.0.0.1:8080");
+        assert!(origin_of("ftp://example.com").is_err());
+        let entry = |kind: &str, origin: &str| VaultEntry {
+            id: "v".into(),
+            kind: kind.into(),
+            name: "n".into(),
+            origin: origin.into(),
+            username: None,
+            detail: String::new(),
+            created_at: 0,
+        };
+        let url = |u: &str| Url::parse(u).unwrap();
+        let key = entry("api_key", "https://api.example.com");
+        assert!(origin_allows(&key, &url("https://api.example.com/v1/me")));
+        assert!(!origin_allows(&key, &url("http://api.example.com/v1/me")), "other scheme");
+        assert!(!origin_allows(&key, &url("https://api.example.com:8443/")), "other port");
+        assert!(!origin_allows(&key, &url("https://example.com/")));
+        assert!(!origin_allows(&key, &url("https://api.example.com.evil.test/")));
+        let jar = entry("cookies", "https://example.com");
+        assert!(origin_allows(&jar, &url("https://example.com/")));
+        assert!(origin_allows(&jar, &url("https://app.example.com/")));
+        assert!(!origin_allows(&jar, &url("https://notexample.com/")));
+        assert!(!origin_allows(&jar, &url("http://example.com/")));
+    }
+
+    #[test]
+    fn one_time_codes_match_the_rfc() {
+        // RFC 6238 test secret "12345678901234567890" in base32.
+        let seed = "GEZDGNBVGY3TQOJQGEZDGNBVGY3TQOJQ";
+        assert_eq!(totp(seed, 59).unwrap(), "287082");
+        assert_eq!(totp(seed, 1_111_111_109).unwrap(), "081804");
+        assert_eq!(totp("gezd gnbv gy3t qojq gezd gnbv gy3t qojq", 59).unwrap(), "287082");
+        assert!(totp("not base32!", 0).is_err());
+        assert_eq!(base64(b"user:pass"), "dXNlcjpwYXNz");
+        assert_eq!(base64(b"a"), "YQ==");
+    }
+}

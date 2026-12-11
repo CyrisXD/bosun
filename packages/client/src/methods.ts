@@ -1,6 +1,7 @@
 import type {
   Account,
   Bot,
+  BrowserProfiles,
   BotCreate,
   BotUpdate,
   Chat,
@@ -14,6 +15,8 @@ import type {
   RoutineCreate,
   Run,
   Trigger,
+  VaultAdd,
+  VaultEntry,
   Worker,
 } from './generated/proto'
 import type { METHODS } from './generated/methods'
@@ -44,6 +47,11 @@ export interface Methods {
   'bot.create': [Loose<BotCreate>, Bot]
   'bot.update': [Loose<BotUpdate>, Bot]
   'bot.delete': [{ id: string }, null]
+  'vault.list': [void, VaultEntry[]]
+  'vault.add': [Loose<VaultAdd>, VaultEntry]
+  'vault.delete': [{ id: string }, null]
+  'cookies.browsers': [void, BrowserProfiles[]]
+  'cookies.import': [{ browser: string; profile: string; domains: string[] }, VaultEntry[]]
   'group.list': [void, Group[]]
   'group.create': [{ name: string; bot_ids: string[] }, Group]
   'group.update': [{ chat_id: string; name?: string; bot_ids?: string[] }, Group]

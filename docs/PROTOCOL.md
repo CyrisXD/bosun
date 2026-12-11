@@ -105,3 +105,14 @@ Signals: `changed {topic: "groups"}`, `changed {topic: "group-memory:<chat id>"}
 MCP tools for bots: `bot_message {to, message}` (blocks until the other bot answers),
 `hand_off {to, task, item?}`, `group_memory_read {group?}`, `group_memory_write {text, group?}`.
 Chat kinds: `bot`, `group`, `runs` (routine reports), `direct` (one bot asking another).
+
+## Vault, approvals and cookies (M7)
+RPC: `vault.list` (names, kinds, origins; never values), `vault.add {kind: "api_key"|"login", name,
+origin, secret, username?, header?, prefix?, totp_seed?}`, `vault.delete {id}`, `cookies.browsers`,
+`cookies.import {browser, profile, domains}`. Signal: `changed {topic: "vault"}`. There is no method
+that returns a secret.
+MCP tools for bots: `vault_list`, `vault_request {entry, reason?}` (a `vault` card; waits for the
+answer), `http_request {url, vault, method?, headers?, body?}`.
+Cards: `card.answer {card_id, answer}` with `allow`, `always`, `deny` or `never` for `approval` and
+`vault` cards. Approval lists: `approval.rules {bot_id}`, `approval.rule.set {bot_id, tool, rule}`
+(`allow`, `block` or empty to remove).

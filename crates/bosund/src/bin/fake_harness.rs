@@ -186,7 +186,12 @@ async fn turn(args: &Args, sid: &str, prompt: &str, context: &str) {
         std::fs::read_to_string(&count_file).ok().and_then(|s| s.trim().parse().ok()).unwrap_or(0) + 1;
     let _ = std::fs::write(&count_file, n.to_string());
 
-    let scripted = scene(prompt);
+    // The Auto approval judge: yes to ordinary calls, "ask the owner" for destructive ones.
+    let judged = prompt.starts_with("[approval judge]").then(|| {
+        let risky = ["rm -rf", "/etc/", "drop table"].iter().any(|r| prompt.to_lowercase().contains(r));
+        format!("[[say:{}]]", if risky { "ASK" } else { "ALLOW" })
+    });
+    let scripted = judged.or_else(|| scene(prompt));
     let (clean, found) = directives(scripted.as_deref().unwrap_or(prompt));
     let said = found.iter().find(|(k, _)| k == "say").map(|(_, b)| b.clone());
     let mut reply = match said {

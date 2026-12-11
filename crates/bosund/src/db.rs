@@ -14,6 +14,7 @@ const MIGRATIONS: &[&str] = &[
     include_str!("../migrations/001_init.sql"),
     include_str!("../migrations/002_agents.sql"),
     include_str!("../migrations/003_workers.sql"),
+    include_str!("../migrations/004_vault.sql"),
 ];
 
 pub struct Db {
@@ -630,6 +631,49 @@ impl Db {
                 |r| r.get(0),
             )
         })
+    }
+
+    // ---- vault ----
+    pub fn vault_rows(&self) -> RpcResult<Vec<crate::vault::VaultRow>> {
+        self.with(|c| {
+            list(
+                c,
+                "SELECT id, kind, name, origin, username, detail, created_at, secret FROM vault_entries ORDER BY name",
+                [],
+                |r| {
+                    Ok(crate::vault::VaultRow {
+                        entry: VaultEntry {
+                            id: r.get(0)?,
+                            kind: r.get(1)?,
+                            name: r.get(2)?,
+                            origin: r.get(3)?,
+                            username: r.get(4)?,
+                            detail: r.get(5)?,
+                            created_at: r.get(6)?,
+                        },
+                        sealed: r.get(7)?,
+                    })
+                },
+            )
+        })
+    }
+    pub fn insert_vault(&self, row: &crate::vault::VaultRow) -> RpcResult<()> {
+        let e = &row.entry;
+        self.with(|c| {
+            c.execute(
+                "INSERT INTO vault_entries (id, kind, name, origin, username, detail, created_at, secret)
+                 VALUES (?1,?2,?3,?4,?5,?6,?7,?8)",
+                params![e.id, e.kind, e.name, e.origin, e.username, e.detail, e.created_at, row.sealed],
+            )
+        })?;
+        Ok(())
+    }
+    pub fn delete_vault(&self, id: &str) -> RpcResult<()> {
+        let n = self.with(|c| c.execute("DELETE FROM vault_entries WHERE id = ?1", [id]))?;
+        if n == 0 {
+            return Err(RpcErr::not_found("vault entry"));
+        }
+        Ok(())
     }
 
     // ---- approval rules ----

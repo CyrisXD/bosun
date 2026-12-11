@@ -42,6 +42,15 @@ impl Clock for FakeClock {
     }
 }
 
+/// Where the vault's key is kept.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum VaultKey {
+    /// The macOS login Keychain.
+    Keychain,
+    /// `vault.key` in the home dir, readable by the owner only.
+    File,
+}
+
 #[derive(Clone)]
 pub struct Config {
     /// `~/.bosun`, or `BOSUN_HOME`.
@@ -58,6 +67,11 @@ pub struct Config {
     pub host_name: Option<String>,
     /// The `gh` program. Tests point this at a script that prints recorded JSON.
     pub gh_bin: PathBuf,
+    pub vault_key: VaultKey,
+    /// Where browsers keep their profiles (`~/Library/Application Support` on macOS).
+    pub browser_root: PathBuf,
+    /// Tests only: the browser's cookie password, instead of asking the Keychain for it.
+    pub safe_storage_password: Option<String>,
 }
 
 pub const DEFAULT_PORT: u16 = 7717;
@@ -74,11 +88,18 @@ impl Config {
             background: true,
             host_name: None,
             gh_bin: PathBuf::from("gh"),
+            vault_key: VaultKey::File,
+            browser_root: std::env::var_os("HOME")
+                .map(PathBuf::from)
+                .unwrap_or_default()
+                .join("Library/Application Support"),
+            safe_storage_password: None,
         }
     }
 
     /// Config from the environment: `BOSUN_HOME`, `BOSUN_PORT`, `BOSUN_BIND`, `BOSUN_FAKE_HARNESS`,
-    /// `BOSUN_HOST_NAME`.
+    /// `BOSUN_HOST_NAME`, `BOSUN_GH`, `BOSUN_VAULT_KEY` (`keychain` or `file`; the Keychain is the
+    /// default on macOS).
     pub fn from_env() -> Self {
         let home = std::env::var_os("BOSUN_HOME").map(PathBuf::from).unwrap_or_else(default_home);
         let mut c = Self::for_home(home);
@@ -88,6 +109,12 @@ impl Config {
         }
         c.fake_harness = std::env::var_os("BOSUN_FAKE_HARNESS").map(PathBuf::from);
         c.host_name = std::env::var("BOSUN_HOST_NAME").ok();
+        c.vault_key = match std::env::var("BOSUN_VAULT_KEY").as_deref() {
+            Ok("file") => VaultKey::File,
+            Ok("keychain") => VaultKey::Keychain,
+            _ if cfg!(target_os = "macos") => VaultKey::Keychain,
+            _ => VaultKey::File,
+        };
         if let Some(gh) = std::env::var_os("BOSUN_GH") {
             c.gh_bin = PathBuf::from(gh);
         }

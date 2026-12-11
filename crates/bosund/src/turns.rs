@@ -42,6 +42,8 @@ pub struct TurnCtx {
     pub chat_id: String,
     pub message_id: String,
     pub unattended: bool,
+    /// What the bot was asked this turn. The Auto approval mode judges tool calls against it.
+    pub request: String,
 }
 
 #[derive(Default)]
@@ -209,6 +211,7 @@ impl Daemon {
             HarnessEvent::Session(_) => {}
             HarnessEvent::Usage(u) => *usage = Some(u),
             HarnessEvent::Text(text) => {
+                let text = self.redact(&text);
                 if let Some(m) = lock(&self.turns.live).get_mut(message_id) {
                     match m.blocks.last_mut() {
                         Some(Block::Text { text: t }) => t.push_str(&text),
@@ -270,6 +273,7 @@ impl Daemon {
                 chat_id: spec.chat_id.clone(),
                 message_id: msg.id.clone(),
                 unattended: spec.unattended,
+                request: spec.prompt.clone(),
             },
         );
         let cancel = CancellationToken::new();
@@ -350,6 +354,12 @@ impl Daemon {
         let mut done = lock(&self.turns.live).remove(&msg.id).unwrap_or(msg);
         if let Some(Block::Tools { duration_ms, .. }) = done.blocks.first_mut() {
             *duration_ms = started.elapsed().as_millis() as i64;
+        }
+        // A value the vault handed out must not sit in a stored message, however it got there.
+        for b in &mut done.blocks {
+            if let Block::Text { text } = b {
+                *text = self.redact(text);
+            }
         }
         done.status = MessageStatus::Done;
         if let Some(e) = &error {

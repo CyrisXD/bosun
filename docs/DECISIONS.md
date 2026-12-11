@@ -191,3 +191,46 @@ Each entry: date, choice, why, how to change. Newest last.
 - `hand_off {to, task, item?}` gives the other bot an item (a new one, or one of the giver's) and
   starts its turn: in the group when both are members, otherwise in the other bot's own chat.
   The giver does not wait and gets no result.
+
+## 2026-12-11 Vault: sealed values, key in the Keychain or a key file
+- Choice: each entry's secret is JSON sealed with XChaCha20-Poly1305 (random 24-byte nonce, the
+  entry id as associated data). The 32-byte key is made on first use and kept in the macOS login
+  Keychain (service "Bosun Vault", account = the home dir path) through `security-framework`, so
+  macOS decides when to prompt. `BOSUN_VAULT_KEY=file` (and every test) uses
+  `$BOSUN_HOME/vault.key`, mode 0600, instead.
+- Not run: the Keychain path. No test or e2e run touched the real Keychain (checked: no
+  "Bosun Vault" item exists after the run).
+
+## 2026-12-11 Bots never hold a secret
+- Choice: `vault_request` puts a card in the chat and returns only yes or no. "Allow once" lasts
+  15 minutes for that bot and entry; "Always allow" and "Never allow" become rules
+  (`vault:<entry id>`). Vault requests always ask, whatever the bot's approval mode.
+- The value is used by the daemon, in `http_request`: API key as a header (default
+  `Authorization: Bearer …`), login as HTTP Basic, cookies as a `Cookie` header. Keys and logins
+  need the exact origin (scheme, host, port); cookies the entry's domain or a subdomain.
+  Redirects are not followed.
+- Redaction: values the daemon has sent (and a login's Basic pair) are replaced with `[redacted]`
+  in every tool result and in bot text, live and stored. Values under 4 characters are not hidden.
+- One-time codes: the seed is stored and `vault::totp` makes RFC 6238 codes, but nothing uses
+  them until a bot's browser can fill a login form (M8).
+
+## 2026-12-11 Approval modes
+- Ask: a card per tool call, unless the tool is on the bot's allow or block list.
+- Auto: a small model (`haiku` on Claude Code, the default model on Codex) gets the owner's
+  request and the tool call and answers ALLOW or ASK. It can only allow; ASK, a timeout (60 s)
+  or anything else becomes a card. It runs with no usable tools.
+- Never ask: everything not on the block list runs.
+- Cards grow the lists: "Always allow" adds the tool to the allow list, "Never allow" to the
+  block list. Cards from routines expire after 30 minutes and the action is not done.
+
+## 2026-12-11 Cookie import
+- Choice: Chromium browsers only (Chrome, Brave, Arc, Edge, Chromium). The owner picks browser,
+  profile and sites in Settings; the daemon copies the profile's `Cookies` database, asks the
+  Keychain for "<Browser> Safe Storage" (macOS shows its own prompt), decrypts the v10 values
+  (AES-128-CBC, PBKDF2-SHA1, host hash from database version 24) and stores one vault entry per
+  site. The copy is deleted afterwards.
+- Tested only on a cookie database built in the test. The owner's real cookies and the Safe
+  Storage prompt were never touched.
+- Left out: Helium (its folder and Keychain names could not be checked: the web search for them
+  was blocked by a safety filter and was not retried) and Safari (needs Full Disk Access and a
+  different file format).

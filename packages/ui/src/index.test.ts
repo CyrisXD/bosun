@@ -45,5 +45,5 @@ test('BlockView renders rich blocks by type', () => {
   const approval = mount(BlockView, {
     props: { block: { type: 'approval', card_id: 'c2', tool: 'Bash', intent: 'Deck wants to use Bash', preview: 'ls', decision: null, expires_at: null } },
   })
-  expect(approval.findAll('button').map((b) => b.text())).toEqual(['Allow once', 'Always allow', 'Deny'])
+  expect(approval.findAll('button').map((b) => b.text())).toEqual(['Allow once', 'Always allow', 'Deny', 'Never allow'])
 })

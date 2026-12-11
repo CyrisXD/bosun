@@ -32,6 +32,8 @@ export async function launch(extraEnv: Record<string, string> = {}): Promise<Lau
     BOSUN_FAKE_STATE: join(home, 'fake'),
     BOSUN_DEFAULT_HARNESS: 'fake',
     BOSUN_FAKE_SCENES: '1',
+    // Never the real Keychain in tests.
+    BOSUN_VAULT_KEY: 'file',
     BOSUN_HOST_NAME: 'Studio',
     ...extraEnv,
   }

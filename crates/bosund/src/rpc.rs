@@ -39,6 +39,11 @@ pub const METHODS: &[&str] = &[
     "bot.create",
     "bot.update",
     "bot.delete",
+    "vault.list",
+    "vault.add",
+    "vault.delete",
+    "cookies.browsers",
+    "cookies.import",
     "group.list",
     "group.create",
     "group.update",
@@ -318,6 +323,20 @@ pub async fn dispatch(
         "bot.create" => ok(d.create_bot(p(params)?)?),
         "bot.update" => ok(d.update_bot(p(params)?)?),
         "bot.delete" => ok(d.delete_bot(&p::<IdP>(params)?.id)?),
+        "vault.list" => ok(d.vault_list()?),
+        "vault.add" => ok(d.vault_add(p(params)?)?),
+        "vault.delete" => ok(d.vault_delete(&p::<IdP>(params)?.id)?),
+        "cookies.browsers" => ok(d.cookie_browsers()),
+        "cookies.import" => {
+            #[derive(Deserialize)]
+            struct P {
+                browser: String,
+                profile: String,
+                domains: Vec<String>,
+            }
+            let P { browser, profile, domains } = p(params)?;
+            ok(d.import_cookies(&browser, &profile, &domains)?)
+        }
         "group.list" => ok(d.list_groups()?),
         "group.create" => {
             #[derive(Deserialize)]

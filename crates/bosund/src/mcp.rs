@@ -130,6 +130,27 @@ pub fn tool_defs() -> Vec<Value> {
         ),
         tool("worker_list", "List your workers with their status.", json!({}), &[]),
         tool(
+            "vault_list",
+            "List the vault's entries: names, kinds and the sites they are for. Never the values.",
+            json!({}),
+            &[],
+        ),
+        tool(
+            "vault_request",
+            "Ask the owner to let you use a vault entry (a login, API key or cookies). You never get the value: \
+             once approved, `http_request` adds it for you on the entry's site only.",
+            json!({ "entry": s("Entry name."), "reason": s("One line: what you need it for.") }),
+            &["entry"],
+        ),
+        tool(
+            "http_request",
+            "Make an HTTP request with a vault entry's value added by Bosun (as a header or cookies). \
+             Works only after `vault_request` was approved and only on the entry's site. Redirects are not followed.",
+            json!({ "url": s("Full URL."), "vault": s("Entry name."), "method": s("GET (default), POST, ..."),
+                "headers": { "type": "object", "description": "Extra headers." }, "body": s("Request body.") }),
+            &["url", "vault"],
+        ),
+        tool(
             "bot_message",
             "Ask another bot something. Its answer comes back as this tool's result. Use it for a question, not for giving work away.",
             json!({ "to": s("The bot's name."), "message": s("What to ask, with everything it needs to answer.") }),
@@ -193,6 +214,7 @@ async fn handle(
                 Ok(t) => (t, false),
                 Err(t) => (t, true),
             };
+            let text = d.redact(&text);
             Ok(json!({ "content": [{ "type": "text", "text": text }], "isError": is_error }))
         }
         other => Err(json!({ "code": -32601, "message": format!("unknown method {other}") })),
@@ -228,6 +250,24 @@ fn find_item(d: &Daemon, bot_id: &str, key: &str) -> Result<Item, String> {
 /// Run a tool for the bot behind `ctx`. `Err` is a message the agent sees as a tool error.
 pub async fn call_tool(d: &Arc<Daemon>, ctx: &TurnCtx, name: &str, args: Value) -> Result<String, String> {
     match name {
+        "vault_list" => {
+            let entries = d.vault_list().map_err(err)?;
+            if entries.is_empty() {
+                return Ok("The vault is empty.".into());
+            }
+            Ok(entries
+                .iter()
+                .map(|e| {
+                    let user = e.username.as_deref().map(|u| format!(", user {u}")).unwrap_or_default();
+                    format!("- {} ({}{user}) for {}", e.name, e.kind, e.origin)
+                })
+                .collect::<Vec<_>>()
+                .join("\n"))
+        }
+        "vault_request" => {
+            d.vault_request(ctx, arg(&args, "entry")?, opt(&args, "reason").unwrap_or("")).await
+        }
+        "http_request" => d.vault_http(ctx, &args).await,
         "bot_message" => d.bot_message(ctx, arg(&args, "to")?, arg(&args, "message")?).await,
         "hand_off" => d.hand_off(ctx, arg(&args, "to")?, arg(&args, "task")?, opt(&args, "item")),
         "group_memory_read" => {

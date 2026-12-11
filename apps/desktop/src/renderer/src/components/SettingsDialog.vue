@@ -3,6 +3,7 @@ import { UiButton } from '@bosun/ui'
 import { ref } from 'vue'
 import { app, setShowTools, setTheme } from '../store'
 import ModalShell from './ModalShell.vue'
+import VaultSettings from './VaultSettings.vue'
 
 const service = ref('')
 
@@ -40,6 +41,7 @@ async function install(): Promise<void> {
         </div>
         <slot name="rows" />
       </div>
+      <VaultSettings />
       <slot />
     </div>
   </ModalShell>

@@ -1,10 +1,11 @@
 <script setup lang="ts">
-// An approval request: one line of intent, a preview of exactly what will run, three options.
+// An approval request: one line of intent, a preview of exactly what will run, and the options.
+// "Always" and "Never" grow the bot's allow and block lists.
 import UiButton from '../UiButton.vue'
 
 defineProps<{ cardId: string; intent: string; preview: string; decision: string | null; always?: boolean }>()
 defineEmits<{ answer: [cardId: string, answer: string] }>()
-const said: Record<string, string> = { allow: 'Allowed once', always: 'Always allowed', deny: 'Denied', expired: 'Expired, not done' }
+const said: Record<string, string> = { allow: 'Allowed once', always: 'Always allowed', deny: 'Denied', never: 'Never allowed', expired: 'Expired, not done' }
 </script>
 
 <template>
@@ -14,7 +15,10 @@ const said: Record<string, string> = { allow: 'Allowed once', always: 'Always al
     <div v-if="decision === null" class="mt-3 space-y-1.5">
       <UiButton variant="primary" block @click="$emit('answer', cardId, 'allow')">Allow once</UiButton>
       <UiButton v-if="always" block @click="$emit('answer', cardId, 'always')">Always allow</UiButton>
-      <UiButton block @click="$emit('answer', cardId, 'deny')">Deny</UiButton>
+      <div class="flex gap-1.5">
+        <UiButton class="flex-1" @click="$emit('answer', cardId, 'deny')">Deny</UiButton>
+        <UiButton v-if="always" class="flex-1" @click="$emit('answer', cardId, 'never')">Never allow</UiButton>
+      </div>
     </div>
     <div v-else class="mt-1.5 text-[13px] text-muted-foreground">{{ said[decision] ?? decision }}</div>
   </div>

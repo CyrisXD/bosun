@@ -141,6 +141,42 @@ proto! {
         Direct,
     }
 
+    /// A vault entry as clients see it. The secret itself never leaves the daemon.
+    pub struct VaultEntry {
+        pub id: String,
+        /// "api_key", "login" or "cookies".
+        pub kind: String,
+        pub name: String,
+        /// Where the value may be used, like `https://api.example.com`.
+        pub origin: String,
+        pub username: Option<String>,
+        /// A note that is safe to show, like "12 cookies" or "with one-time codes".
+        pub detail: String,
+        pub created_at: i64,
+    }
+
+    pub struct VaultAdd {
+        /// "api_key" or "login".
+        pub kind: String,
+        pub name: String,
+        pub origin: String,
+        pub username: Option<String>,
+        /// The API key or password.
+        pub secret: String,
+        /// For API keys: the header to send it in (default `Authorization`).
+        pub header: Option<String>,
+        /// For API keys: text before the key in the header (default `Bearer `).
+        pub prefix: Option<String>,
+        /// For logins: the base32 seed for one-time codes.
+        pub totp_seed: Option<String>,
+    }
+
+    /// A browser on this machine whose cookies can be imported, with its profiles.
+    pub struct BrowserProfiles {
+        pub browser: String,
+        pub profiles: Vec<String>,
+    }
+
     /// A group chat as the app lists it.
     pub struct Group {
         /// The chat's id.
@@ -350,17 +386,6 @@ proto! {
         pub test: bool,
         pub started_at: i64,
         pub finished_at: Option<i64>,
-    }
-
-    /// Vault entry metadata. Secret values never leave the daemon.
-    pub struct VaultEntry {
-        pub id: String,
-        /// "login", "api_key" or "cookie".
-        pub kind: String,
-        pub name: String,
-        pub origin: String,
-        pub username: Option<String>,
-        pub created_at: i64,
     }
 
     pub struct Sandbox {

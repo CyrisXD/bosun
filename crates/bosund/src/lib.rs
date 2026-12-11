@@ -2,6 +2,7 @@
 
 pub mod cards;
 pub mod config;
+pub mod cookies;
 pub mod db;
 pub mod error;
 pub mod groups;
@@ -14,6 +15,7 @@ pub mod routines;
 pub mod rpc;
 pub mod term;
 pub mod turns;
+pub mod vault;
 pub mod workers;
 
 use std::collections::HashMap;
@@ -24,7 +26,7 @@ use anyhow::Context;
 use bosun_proto::{BotStatus, HostInfo, PROTOCOL_VERSION};
 use tokio_util::sync::CancellationToken;
 
-pub use config::{Clock, Config, FakeClock, SystemClock};
+pub use config::{Clock, Config, FakeClock, SystemClock, VaultKey};
 pub use error::{RpcErr, RpcResult};
 
 /// The daemon version, from Cargo.
@@ -45,6 +47,7 @@ pub struct Daemon {
     pub terms: Mutex<HashMap<String, Arc<term::Terminal>>>,
     /// Held while a scheduler pass runs.
     pub scheduler_lock: tokio::sync::Mutex<()>,
+    pub vault: vault::VaultState,
     pub addr: std::sync::OnceLock<SocketAddr>,
     pub shutdown: CancellationToken,
 }
@@ -157,6 +160,7 @@ pub async fn start(config: Config) -> anyhow::Result<Handle> {
         turns: turns::Turns::default(),
         terms: Mutex::new(HashMap::new()),
         scheduler_lock: tokio::sync::Mutex::new(()),
+        vault: vault::VaultState::default(),
         addr: std::sync::OnceLock::new(),
         shutdown: CancellationToken::new(),
     });

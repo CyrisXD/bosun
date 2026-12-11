@@ -18,22 +18,28 @@ name = "bosun-fake-harness"
 path = "src/bin/fake_harness.rs"
 
 [dependencies]
+aes = "0.9.4"
 alacritty_terminal = "0.26.0"
 anyhow.workspace = true
 async-trait = "0.1.92"
 axum = { version = "0.8.9", features = ["ws"] }
 bosun-proto = { path = "../bosun-proto" }
+cbc = { version = "0.2.1", features = ["alloc"] }
+chacha20poly1305 = "0.11.0"
 chrono = "0.4.46"
 chrono-tz = "0.10.4"
 croner = "5.0.2"
 futures-util = "0.3.34"
+getrandom = "0.4.4"
 hex = "0.4.3"
 hmac = "0.13.0"
+pbkdf2 = "0.13.0"
 portable-pty = "0.9.0"
 reqwest = { version = "0.13.5", default-features = false, features = ["json", "rustls"] }
 rusqlite = { version = "0.44.0", features = ["bundled"] }
 serde = { workspace = true, features = ["derive"] }
 serde_json.workspace = true
+sha1 = "0.11.0"
 sha2 = "0.11.3"
 tokio = { workspace = true, features = ["full"] }
 tokio-util = "0.7.20"
@@ -44,5 +50,9 @@ uuid = { version = "1.29.3", features = ["v4"] }
 
 [dev-dependencies]
 bosun-cli = { path = "../bosun-cli" }
+rusqlite = { version = "0.44.0", features = ["bundled"] }
 tempfile = "3.27.0"
 tokio-tungstenite = "0.30.0"
+
+[target.'cfg(target_os = "macos")'.dependencies]
+security-framework = "3.7.0"

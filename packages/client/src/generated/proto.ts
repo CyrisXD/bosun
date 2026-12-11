@@ -55,6 +55,11 @@ export type BotStatus = "idle" | "thinking" | "working" | "coding" | "waiting" |
 export type BotUpdate = { id: string, name: string | null, colour: string | null, instructions: string | null, harness: string | null, model: string | null, account: string | null, project_id: string | null, approval_mode: ApprovalMode | null, };
 
 /**
+ * A browser on this machine whose cookies can be imported, with its profiles.
+ */
+export type BrowserProfiles = { browser: string, profiles: Array<string>, };
+
+/**
  * `changed` notification: something under `topic` changed; re-read it.
  */
 export type Changed = { topic: string, };
@@ -145,14 +150,44 @@ export type Trigger = { "type": "cron", expr: string, } | { "type": "at", at: nu
 
 export type Usage = { input_tokens: number, output_tokens: number, cost_usd: number | null, };
 
+export type VaultAdd = { 
 /**
- * Vault entry metadata. Secret values never leave the daemon.
+ * "api_key" or "login".
+ */
+kind: string, name: string, origin: string, username: string | null, 
+/**
+ * The API key or password.
+ */
+secret: string, 
+/**
+ * For API keys: the header to send it in (default `Authorization`).
+ */
+header: string | null, 
+/**
+ * For API keys: text before the key in the header (default `Bearer `).
+ */
+prefix: string | null, 
+/**
+ * For logins: the base32 seed for one-time codes.
+ */
+totp_seed: string | null, };
+
+/**
+ * A vault entry as clients see it. The secret itself never leaves the daemon.
  */
 export type VaultEntry = { id: string, 
 /**
- * "login", "api_key" or "cookie".
+ * "api_key", "login" or "cookies".
  */
-kind: string, name: string, origin: string, username: string | null, created_at: number, };
+kind: string, name: string, 
+/**
+ * Where the value may be used, like `https://api.example.com`.
+ */
+origin: string, username: string | null, 
+/**
+ * A note that is safe to show, like "12 cookies" or "with one-time codes".
+ */
+detail: string, created_at: number, };
 
 export type Worker = { id: string, bot_id: string, project_id: string, name: string, branch: string, worktree: string, harness: string, 
 /**

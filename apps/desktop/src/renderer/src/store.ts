@@ -154,6 +154,12 @@ export function togglePanel(): void {
   localStorage.setItem('bosun.panel', app.panelOpen ? '1' : '0')
 }
 
+/** Called when a daemon says a project's repo changed (files edited, commits made). */
+const gitListeners: ((hostKey: string, projectId: string) => void)[] = []
+export function onGitChanged(heard: (hostKey: string, projectId: string) => void): void {
+  gitListeners.push(heard)
+}
+
 // ---- hosts ----
 
 async function refresh(host: HostConn, topic: string): Promise<void> {
@@ -175,6 +181,11 @@ async function refresh(host: HostConn, topic: string): Promise<void> {
     if (topic.startsWith('group-memory:')) app.groupMemoryTick++
     if (topic.startsWith('memory:') || topic.startsWith('skills:')) app.memoryTick++
     if (topic.startsWith('chat:')) await reloadChat(host, topic.slice(5))
+    if (topic.startsWith('git:')) {
+      const projectId = topic.slice(4)
+      for (const heard of gitListeners) heard(host.key, projectId)
+      if (selectedHost.value === host && selectedProject.value?.id === projectId && app.panelOpen) void refreshGit(host, projectId)
+    }
     if (all) for (const key of Object.keys(app.chats)) if (key.startsWith(`${host.key}:`)) await reloadChat(host, key.slice(host.key.length + 1))
   } catch {
     // A dropped connection is handled by the client's reconnect; the re-read happens then.

@@ -8,7 +8,9 @@ pub mod config;
 pub mod cookies;
 pub mod db;
 pub mod error;
-pub mod gitinfo;
+pub mod git;
+pub mod gitlog;
+pub mod gitparse;
 pub mod groups;
 pub mod harness;
 pub mod hub;
@@ -60,6 +62,8 @@ pub struct Daemon {
     /// Which bots' desktops are up, as last seen.
     pub desktops: Mutex<HashMap<String, bool>>,
     pub screens: screens::Screens,
+    /// One folder watcher per project, by project id.
+    pub watchers: Mutex<HashMap<String, notify::RecommendedWatcher>>,
     pub addr: std::sync::OnceLock<SocketAddr>,
     pub shutdown: CancellationToken,
 }
@@ -119,6 +123,7 @@ impl Handle {
         for term in lock(&self.daemon.terms).values() {
             term.kill();
         }
+        lock(&self.daemon.watchers).clear();
         self.daemon.shutdown.cancel();
         let _ = self.task.await;
     }
@@ -199,11 +204,13 @@ pub async fn start(config: Config) -> anyhow::Result<Handle> {
         computer_locks: Mutex::new(HashMap::new()),
         desktops: Mutex::new(HashMap::new()),
         screens: screens::Screens::default(),
+        watchers: Mutex::new(HashMap::new()),
         addr: std::sync::OnceLock::new(),
         shutdown: CancellationToken::new(),
     });
 
     daemon.settle_projects().context("settle projects")?;
+    daemon.watch_projects();
 
     let listener = tokio::net::TcpListener::bind((config.bind, config.port))
         .await

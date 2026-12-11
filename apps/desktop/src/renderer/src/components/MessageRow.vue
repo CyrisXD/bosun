@@ -2,6 +2,7 @@
 import type { Bot, Message } from '@bosun/client'
 import { BlockView, BotFace, ToolSteps, faceForStatus } from '@bosun/ui'
 import { computed } from 'vue'
+import { reviewWorker } from '../lib/source'
 import { fullTime } from '../lib/time'
 import { answerCard, app, imageUrl } from '../store'
 import MarkdownText from './MarkdownText.vue'
@@ -49,7 +50,7 @@ const openUrl = (url: string) => void window.bosunShell.openExternal(url)
     <div class="flex min-w-0 flex-1 flex-col items-start gap-2" :class="current && 'rounded-lg ring-2 ring-warning/60 ring-offset-4 ring-offset-background'">
       <div v-if="showName" class="text-[13px] leading-[18px] font-medium" :style="{ color: bot?.colour }">{{ bot?.name }}</div>
       <template v-for="(b, i) in visible" :key="i">
-        <BlockView :block="b" :accent="bot?.colour" @answer="answerCard" @open-url="openUrl" @open-worker="(w) => $emit('open-worker', w)">
+        <BlockView :block="b" :accent="bot?.colour" @answer="answerCard" @open-url="openUrl" @open-worker="(w) => $emit('open-worker', w)" @review-worker="reviewWorker">
           <template #text="{ text }">
             <MarkdownText :text="text" :streaming="streaming" :find="find" class="w-full max-w-[72ch]" />
           </template>

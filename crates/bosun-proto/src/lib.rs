@@ -84,6 +84,142 @@ proto! {
         pub worktrees: Vec<Worktree>,
     }
 
+    /// A line of the commit graph in one row: which lane and which colour.
+    pub struct GraphLine {
+        pub lane: u32,
+        pub colour: u32,
+    }
+
+    /// A name that points at a commit.
+    pub struct GitRef {
+        /// Short name, like `main`, `origin/main` or `v1.0`.
+        pub name: String,
+        /// "head" (the branch checked out), "branch", "remote" or "tag".
+        pub kind: String,
+        /// The worker whose branch this is.
+        pub worker_id: Option<String>,
+        /// Checked out in a worktree other than the one being looked at.
+        pub worktree: bool,
+    }
+
+    /// One commit and how to draw its row of the graph. A row is drawn top to bottom: `ins` come
+    /// from the top edge into the commit's dot, `pass` run straight through, `outs` leave the dot
+    /// for the bottom edge.
+    pub struct GitCommit {
+        pub id: String,
+        pub short: String,
+        pub parents: Vec<String>,
+        pub subject: String,
+        pub author: String,
+        pub email: String,
+        /// When it was written, in ms.
+        pub time: i64,
+        pub refs: Vec<GitRef>,
+        pub lane: u32,
+        pub colour: u32,
+        pub ins: Vec<GraphLine>,
+        pub pass: Vec<GraphLine>,
+        pub outs: Vec<GraphLine>,
+    }
+
+    pub struct GitLog {
+        pub commits: Vec<GitCommit>,
+        /// Older commits exist.
+        pub more: bool,
+        /// How many commits the whole history shown has, when cheap to know.
+        pub total: Option<u32>,
+    }
+
+    pub struct GitBranch {
+        pub name: String,
+        pub remote: bool,
+        pub head: String,
+        pub upstream: Option<String>,
+        pub ahead: u32,
+        pub behind: u32,
+        pub current: bool,
+        pub worker_id: Option<String>,
+    }
+
+    pub struct GitTag {
+        pub name: String,
+        pub head: String,
+    }
+
+    pub struct GitRefs {
+        /// The branch checked out, or empty.
+        pub head: String,
+        pub branches: Vec<GitBranch>,
+        pub tags: Vec<GitTag>,
+    }
+
+    /// A path with changes. `staged` and `unstaged` are git's letters (M, A, D, R, C, T, `?` for a
+    /// new file git does not track) or empty.
+    pub struct GitFile {
+        pub path: String,
+        /// Where it was before a rename.
+        pub orig_path: Option<String>,
+        pub staged: String,
+        pub unstaged: String,
+        pub conflicted: bool,
+    }
+
+    pub struct GitStatus {
+        pub branch: String,
+        pub upstream: Option<String>,
+        pub ahead: u32,
+        pub behind: u32,
+        pub files: Vec<GitFile>,
+        pub stashes: u32,
+    }
+
+    pub struct GitDiffLine {
+        /// " " (same on both sides), "+" or "-".
+        pub kind: String,
+        pub text: String,
+        pub old: Option<u32>,
+        pub new: Option<u32>,
+    }
+
+    pub struct GitHunk {
+        /// What git prints after the line numbers, often the function the lines are in.
+        pub header: String,
+        pub old_start: u32,
+        pub new_start: u32,
+        pub lines: Vec<GitDiffLine>,
+    }
+
+    pub struct GitDiffFile {
+        pub path: String,
+        pub old_path: Option<String>,
+        /// "M", "A", "D" or "R".
+        pub status: String,
+        pub binary: bool,
+        pub insertions: u32,
+        pub deletions: u32,
+        /// Empty when only the counts were asked for.
+        pub hunks: Vec<GitHunk>,
+    }
+
+    pub struct GitDiff {
+        pub files: Vec<GitDiffFile>,
+        /// The diff was cut short because it is very large.
+        pub truncated: bool,
+    }
+
+    pub struct GitCommitDetail {
+        pub commit: GitCommit,
+        /// The message after its first line.
+        pub body: String,
+        pub files: Vec<GitDiffFile>,
+    }
+
+    pub struct GitStash {
+        pub index: u32,
+        pub message: String,
+        pub time: i64,
+    }
+
     /// A folder with a git repo on this host. It has exactly one bot: its project manager.
     pub struct Project {
         pub id: String,

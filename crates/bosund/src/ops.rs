@@ -272,6 +272,7 @@ impl Daemon {
         bot.approval_mode = p.approval_mode.unwrap_or(ApprovalMode::Ask);
         self.db.add_project(&project, &bot)?;
         let _ = crate::workers::ensure_project_dir(&dir);
+        self.watch_project(&project.id, &dir);
         self.write_chat_index(&project.id);
         if p.routines {
             self.add_project_manager_routines(&bot.id, crate::routines::github_slug(&dir));
@@ -414,6 +415,7 @@ impl Daemon {
             }
         }
         self.db.remove_project(id)?;
+        self.unwatch_project(id);
         self.hub.changed("projects");
         self.hub.changed("bots");
         self.hub.changed("workers");

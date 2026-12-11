@@ -431,3 +431,44 @@ Each entry: date, choice, why, how to change. Newest last.
 - A group has no items of its own; its panel shows its members' open items, each with its bot's
   colour dot.
 - The panel toggle moved into the shared view header, so Overview and Source control have it too.
+
+## 2026-12-12 Source control (M13)
+- Git goes through the `git` program (2.54 here), as the plan says; `gix` was not needed: on
+  10,000 commits a page of history takes about 0.1 s. `git.rs` runs it with no prompts, no
+  editor, `ssh -oBatchMode=yes`, `GIT_OPTIONAL_LOCKS=0` (so reading never writes the index and
+  never wakes the file watcher) and `core.quotepath=false`. Output is parsed in `gitparse.rs`.
+- Versions: `notify` 8.2.2 (file watching), `shiki` 4.6.1 (syntax colours; core build with the
+  JavaScript regex engine, the `github-dark-default` and `github-light-default` themes, each
+  language's grammar fetched the first time a file of that kind is shown),
+  `@tanstack/vue-virtual` 3.13.60 (only the rows on screen are in the page).
+- The graph's layout is a pure function in `gitlog.rs`: each row has its lane and colour, the
+  lines that come in from the top, pass straight through, and leave at the bottom. A lane keeps
+  its column until the commit it waits for arrives; freed columns are reused. The first parent
+  not already waited for continues the commit's lane and colour. Because a row's lanes depend on
+  everything above it, the daemon lays out `skip + limit` commits and cuts the page out; the app
+  asks for 200 at a time. History order is `--date-order`. "All branches" means branches, tags,
+  remote branches and HEAD (not the stash). A search gives a flat list without lines.
+- Lane colours are the eight bot colours in turn. No new accent colours.
+- A merge is shown against its first parent (what it brought in), in the panel and in its diff.
+- A file git does not track yet has no diff, so the daemon reads it and shows it as all new
+  lines (binary or over 1 MB: named only). A diff is cut at 20,000 lines and says so. A file in
+  conflict is compared with our side (`--ours`).
+- Unchanged stretches are folded by asking git for 3 lines of context; "Whole file" asks again
+  with all of them. Changed words are found by cutting away the words a removed line and its
+  added partner start and end with; lines that share under 30% get no marks.
+- Syntax colours are worked out per hunk and per side, after the first paint. Files over 4,000
+  diff lines stay plain; files over 1,500 start folded.
+- Write actions: stage is `git add -A -- paths`, unstage `git restore --staged` (`git rm
+  --cached` before the first commit), discard `git restore --worktree` for tracked files and a
+  plain delete for new ones (paths must be relative with no `..`, and the file's folder must
+  resolve inside the repo), commit `git commit -m` (hooks run), stash `git stash push -u`.
+  Branch names are checked with `git check-ref-format --branch`. Push is plain `git push`, or
+  `git push -u <origin or the first remote> <branch>` for a branch with no upstream. Discard
+  and push ask first in the app. During this run push only ever ran against bare repos in temp
+  folders, and no write action ran on Bosun's own repo or any real project.
+- In a worker's worktree the view hides the branch switcher and the stash: changing a worker's
+  branch under it would break the worker.
+- Each project folder has one recursive watcher. Paths under `.git/objects`, `node_modules` and
+  `target`, and `*.lock` files, are ignored; other changes are gathered for 250 ms and sent as
+  one `changed {topic: "git:<project>"}`. The app then reads status, refs and the loaded part of
+  the history again. The right panel's 5-second poll stays as a fallback.

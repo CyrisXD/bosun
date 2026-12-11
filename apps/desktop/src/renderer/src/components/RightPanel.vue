@@ -3,12 +3,14 @@
 // project's chat adds its repo, workers, pull requests and run commands; the Overview tab shows
 // worktrees and what happened lately. Never settings forms.
 import { BotFace, faceForStatus } from '@bosun/ui'
-import { ArrowDown, ArrowUp, GitBranch } from 'lucide-vue-next'
+import { ArrowDown, ArrowUp, FileDiff, GitBranch } from 'lucide-vue-next'
 import { computed, onBeforeUnmount, onMounted, watch } from 'vue'
+import { reviewWorker } from '../lib/source'
 import { shortTime } from '../lib/time'
 import { RUNNING, app, openWorker, refreshGit, selectedBot, selectedGit, selectedHost, selectedProject, setView } from '../store'
 import ComputerView from './ComputerView.vue'
 import RoutineList from './RoutineList.vue'
+import CommitPanel from './source/CommitPanel.vue'
 import PanelItems from './panel/PanelItems.vue'
 import PanelSection from './panel/PanelSection.vue'
 import PanelShell from './panel/PanelShell.vue'
@@ -129,9 +131,7 @@ function prNumber(url: string): string {
 
     <!-- The Source control tab: the selected commit (M13) -->
     <template v-else-if="kind === 'source'">
-      <slot name="source">
-        <p class="px-5 text-[13px] text-muted-foreground" data-testid="panel-source-empty">Select a commit to see what it changed.</p>
-      </slot>
+      <CommitPanel />
     </template>
 
     <!-- A bot's chat -->
@@ -161,18 +161,23 @@ function prNumber(url: string): string {
       <template v-if="project">
         <PanelSection id="workers" title="Workers" :count="running.length">
           <p v-if="!workers.length" class="px-2 text-[13px] text-muted-foreground">None. Ask {{ bot.name }} to start one.</p>
-          <button
-            v-for="w in workers.slice(0, 8)" :key="w.id" type="button" class="flex w-full items-center gap-2 rounded-lg px-2 py-1.5 text-left hover:bg-secondary"
-            data-testid="panel-worker" :data-status="w.status" @click="openWorker(w.id)">
-            <i class="size-1.5 shrink-0 rounded-full" :class="DOT[w.status] ?? 'bg-faint-foreground'" />
-            <span class="min-w-0 flex-1">
-              <span class="block truncate">{{ w.name }}</span>
-              <span class="block truncate text-[13px] leading-[18px] text-muted-foreground">{{ w.branch }} · {{ w.status }}</span>
-            </span>
-            <span v-if="treeOf(w.id) && (treeOf(w.id)!.insertions || treeOf(w.id)!.deletions)" class="shrink-0 text-xs tabular-nums" data-testid="worker-diff">
-              <span class="text-success">+{{ treeOf(w.id)!.insertions }}</span> <span class="text-destructive">−{{ treeOf(w.id)!.deletions }}</span>
-            </span>
-          </button>
+          <div v-for="w in workers.slice(0, 8)" :key="w.id" class="group flex items-center rounded-lg hover:bg-secondary">
+            <button type="button" class="flex min-w-0 flex-1 items-center gap-2 px-2 py-1.5 text-left" data-testid="panel-worker" :data-status="w.status" @click="openWorker(w.id)">
+              <i class="size-1.5 shrink-0 rounded-full" :class="DOT[w.status] ?? 'bg-faint-foreground'" />
+              <span class="min-w-0 flex-1">
+                <span class="block truncate">{{ w.name }}</span>
+                <span class="block truncate text-[13px] leading-[18px] text-muted-foreground">{{ w.branch }} · {{ w.status }}</span>
+              </span>
+              <span v-if="treeOf(w.id) && (treeOf(w.id)!.insertions || treeOf(w.id)!.deletions)" class="shrink-0 text-xs tabular-nums" data-testid="worker-diff">
+                <span class="text-success">+{{ treeOf(w.id)!.insertions }}</span> <span class="text-destructive">−{{ treeOf(w.id)!.deletions }}</span>
+              </span>
+            </button>
+            <button
+              v-if="treeOf(w.id)" type="button" class="mr-1 hidden size-7 shrink-0 place-items-center rounded-lg text-muted-foreground group-focus-within:grid group-hover:grid hover:bg-accent hover:text-foreground"
+              title="Review changes" aria-label="Review changes" data-testid="worker-review" @click="reviewWorker(w.id)">
+              <FileDiff :size="14" :stroke-width="1.75" />
+            </button>
+          </div>
         </PanelSection>
         <PanelSection id="pulls" title="Pull requests" :count="pulls.length">
           <p v-if="!pulls.length" class="px-2 text-[13px] text-muted-foreground">None open.</p>

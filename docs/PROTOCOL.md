@@ -185,3 +185,27 @@ run_commands?, env_files?, fence?}`, `project.remove {id}`.
 - `project.status {id}` → `ProjectStatus {branch, upstream, ahead, behind, changed, worktrees}`.
   `worktrees[]`: `{path, branch, head, main, worker_id, changed, files, insertions, deletions}`;
   the last three are what the worktree adds to the project's default branch. Read-only.
+
+## Source control (M13)
+Every call takes `{project_id, worker_id?}`: the project's folder, or that worker's worktree.
+- `git.log {skip?, limit? (200), all? (true), search?}` → `GitLog {commits, more, total}`. A
+  `GitCommit` is `{id, short, parents, subject, author, email, time, refs, lane, colour, ins,
+  pass, outs}`; `ins`, `pass` and `outs` are `{lane, colour}` lines: from the top edge into the
+  commit's dot, straight through the row, and from the dot to the bottom edge. `refs[]`:
+  `{name, kind: head|branch|remote|tag, worker_id, worktree}`. With `search` (words of the
+  message, or a hash) the list is flat.
+- `git.refs` → `{head, branches[{name, remote, head, upstream, ahead, behind, current,
+  worker_id}], tags[{name, head}]}`.
+- `git.status` → `{branch, upstream, ahead, behind, files[{path, orig_path, staged, unstaged,
+  conflicted}], stashes}`. `staged`/`unstaged` are git's letters; `?` is a new file.
+- `git.diff {kind: worktree|index|commit|range, path?, commit?, from?, to?, context?}` →
+  `{files[{path, old_path, status, binary, insertions, deletions, hunks[{header, old_start,
+  new_start, lines[{kind, text, old, new}]}]}], truncated}`.
+- `git.commit.show {id}` → `{commit, body, files}` (files without hunks).
+- `git.stashes` → `[{index, message, time}]`.
+- Writes: `git.stage {paths}`, `git.unstage {paths}`, `git.discard {paths}`, `git.commit
+  {message}` → the new commit's id, `git.branch.create {name}`, `git.branch.switch {name}`,
+  `git.stash.push {message?}`, `git.stash.pop {index?}`, `git.push` → the branch pushed. A
+  refusal carries git's own words.
+- `changed {topic: "git:<project_id>"}` is sent after every write and when files in the
+  project's folder change.

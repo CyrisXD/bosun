@@ -3,7 +3,7 @@ import { SquareTerminal } from 'lucide-vue-next'
 import UiButton from '../UiButton.vue'
 
 defineProps<{ workerId: string; name: string; harness: string; branch: string; status: string; statusLine: string }>()
-defineEmits<{ open: [workerId: string] }>()
+defineEmits<{ open: [workerId: string]; review: [workerId: string] }>()
 const dot: Record<string, string> = { working: 'bg-success', waiting: 'bg-warning', failed: 'bg-destructive' }
 </script>
 
@@ -21,6 +21,7 @@ const dot: Record<string, string> = { working: 'bg-success', waiting: 'bg-warnin
         {{ harness }} · <span class="font-mono text-xs">{{ branch }}</span><template v-if="statusLine"> · {{ statusLine }}</template>
       </div>
     </div>
+    <UiButton size="sm" variant="ghost" data-action="review" @click="$emit('review', workerId)">Review changes</UiButton>
     <UiButton size="sm" variant="ghost" @click="$emit('open', workerId)">Terminal</UiButton>
   </div>
 </template>

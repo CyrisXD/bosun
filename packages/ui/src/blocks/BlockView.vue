@@ -12,7 +12,7 @@ import TableBlock from './TableBlock.vue'
 import WorkerCard from './WorkerCard.vue'
 
 defineProps<{ block: Block; accent?: string }>()
-defineEmits<{ answer: [cardId: string, answer: string]; 'open-url': [url: string]; 'open-worker': [workerId: string] }>()
+defineEmits<{ answer: [cardId: string, answer: string]; 'open-url': [url: string]; 'open-worker': [workerId: string]; 'review-worker': [workerId: string] }>()
 const STATUS: Record<string, string> = { needs_you: 'Needs you', in_progress: 'In progress', waiting: 'Waiting', done: 'Done' }
 </script>
 
@@ -22,7 +22,7 @@ const STATUS: Record<string, string> = { needs_you: 'Needs you', in_progress: 'I
   <PrCard v-else-if="block.type === 'pr'" v-bind="block" @open="(u) => $emit('open-url', u)" />
   <WorkerCard
     v-else-if="block.type === 'worker'" :worker-id="block.worker_id" :name="block.name" :harness="block.harness" :branch="block.branch"
-    :status="block.status" :status-line="block.status_line" @open="(w) => $emit('open-worker', w)" />
+    :status="block.status" :status-line="block.status_line" @open="(w) => $emit('open-worker', w)" @review="(w) => $emit('review-worker', w)" />
   <DiffSummary v-else-if="block.type === 'diff'" :files="block.files" />
   <TableBlock v-else-if="block.type === 'table'" :title="block.title" :columns="block.columns" :rows="block.rows" />
   <ChartBlock v-else-if="block.type === 'chart'" :title="block.title" :kind="block.kind" :labels="block.labels" :series="block.series" :accent="accent" />

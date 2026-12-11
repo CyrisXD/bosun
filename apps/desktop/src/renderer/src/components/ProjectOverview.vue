@@ -1,7 +1,9 @@
 <script setup lang="ts">
 // A project's Overview tab: the manager's workers and what it tracks, by status.
 import type { ItemStatus } from '@bosun/client'
+import { UiButton } from '@bosun/ui'
 import { computed } from 'vue'
+import { reviewWorker } from '../lib/source'
 import { shortTime } from '../lib/time'
 import { RUNNING, openWorker, selectedBot, selectedHost, selectedProject, setView } from '../store'
 import ViewHeader from './ViewHeader.vue'
@@ -39,15 +41,18 @@ function open(id: string): void {
         <h2 class="pb-2 text-[13px] text-muted-foreground">Workers</h2>
         <p v-if="!workers.length" class="text-muted-foreground" data-testid="overview-no-workers">No workers yet. Ask {{ bot.name }} in chat to start one.</p>
         <div v-else class="divide-y divide-border rounded-xl border border-border">
-          <button v-for="w in workers" :key="w.id" type="button" class="flex h-[52px] w-full items-center gap-3 px-4 text-left hover:bg-secondary" data-testid="overview-worker" :data-status="w.status" @click="open(w.id)">
-            <i class="size-1.5 shrink-0 rounded-full" :class="DOT[w.status] ?? 'bg-faint-foreground'" />
-            <span class="min-w-0 flex-1">
-              <span class="block truncate">{{ w.name }}</span>
-              <span class="block truncate text-[13px] leading-[18px] text-muted-foreground">{{ w.branch }}<template v-if="w.status_line"> · {{ w.status_line }}</template></span>
-            </span>
-            <span class="shrink-0 text-[13px] text-muted-foreground capitalize">{{ w.status }}</span>
-            <span class="w-10 shrink-0 text-right text-xs text-faint-foreground">{{ shortTime(w.finished_at ?? w.created_at) }}</span>
-          </button>
+          <div v-for="w in workers" :key="w.id" class="flex h-[52px] items-center hover:bg-secondary">
+            <button type="button" class="flex h-full min-w-0 flex-1 items-center gap-3 pl-4 text-left" data-testid="overview-worker" :data-status="w.status" @click="open(w.id)">
+              <i class="size-1.5 shrink-0 rounded-full" :class="DOT[w.status] ?? 'bg-faint-foreground'" />
+              <span class="min-w-0 flex-1">
+                <span class="block truncate">{{ w.name }}</span>
+                <span class="block truncate text-[13px] leading-[18px] text-muted-foreground">{{ w.branch }}<template v-if="w.status_line"> · {{ w.status_line }}</template></span>
+              </span>
+              <span class="shrink-0 text-[13px] text-muted-foreground capitalize">{{ w.status }}</span>
+            </button>
+            <UiButton size="sm" variant="ghost" class="mx-2" data-testid="overview-review" @click="reviewWorker(w.id)">Review changes</UiButton>
+            <span class="w-10 shrink-0 pr-4 text-right text-xs text-faint-foreground">{{ shortTime(w.finished_at ?? w.created_at) }}</span>
+          </div>
         </div>
 
         <h2 class="pt-8 pb-2 text-[13px] text-muted-foreground">Items</h2>

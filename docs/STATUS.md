@@ -17,7 +17,7 @@ Updated 2026-12-12.
 | M10 Projects as first-class | done | A project is a folder with a git repo and exactly one bot, its project manager, made and deleted with it (`project.add/get/check/update/remove`; a unique index and daemon rules refuse a second project bot). Older data is migrated: the oldest bot on a project stays its manager, others become personal bots and keep their memory, a project without a bot gets a manager. Sidebar sections Projects (manager face, needs-you badge, live workers), Bots, Automations (next run), Groups; a "+" menu; a New project dialog (folder check, `git init` on request); project tabs Chat, Overview, Source control (empty until M13), Settings; settings as pages. Gaps: run commands are stored but not started yet (M14); a manager renamed after it wrote memory looks for a new memory file (as in M4) |
 | M11 Creating, viewing and editing bots | done | New bot is two steps: kind (Personal or Automation, with a link to New project), then name, 8 colours with a live face, template, agent and model, account, approval mode; the bot says hello first. Settings are a page with sections: Profile, Workers (managers), Agent (model, effort, account, fallback accounts), Instructions (Markdown with preview), Memory (files; forget a line), Skills and tools (skill files on/off; MCP servers with a connection test), Routines (form with a cron preview in words and the next 3 runs), Computer (automations), Vault access, Approvals (mode plus allow/block list), Danger. A manager never writes code itself and its worker settings (agent, model, at most N at once, pull requests off by default) shape its next worker. Groups can be renamed and their members changed; `@` in a group composer offers the members. Gaps: the Computer section has status, start/stop and remove, but no disk size and no snapshot list; "workers may open pull requests" is a rule in the worker's task, not a hard block |
 | M12 Right panel | done | The right panel is context for what is open, with no forms: a project chat shows the manager, a status line, the branch with ahead/behind and changed files, then Workers (state and +/− lines), Pull requests, Items, Run commands, Routines; a personal bot shows Items and Routines; an automation shows Routines, Computer, Items; a group shows members (editable), memory and the members' items; the Overview tab shows worktrees and recent activity. Sections fold and are remembered per kind of view; the panel resizes from 260 to 420 px and remembers its width; the header button and `⌘.` toggle it. `project.status` reads the repo (read-only git). Gaps: Pull requests lists workers' PR links only and Run commands has no Start/Stop until M14; the Source control tab's panel is filled in M13; the Computer block does not fold |
-| M13 Source control view | not started | |
+| M13 Source control view | done | The Source control tab has two panes. Changes: staged and unstaged files with status letters, stage/unstage (one or all), discard (asks first), a commit box with Commit and "Commit and push" (asks first), a branch switcher with "new branch from here", stash and pop. History: the commit graph as coloured lanes with merge curves, labels as pills (branch checked out, branches, remote branches, tags; a worker's branch and a branch in another worktree get an icon), author, date, all/current filter, search by message or hash; only the rows on screen are in the page and older pages load on scroll. A commit fills the right panel (message, author, parents, files with +/−); ⌘-click a second commit shows the diff between the two. The diff viewer has unified and split, syntax colours (shiki, loaded on first use), changed words marked, unchanged stretches folded with a "whole file" switch, and a file list with +/−. The same view opens on a worker's worktree ("Review changes" on the worker card, the panel's worker row and the Overview). The daemon watches each project folder and signals `git:<project>`, so edits and commits made anywhere show up by themselves. Measured on a generated 10,000-commit repo: history first paint 204 ms; scrolling a screen per frame for 2 s: median frame 8.3 ms, p95 9.5 ms, worst 10.3 ms; `git.log` 87 ms for the first page, 107 ms for the page at 9,000 (CLI start included). Gaps: no pull, fetch, merge or rebase buttons; a file in conflict is shown against our side only and cannot be resolved in the app; hunks cannot be staged one by one; a worktree kept outside the project folder is not watched (it refreshes on the next change inside it or on a click); push was only ever run against a bare repo in a temp folder |
 | M14 Project control | not started | |
 | M15 Real-agent hardening | not started | |
 | M16 Usage and cost | not started | |
@@ -49,6 +49,40 @@ docker exec -it bosund claude                  # sign Claude Code in there, once
 The daemon keeps its data in `~/.bosun` (`BOSUN_HOME` to change).
 
 ## Verified
+- M13: Rust unit tests: the lane function on six histories (linear, branch + merge, octopus,
+  five parallel branches with lane reuse, criss-cross, a repeated parent), with a check that
+  every line leaving a row arrives in the next; `status --porcelain=v2 -z` (renames, conflicts,
+  spaces, tabs and accents in names, detached HEAD); unified diffs (renames, binary files, quoted
+  names, "no newline" markers, cut at a line limit); `--numstat` joined with `--name-status`;
+  labels from `%D`; paths outside the repo refused; which changed paths the watcher ignores.
+  `crates/bosund/tests/m13_git.rs`, all on temp repos: status and diffs of an edit and of new
+  files; stage, unstage, commit (refused with nothing staged or no message), discard (tracked
+  file restored, new file deleted, `../x` and `/etc/hosts` refused and left alone), stash and
+  pop, create and switch branch (bad names refused), a staged rename; the history of a repo with
+  a merge, a tag and a second worktree (lanes `[0,0,1,0]`, labels, pages cut from one layout,
+  current-branch filter, search by words and by hash); one commit (a merge shown against its
+  first parent), commit and range diffs, a bad revision refused; a file in conflict marked and
+  still readable; the same calls on a worker's worktree; push refused without a remote, then to
+  a bare repo in the temp folder (first push sets the upstream; 1 ahead after a commit, 0 after
+  the next push); a file edited outside and a commit made outside each send `git:<project>`,
+  while files under `target/` and `node_modules/` send nothing, and a removed project is no
+  longer watched. `apps/desktop/src/renderer/src/lib/diff.test.ts`: changed words, split rows,
+  hidden line counts, token cutting, language by file name.
+  `apps/desktop/e2e/source.spec.ts` on a temp repo with a merged branch, an unmerged branch, a
+  tag and a second worktree: 8 rows in order, two lines out of the merge, three lanes, the four
+  kinds of label; the merge in the panel (body, author, `search.ts +5 −0`), its file's diff,
+  Esc back; ⌘-click for the diff between two commits with a file list; an edited file's diff
+  (+2 −2, "Ahoy" marked as the changed word, syntax colours, a folded stretch, whole file on
+  and off, split with old left and new right); a new file shown whole; stage a file and commit
+  through the app, and the commit is on top with the `main` label; unstage; a commit and an edit
+  made outside the app appear by themselves; discard asks first and restores the file; new
+  branch, switch back, a bad name refused in words; stash and pop; search and the
+  current-branch filter; "Commit and push" asks, then the bare repo in the temp folder has the
+  commit and the row gets `origin/main`; "Review changes" from the panel, the Overview and the
+  worker card opens the worker's worktree (branch `bosun/notes`, its new file, the worker icon
+  on its label). A second test generates 10,000 commits with `git fast-import` and measures the
+  numbers in the table above. Screenshots `docs/screenshots/m13-graph.png`, `m13-changes.png`,
+  `m13-diff.png`.
 - M12: `crates/bosund/tests/m12_panel.rs`: on a temp repo with a bare repo as its remote,
   `project.status` gives the branch, no upstream at first, then 2 ahead / 1 behind / 2 changed, and
   a worker's worktree with its worker id and +2 −0 against the default branch.

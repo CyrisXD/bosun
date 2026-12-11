@@ -140,6 +140,111 @@ words: string, next: Array<number>, };
 
 export type DiffFile = { path: string, added: number, removed: number, };
 
+export type GitBranch = { name: string, remote: boolean, head: string, upstream: string | null, ahead: number, behind: number, current: boolean, worker_id: string | null, };
+
+/**
+ * One commit and how to draw its row of the graph. A row is drawn top to bottom: `ins` come
+ * from the top edge into the commit's dot, `pass` run straight through, `outs` leave the dot
+ * for the bottom edge.
+ */
+export type GitCommit = { id: string, short: string, parents: Array<string>, subject: string, author: string, email: string, 
+/**
+ * When it was written, in ms.
+ */
+time: number, refs: Array<GitRef>, lane: number, colour: number, ins: Array<GraphLine>, pass: Array<GraphLine>, outs: Array<GraphLine>, };
+
+export type GitCommitDetail = { commit: GitCommit, 
+/**
+ * The message after its first line.
+ */
+body: string, files: Array<GitDiffFile>, };
+
+export type GitDiff = { files: Array<GitDiffFile>, 
+/**
+ * The diff was cut short because it is very large.
+ */
+truncated: boolean, };
+
+export type GitDiffFile = { path: string, old_path: string | null, 
+/**
+ * "M", "A", "D" or "R".
+ */
+status: string, binary: boolean, insertions: number, deletions: number, 
+/**
+ * Empty when only the counts were asked for.
+ */
+hunks: Array<GitHunk>, };
+
+export type GitDiffLine = { 
+/**
+ * " " (same on both sides), "+" or "-".
+ */
+kind: string, text: string, old: number | null, new: number | null, };
+
+/**
+ * A path with changes. `staged` and `unstaged` are git's letters (M, A, D, R, C, T, `?` for a
+ * new file git does not track) or empty.
+ */
+export type GitFile = { path: string, 
+/**
+ * Where it was before a rename.
+ */
+orig_path: string | null, staged: string, unstaged: string, conflicted: boolean, };
+
+export type GitHunk = { 
+/**
+ * What git prints after the line numbers, often the function the lines are in.
+ */
+header: string, old_start: number, new_start: number, lines: Array<GitDiffLine>, };
+
+export type GitLog = { commits: Array<GitCommit>, 
+/**
+ * Older commits exist.
+ */
+more: boolean, 
+/**
+ * How many commits the whole history shown has, when cheap to know.
+ */
+total: number | null, };
+
+/**
+ * A name that points at a commit.
+ */
+export type GitRef = { 
+/**
+ * Short name, like `main`, `origin/main` or `v1.0`.
+ */
+name: string, 
+/**
+ * "head" (the branch checked out), "branch", "remote" or "tag".
+ */
+kind: string, 
+/**
+ * The worker whose branch this is.
+ */
+worker_id: string | null, 
+/**
+ * Checked out in a worktree other than the one being looked at.
+ */
+worktree: boolean, };
+
+export type GitRefs = { 
+/**
+ * The branch checked out, or empty.
+ */
+head: string, branches: Array<GitBranch>, tags: Array<GitTag>, };
+
+export type GitStash = { index: number, message: string, time: number, };
+
+export type GitStatus = { branch: string, upstream: string | null, ahead: number, behind: number, files: Array<GitFile>, stashes: number, };
+
+export type GitTag = { name: string, head: string, };
+
+/**
+ * A line of the commit graph in one row: which lane and which colour.
+ */
+export type GraphLine = { lane: number, colour: number, };
+
 /**
  * A group chat as the app lists it.
  */

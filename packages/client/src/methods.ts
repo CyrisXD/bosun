@@ -6,6 +6,12 @@ import type {
   BotUpdate,
   Chat,
   CronPreview,
+  GitCommitDetail,
+  GitDiff,
+  GitLog,
+  GitRefs,
+  GitStash,
+  GitStatus,
   Group,
   HostInfo,
   Item,
@@ -37,6 +43,12 @@ export type Loose<T> = { [K in keyof T as null extends T[K] ? never : K]: T[K] }
   [K in keyof T as null extends T[K] ? K : never]?: T[K]
 }
 
+/** Which repo folder a `git.*` call is about: the project's, or one worker's worktree. */
+export interface GitScope {
+  project_id: string
+  worker_id?: string
+}
+
 export interface Attachment {
   name: string
   path: string
@@ -55,6 +67,21 @@ export interface Methods {
   'project.update': [Loose<ProjectUpdate>, Project]
   'project.remove': [{ id: string }, null]
   'project.status': [{ id: string }, ProjectStatus]
+  'git.log': [GitScope & { skip?: number; limit?: number; all?: boolean; search?: string }, GitLog]
+  'git.refs': [GitScope, GitRefs]
+  'git.status': [GitScope, GitStatus]
+  'git.diff': [GitScope & { kind: 'worktree' | 'index' | 'commit' | 'range'; path?: string; commit?: string; from?: string; to?: string; context?: number }, GitDiff]
+  'git.commit.show': [GitScope & { id: string }, GitCommitDetail]
+  'git.stashes': [GitScope, GitStash[]]
+  'git.stage': [GitScope & { paths: string[] }, null]
+  'git.unstage': [GitScope & { paths: string[] }, null]
+  'git.discard': [GitScope & { paths: string[] }, null]
+  'git.commit': [GitScope & { message: string }, string]
+  'git.branch.create': [GitScope & { name: string }, null]
+  'git.branch.switch': [GitScope & { name: string }, null]
+  'git.stash.push': [GitScope & { message?: string }, null]
+  'git.stash.pop': [GitScope & { index?: number }, null]
+  'git.push': [GitScope, string]
   'account.list': [void, Account[]]
   'account.add': [{ name: string; harness: string; config_dir?: string; fallback_order?: number }, Account]
   'account.remove': [{ id: string }, null]

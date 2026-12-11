@@ -3,7 +3,7 @@ import { BotFace, faceForStatus } from '@bosun/ui'
 import { Plus, Search, Settings } from 'lucide-vue-next'
 import { computed, ref } from 'vue'
 import { shortTime } from '../lib/time'
-import { app, selectBot } from '../store'
+import { RUNNING, app, openWorker, selectBot } from '../store'
 
 const filter = ref('')
 const groups = computed(() => {
@@ -38,8 +38,9 @@ const total = computed(() => app.hosts.reduce((n, h) => n + h.bots.length, 0))
           <span>{{ g.host.info?.tag ?? g.host.key }}</span>
           <i class="size-1.5 rounded-full" :class="g.host.state === 'open' ? 'bg-success' : 'bg-faint-foreground'" :title="g.host.state === 'open' ? 'Online' : 'Offline'" />
         </div>
+        <template v-for="b in g.bots" :key="b.id">
         <button
-          v-for="b in g.bots" :key="b.id" type="button" data-testid="bot-row" :data-bot="b.name"
+          type="button" data-testid="bot-row" :data-bot="b.name"
           class="flex h-[52px] w-full items-center gap-2.5 rounded-xl px-2 text-left"
           :class="app.sel?.host === g.host.key && app.sel.botId === b.id ? 'bg-accent' : 'hover:bg-secondary'"
           @click="selectBot(g.host.key, b.id)"
@@ -55,6 +56,15 @@ const total = computed(() => app.hosts.reduce((n, h) => n + h.bots.length, 0))
             </span>
           </span>
         </button>
+          <!-- Running workers sit under their bot. -->
+          <button
+            v-for="w in g.host.workers.filter((x) => x.bot_id === b.id && RUNNING.includes(x.status))" :key="w.id" type="button" data-testid="worker-row"
+            class="flex h-7 w-full items-center gap-2 rounded-lg pr-2 pl-[54px] text-left text-[13px] text-muted-foreground hover:bg-secondary hover:text-foreground"
+            @click="selectBot(g.host.key, b.id).then(() => openWorker(w.id))">
+            <i class="size-1.5 shrink-0 rounded-full" :class="w.status === 'waiting' ? 'bg-warning' : 'bg-success'" />
+            <span class="truncate">{{ w.name }}</span>
+          </button>
+        </template>
       </section>
       <p v-if="total && !groups.some((g) => g.bots.length)" class="px-2 py-3 text-[13px] text-muted-foreground">No bots match.</p>
     </nav>

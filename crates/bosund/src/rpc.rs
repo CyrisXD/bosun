@@ -60,6 +60,13 @@ pub const METHODS: &[&str] = &[
     "memory.write",
     "routine.list",
     "run.list",
+    "worker.list",
+    "worker.read",
+    "worker.send",
+    "worker.stop",
+    "worker.remove",
+    "worker.pr.refresh",
+    "worker.fence",
 ];
 
 pub fn router(daemon: Arc<Daemon>) -> Router {
@@ -67,6 +74,7 @@ pub fn router(daemon: Arc<Daemon>) -> Router {
         .route("/rpc", get(ws_handler))
         .route("/health", get(|| async { "ok" }))
         .merge(crate::mcp::routes())
+        .merge(crate::workers::routes())
         .with_state(daemon)
 }
 
@@ -476,6 +484,49 @@ pub async fn dispatch(
             }
             let P { routine_id, limit } = p(params)?;
             ok(d.db.runs(routine_id.as_deref(), limit.unwrap_or(50))?)
+        }
+        "worker.list" => ok(d.list_workers(p::<OptBotP>(params)?.bot_id.as_deref())?),
+        "worker.read" => {
+            #[derive(Deserialize)]
+            struct P {
+                id: String,
+                #[serde(default)]
+                lines: Option<usize>,
+            }
+            let P { id, lines } = p(params)?;
+            ok(d.read_worker(&id, lines.unwrap_or(40))?)
+        }
+        "worker.send" => {
+            #[derive(Deserialize)]
+            struct P {
+                id: String,
+                text: String,
+            }
+            let P { id, text } = p(params)?;
+            d.send_to_worker(&id, &text).await?;
+            ok(())
+        }
+        "worker.stop" => {
+            d.stop_worker(&p::<IdP>(params)?.id)?;
+            ok(())
+        }
+        "worker.remove" => {
+            d.remove_worker(&p::<IdP>(params)?.id).await?;
+            ok(())
+        }
+        "worker.pr.refresh" => ok(d.refresh_pr(&p::<IdP>(params)?.id).await?),
+        "worker.fence" => {
+            #[derive(Deserialize)]
+            struct P {
+                bot_id: String,
+                #[serde(default)]
+                open: Option<bool>,
+            }
+            let P { bot_id, open } = p(params)?;
+            if let Some(open) = open {
+                d.set_fence(&bot_id, open)?;
+            }
+            ok(d.fence_open(&bot_id))
         }
         _ => Err(RpcErr::new(codes::METHOD_NOT_FOUND, format!("unknown method {method}"))),
     }

@@ -93,3 +93,46 @@ Each entry: date, choice, why, how to change. Newest last.
 
 ## 2026-12-11 Screenshots are written only with BOSUN_SHOTS=1
 - Why: a plain `pnpm e2e` must leave `git status` clean.
+
+## 2026-12-11 Terminal state uses alacritty_terminal, not libghostty-vt
+- Choice: `crates/bosund/src/term.rs` keeps screen state with `alacritty_terminal` behind the
+  `TerminalState` trait.
+- Why: the Rust binding (`mnml-libghostty-vt`) builds libghostty from source and needs Zig, which is
+  not installed here. This is the fallback the plan names. Bytes are parsed once in the daemon (for
+  state, `worker_read` and snapshots) and once in the client that draws them; the Electron main
+  process never touches them.
+- Change: install Zig, add a `GhosttyState` that implements `TerminalState`, switch `Terminal::spawn`.
+
+## 2026-12-11 Terminal stream: one binary WebSocket per terminal
+- Choice: `/term/<id>`. Client sends `{"token", "resize":[cols,rows]}` first. Frames are
+  `[kind u8][seq u64 BE][bytes]`: 0 snapshot, 1 output, 2 exited. A client that falls behind gets a
+  fresh snapshot instead of a backlog. The snapshot is plain ANSI (scrollback, screen, cursor).
+
+## 2026-12-11 Worktrees live in `<repo>/.bosun/worktrees/<name>`
+- Why: inside the repo they inherit the trust the owner already gave the folder in Claude Code, and
+  they are easy to find. `.bosun/.gitignore` hides `worktrees/` and `chats/`; memory and skills
+  are meant to be committed.
+- Change: move them under `$BOSUN_HOME/worktrees` if nested checkouts confuse a tool.
+
+## 2026-12-11 Workers: interactive by default, oneshot on request
+- Choice: `worker_start` runs the agent's normal interactive UI in a PTY (`claude --permission-mode
+  acceptEdits`, hooks passed with `--settings` report stop / notification / prompt back to the
+  daemon). `mode: "oneshot"` runs `claude -p` / `codex exec --full-auto` in the same PTY and exits.
+- Bosun never answers Claude Code's "trust this folder" prompt for the owner. In an untrusted
+  folder an interactive worker shows the prompt in its terminal until the owner answers it.
+- Verified for real: oneshot only (one smoke run). Interactive Claude Code and both Codex modes
+  are built but were only run against the fake agent.
+
+## 2026-12-11 A finished worker reports to its bot as a new turn
+- Choice: status comes from the agent's hooks (interactive) or the exit code (oneshot). The report
+  is a `[worker report]` message that starts a turn in the bot's chat. The bot's turn that started
+  the worker never waits.
+
+## 2026-12-11 The repo fence is a per-bot switch
+- Choice: `worker_start` with a `repo` other than the bot's project is refused unless the owner
+  set `worker.fence {bot_id, open: true}`. There is no UI for the switch yet.
+
+## 2026-12-11 PR cards come from `gh pr view`
+- Choice: when a worker finishes, and every minute for a day or while the PR is open, the daemon runs
+  `gh pr view <branch> --json number,title,url,state,headRefName,statusCheckRollup` in the worktree.
+  `BOSUN_GH` swaps the program (tests use a script that prints a recorded answer).

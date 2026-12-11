@@ -3,7 +3,7 @@
 import type { Message } from '@bosun/client'
 import { ChevronDown, ChevronUp, PanelRight, Search, SquareTerminal, X } from 'lucide-vue-next'
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
-import { app, loadOlder, selectedBot, selectedChat, selectedHost, togglePanel } from '../store'
+import { RUNNING, app, loadOlder, openWorker, selectedBot, selectedChat, selectedHost, togglePanel } from '../store'
 import Composer from './Composer.vue'
 import MessageRow from './MessageRow.vue'
 import TerminalDrawer from './TerminalDrawer.vue'
@@ -23,6 +23,7 @@ const messages = computed<Message[]>(() => selectedChat.value?.messages ?? [])
 const start = computed(() => Math.max(0, messages.value.length - WINDOW - extra.value))
 const rows = computed(() => messages.value.slice(start.value))
 const busy = computed(() => messages.value[messages.value.length - 1]?.status === 'streaming')
+const running = computed(() => (selectedHost.value?.workers ?? []).filter((w) => w.bot_id === bot.value?.id && RUNNING.includes(w.status)))
 const botsById = computed(() => new Map((selectedHost.value?.bots ?? []).map((b) => [b.id, b])))
 const statusText = computed(() => {
   switch (bot.value?.status) {
@@ -132,7 +133,11 @@ watch(matches, (m) => m.length && void goTo(m.length - 1))
       <h1 class="truncate font-medium" data-testid="chat-title">{{ bot.name }}</h1>
       <span v-if="statusText" class="text-[13px] text-muted-foreground" data-testid="bot-status">{{ statusText }}</span>
       <div class="no-drag ml-auto flex items-center gap-0.5">
-        <slot name="chips" />
+        <button
+          v-if="running.length" type="button" class="mr-1 flex h-7 items-center gap-1.5 rounded-lg bg-secondary px-2.5 text-[13px] text-muted-foreground hover:bg-accent hover:text-foreground"
+          data-testid="workers-chip" @click="openWorker(running[0]!.id)">
+          <i class="size-1.5 rounded-full bg-success" />{{ running.length }} {{ running.length === 1 ? 'worker' : 'workers' }} running
+        </button>
         <button type="button" class="grid size-8 place-items-center rounded-lg text-muted-foreground hover:bg-accent hover:text-foreground" aria-label="Terminals" :aria-pressed="app.drawerOpen" data-testid="toggle-drawer" @click="app.drawerOpen = !app.drawerOpen">
           <SquareTerminal :size="16" :stroke-width="1.75" />
         </button>
@@ -168,7 +173,7 @@ watch(matches, (m) => m.length && void goTo(m.length - 1))
         <MessageRow
           v-for="m in rows" :key="m.id" :message="m" :bot="m.bot_id ? (botsById.get(m.bot_id) ?? bot) : bot"
           :find="query.trim().length >= 2 ? query.trim() : undefined" :current="m.id === currentId"
-          @open-worker="app.drawerOpen = true" />
+          @open-worker="openWorker" />
       </div>
     </div>
 

@@ -10,7 +10,9 @@ pub mod mcp;
 pub mod ops;
 pub mod prompt;
 pub mod rpc;
+pub mod term;
 pub mod turns;
+pub mod workers;
 
 use std::collections::HashMap;
 use std::net::SocketAddr;
@@ -37,6 +39,8 @@ pub struct Daemon {
     /// What each bot is doing right now (not stored).
     pub statuses: Mutex<HashMap<String, BotStatus>>,
     pub turns: turns::Turns,
+    /// Live terminals by id (a worker's terminal has the worker's id).
+    pub terms: Mutex<HashMap<String, Arc<term::Terminal>>>,
     pub addr: std::sync::OnceLock<SocketAddr>,
     pub shutdown: CancellationToken,
 }
@@ -75,6 +79,10 @@ impl Handle {
     }
     /// Stop serving and wait for the server task to end.
     pub async fn stop(self) {
+        // Worker programs do not outlive the daemon: their terminals live here.
+        for term in lock(&self.daemon.terms).values() {
+            term.kill();
+        }
         self.daemon.shutdown.cancel();
         let _ = self.task.await;
     }
@@ -129,6 +137,7 @@ pub async fn start(config: Config) -> anyhow::Result<Handle> {
     std::fs::create_dir_all(config.logs_dir())?;
     let db = db::Db::open(&config.db_path()).context("open database")?;
     db.close_stale_messages()?;
+    workers::close_stale_workers(&db, config.clock.now_ms())?;
     let token = load_or_create_token(&config)?;
     let name = config.host_name.clone().unwrap_or_else(machine_name);
     let (id, name, tag) = db.local_host(&name, config.clock.now_ms())?;
@@ -142,6 +151,7 @@ pub async fn start(config: Config) -> anyhow::Result<Handle> {
         host: Mutex::new(host),
         statuses: Mutex::new(HashMap::new()),
         turns: turns::Turns::default(),
+        terms: Mutex::new(HashMap::new()),
         addr: std::sync::OnceLock::new(),
         shutdown: CancellationToken::new(),
     });
@@ -154,6 +164,9 @@ pub async fn start(config: Config) -> anyhow::Result<Handle> {
     let info = serde_json::json!({ "port": addr.port(), "pid": std::process::id(), "version": VERSION });
     std::fs::write(config.daemon_json(), info.to_string())?;
 
+    if config.background {
+        workers::spawn_pr_poller(daemon.clone());
+    }
     let app = rpc::router(daemon.clone());
     let shutdown = daemon.shutdown.clone();
     let task = tokio::spawn(async move {

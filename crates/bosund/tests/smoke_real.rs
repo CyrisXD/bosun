@@ -45,3 +45,49 @@ async fn claude_code_round_trips_pong() {
 async fn codex_round_trips_pong() {
     pong("codex").await;
 }
+
+/// M4: a real Claude Code worker writes a file in its own worktree and exits. The bot that starts
+/// it is the fake one, so only the worker spends quota.
+#[tokio::test]
+#[ignore = "spends real Claude Code quota"]
+async fn claude_code_worker_writes_a_file_and_exits() {
+    let (home, repo) = (tempfile::tempdir().unwrap(), tempfile::tempdir().unwrap());
+    let repo = repo.path().canonicalize().unwrap();
+    let git = |args: &[&str]| {
+        assert!(
+            std::process::Command::new("git").arg("-C").arg(&repo).args(args).status().unwrap().success()
+        );
+    };
+    git(&["init", "-q", "-b", "main"]);
+    std::fs::write(repo.join("README.md"), "# smoke\n").unwrap();
+    git(&["add", "-A"]);
+    git(&["-c", "user.name=Test", "-c", "user.email=test@example.invalid", "commit", "-q", "-m", "first"]);
+
+    let h = start(home.path()).await;
+    let c = client(&h).await;
+    let project = c.call("project.add", json!({ "path": repo })).await.unwrap();
+    let bot = c
+        .call("bot.create", json!({ "name": "Smoke", "colour": "#44e3ff", "kind": "project", "project_id": project["id"], "harness": "fake" }))
+        .await
+        .unwrap();
+    let start = json!({ "name": "hello", "harness": "claude", "mode": "oneshot",
+        "task": "Create a file named hello.txt in the current directory containing the single word hello. Do nothing else." });
+    say(&c, bot["chat_id"].as_str().unwrap(), &format!("[[do:worker_start {start}]]")).await;
+
+    let deadline = tokio::time::Instant::now() + Duration::from_secs(300);
+    let w = loop {
+        let all = c.call("worker.list", json!({ "bot_id": bot["id"] })).await.unwrap();
+        let w = all[0].clone();
+        if w["status"] != "working" && w["status"] != "waiting" {
+            break w;
+        }
+        assert!(tokio::time::Instant::now() < deadline, "the worker did not finish: {w}");
+        tokio::time::sleep(Duration::from_millis(500)).await;
+    };
+    println!("worker ended: {w}");
+    assert_eq!(w["status"], "done", "{w}");
+    let file = std::path::Path::new(w["worktree"].as_str().unwrap()).join("hello.txt");
+    assert!(std::fs::read_to_string(&file).unwrap().to_lowercase().contains("hello"));
+    assert!(!repo.join("hello.txt").exists());
+    h.stop().await;
+}

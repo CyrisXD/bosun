@@ -1,15 +1,44 @@
 <script setup lang="ts">
-// Live worker terminals. Terminals are off screen by default; this drawer opens from the chat.
+// Live worker terminals. Off screen by default; opens from the workers chip or a worker card.
+import { UiButton } from '@bosun/ui'
 import { X } from 'lucide-vue-next'
-import { app } from '../store'
+import { computed } from 'vue'
+import { RUNNING, app, selectedBot, selectedHost } from '../store'
+import TermView from './TermView.vue'
+
+const workers = computed(() => (selectedHost.value?.workers ?? []).filter((w) => w.bot_id === selectedBot.value?.id))
+const current = computed(() => workers.value.find((w) => w.id === app.drawerWorker) ?? workers.value.find((w) => RUNNING.includes(w.status)) ?? workers.value[workers.value.length - 1])
+
+function stop(): void {
+  if (current.value) void selectedHost.value?.client.call('worker.stop', { id: current.value.id })
+}
+function remove(): void {
+  if (current.value) void selectedHost.value?.client.call('worker.remove', { id: current.value.id })
+}
 </script>
 
 <template>
-  <section class="h-[280px] shrink-0 border-t border-border bg-card" data-testid="terminal-drawer" aria-label="Terminals">
-    <div class="flex h-9 items-center px-4 text-[13px] text-muted-foreground">
-      <span>Terminals</span>
-      <button type="button" class="ml-auto grid size-7 place-items-center rounded-lg hover:bg-accent" aria-label="Close terminals" @click="app.drawerOpen = false"><X :size="14" /></button>
+  <section class="flex h-[320px] shrink-0 flex-col border-t border-border bg-card" data-testid="terminal-drawer" aria-label="Terminals">
+    <div class="flex h-9 shrink-0 items-center gap-1 px-3 text-[13px]">
+      <div class="flex min-w-0 flex-1 items-center gap-1 overflow-x-auto" role="tablist">
+        <button
+          v-for="w in workers" :key="w.id" type="button" role="tab" :aria-selected="w.id === current?.id" data-testid="worker-tab"
+          class="flex h-7 shrink-0 items-center gap-1.5 rounded-lg px-2.5" :class="w.id === current?.id ? 'bg-accent text-foreground' : 'text-muted-foreground hover:bg-secondary'"
+          @click="app.drawerWorker = w.id">
+          <i class="size-1.5 rounded-full" :class="{ working: 'bg-success', waiting: 'bg-warning', failed: 'bg-destructive' }[w.status] ?? 'bg-faint-foreground'" />
+          {{ w.name }}
+        </button>
+        <span v-if="!workers.length" class="px-1 text-muted-foreground">Terminals</span>
+      </div>
+      <template v-if="current">
+        <UiButton v-if="RUNNING.includes(current.status)" size="xs" variant="ghost" data-testid="worker-stop" @click="stop">Stop</UiButton>
+        <UiButton v-else size="xs" variant="ghost" data-testid="worker-remove" @click="remove">Remove worktree</UiButton>
+      </template>
+      <button type="button" class="grid size-7 place-items-center rounded-lg text-muted-foreground hover:bg-accent" aria-label="Close terminals" @click="app.drawerOpen = false"><X :size="14" /></button>
     </div>
-    <p class="px-4 pt-8 text-center text-[13px] text-muted-foreground">No workers running.</p>
+    <div v-if="current && selectedHost" class="min-h-0 flex-1 px-3 pb-2">
+      <TermView :key="current.id" :host="selectedHost" :term-id="current.id" />
+    </div>
+    <p v-else class="px-4 pt-8 text-center text-[13px] text-muted-foreground">No workers yet.</p>
   </section>
 </template>

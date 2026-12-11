@@ -68,7 +68,11 @@ impl Daemon {
             kind: p.kind,
             name,
             colour: p.colour,
-            instructions: p.instructions.unwrap_or_default(),
+            instructions: p
+                .instructions
+                .filter(|i| !i.trim().is_empty())
+                .or_else(|| crate::prompt::template_instructions(p.template.as_deref()).map(str::to_string))
+                .unwrap_or_default(),
             harness: p.harness.filter(|h| !h.is_empty()).unwrap_or_else(|| self.default_harness()),
             model: p.model.filter(|m| !m.is_empty()),
             account: p.account.filter(|a| !a.is_empty()),
@@ -81,6 +85,9 @@ impl Daemon {
             created_at: self.now(),
         };
         self.db.insert_bot(&bot)?;
+        if let Some(pid) = &bot.project_id {
+            self.write_chat_index(pid);
+        }
         self.hub.changed("bots");
         Ok(bot)
     }
@@ -114,6 +121,9 @@ impl Daemon {
             bot.approval_mode = m;
         }
         self.db.save_bot(&bot)?;
+        if let Some(pid) = &bot.project_id {
+            self.write_chat_index(pid);
+        }
         self.hub.changed("bots");
         self.enrich(bot)
     }
@@ -142,6 +152,7 @@ impl Daemon {
             dir.file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or_else(|| "project".into())
         });
         let project = self.db.add_project(&name, &dir.to_string_lossy(), self.now())?;
+        let _ = crate::workers::ensure_project_dir(&dir);
         self.hub.changed("projects");
         Ok(project)
     }
@@ -240,7 +251,14 @@ impl Daemon {
 
     // ---- memory ----
     /// Where a bot's markdown memory lives.
+    /// A project bot's memory is a file in the repo (`.bosun/memory/<bot>.md`), so it travels with
+    /// the project. Other bots keep theirs in the Bosun home.
     pub fn memory_path(&self, bot: &Bot) -> PathBuf {
+        if let Some(p) = bot.project_id.as_ref().and_then(|id| self.db.project(id).ok()) {
+            return PathBuf::from(p.path)
+                .join(".bosun/memory")
+                .join(format!("{}.md", crate::workers::slug(&bot.name)));
+        }
         self.config.home.join("bots").join(&bot.id).join("MEMORY.md")
     }
 

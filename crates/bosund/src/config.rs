@@ -56,6 +56,8 @@ pub struct Config {
     pub background: bool,
     /// Name and tag shown for this host. Defaults to the machine's hostname.
     pub host_name: Option<String>,
+    /// The `gh` program. Tests point this at a script that prints recorded JSON.
+    pub gh_bin: PathBuf,
 }
 
 pub const DEFAULT_PORT: u16 = 7717;
@@ -71,6 +73,7 @@ impl Config {
             fake_harness: None,
             background: true,
             host_name: None,
+            gh_bin: PathBuf::from("gh"),
         }
     }
 
@@ -85,6 +88,9 @@ impl Config {
         }
         c.fake_harness = std::env::var_os("BOSUN_FAKE_HARNESS").map(PathBuf::from);
         c.host_name = std::env::var("BOSUN_HOST_NAME").ok();
+        if let Some(gh) = std::env::var_os("BOSUN_GH") {
+            c.gh_bin = PathBuf::from(gh);
+        }
         c
     }
 

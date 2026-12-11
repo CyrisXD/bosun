@@ -283,7 +283,8 @@ impl Daemon {
             Err(e) => error = Some(e.message),
             Ok(harness) => {
                 let memory = self.memory_read(&bot.id).unwrap_or_default();
-                let system_prompt = crate::prompt::system_prompt(&bot, &memory, &spec.extra_system);
+                let extra = format!("{}\n\n{}", self.project_context(&bot), spec.extra_system);
+                let system_prompt = crate::prompt::system_prompt(&bot, &memory, &extra);
                 let chain = self.account_chain(&bot);
                 for (i, (account, account_dir)) in chain.iter().enumerate() {
                     let session_id =

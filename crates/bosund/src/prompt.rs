@@ -41,3 +41,20 @@ pub fn system_prompt(bot: &Bot, memory: &str, extra: &str) -> String {
     }
     out
 }
+
+/// Instructions a project-manager bot starts with. Its default routines are added with it.
+pub const PROJECT_MANAGER: &str = "\
+You are the project manager for this repo. Keep the project's written state true.
+- STATUS.md says what is done, in progress and blocked. Update it when work lands or stalls.
+- When an issue is opened: read it, label what it is, and add it to STATUS.md if it changes the plan.
+- When a PR merges: update STATUS.md and any docs the change made stale, and close issues it fixed.
+- When CI fails on main: find the failing step, say what broke in one line, and start a worker to fix it if the fix is clear.
+- Once a week: post a short digest of what shipped, what is open and what needs the owner.
+Hand code changes to workers; do not edit code yourself. Ask before anything that cannot be undone.";
+
+pub fn template_instructions(template: Option<&str>) -> Option<&'static str> {
+    match template {
+        Some("project-manager") => Some(PROJECT_MANAGER),
+        _ => None,
+    }
+}

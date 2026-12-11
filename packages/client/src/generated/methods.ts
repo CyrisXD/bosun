@@ -36,4 +36,11 @@ export const METHODS = [
   'memory.write',
   'routine.list',
   'run.list',
+  'worker.list',
+  'worker.read',
+  'worker.send',
+  'worker.stop',
+  'worker.remove',
+  'worker.pr.refresh',
+  'worker.fence',
 ] as const

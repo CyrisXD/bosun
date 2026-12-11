@@ -8,7 +8,7 @@ Updated 2026-12-11.
 | M1 Daemon core | done | SQLite + migrations, JSON-RPC over WebSocket, token auth, change signals, `bosun` CLI |
 | M2 Agents and MCP | done | Claude Code + Codex harnesses, accounts with fallback, fake harness, Bosun MCP, approval cards. Gap: Codex approvals are not mapped to cards (needs `codex app-server`) |
 | M3 Desktop app | done | Electron + Vue app: bot list, chat with streaming and rich blocks, cards, items panel, bot settings, create dialog, palette, find, light/dark. Cold start 0.4 to 1.0 s; typing in a 500-message chat: worst frame 10 ms. Gaps: start-at-login installer written but never run; terminal drawer is empty until M4 |
-| M4 Project bots and workers | not started | |
+| M4 Project bots and workers | done | Project bots with memory/chat index/skills in `.bosun/`, worktree workers in a PTY, terminal stream to the app, worker and PR cards, repo fence, project-manager template (its routines arrive with M5). Gaps: terminal state is `alacritty_terminal` (libghostty-vt needs Zig); interactive Claude Code and Codex workers only ran against the fake agent; no UI for the fence switch |
 | M5 Automations | not started | |
 | M6 Bot groups | not started | |
 | M7 Vault, approvals, cookies | not started | |
@@ -27,6 +27,13 @@ BOSUN_SHOTS=1 pnpm e2e   # same, and rewrite docs/screenshots
 The daemon keeps its data in `~/.bosun` (`BOSUN_HOME` to change).
 
 ## Verified
+- M4: `crates/bosund/tests/m4_workers.rs` (4 tests): worktree + branch + copied `.env`, terminal
+  snapshot and stream over `/term/<id>`, done card and report turn, follow-up by bot and by keys,
+  memory in the repo, remove cleans the worktree, repo fence, failed worker, PR card from a recorded
+  `gh` answer, workers closed on restart. App: `apps/desktop/e2e/workers.spec.ts` (chip, sidebar row,
+  live terminal, done, remove); screenshots `docs/screenshots/m4-terminal.png`, `m4-worker-done.png`.
+  Real smoke passed once: `cargo test -p bosund --test smoke_real claude_code_worker -- --ignored`
+  (Claude Code wrote `hello.txt` in its worktree and exited, 4 s).
 - M3: `apps/desktop/e2e/app.spec.ts` (3 tests): create a bot, streamed reply with table, chart and PR
   card, answer a decision card, item appears in the panel; palette, find, theme; 500-message chat.
   Screenshots `docs/screenshots/m3-empty.png`, `m3-card.png`, `m3-main.png`, `m3-light.png`, reviewed

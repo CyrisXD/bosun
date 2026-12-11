@@ -87,6 +87,35 @@ pub fn tool_defs() -> Vec<Value> {
             &["block"],
         ),
         tool(
+            "worker_start",
+            "Start a worker: a coding agent in its own git worktree and branch of your project. Does not block: \
+             you get a report as a new message when it finishes.",
+            json!({ "name": s("Short name; becomes the branch bosun/<name>."), "task": s("What the worker should do, in full."),
+                "harness": s("claude or codex. Defaults to yours."),
+                "mode": { "type": "string", "enum": ["interactive", "oneshot"], "description": "interactive (default) stays open for follow-ups; oneshot runs the task and exits." },
+                "repo": s("Another repo folder. Only if the owner allowed it.") }),
+            &["name", "task"],
+        ),
+        tool(
+            "worker_send",
+            "Type a message to a running worker.",
+            json!({ "worker": s("Worker name or id."), "text": s("What to tell it.") }),
+            &["worker", "text"],
+        ),
+        tool(
+            "worker_read",
+            "Read the last lines on a worker's terminal.",
+            json!({ "worker": s("Worker name or id."), "lines": { "type": "integer", "description": "How many lines (default 40)." } }),
+            &["worker"],
+        ),
+        tool(
+            "worker_stop",
+            "Stop a worker. With remove=true also delete its worktree (the branch stays unless merged).",
+            json!({ "worker": s("Worker name or id."), "remove": { "type": "boolean" } }),
+            &["worker"],
+        ),
+        tool("worker_list", "List your workers with their status.", json!({}), &[]),
+        tool(
             "approval_prompt",
             "Permission prompt for agent tools. Called by the agent runtime, not by you.",
             json!({ "tool_name": s("Tool asking for permission."), "input": { "type": "object" }, "tool_use_id": s("Id of the call.") }),
@@ -272,6 +301,57 @@ pub async fn call_tool(d: &Arc<Daemon>, ctx: &TurnCtx, name: &str, args: Value) 
             } else {
                 json!({ "behavior": "deny", "message": reason }).to_string()
             })
+        }
+        "worker_start" => {
+            let w = d
+                .start_worker(
+                    ctx,
+                    crate::workers::StartWorker {
+                        name: arg(&args, "name")?.to_string(),
+                        task: arg(&args, "task")?.to_string(),
+                        harness: opt(&args, "harness").map(str::to_string),
+                        mode: opt(&args, "mode").map(str::to_string),
+                        repo: opt(&args, "repo").map(str::to_string),
+                    },
+                )
+                .await
+                .map_err(err)?;
+            Ok(format!(
+                "Started worker {} ({}) on branch {}. You will get a report when it finishes.",
+                w.name, w.id, w.branch
+            ))
+        }
+        "worker_send" => {
+            let w = d.find_worker(&ctx.bot_id, arg(&args, "worker")?).map_err(err)?;
+            d.send_to_worker(&w.w.id, arg(&args, "text")?).await.map_err(err)?;
+            Ok("Sent.".into())
+        }
+        "worker_read" => {
+            let w = d.find_worker(&ctx.bot_id, arg(&args, "worker")?).map_err(err)?;
+            let lines = args.get("lines").and_then(Value::as_u64).unwrap_or(40) as usize;
+            let text = d.read_worker(&w.w.id, lines).map_err(err)?;
+            Ok(format!("[{}] {}\n{}", w.w.status, w.w.branch, text))
+        }
+        "worker_stop" => {
+            let w = d.find_worker(&ctx.bot_id, arg(&args, "worker")?).map_err(err)?;
+            if args.get("remove").and_then(Value::as_bool) == Some(true) {
+                d.remove_worker(&w.w.id).await.map_err(err)?;
+                Ok("Stopped and removed.".into())
+            } else {
+                d.stop_worker(&w.w.id).map_err(err)?;
+                Ok("Stopped.".into())
+            }
+        }
+        "worker_list" => {
+            let all = d.list_workers(Some(&ctx.bot_id)).map_err(err)?;
+            if all.is_empty() {
+                return Ok("No workers.".into());
+            }
+            Ok(all
+                .iter()
+                .map(|w| format!("{} [{}] {} {}", w.name, w.status, w.branch, w.status_line))
+                .collect::<Vec<_>>()
+                .join("\n"))
         }
         other => Err(format!("unknown tool {other}")),
     }

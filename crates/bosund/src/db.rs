@@ -10,8 +10,11 @@ use serde::de::DeserializeOwned;
 
 use crate::error::{RpcErr, RpcResult};
 
-const MIGRATIONS: &[&str] =
-    &[include_str!("../migrations/001_init.sql"), include_str!("../migrations/002_agents.sql")];
+const MIGRATIONS: &[&str] = &[
+    include_str!("../migrations/001_init.sql"),
+    include_str!("../migrations/002_agents.sql"),
+    include_str!("../migrations/003_workers.sql"),
+];
 
 pub struct Db {
     conn: Mutex<Connection>,
@@ -156,6 +159,50 @@ fn card_row(r: &Row) -> rusqlite::Result<Card> {
         answer: r.get(7)?,
         created_at: r.get(8)?,
         expires_at: r.get(9)?,
+    })
+}
+
+/// A worker with the fields only the daemon needs.
+#[derive(Debug, Clone)]
+pub struct WorkerRow {
+    pub w: Worker,
+    pub repo: String,
+    /// "interactive" or "oneshot".
+    pub mode: String,
+    /// "", "open", "merged" or "closed".
+    pub pr_state: String,
+    pub chat_id: String,
+    pub message_id: String,
+    pub hook_token: String,
+}
+
+const WORKER_COLS: &str = "id, bot_id, project_id, name, branch, worktree, harness, status, status_line, summary, \
+     term_id, pr_url, created_at, finished_at, repo, mode, pr_state, chat_id, message_id, hook_token";
+
+fn worker_row(r: &Row) -> rusqlite::Result<WorkerRow> {
+    Ok(WorkerRow {
+        w: Worker {
+            id: r.get(0)?,
+            bot_id: r.get(1)?,
+            project_id: r.get(2)?,
+            name: r.get(3)?,
+            branch: r.get(4)?,
+            worktree: r.get(5)?,
+            harness: r.get(6)?,
+            status: r.get(7)?,
+            status_line: r.get(8)?,
+            summary: r.get(9)?,
+            term_id: r.get(10)?,
+            pr_url: r.get(11)?,
+            created_at: r.get(12)?,
+            finished_at: r.get(13)?,
+        },
+        repo: r.get(14)?,
+        mode: r.get(15)?,
+        pr_state: r.get(16)?,
+        chat_id: r.get(17)?,
+        message_id: r.get(18)?,
+        hook_token: r.get(19)?,
     })
 }
 
@@ -767,6 +814,97 @@ impl Db {
                 params![id, status, summary, now],
             )
         })?;
+        Ok(())
+    }
+
+    // ---- workers ----
+    pub fn workers(&self, bot_id: Option<&str>) -> RpcResult<Vec<WorkerRow>> {
+        self.with(|c| match bot_id {
+            Some(b) => list(
+                c,
+                &format!("SELECT {WORKER_COLS} FROM workers WHERE bot_id = ?1 ORDER BY created_at"),
+                [b],
+                worker_row,
+            ),
+            None => {
+                list(c, &format!("SELECT {WORKER_COLS} FROM workers ORDER BY created_at"), [], worker_row)
+            }
+        })
+    }
+    pub fn worker(&self, id: &str) -> RpcResult<WorkerRow> {
+        self.with(|c| {
+            c.query_row(&format!("SELECT {WORKER_COLS} FROM workers WHERE id = ?1"), [id], worker_row)
+                .optional()
+        })?
+        .ok_or_else(|| RpcErr::not_found("worker"))
+    }
+    pub fn worker_by_hook(&self, token: &str) -> RpcResult<WorkerRow> {
+        self.with(|c| {
+            c.query_row(
+                &format!("SELECT {WORKER_COLS} FROM workers WHERE hook_token = ?1"),
+                [token],
+                worker_row,
+            )
+            .optional()
+        })?
+        .ok_or_else(|| RpcErr::not_found("worker"))
+    }
+    pub fn insert_worker(&self, r: &WorkerRow) -> RpcResult<()> {
+        let w = &r.w;
+        self.with(|c| {
+            c.execute(
+                &format!(
+                    "INSERT INTO workers ({WORKER_COLS}) VALUES \
+                     (?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12,?13,?14,?15,?16,?17,?18,?19,?20)"
+                ),
+                params![
+                    w.id,
+                    w.bot_id,
+                    w.project_id,
+                    w.name,
+                    w.branch,
+                    w.worktree,
+                    w.harness,
+                    w.status,
+                    w.status_line,
+                    w.summary,
+                    w.term_id,
+                    w.pr_url,
+                    w.created_at,
+                    w.finished_at,
+                    r.repo,
+                    r.mode,
+                    r.pr_state,
+                    r.chat_id,
+                    r.message_id,
+                    r.hook_token
+                ],
+            )
+        })?;
+        Ok(())
+    }
+    pub fn save_worker(&self, r: &WorkerRow) -> RpcResult<()> {
+        let w = &r.w;
+        self.with(|c| {
+            c.execute(
+                "UPDATE workers SET status = ?2, status_line = ?3, summary = ?4, term_id = ?5, pr_url = ?6, \
+                 finished_at = ?7, pr_state = ?8 WHERE id = ?1",
+                params![
+                    w.id,
+                    w.status,
+                    w.status_line,
+                    w.summary,
+                    w.term_id,
+                    w.pr_url,
+                    w.finished_at,
+                    r.pr_state
+                ],
+            )
+        })?;
+        Ok(())
+    }
+    pub fn delete_worker(&self, id: &str) -> RpcResult<()> {
+        self.with(|c| c.execute("DELETE FROM workers WHERE id = ?1", [id]))?;
         Ok(())
     }
 }

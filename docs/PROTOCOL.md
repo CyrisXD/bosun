@@ -59,3 +59,26 @@ A message is a list of typed blocks (`Block` in the proto): `text`, `tools`, `pr
 `/term/<id>?token=<token>`. On attach the daemon sends one binary frame with a snapshot of the
 screen, then frames of `8-byte big-endian sequence number + raw PTY bytes`. Client text frames are
 JSON: `{"type":"input","data":"…"}` or `{"type":"resize","cols":120,"rows":32}`.
+
+## Workers (M4)
+RPC: `worker.list {bot_id?}`, `worker.read {id, lines?}`, `worker.send {id, text}`, `worker.stop {id}`,
+`worker.remove {id}` (also removes the worktree), `worker.pr.refresh {id}`, `worker.fence {bot_id, open?}`.
+Signal: `changed {topic: "workers"}`.
+MCP tools for bots: `worker_start {name, task, harness?, mode?, repo?}`, `worker_send`, `worker_read`,
+`worker_stop {worker, remove?}`, `worker_list`.
+
+### Terminal stream
+`GET /term/<worker id>` (WebSocket). First client message: `{"token": "...", "resize": [cols, rows]}`
+(or send `Authorization: Bearer`). Server frames are binary, `[kind u8][seq u64 BE][bytes]`:
+
+| kind | meaning |
+|---|---|
+| 0 | snapshot: ANSI bytes that redraw scrollback, screen and cursor on a blank terminal |
+| 1 | output: raw bytes from the program, `seq` rises by one per frame |
+| 2 | exited: bytes are the exit code as text |
+
+Client frames: binary = keys to the program; text = `{"resize": [cols, rows]}`.
+
+### Agent hooks
+`POST /worker-hook/<token>/<stop|notify|working>` on loopback. The token is per worker and is given
+to the agent in `BOSUN_WORKER_HOOK`.

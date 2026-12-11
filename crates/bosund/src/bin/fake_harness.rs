@@ -7,9 +7,15 @@
 //! - `[[say:TEXT]]`          reply with exactly TEXT instead of the echo
 //! - `[[sleep:MS]]`, `[[error:MESSAGE]]`, `[[args]]` (reply with the CLI arguments)
 //!
+//! Started with `--worker [--oneshot] TASK` it plays a worker in a terminal instead: prints
+//! "Working on: TASK", runs `[[write:FILE TEXT]]`, `[[sleep:MS]]`, `[[notify:TEXT]]`,
+//! `[[fail:TEXT]]` and `[[commit:MESSAGE]]`, prints "Done: TASK" and tells the daemon through
+//! `$BOSUN_WORKER_HOOK`. Unless `--oneshot`, it then answers each typed line with "Got: LINE"
+//! until it reads "exit".
+//!
 //! With `BOSUN_FAKE_SCENES` set a few plain sentences are scripted too, so demos and app tests read like a real chat:
 //! "status report" (table, chart and PR card), "should we ship" (a decision card), "track X" (an
-//! item) and the answer to a card.
+//! item), "start a worker to X" and the answer to a card.
 //!
 //! Without `[[say]]` it replies "You said: <prompt>" and "(turn N)" from the second turn of a
 //! resumed session. A config dir (`CLAUDE_CONFIG_DIR`) holding a file `usage-limited` makes every
@@ -118,6 +124,15 @@ fn scene(prompt: &str) -> Option<String> {
         let title = &text[text.len() - rest.len()..];
         let item = json!({ "title": title.trim_end_matches('.') });
         return Some(format!("[[say:Tracking it.]] [[do:item_add {item}]]"));
+    }
+    if let Some(rest) = lower.strip_prefix("start a worker to ") {
+        let job = text[text.len() - rest.len()..].trim_end_matches('.');
+        let start = json!({ "name": job, "task": format!("{job} [[sleep:2500]] [[write:notes.txt done]]") });
+        return Some(format!("[[say:On it. A worker has the job.]] [[do:worker_start {start}]]"));
+    }
+    if let Some(rest) = lower.strip_prefix("done: ") {
+        let job = &text[text.len() - rest.len()..];
+        return Some(format!("[[say:The worker finished: {job}.]]"));
     }
     if let Some(rest) = lower.strip_prefix("the owner chose: ") {
         let choice = &text[text.len() - rest.len()..];
@@ -244,8 +259,82 @@ async fn turn(args: &Args, sid: &str, prompt: &str) {
     );
 }
 
+async fn hook(event: &str, body: Value) {
+    if let Ok(base) = std::env::var("BOSUN_WORKER_HOOK") {
+        let _ = reqwest::Client::new().post(format!("{base}/{event}")).json(&body).send().await;
+    }
+}
+
+/// Play a worker in a terminal.
+async fn worker(task: &str, oneshot: bool) -> i32 {
+    let (clean, found) = directives(task);
+    println!("Working on: {clean}");
+    for (kind, body) in &found {
+        match kind.as_str() {
+            "write" => {
+                let (file, text) = body.split_once(' ').unwrap_or((body, ""));
+                if let Err(e) = std::fs::write(file, format!("{text}\n")) {
+                    println!("could not write {file}: {e}");
+                    return 2;
+                }
+                println!("Wrote {file}");
+            }
+            "commit" => {
+                let run = |args: &[&str]| {
+                    std::process::Command::new("git").args(args).output().map(|o| o.status.success())
+                };
+                let _ = run(&["add", "-A"]);
+                let ok = run(&[
+                    "-c",
+                    "user.name=Bosun",
+                    "-c",
+                    "user.email=bosun@example.invalid",
+                    "commit",
+                    "-q",
+                    "-m",
+                    body,
+                ]);
+                println!("Commit {}", if ok.unwrap_or(false) { "made" } else { "failed" });
+            }
+            "sleep" => {
+                tokio::time::sleep(std::time::Duration::from_millis(body.parse().unwrap_or(100))).await
+            }
+            "notify" => hook("notify", json!({ "message": body })).await,
+            "fail" => {
+                println!("Failed: {body}");
+                return 2;
+            }
+            _ => {}
+        }
+    }
+    println!("Done: {clean}");
+    if oneshot {
+        return 0;
+    }
+    hook("stop", json!({ "last_assistant_message": format!("Done: {clean}") })).await;
+    for line in std::io::stdin().lock().lines().map_while(Result::ok) {
+        let line = line.trim().to_string();
+        if line == "exit" {
+            break;
+        }
+        if line.is_empty() {
+            continue;
+        }
+        hook("working", json!({})).await;
+        println!("Got: {line}");
+        hook("stop", json!({ "last_assistant_message": format!("Got: {line}") })).await;
+    }
+    0
+}
+
 #[tokio::main(flavor = "current_thread")]
 async fn main() {
+    let argv: Vec<String> = std::env::args().skip(1).collect();
+    if argv.first().map(String::as_str) == Some("--worker") {
+        let oneshot = argv.iter().any(|a| a == "--oneshot");
+        let task = argv.last().cloned().unwrap_or_default();
+        std::process::exit(worker(&task, oneshot).await);
+    }
     let args = parse_args();
     if args.all.iter().any(|a| a == "--version") {
         println!("0.0.0 (bosun fake harness)");

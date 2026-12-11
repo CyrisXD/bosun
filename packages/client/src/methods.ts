@@ -11,6 +11,7 @@ import type {
   Project,
   Routine,
   Run,
+  Worker,
 } from './generated/proto'
 import type { METHODS } from './generated/methods'
 
@@ -61,6 +62,13 @@ export interface Methods {
   'memory.write': [{ bot_id: string; text: string }, null]
   'routine.list': [{ bot_id?: string }, Routine[]]
   'run.list': [{ routine_id?: string; limit?: number }, Run[]]
+  'worker.list': [{ bot_id?: string }, Worker[]]
+  'worker.read': [{ id: string; lines?: number }, string]
+  'worker.send': [{ id: string; text: string }, null]
+  'worker.stop': [{ id: string }, null]
+  'worker.remove': [{ id: string }, null]
+  'worker.pr.refresh': [{ id: string }, boolean]
+  'worker.fence': [{ bot_id: string; open?: boolean }, boolean]
 }
 
 export type Method = keyof Methods

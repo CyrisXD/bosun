@@ -1,0 +1,717 @@
+//! SQLite storage: one database file, migrations applied on open.
+
+use std::path::Path;
+use std::sync::Mutex;
+
+use bosun_proto::*;
+use rusqlite::{Connection, OptionalExtension, Row, params};
+use serde::Serialize;
+use serde::de::DeserializeOwned;
+
+use crate::error::{RpcErr, RpcResult};
+
+const MIGRATIONS: &[&str] = &[include_str!("../migrations/001_init.sql")];
+
+pub struct Db {
+    conn: Mutex<Connection>,
+}
+
+pub fn new_id(prefix: &str) -> String {
+    let hex = uuid::Uuid::new_v4().simple().to_string();
+    format!("{prefix}_{}", &hex[..12])
+}
+
+/// A snake_case/kebab-case enum as its string form.
+fn es<T: Serialize>(v: &T) -> String {
+    serde_json::to_value(v).ok().and_then(|v| v.as_str().map(str::to_string)).unwrap_or_default()
+}
+
+fn ed<T: DeserializeOwned>(s: String) -> rusqlite::Result<T> {
+    serde_json::from_value(serde_json::Value::String(s)).map_err(json_err)
+}
+
+fn jd<T: DeserializeOwned>(s: String) -> rusqlite::Result<T> {
+    serde_json::from_str(&s).map_err(json_err)
+}
+
+fn json_err(e: serde_json::Error) -> rusqlite::Error {
+    rusqlite::Error::FromSqlConversionFailure(0, rusqlite::types::Type::Text, Box::new(e))
+}
+
+fn js<T: Serialize>(v: &T) -> String {
+    serde_json::to_string(v).unwrap_or_else(|_| "null".into())
+}
+
+/// A stored card: a question, an approval or a vault request waiting in a chat.
+#[derive(Debug, Clone)]
+pub struct Card {
+    pub id: String,
+    pub chat_id: String,
+    pub message_id: String,
+    pub bot_id: String,
+    pub kind: String,
+    pub payload: serde_json::Value,
+    pub status: String,
+    pub answer: Option<String>,
+    pub created_at: i64,
+    pub expires_at: Option<i64>,
+}
+
+const BOT_COLS: &str = "id, kind, name, colour, instructions, harness, model, account, project_id, approval_mode, chat_id, created_at";
+const MSG_COLS: &str = "id, chat_id, seq, role, bot_id, blocks, status, created_at";
+const ITEM_COLS: &str = "id, bot_id, title, body, status, comments, created_at, updated_at";
+const ROUTINE_COLS: &str = "id, bot_id, name, prompt, triggers, filters, active, timezone, in_chat, remember_items, next_run_at, last_run_at, created_at";
+const RUN_COLS: &str = "id, routine_id, bot_id, trigger, status, summary, test, started_at, finished_at";
+const CARD_COLS: &str =
+    "id, chat_id, message_id, bot_id, kind, payload, status, answer, created_at, expires_at";
+
+fn bot_row(r: &Row) -> rusqlite::Result<Bot> {
+    Ok(Bot {
+        id: r.get(0)?,
+        kind: ed(r.get(1)?)?,
+        name: r.get(2)?,
+        colour: r.get(3)?,
+        instructions: r.get(4)?,
+        harness: r.get(5)?,
+        model: r.get(6)?,
+        account: r.get(7)?,
+        project_id: r.get(8)?,
+        approval_mode: ed(r.get(9)?)?,
+        chat_id: r.get(10)?,
+        status: BotStatus::Idle,
+        last_message: None,
+        last_message_at: None,
+        created_at: r.get(11)?,
+    })
+}
+
+fn msg_row(r: &Row) -> rusqlite::Result<Message> {
+    Ok(Message {
+        id: r.get(0)?,
+        chat_id: r.get(1)?,
+        seq: r.get(2)?,
+        role: ed(r.get(3)?)?,
+        bot_id: r.get(4)?,
+        blocks: jd(r.get(5)?)?,
+        status: ed(r.get(6)?)?,
+        created_at: r.get(7)?,
+    })
+}
+
+fn item_row(r: &Row) -> rusqlite::Result<Item> {
+    Ok(Item {
+        id: r.get(0)?,
+        bot_id: r.get(1)?,
+        title: r.get(2)?,
+        body: r.get(3)?,
+        status: ed(r.get(4)?)?,
+        comments: jd(r.get(5)?)?,
+        created_at: r.get(6)?,
+        updated_at: r.get(7)?,
+    })
+}
+
+fn routine_row(r: &Row) -> rusqlite::Result<Routine> {
+    Ok(Routine {
+        id: r.get(0)?,
+        bot_id: r.get(1)?,
+        name: r.get(2)?,
+        prompt: r.get(3)?,
+        triggers: jd(r.get(4)?)?,
+        filters: jd(r.get(5)?)?,
+        active: r.get(6)?,
+        timezone: r.get(7)?,
+        in_chat: r.get(8)?,
+        remember_items: r.get(9)?,
+        next_run_at: r.get(10)?,
+        last_run_at: r.get(11)?,
+        created_at: r.get(12)?,
+    })
+}
+
+fn run_row(r: &Row) -> rusqlite::Result<Run> {
+    Ok(Run {
+        id: r.get(0)?,
+        routine_id: r.get(1)?,
+        bot_id: r.get(2)?,
+        trigger: r.get(3)?,
+        status: r.get(4)?,
+        summary: r.get(5)?,
+        test: r.get(6)?,
+        started_at: r.get(7)?,
+        finished_at: r.get(8)?,
+    })
+}
+
+fn card_row(r: &Row) -> rusqlite::Result<Card> {
+    Ok(Card {
+        id: r.get(0)?,
+        chat_id: r.get(1)?,
+        message_id: r.get(2)?,
+        bot_id: r.get(3)?,
+        kind: r.get(4)?,
+        payload: jd(r.get(5)?)?,
+        status: r.get(6)?,
+        answer: r.get(7)?,
+        created_at: r.get(8)?,
+        expires_at: r.get(9)?,
+    })
+}
+
+fn list<T>(
+    c: &Connection,
+    sql: &str,
+    p: impl rusqlite::Params,
+    f: fn(&Row) -> rusqlite::Result<T>,
+) -> rusqlite::Result<Vec<T>> {
+    c.prepare(sql)?.query_map(p, f)?.collect()
+}
+
+impl Db {
+    pub fn open(path: &Path) -> anyhow::Result<Self> {
+        let conn = Connection::open(path)?;
+        conn.pragma_update(None, "journal_mode", "WAL")?;
+        conn.pragma_update(None, "foreign_keys", "ON")?;
+        conn.busy_timeout(std::time::Duration::from_secs(5))?;
+        let version: i64 = conn.query_row("PRAGMA user_version", [], |r| r.get(0))?;
+        for (i, sql) in MIGRATIONS.iter().enumerate().skip(version as usize) {
+            conn.execute_batch(&format!("BEGIN;\n{sql}\nPRAGMA user_version = {};\nCOMMIT;", i + 1))?;
+        }
+        Ok(Self { conn: Mutex::new(conn) })
+    }
+
+    /// Run `f` with the connection. Calls are short; one connection is enough for one user.
+    pub fn with<T>(&self, f: impl FnOnce(&Connection) -> rusqlite::Result<T>) -> RpcResult<T> {
+        let conn = self.conn.lock().unwrap_or_else(|e| e.into_inner());
+        f(&conn).map_err(RpcErr::from)
+    }
+
+    // ---- key/value ----
+    pub fn kv_get(&self, key: &str) -> RpcResult<Option<String>> {
+        self.with(|c| c.query_row("SELECT value FROM kv WHERE key = ?1", [key], |r| r.get(0)).optional())
+    }
+    pub fn kv_set(&self, key: &str, value: &str) -> RpcResult<()> {
+        self.with(|c| {
+            c.execute(
+                "INSERT INTO kv (key, value) VALUES (?1, ?2) ON CONFLICT(key) DO UPDATE SET value = ?2",
+                [key, value],
+            )
+        })?;
+        Ok(())
+    }
+
+    // ---- hosts ----
+    /// This daemon's own identity, created on first use.
+    pub fn local_host(&self, name: &str, now: i64) -> RpcResult<(String, String, String)> {
+        self.with(|c| {
+            let found = c
+                .query_row("SELECT id, name, tag FROM hosts WHERE is_local = 1", [], |r| {
+                    Ok((r.get(0)?, r.get(1)?, r.get(2)?))
+                })
+                .optional()?;
+            if let Some(h) = found {
+                return Ok(h);
+            }
+            let id = new_id("host");
+            let tag: String = name.split(['.', '-', ' ']).next().unwrap_or(name).chars().take(8).collect();
+            c.execute(
+                "INSERT INTO hosts (id, name, tag, is_local, created_at) VALUES (?1, ?2, ?3, 1, ?4)",
+                params![id, name, tag, now],
+            )?;
+            Ok((id, name.to_string(), tag))
+        })
+    }
+    pub fn set_local_host(&self, name: &str, tag: &str) -> RpcResult<()> {
+        self.with(|c| c.execute("UPDATE hosts SET name = ?1, tag = ?2 WHERE is_local = 1", [name, tag]))?;
+        Ok(())
+    }
+
+    // ---- projects ----
+    pub fn projects(&self) -> RpcResult<Vec<Project>> {
+        self.with(|c| {
+            list(c, "SELECT id, name, path, created_at FROM projects ORDER BY created_at", [], |r| {
+                Ok(Project { id: r.get(0)?, name: r.get(1)?, path: r.get(2)?, created_at: r.get(3)? })
+            })
+        })
+    }
+    pub fn project(&self, id: &str) -> RpcResult<Project> {
+        self.projects()?.into_iter().find(|p| p.id == id).ok_or_else(|| RpcErr::not_found("project"))
+    }
+    pub fn add_project(&self, name: &str, path: &str, now: i64) -> RpcResult<Project> {
+        let p = Project { id: new_id("proj"), name: name.into(), path: path.into(), created_at: now };
+        self.with(|c| {
+            c.execute(
+                "INSERT INTO projects (id, name, path, created_at) VALUES (?1, ?2, ?3, ?4)",
+                params![p.id, p.name, p.path, p.created_at],
+            )
+        })
+        .map_err(|e| RpcErr::invalid(format!("could not add project: {}", e.message)))?;
+        Ok(p)
+    }
+    pub fn remove_project(&self, id: &str) -> RpcResult<()> {
+        self.with(|c| c.execute("DELETE FROM projects WHERE id = ?1", [id]))?;
+        Ok(())
+    }
+
+    // ---- accounts ----
+    pub fn accounts(&self) -> RpcResult<Vec<Account>> {
+        self.with(|c| {
+            list(
+                c,
+                "SELECT id, name, harness, config_dir, fallback_order FROM accounts ORDER BY fallback_order, name",
+                [],
+                |r| {
+                    Ok(Account {
+                        id: r.get(0)?,
+                        name: r.get(1)?,
+                        harness: r.get(2)?,
+                        config_dir: r.get(3)?,
+                        fallback_order: r.get(4)?,
+                    })
+                },
+            )
+        })
+    }
+    pub fn add_account(&self, a: &Account) -> RpcResult<()> {
+        self.with(|c| {
+            c.execute(
+                "INSERT INTO accounts (id, name, harness, config_dir, fallback_order) VALUES (?1, ?2, ?3, ?4, ?5)",
+                params![a.id, a.name, a.harness, a.config_dir, a.fallback_order],
+            )
+        })
+        .map_err(|e| RpcErr::invalid(format!("could not add account: {}", e.message)))?;
+        Ok(())
+    }
+    pub fn remove_account(&self, id: &str) -> RpcResult<()> {
+        self.with(|c| c.execute("DELETE FROM accounts WHERE id = ?1", [id]))?;
+        Ok(())
+    }
+
+    // ---- bots ----
+    pub fn bots(&self) -> RpcResult<Vec<Bot>> {
+        self.with(|c| list(c, &format!("SELECT {BOT_COLS} FROM bots ORDER BY created_at"), [], bot_row))
+    }
+    pub fn bot(&self, id: &str) -> RpcResult<Bot> {
+        self.with(|c| {
+            c.query_row(&format!("SELECT {BOT_COLS} FROM bots WHERE id = ?1"), [id], bot_row).optional()
+        })?
+        .ok_or_else(|| RpcErr::not_found("bot"))
+    }
+    /// Find a bot by id or (case-insensitive) name.
+    pub fn find_bot(&self, key: &str) -> RpcResult<Bot> {
+        let lower = key.trim_start_matches('@').to_lowercase();
+        self.bots()?
+            .into_iter()
+            .find(|b| b.id == key || b.name.to_lowercase() == lower)
+            .ok_or_else(|| RpcErr::not_found("bot"))
+    }
+    /// Insert a bot and its own chat.
+    pub fn insert_bot(&self, b: &Bot) -> RpcResult<()> {
+        self.with(|c| {
+            c.execute(
+                "INSERT INTO chats (id, kind, title, created_at) VALUES (?1, 'bot', ?2, ?3)",
+                params![b.chat_id, b.name, b.created_at],
+            )?;
+            c.execute(
+                &format!("INSERT INTO bots ({BOT_COLS}) VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12)"),
+                params![
+                    b.id,
+                    es(&b.kind),
+                    b.name,
+                    b.colour,
+                    b.instructions,
+                    b.harness,
+                    b.model,
+                    b.account,
+                    b.project_id,
+                    es(&b.approval_mode),
+                    b.chat_id,
+                    b.created_at
+                ],
+            )?;
+            c.execute("INSERT INTO chat_members (chat_id, bot_id) VALUES (?1, ?2)", [&b.chat_id, &b.id])?;
+            Ok(())
+        })
+    }
+    pub fn save_bot(&self, b: &Bot) -> RpcResult<()> {
+        self.with(|c| {
+            c.execute(
+                "UPDATE bots SET kind=?2, name=?3, colour=?4, instructions=?5, harness=?6, model=?7, account=?8,
+                 project_id=?9, approval_mode=?10 WHERE id=?1",
+                params![
+                    b.id,
+                    es(&b.kind),
+                    b.name,
+                    b.colour,
+                    b.instructions,
+                    b.harness,
+                    b.model,
+                    b.account,
+                    b.project_id,
+                    es(&b.approval_mode)
+                ],
+            )?;
+            c.execute("UPDATE chats SET title = ?2 WHERE id = ?1", [&b.chat_id, &b.name])
+        })?;
+        Ok(())
+    }
+    pub fn delete_bot(&self, b: &Bot) -> RpcResult<()> {
+        self.with(|c| {
+            c.execute("DELETE FROM bots WHERE id = ?1", [&b.id])?;
+            c.execute("DELETE FROM chats WHERE id = ?1", [&b.chat_id])
+        })?;
+        Ok(())
+    }
+
+    // ---- chats ----
+    pub fn chats(&self) -> RpcResult<Vec<Chat>> {
+        self.with(|c| {
+            let mut chats =
+                list(c, "SELECT id, kind, title, created_at FROM chats ORDER BY created_at", [], |r| {
+                    Ok(Chat {
+                        id: r.get(0)?,
+                        kind: ed(r.get(1)?)?,
+                        title: r.get(2)?,
+                        bot_ids: vec![],
+                        created_at: r.get(3)?,
+                    })
+                })?;
+            for chat in &mut chats {
+                chat.bot_ids = list(
+                    c,
+                    "SELECT bot_id FROM chat_members WHERE chat_id = ?1 ORDER BY position, rowid",
+                    [&chat.id],
+                    |r| r.get(0),
+                )?;
+            }
+            Ok(chats)
+        })
+    }
+    pub fn chat(&self, id: &str) -> RpcResult<Chat> {
+        self.chats()?.into_iter().find(|c| c.id == id).ok_or_else(|| RpcErr::not_found("chat"))
+    }
+    pub fn insert_group(&self, chat: &Chat) -> RpcResult<()> {
+        self.with(|c| {
+            c.execute(
+                "INSERT INTO chats (id, kind, title, created_at) VALUES (?1, 'group', ?2, ?3)",
+                params![chat.id, chat.title, chat.created_at],
+            )?;
+            for (i, bot) in chat.bot_ids.iter().enumerate() {
+                c.execute(
+                    "INSERT INTO chat_members (chat_id, bot_id, position) VALUES (?1, ?2, ?3)",
+                    params![chat.id, bot, i as i64],
+                )?;
+            }
+            Ok(())
+        })
+    }
+    pub fn delete_chat(&self, id: &str) -> RpcResult<()> {
+        self.with(|c| c.execute("DELETE FROM chats WHERE id = ?1", [id]))?;
+        Ok(())
+    }
+
+    // ---- messages ----
+    /// Insert a message at the end of its chat; fills in `seq`.
+    pub fn insert_message(&self, m: &mut Message) -> RpcResult<()> {
+        self.with(|c| {
+            m.seq = c.query_row(
+                "SELECT COALESCE(MAX(seq), 0) + 1 FROM messages WHERE chat_id = ?1",
+                [&m.chat_id],
+                |r| r.get(0),
+            )?;
+            c.execute(
+                &format!("INSERT INTO messages ({MSG_COLS}) VALUES (?1,?2,?3,?4,?5,?6,?7,?8)"),
+                params![
+                    m.id,
+                    m.chat_id,
+                    m.seq,
+                    es(&m.role),
+                    m.bot_id,
+                    js(&m.blocks),
+                    es(&m.status),
+                    m.created_at
+                ],
+            )?;
+            Ok(())
+        })
+    }
+    pub fn save_message(&self, m: &Message) -> RpcResult<()> {
+        self.with(|c| {
+            c.execute(
+                "UPDATE messages SET blocks = ?2, status = ?3 WHERE id = ?1",
+                params![m.id, js(&m.blocks), es(&m.status)],
+            )
+        })?;
+        Ok(())
+    }
+    pub fn message(&self, id: &str) -> RpcResult<Message> {
+        self.with(|c| {
+            c.query_row(&format!("SELECT {MSG_COLS} FROM messages WHERE id = ?1"), [id], msg_row).optional()
+        })?
+        .ok_or_else(|| RpcErr::not_found("message"))
+    }
+    /// Up to `limit` messages before `before_seq` (or the newest), oldest first.
+    pub fn messages(&self, chat_id: &str, before_seq: Option<i64>, limit: i64) -> RpcResult<Vec<Message>> {
+        let mut rows = self.with(|c| {
+            list(
+                c,
+                &format!(
+                    "SELECT {MSG_COLS} FROM messages WHERE chat_id = ?1 AND seq < ?2 ORDER BY seq DESC LIMIT ?3"
+                ),
+                params![chat_id, before_seq.unwrap_or(i64::MAX), limit],
+                msg_row,
+            )
+        })?;
+        rows.reverse();
+        Ok(rows)
+    }
+    pub fn last_message(&self, chat_id: &str) -> RpcResult<Option<Message>> {
+        Ok(self.messages(chat_id, None, 1)?.pop())
+    }
+    /// Messages left "streaming" by a daemon that stopped mid-turn become errors.
+    pub fn close_stale_messages(&self) -> RpcResult<()> {
+        self.with(|c| c.execute("UPDATE messages SET status = 'error' WHERE status = 'streaming'", []))?;
+        Ok(())
+    }
+
+    // ---- sessions ----
+    pub fn session(&self, chat: &str, bot: &str, harness: &str, account: &str) -> RpcResult<Option<String>> {
+        self.with(|c| {
+            c.query_row(
+                "SELECT session_id FROM sessions WHERE chat_id=?1 AND bot_id=?2 AND harness=?3 AND account=?4",
+                [chat, bot, harness, account],
+                |r| r.get(0),
+            )
+            .optional()
+        })
+    }
+    pub fn set_session(
+        &self,
+        chat: &str,
+        bot: &str,
+        harness: &str,
+        account: &str,
+        sid: &str,
+    ) -> RpcResult<()> {
+        self.with(|c| {
+            c.execute(
+                "INSERT INTO sessions (chat_id, bot_id, harness, account, session_id) VALUES (?1,?2,?3,?4,?5)
+                 ON CONFLICT(chat_id, bot_id, harness, account) DO UPDATE SET session_id = ?5",
+                [chat, bot, harness, account, sid],
+            )
+        })?;
+        Ok(())
+    }
+
+    // ---- cards ----
+    pub fn insert_card(&self, card: &Card) -> RpcResult<()> {
+        self.with(|c| {
+            c.execute(
+                &format!("INSERT INTO cards ({CARD_COLS}) VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9,?10)"),
+                params![
+                    card.id,
+                    card.chat_id,
+                    card.message_id,
+                    card.bot_id,
+                    card.kind,
+                    js(&card.payload),
+                    card.status,
+                    card.answer,
+                    card.created_at,
+                    card.expires_at
+                ],
+            )
+        })?;
+        Ok(())
+    }
+    pub fn card(&self, id: &str) -> RpcResult<Card> {
+        self.with(|c| {
+            c.query_row(&format!("SELECT {CARD_COLS} FROM cards WHERE id = ?1"), [id], card_row).optional()
+        })?
+        .ok_or_else(|| RpcErr::not_found("card"))
+    }
+    pub fn pending_cards(&self) -> RpcResult<Vec<Card>> {
+        self.with(|c| {
+            list(c, &format!("SELECT {CARD_COLS} FROM cards WHERE status = 'pending'"), [], card_row)
+        })
+    }
+    pub fn close_card(&self, id: &str, status: &str, answer: &str) -> RpcResult<()> {
+        self.with(|c| {
+            c.execute("UPDATE cards SET status = ?2, answer = ?3 WHERE id = ?1", [id, status, answer])
+        })?;
+        Ok(())
+    }
+
+    // ---- items ----
+    pub fn items(&self, bot_id: Option<&str>) -> RpcResult<Vec<Item>> {
+        self.with(|c| match bot_id {
+            Some(b) => list(
+                c,
+                &format!("SELECT {ITEM_COLS} FROM items WHERE bot_id = ?1 ORDER BY created_at"),
+                [b],
+                item_row,
+            ),
+            None => list(c, &format!("SELECT {ITEM_COLS} FROM items ORDER BY created_at"), [], item_row),
+        })
+    }
+    pub fn item(&self, id: &str) -> RpcResult<Item> {
+        self.with(|c| {
+            c.query_row(&format!("SELECT {ITEM_COLS} FROM items WHERE id = ?1"), [id], item_row).optional()
+        })?
+        .ok_or_else(|| RpcErr::not_found("item"))
+    }
+    pub fn insert_item(&self, i: &Item) -> RpcResult<()> {
+        self.with(|c| {
+            c.execute(
+                &format!("INSERT INTO items ({ITEM_COLS}) VALUES (?1,?2,?3,?4,?5,?6,?7,?8)"),
+                params![
+                    i.id,
+                    i.bot_id,
+                    i.title,
+                    i.body,
+                    es(&i.status),
+                    js(&i.comments),
+                    i.created_at,
+                    i.updated_at
+                ],
+            )
+        })?;
+        Ok(())
+    }
+    pub fn save_item(&self, i: &Item) -> RpcResult<()> {
+        self.with(|c| {
+            c.execute(
+                "UPDATE items SET title=?2, body=?3, status=?4, comments=?5, updated_at=?6 WHERE id=?1",
+                params![i.id, i.title, i.body, es(&i.status), js(&i.comments), i.updated_at],
+            )
+        })?;
+        Ok(())
+    }
+    pub fn delete_item(&self, id: &str) -> RpcResult<()> {
+        self.with(|c| c.execute("DELETE FROM items WHERE id = ?1", [id]))?;
+        Ok(())
+    }
+
+    // ---- routines and runs ----
+    pub fn routines(&self, bot_id: Option<&str>) -> RpcResult<Vec<Routine>> {
+        self.with(|c| match bot_id {
+            Some(b) => list(
+                c,
+                &format!("SELECT {ROUTINE_COLS} FROM routines WHERE bot_id = ?1 ORDER BY created_at"),
+                [b],
+                routine_row,
+            ),
+            None => {
+                list(c, &format!("SELECT {ROUTINE_COLS} FROM routines ORDER BY created_at"), [], routine_row)
+            }
+        })
+    }
+    pub fn routine(&self, id: &str) -> RpcResult<Routine> {
+        self.with(|c| {
+            c.query_row(&format!("SELECT {ROUTINE_COLS} FROM routines WHERE id = ?1"), [id], routine_row)
+                .optional()
+        })?
+        .ok_or_else(|| RpcErr::not_found("routine"))
+    }
+    pub fn insert_routine(&self, r: &Routine) -> RpcResult<()> {
+        self.with(|c| {
+            c.execute(
+                &format!("INSERT INTO routines ({ROUTINE_COLS}) VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12,?13)"),
+                params![
+                    r.id,
+                    r.bot_id,
+                    r.name,
+                    r.prompt,
+                    js(&r.triggers),
+                    js(&r.filters),
+                    r.active,
+                    r.timezone,
+                    r.in_chat,
+                    r.remember_items,
+                    r.next_run_at,
+                    r.last_run_at,
+                    r.created_at
+                ],
+            )
+        })?;
+        Ok(())
+    }
+    pub fn save_routine(&self, r: &Routine) -> RpcResult<()> {
+        self.with(|c| {
+            c.execute(
+                "UPDATE routines SET name=?2, prompt=?3, triggers=?4, filters=?5, active=?6, timezone=?7,
+                 in_chat=?8, remember_items=?9, next_run_at=?10, last_run_at=?11 WHERE id=?1",
+                params![
+                    r.id,
+                    r.name,
+                    r.prompt,
+                    js(&r.triggers),
+                    js(&r.filters),
+                    r.active,
+                    r.timezone,
+                    r.in_chat,
+                    r.remember_items,
+                    r.next_run_at,
+                    r.last_run_at
+                ],
+            )
+        })?;
+        Ok(())
+    }
+    pub fn delete_routine(&self, id: &str) -> RpcResult<()> {
+        self.with(|c| c.execute("DELETE FROM routines WHERE id = ?1", [id]))?;
+        Ok(())
+    }
+    /// Free-form state a routine keeps between runs (watch hashes, seen GitHub ids, remembered items).
+    pub fn routine_state(&self, id: &str) -> RpcResult<serde_json::Value> {
+        self.with(|c| c.query_row("SELECT state FROM routines WHERE id = ?1", [id], |r| jd(r.get(0)?)))
+    }
+    pub fn set_routine_state(&self, id: &str, state: &serde_json::Value) -> RpcResult<()> {
+        self.with(|c| c.execute("UPDATE routines SET state = ?2 WHERE id = ?1", params![id, js(state)]))?;
+        Ok(())
+    }
+    pub fn runs(&self, routine_id: Option<&str>, limit: i64) -> RpcResult<Vec<Run>> {
+        self.with(|c| match routine_id {
+            Some(r) => list(
+                c,
+                &format!("SELECT {RUN_COLS} FROM runs WHERE routine_id = ?1 ORDER BY started_at DESC, rowid DESC LIMIT ?2"),
+                params![r, limit],
+                run_row,
+            ),
+            None => list(
+                c,
+                &format!("SELECT {RUN_COLS} FROM runs ORDER BY started_at DESC, rowid DESC LIMIT ?1"),
+                [limit],
+                run_row,
+            ),
+        })
+    }
+    pub fn insert_run(&self, r: &Run) -> RpcResult<()> {
+        self.with(|c| {
+            c.execute(
+                &format!("INSERT INTO runs ({RUN_COLS}) VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9)"),
+                params![
+                    r.id,
+                    r.routine_id,
+                    r.bot_id,
+                    r.trigger,
+                    r.status,
+                    r.summary,
+                    r.test,
+                    r.started_at,
+                    r.finished_at
+                ],
+            )
+        })?;
+        Ok(())
+    }
+    pub fn finish_run(&self, id: &str, status: &str, summary: &str, now: i64) -> RpcResult<()> {
+        self.with(|c| {
+            c.execute(
+                "UPDATE runs SET status = ?2, summary = ?3, finished_at = ?4 WHERE id = ?1",
+                params![id, status, summary, now],
+            )
+        })?;
+        Ok(())
+    }
+}

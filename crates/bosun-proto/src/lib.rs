@@ -1,13 +1,467 @@
 //! Types shared by the daemon, the CLI and (through generated TypeScript) the apps.
+//!
+//! Every type here derives `TS`; `cargo test -p bosun-proto` writes
+//! `packages/client/src/generated/proto.ts`. Times are milliseconds since the Unix epoch.
+
+use serde::{Deserialize, Serialize};
+use serde_json::Value;
+use ts_rs::TS;
 
 /// Version of the wire protocol. Bump when a change breaks older clients.
 pub const PROTOCOL_VERSION: u32 = 1;
 
+/// JSON-RPC error codes used by the daemon.
+pub mod codes {
+    pub const PARSE: i32 = -32700;
+    pub const INVALID_REQUEST: i32 = -32600;
+    pub const METHOD_NOT_FOUND: i32 = -32601;
+    pub const INVALID_PARAMS: i32 = -32602;
+    pub const INTERNAL: i32 = -32603;
+    pub const UNAUTHORIZED: i32 = -32001;
+    pub const NOT_FOUND: i32 = -32004;
+    pub const REFUSED: i32 = -32010;
+}
+
+macro_rules! proto {
+    ($($item:item)*) => {$(
+        #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS)]
+        #[ts(export, export_to = "proto.ts")]
+        $item
+    )*};
+}
+
+proto! {
+    pub struct HostInfo {
+        pub id: String,
+        pub name: String,
+        /// Short label shown next to bots, like "M5" or "Unraid".
+        pub tag: String,
+        pub version: String,
+        pub protocol: u32,
+    }
+
+    pub struct Project {
+        pub id: String,
+        pub name: String,
+        pub path: String,
+        pub created_at: i64,
+    }
+
+    #[serde(rename_all = "kebab-case")]
+    pub enum BotKind {
+        Project,
+        GroupMember,
+        Automation,
+    }
+
+    /// What the bot is doing right now. Drives the face.
+    #[serde(rename_all = "snake_case")]
+    pub enum BotStatus {
+        Idle,
+        Thinking,
+        Working,
+        Coding,
+        Waiting,
+        Error,
+    }
+
+    #[serde(rename_all = "snake_case")]
+    pub enum ApprovalMode {
+        Ask,
+        Auto,
+        Never,
+    }
+
+    pub struct Bot {
+        pub id: String,
+        pub kind: BotKind,
+        pub name: String,
+        pub colour: String,
+        pub instructions: String,
+        pub harness: String,
+        pub model: Option<String>,
+        pub account: Option<String>,
+        pub project_id: Option<String>,
+        pub approval_mode: ApprovalMode,
+        /// The bot's own continuous chat.
+        pub chat_id: String,
+        pub status: BotStatus,
+        pub last_message: Option<String>,
+        pub last_message_at: Option<i64>,
+        pub created_at: i64,
+    }
+
+    pub struct BotCreate {
+        pub name: String,
+        pub colour: String,
+        pub kind: BotKind,
+        #[serde(default)]
+        pub instructions: Option<String>,
+        #[serde(default)]
+        pub harness: Option<String>,
+        #[serde(default)]
+        pub model: Option<String>,
+        #[serde(default)]
+        pub account: Option<String>,
+        #[serde(default)]
+        pub project_id: Option<String>,
+        #[serde(default)]
+        pub template: Option<String>,
+    }
+
+    /// Fields left out stay as they are. `model`, `account` and `project_id` accept an empty
+    /// string to clear the value.
+    pub struct BotUpdate {
+        pub id: String,
+        #[serde(default)]
+        pub name: Option<String>,
+        #[serde(default)]
+        pub colour: Option<String>,
+        #[serde(default)]
+        pub instructions: Option<String>,
+        #[serde(default)]
+        pub harness: Option<String>,
+        #[serde(default)]
+        pub model: Option<String>,
+        #[serde(default)]
+        pub account: Option<String>,
+        #[serde(default)]
+        pub project_id: Option<String>,
+        #[serde(default)]
+        pub approval_mode: Option<ApprovalMode>,
+    }
+
+    #[serde(rename_all = "snake_case")]
+    pub enum ChatKind {
+        Bot,
+        Group,
+    }
+
+    pub struct Chat {
+        pub id: String,
+        pub kind: ChatKind,
+        pub title: String,
+        pub bot_ids: Vec<String>,
+        pub created_at: i64,
+    }
+
+    #[serde(rename_all = "snake_case")]
+    pub enum Role {
+        User,
+        Bot,
+        System,
+    }
+
+    #[serde(rename_all = "snake_case")]
+    pub enum MessageStatus {
+        Streaming,
+        Done,
+        Error,
+    }
+
+    pub struct Message {
+        pub id: String,
+        pub chat_id: String,
+        pub seq: i64,
+        pub role: Role,
+        pub bot_id: Option<String>,
+        pub blocks: Vec<Block>,
+        pub status: MessageStatus,
+        pub created_at: i64,
+    }
+
+    pub struct ToolStep {
+        pub name: String,
+        pub summary: String,
+    }
+
+    pub struct PrCheck {
+        pub name: String,
+        /// "pass", "fail" or "pending".
+        pub status: String,
+    }
+
+    pub struct DiffFile {
+        pub path: String,
+        pub added: u32,
+        pub removed: u32,
+    }
+
+    pub struct ChartSeries {
+        pub name: String,
+        pub values: Vec<f64>,
+    }
+
+    /// A typed piece of a chat message. The app renders one component per variant.
+    #[serde(tag = "type", rename_all = "snake_case")]
+    pub enum Block {
+        Text { text: String },
+        /// Tool steps of a turn. Hidden by default; folds to "N tools · 12s".
+        Tools { steps: Vec<ToolStep>, duration_ms: i64 },
+        Pr {
+            title: String,
+            url: String,
+            branch: String,
+            number: u32,
+            /// "open", "merged" or "closed".
+            state: String,
+            checks: Vec<PrCheck>,
+        },
+        Worker {
+            worker_id: String,
+            name: String,
+            harness: String,
+            branch: String,
+            /// "working", "waiting", "done", "failed" or "stopped".
+            status: String,
+            status_line: String,
+        },
+        Diff { files: Vec<DiffFile> },
+        Table { title: Option<String>, columns: Vec<String>, rows: Vec<Vec<String>> },
+        Chart {
+            title: Option<String>,
+            /// "line" or "bar".
+            kind: String,
+            labels: Vec<String>,
+            series: Vec<ChartSeries>,
+        },
+        Image { url: String, alt: String },
+        /// A question with option buttons. Never blocks the chat.
+        Decision { card_id: String, question: String, options: Vec<String>, answer: Option<String> },
+        /// A permission request from the agent: allow once, always allow, or deny.
+        Approval {
+            card_id: String,
+            tool: String,
+            intent: String,
+            preview: String,
+            /// "allow", "always", "deny" or "expired" once decided.
+            decision: Option<String>,
+            expires_at: Option<i64>,
+        },
+        /// A request to use a vault entry on one origin. The value is never shown.
+        Vault { card_id: String, entry: String, origin: String, decision: Option<String> },
+        Item { item_id: String, title: String, status: ItemStatus },
+        /// "Messaged X" / "Message from X".
+        BotMessage { direction: String, peer_bot_id: String, peer_name: String, text: String },
+        RoutineEvent { routine_id: String, name: String, trigger: String },
+        Attachment { name: String, path: String },
+        Error { message: String },
+    }
+
+    #[serde(rename_all = "snake_case")]
+    pub enum ItemStatus {
+        NeedsYou,
+        InProgress,
+        Waiting,
+        Done,
+    }
+
+    pub struct ItemComment {
+        pub at: i64,
+        pub text: String,
+    }
+
+    pub struct Item {
+        pub id: String,
+        pub bot_id: String,
+        pub title: String,
+        pub body: String,
+        pub status: ItemStatus,
+        pub comments: Vec<ItemComment>,
+        pub created_at: i64,
+        pub updated_at: i64,
+    }
+
+    /// When a routine runs.
+    #[serde(tag = "type", rename_all = "snake_case")]
+    pub enum Trigger {
+        /// Five-field cron in the routine's timezone.
+        Cron { expr: String },
+        /// Once, at a time.
+        At { at: i64 },
+        /// Once, when a deadline passes without the routine having run.
+        Deadline { at: i64 },
+        /// POST to `/hooks/<routine id>` signed with the secret.
+        Webhook { secret: String },
+        /// GitHub events for one repo, read by polling `gh`.
+        Github { repo: String, events: Vec<String> },
+        /// Run when a command's output or a file changes.
+        Watch { command: Option<String>, file: Option<String>, every_secs: u32 },
+    }
+
+    pub struct Routine {
+        pub id: String,
+        pub bot_id: String,
+        pub name: String,
+        pub prompt: String,
+        pub triggers: Vec<Trigger>,
+        /// Keywords; an event must contain at least one (when the list is not empty).
+        pub filters: Vec<String>,
+        pub active: bool,
+        pub timezone: String,
+        /// Post results in the bot's chat (true) or only as a run report (false).
+        pub in_chat: bool,
+        pub remember_items: bool,
+        pub next_run_at: Option<i64>,
+        pub last_run_at: Option<i64>,
+        pub created_at: i64,
+    }
+
+    pub struct RoutineCreate {
+        pub bot_id: String,
+        pub name: String,
+        pub prompt: String,
+        pub triggers: Vec<Trigger>,
+        #[serde(default)]
+        pub filters: Vec<String>,
+        #[serde(default)]
+        pub timezone: Option<String>,
+        #[serde(default)]
+        pub in_chat: Option<bool>,
+        #[serde(default)]
+        pub remember_items: Option<bool>,
+        #[serde(default)]
+        pub active: Option<bool>,
+    }
+
+    pub struct Run {
+        pub id: String,
+        pub routine_id: String,
+        pub bot_id: String,
+        pub trigger: String,
+        /// "running", "done", "error" or "skipped".
+        pub status: String,
+        pub summary: String,
+        pub test: bool,
+        pub started_at: i64,
+        pub finished_at: Option<i64>,
+    }
+
+    /// Vault entry metadata. Secret values never leave the daemon.
+    pub struct VaultEntry {
+        pub id: String,
+        /// "login", "api_key" or "cookie".
+        pub kind: String,
+        pub name: String,
+        pub origin: String,
+        pub username: Option<String>,
+        pub created_at: i64,
+    }
+
+    pub struct Sandbox {
+        pub id: String,
+        pub bot_id: String,
+        pub provider: String,
+        /// "stopped", "running" or "missing".
+        pub status: String,
+        pub created_at: i64,
+        pub last_used_at: Option<i64>,
+    }
+
+    pub struct Worker {
+        pub id: String,
+        pub bot_id: String,
+        pub project_id: String,
+        pub name: String,
+        pub branch: String,
+        pub worktree: String,
+        pub harness: String,
+        /// "working", "waiting", "done", "failed" or "stopped".
+        pub status: String,
+        pub status_line: String,
+        pub summary: String,
+        pub term_id: Option<String>,
+        pub pr_url: Option<String>,
+        pub created_at: i64,
+        pub finished_at: Option<i64>,
+    }
+
+    pub struct Account {
+        pub id: String,
+        pub name: String,
+        pub harness: String,
+        /// Config dir for the CLI (`CLAUDE_CONFIG_DIR` / `CODEX_HOME`). Empty = the user's default.
+        pub config_dir: String,
+        /// Lower runs first when falling back after a usage-limit error.
+        pub fallback_order: i64,
+    }
+
+    pub struct Usage {
+        pub input_tokens: i64,
+        pub output_tokens: i64,
+        pub cost_usd: Option<f64>,
+    }
+
+    /// Live events of a chat turn, sent to clients subscribed to the chat.
+    #[serde(tag = "type", rename_all = "snake_case")]
+    pub enum ChatEvent {
+        TurnStarted { message: Message },
+        Text { message_id: String, text: String },
+        ToolStep { message_id: String, step: ToolStep },
+        Block { message_id: String, index: u32, block: Block },
+        Done { message: Message, usage: Option<Usage> },
+        Error { message_id: String, error: String },
+    }
+
+    /// `changed` notification: something under `topic` changed; re-read it.
+    pub struct Changed {
+        pub topic: String,
+    }
+
+    /// `chat.event` notification.
+    pub struct ChatEventNote {
+        pub chat_id: String,
+        pub event: ChatEvent,
+    }
+}
+
+/// A JSON-RPC 2.0 request or notification.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct RpcRequest {
+    pub jsonrpc: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub id: Option<Value>,
+    pub method: String,
+    #[serde(default)]
+    pub params: Value,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct RpcError {
+    pub code: i32,
+    pub message: String,
+}
+
+/// A JSON-RPC 2.0 response.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct RpcResponse {
+    pub jsonrpc: String,
+    pub id: Value,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub result: Option<Value>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub error: Option<RpcError>,
+}
+
 #[cfg(test)]
 mod tests {
+    use super::*;
+
     #[test]
-    fn protocol_version_is_set() {
-        let v = super::PROTOCOL_VERSION.to_string();
-        assert_eq!(v, "1");
+    fn blocks_are_tagged_by_type() {
+        let b = Block::Decision {
+            card_id: "c1".into(),
+            question: "Ship?".into(),
+            options: vec!["Yes".into(), "No".into()],
+            answer: None,
+        };
+        let v = serde_json::to_value(&b).unwrap();
+        assert_eq!(v["type"], "decision");
+        assert_eq!(serde_json::from_value::<Block>(v).unwrap(), b);
+    }
+
+    #[test]
+    fn bot_kind_uses_kebab_case() {
+        assert_eq!(serde_json::to_string(&BotKind::GroupMember).unwrap(), "\"group-member\"");
     }
 }

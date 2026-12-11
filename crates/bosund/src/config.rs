@@ -1,0 +1,107 @@
+//! Where the daemon keeps things and how it listens.
+
+use std::net::IpAddr;
+use std::path::PathBuf;
+use std::sync::Arc;
+use std::sync::atomic::{AtomicI64, Ordering};
+
+/// Time source. Tests use [`FakeClock`] so schedules don't wait on real time.
+pub trait Clock: Send + Sync {
+    fn now_ms(&self) -> i64;
+}
+
+pub struct SystemClock;
+
+impl Clock for SystemClock {
+    fn now_ms(&self) -> i64 {
+        std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map(|d| d.as_millis() as i64)
+            .unwrap_or(0)
+    }
+}
+
+/// A clock that only moves when told to.
+pub struct FakeClock(AtomicI64);
+
+impl FakeClock {
+    pub fn new(start_ms: i64) -> Arc<Self> {
+        Arc::new(Self(AtomicI64::new(start_ms)))
+    }
+    pub fn set(&self, ms: i64) {
+        self.0.store(ms, Ordering::SeqCst);
+    }
+    pub fn advance(&self, ms: i64) {
+        self.0.fetch_add(ms, Ordering::SeqCst);
+    }
+}
+
+impl Clock for FakeClock {
+    fn now_ms(&self) -> i64 {
+        self.0.load(Ordering::SeqCst)
+    }
+}
+
+#[derive(Clone)]
+pub struct Config {
+    /// `~/.bosun`, or `BOSUN_HOME`.
+    pub home: PathBuf,
+    /// 0 picks a free port.
+    pub port: u16,
+    pub bind: IpAddr,
+    pub clock: Arc<dyn Clock>,
+    /// Path of the fake harness binary. When set, bots with harness "fake" can run.
+    pub fake_harness: Option<PathBuf>,
+    /// Run background loops (scheduler, idle reaper). Tests that drive time by hand turn this off.
+    pub background: bool,
+    /// Name and tag shown for this host. Defaults to the machine's hostname.
+    pub host_name: Option<String>,
+}
+
+pub const DEFAULT_PORT: u16 = 7717;
+
+impl Config {
+    /// Config for a given home with a free port. What tests use.
+    pub fn for_home(home: impl Into<PathBuf>) -> Self {
+        Self {
+            home: home.into(),
+            port: 0,
+            bind: IpAddr::from([127, 0, 0, 1]),
+            clock: Arc::new(SystemClock),
+            fake_harness: None,
+            background: true,
+            host_name: None,
+        }
+    }
+
+    /// Config from the environment: `BOSUN_HOME`, `BOSUN_PORT`, `BOSUN_BIND`, `BOSUN_FAKE_HARNESS`,
+    /// `BOSUN_HOST_NAME`.
+    pub fn from_env() -> Self {
+        let home = std::env::var_os("BOSUN_HOME").map(PathBuf::from).unwrap_or_else(default_home);
+        let mut c = Self::for_home(home);
+        c.port = std::env::var("BOSUN_PORT").ok().and_then(|p| p.parse().ok()).unwrap_or(DEFAULT_PORT);
+        if let Some(bind) = std::env::var("BOSUN_BIND").ok().and_then(|b| b.parse().ok()) {
+            c.bind = bind;
+        }
+        c.fake_harness = std::env::var_os("BOSUN_FAKE_HARNESS").map(PathBuf::from);
+        c.host_name = std::env::var("BOSUN_HOST_NAME").ok();
+        c
+    }
+
+    pub fn db_path(&self) -> PathBuf {
+        self.home.join("bosun.db")
+    }
+    pub fn token_path(&self) -> PathBuf {
+        self.home.join("token")
+    }
+    pub fn daemon_json(&self) -> PathBuf {
+        self.home.join("daemon.json")
+    }
+    pub fn logs_dir(&self) -> PathBuf {
+        self.home.join("logs")
+    }
+}
+
+pub fn default_home() -> PathBuf {
+    std::env::var_os("HOME").map(PathBuf::from).unwrap_or_else(|| PathBuf::from(".")).join(".bosun")
+}

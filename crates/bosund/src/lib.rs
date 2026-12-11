@@ -1,4 +1,161 @@
 //! The Bosun daemon library. `main.rs` is a thin wrapper so tests can run a daemon in-process.
 
+pub mod config;
+pub mod db;
+pub mod error;
+pub mod hub;
+pub mod ops;
+pub mod rpc;
+
+use std::collections::HashMap;
+use std::net::SocketAddr;
+use std::sync::{Arc, Mutex};
+
+use anyhow::Context;
+use bosun_proto::{BotStatus, HostInfo, PROTOCOL_VERSION};
+use tokio_util::sync::CancellationToken;
+
+pub use config::{Clock, Config, FakeClock, SystemClock};
+pub use error::{RpcErr, RpcResult};
+
 /// The daemon version, from Cargo.
 pub const VERSION: &str = env!("CARGO_PKG_VERSION");
+
+/// All daemon state. Shared behind an `Arc`.
+pub struct Daemon {
+    pub config: Config,
+    pub db: db::Db,
+    pub hub: hub::Hub,
+    /// Bearer token clients must present.
+    pub token: String,
+    pub host: Mutex<HostInfo>,
+    /// What each bot is doing right now (not stored).
+    pub statuses: Mutex<HashMap<String, BotStatus>>,
+    pub addr: std::sync::OnceLock<SocketAddr>,
+    pub shutdown: CancellationToken,
+}
+
+impl Daemon {
+    pub fn now(&self) -> i64 {
+        self.config.clock.now_ms()
+    }
+    pub fn host_info(&self) -> HostInfo {
+        lock(&self.host).clone()
+    }
+    /// Port the daemon listens on (0 before it is bound).
+    pub fn port(&self) -> u16 {
+        self.addr.get().map(|a| a.port()).unwrap_or(0)
+    }
+}
+
+/// Lock a mutex, ignoring poisoning: the state is plain data and stays usable.
+pub fn lock<T>(m: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
+    m.lock().unwrap_or_else(|e| e.into_inner())
+}
+
+/// A running daemon.
+pub struct Handle {
+    pub addr: SocketAddr,
+    pub daemon: Arc<Daemon>,
+    task: tokio::task::JoinHandle<()>,
+}
+
+impl Handle {
+    pub fn url(&self) -> String {
+        format!("ws://{}/rpc", self.addr)
+    }
+    pub fn token(&self) -> &str {
+        &self.daemon.token
+    }
+    /// Stop serving and wait for the server task to end.
+    pub async fn stop(self) {
+        self.daemon.shutdown.cancel();
+        let _ = self.task.await;
+    }
+    /// Wait until the daemon is asked to stop.
+    pub async fn wait(self) {
+        let _ = self.task.await;
+    }
+}
+
+fn load_or_create_token(config: &Config) -> anyhow::Result<String> {
+    let path = config.token_path();
+    if let Ok(t) = std::fs::read_to_string(&path) {
+        let t = t.trim().to_string();
+        if t.len() >= 32 {
+            return Ok(t);
+        }
+    }
+    let token = format!("{}{}", uuid::Uuid::new_v4().simple(), uuid::Uuid::new_v4().simple());
+    write_private(&path, &token)?;
+    Ok(token)
+}
+
+/// Write a file only the owner can read.
+pub fn write_private(path: &std::path::Path, contents: &str) -> anyhow::Result<()> {
+    use std::io::Write;
+    let mut opts = std::fs::OpenOptions::new();
+    opts.create(true).write(true).truncate(true);
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::OpenOptionsExt;
+        opts.mode(0o600);
+    }
+    let mut f = opts.open(path).with_context(|| format!("open {}", path.display()))?;
+    f.write_all(contents.as_bytes())?;
+    Ok(())
+}
+
+fn machine_name() -> String {
+    std::process::Command::new("hostname")
+        .arg("-s")
+        .output()
+        .ok()
+        .and_then(|o| String::from_utf8(o.stdout).ok())
+        .map(|s| s.trim().to_string())
+        .filter(|s| !s.is_empty())
+        .unwrap_or_else(|| "this-computer".into())
+}
+
+/// Open the home dir and database, bind the port and serve until stopped.
+pub async fn start(config: Config) -> anyhow::Result<Handle> {
+    std::fs::create_dir_all(&config.home).with_context(|| format!("create {}", config.home.display()))?;
+    std::fs::create_dir_all(config.logs_dir())?;
+    let db = db::Db::open(&config.db_path()).context("open database")?;
+    db.close_stale_messages()?;
+    let token = load_or_create_token(&config)?;
+    let name = config.host_name.clone().unwrap_or_else(machine_name);
+    let (id, name, tag) = db.local_host(&name, config.clock.now_ms())?;
+    let host = HostInfo { id, name, tag, version: VERSION.into(), protocol: PROTOCOL_VERSION };
+
+    let daemon = Arc::new(Daemon {
+        config: config.clone(),
+        db,
+        hub: hub::Hub::new(),
+        token,
+        host: Mutex::new(host),
+        statuses: Mutex::new(HashMap::new()),
+        addr: std::sync::OnceLock::new(),
+        shutdown: CancellationToken::new(),
+    });
+
+    let listener = tokio::net::TcpListener::bind((config.bind, config.port))
+        .await
+        .with_context(|| format!("bind {}:{}", config.bind, config.port))?;
+    let addr = listener.local_addr()?;
+    let _ = daemon.addr.set(addr);
+    let info = serde_json::json!({ "port": addr.port(), "pid": std::process::id(), "version": VERSION });
+    std::fs::write(config.daemon_json(), info.to_string())?;
+
+    let app = rpc::router(daemon.clone());
+    let shutdown = daemon.shutdown.clone();
+    let task = tokio::spawn(async move {
+        let serve =
+            axum::serve(listener, app).with_graceful_shutdown(async move { shutdown.cancelled().await });
+        if let Err(e) = serve.await {
+            tracing::error!("server stopped: {e}");
+        }
+    });
+    tracing::info!("bosund {VERSION} listening on {addr}");
+    Ok(Handle { addr, daemon, task })
+}

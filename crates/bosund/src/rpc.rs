@@ -1,0 +1,395 @@
+//! JSON-RPC 2.0 over WebSocket. One socket per client; the daemon pushes `changed` signals and
+//! `chat.event` notifications on the same socket.
+
+use std::collections::HashSet;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, Mutex};
+
+use axum::Router;
+use axum::extract::State;
+use axum::extract::ws::{Message as WsMessage, WebSocket, WebSocketUpgrade};
+use axum::http::HeaderMap;
+use axum::response::Response;
+use axum::routing::get;
+use bosun_proto::*;
+use futures_util::{SinkExt, StreamExt};
+use serde::Deserialize;
+use serde::Serialize;
+use serde::de::DeserializeOwned;
+use serde_json::{Value, json};
+use tokio::sync::mpsc;
+
+use crate::error::{RpcErr, RpcResult};
+use crate::hub::Signal;
+use crate::{Daemon, lock};
+
+/// Every RPC method the daemon answers. `packages/client` is checked against this list.
+pub const METHODS: &[&str] = &[
+    "auth",
+    "host.info",
+    "host.rename",
+    "project.list",
+    "project.add",
+    "project.remove",
+    "account.list",
+    "account.add",
+    "account.remove",
+    "bot.list",
+    "bot.get",
+    "bot.create",
+    "bot.update",
+    "bot.delete",
+    "chat.list",
+    "chat.get",
+    "chat.messages",
+    "chat.send",
+    "chat.subscribe",
+    "chat.unsubscribe",
+    "item.list",
+    "item.add",
+    "item.set",
+    "item.comment",
+    "item.delete",
+    "memory.read",
+    "memory.write",
+    "routine.list",
+    "run.list",
+];
+
+pub fn router(daemon: Arc<Daemon>) -> Router {
+    Router::new().route("/rpc", get(ws_handler)).route("/health", get(|| async { "ok" })).with_state(daemon)
+}
+
+/// Compare without leaking where the strings differ.
+pub fn token_eq(a: &str, b: &str) -> bool {
+    a.len() == b.len() && a.bytes().zip(b.bytes()).fold(0u8, |acc, (x, y)| acc | (x ^ y)) == 0
+}
+
+pub fn bearer_ok(headers: &HeaderMap, token: &str) -> bool {
+    headers
+        .get(axum::http::header::AUTHORIZATION)
+        .and_then(|v| v.to_str().ok())
+        .and_then(|v| v.strip_prefix("Bearer "))
+        .is_some_and(|t| token_eq(t, token))
+}
+
+async fn ws_handler(ws: WebSocketUpgrade, State(d): State<Arc<Daemon>>, headers: HeaderMap) -> Response {
+    let authed = bearer_ok(&headers, &d.token);
+    ws.on_upgrade(move |socket| connection(socket, d, authed))
+}
+
+enum Out {
+    Text(String),
+    Close,
+}
+
+/// Per-socket state.
+pub struct Conn {
+    authed: AtomicBool,
+    /// Chats whose live events this client wants.
+    subs: Mutex<HashSet<String>>,
+    out: mpsc::UnboundedSender<Out>,
+}
+
+impl Conn {
+    fn send(&self, v: Value) {
+        let _ = self.out.send(Out::Text(v.to_string()));
+    }
+    fn notify(&self, method: &str, params: Value) {
+        self.send(json!({ "jsonrpc": "2.0", "method": method, "params": params }));
+    }
+}
+
+async fn connection(socket: WebSocket, d: Arc<Daemon>, authed: bool) {
+    let (mut sink, mut stream) = socket.split();
+    let (out, mut out_rx) = mpsc::unbounded_channel();
+    let conn = Arc::new(Conn { authed: AtomicBool::new(authed), subs: Mutex::new(HashSet::new()), out });
+
+    let writer = tokio::spawn(async move {
+        while let Some(o) = out_rx.recv().await {
+            match o {
+                Out::Text(s) => {
+                    if sink.send(WsMessage::Text(s.into())).await.is_err() {
+                        break;
+                    }
+                }
+                Out::Close => {
+                    let _ = sink.close().await;
+                    break;
+                }
+            }
+        }
+    });
+
+    let mut signals = d.hub.subscribe();
+    let fwd_conn = conn.clone();
+    let forward = tokio::spawn(async move {
+        use tokio::sync::broadcast::error::RecvError;
+        loop {
+            match signals.recv().await {
+                Ok(_) if !fwd_conn.authed.load(Ordering::SeqCst) => {}
+                Ok(Signal::Changed(topic)) => fwd_conn.notify("changed", json!({ "topic": topic })),
+                Ok(Signal::Chat { chat_id, event }) => {
+                    if lock(&fwd_conn.subs).contains(&chat_id) {
+                        fwd_conn.notify("chat.event", json!({ "chat_id": chat_id, "event": event }));
+                    }
+                }
+                // Missed signals: tell the client to re-read everything.
+                Err(RecvError::Lagged(_)) => fwd_conn.notify("changed", json!({ "topic": "*" })),
+                Err(RecvError::Closed) => break,
+            }
+        }
+    });
+
+    loop {
+        let msg = tokio::select! {
+            m = stream.next() => m,
+            _ = d.shutdown.cancelled() => None,
+        };
+        match msg {
+            Some(Ok(WsMessage::Text(text))) => handle_text(&d, &conn, text.as_str()),
+            Some(Ok(WsMessage::Close(_))) | Some(Err(_)) | None => break,
+            Some(Ok(_)) => {}
+        }
+    }
+    forward.abort();
+    let _ = conn.out.send(Out::Close);
+    let _ = writer.await;
+}
+
+fn error_response(id: Value, e: &RpcErr) -> Value {
+    json!({ "jsonrpc": "2.0", "id": id, "error": { "code": e.code, "message": e.message } })
+}
+
+fn handle_text(d: &Arc<Daemon>, conn: &Arc<Conn>, text: &str) {
+    let req: RpcRequest = match serde_json::from_str(text) {
+        Ok(r) => r,
+        Err(e) => {
+            conn.send(error_response(Value::Null, &RpcErr::new(codes::PARSE, e.to_string())));
+            return;
+        }
+    };
+    let id = req.id.clone().unwrap_or(Value::Null);
+    if req.method == "auth" {
+        let ok = req.params.get("token").and_then(Value::as_str).is_some_and(|t| token_eq(t, &d.token));
+        if ok {
+            conn.authed.store(true, Ordering::SeqCst);
+            conn.send(json!({ "jsonrpc": "2.0", "id": id, "result": { "host": d.host_info() } }));
+        } else {
+            conn.send(error_response(id, &RpcErr::new(codes::UNAUTHORIZED, "wrong token")));
+            let _ = conn.out.send(Out::Close);
+        }
+        return;
+    }
+    if !conn.authed.load(Ordering::SeqCst) {
+        conn.send(error_response(id, &RpcErr::new(codes::UNAUTHORIZED, "authenticate first")));
+        let _ = conn.out.send(Out::Close);
+        return;
+    }
+    let (d, conn) = (d.clone(), conn.clone());
+    tokio::spawn(async move {
+        let result = dispatch(&d, Some(&conn), &req.method, req.params).await;
+        if req.id.is_some() {
+            conn.send(match result {
+                Ok(v) => json!({ "jsonrpc": "2.0", "id": id, "result": v }),
+                Err(e) => error_response(id, &e),
+            });
+        }
+    });
+}
+
+fn p<T: DeserializeOwned>(v: Value) -> RpcResult<T> {
+    serde_json::from_value(v).map_err(|e| RpcErr::invalid(e.to_string()))
+}
+
+fn ok<T: Serialize>(v: T) -> RpcResult<Value> {
+    Ok(serde_json::to_value(v)?)
+}
+
+#[derive(Deserialize)]
+struct IdP {
+    id: String,
+}
+#[derive(Deserialize)]
+struct BotP {
+    bot_id: String,
+}
+#[derive(Deserialize)]
+struct OptBotP {
+    #[serde(default)]
+    bot_id: Option<String>,
+}
+#[derive(Deserialize)]
+struct ChatP {
+    chat_id: String,
+}
+
+/// Run one RPC method. `conn` is `None` for calls that don't come from a socket (tests, CLI in-process).
+pub async fn dispatch(
+    d: &Arc<Daemon>,
+    conn: Option<&Arc<Conn>>,
+    method: &str,
+    params: Value,
+) -> RpcResult<Value> {
+    match method {
+        "auth" => ok(json!({ "host": d.host_info() })),
+        "host.info" => ok(d.host_info()),
+        "host.rename" => {
+            #[derive(Deserialize)]
+            struct P {
+                name: String,
+                tag: String,
+            }
+            let P { name, tag } = p(params)?;
+            d.db.set_local_host(&name, &tag)?;
+            {
+                let mut host = lock(&d.host);
+                host.name = name;
+                host.tag = tag;
+            }
+            d.hub.changed("host");
+            ok(d.host_info())
+        }
+        "project.list" => ok(d.db.projects()?),
+        "project.add" => {
+            #[derive(Deserialize)]
+            struct P {
+                path: String,
+                #[serde(default)]
+                name: Option<String>,
+            }
+            let P { path, name } = p(params)?;
+            ok(d.add_project(name, &path)?)
+        }
+        "project.remove" => ok(d.remove_project(&p::<IdP>(params)?.id)?),
+        "account.list" => ok(d.db.accounts()?),
+        "account.add" => {
+            #[derive(Deserialize)]
+            struct P {
+                name: String,
+                harness: String,
+                #[serde(default)]
+                config_dir: String,
+                #[serde(default)]
+                fallback_order: i64,
+            }
+            let P { name, harness, config_dir, fallback_order } = p(params)?;
+            let a = Account { id: crate::db::new_id("acct"), name, harness, config_dir, fallback_order };
+            d.db.add_account(&a)?;
+            d.hub.changed("accounts");
+            ok(a)
+        }
+        "account.remove" => {
+            d.db.remove_account(&p::<IdP>(params)?.id)?;
+            d.hub.changed("accounts");
+            ok(())
+        }
+        "bot.list" => ok(d.list_bots()?),
+        "bot.get" => ok(d.get_bot(&p::<IdP>(params)?.id)?),
+        "bot.create" => ok(d.create_bot(p(params)?)?),
+        "bot.update" => ok(d.update_bot(p(params)?)?),
+        "bot.delete" => ok(d.delete_bot(&p::<IdP>(params)?.id)?),
+        "chat.list" => ok(d.db.chats()?),
+        "chat.get" => ok(d.db.chat(&p::<ChatP>(params)?.chat_id)?),
+        "chat.messages" => {
+            #[derive(Deserialize)]
+            struct P {
+                chat_id: String,
+                #[serde(default)]
+                before_seq: Option<i64>,
+                #[serde(default)]
+                limit: Option<i64>,
+            }
+            let P { chat_id, before_seq, limit } = p(params)?;
+            ok(d.db.messages(&chat_id, before_seq, limit.unwrap_or(100).clamp(1, 1000))?)
+        }
+        "chat.send" => {
+            #[derive(Deserialize)]
+            struct P {
+                chat_id: String,
+                text: String,
+            }
+            let P { chat_id, text } = p(params)?;
+            d.db.chat(&chat_id)?;
+            if text.trim().is_empty() {
+                return Err(RpcErr::invalid("empty message"));
+            }
+            ok(d.post_message(&chat_id, Role::User, None, vec![Block::Text { text }])?)
+        }
+        "chat.subscribe" => {
+            let chat_id = p::<ChatP>(params)?.chat_id;
+            if let Some(c) = conn {
+                lock(&c.subs).insert(chat_id);
+            }
+            ok(())
+        }
+        "chat.unsubscribe" => {
+            let chat_id = p::<ChatP>(params)?.chat_id;
+            if let Some(c) = conn {
+                lock(&c.subs).remove(&chat_id);
+            }
+            ok(())
+        }
+        "item.list" => ok(d.db.items(p::<OptBotP>(params)?.bot_id.as_deref())?),
+        "item.add" => {
+            #[derive(Deserialize)]
+            struct P {
+                bot_id: String,
+                title: String,
+                #[serde(default)]
+                body: String,
+                #[serde(default)]
+                status: Option<ItemStatus>,
+            }
+            let P { bot_id, title, body, status } = p(params)?;
+            ok(d.add_item(&bot_id, &title, &body, status.unwrap_or(ItemStatus::InProgress))?)
+        }
+        "item.set" => {
+            #[derive(Deserialize)]
+            struct P {
+                id: String,
+                #[serde(default)]
+                status: Option<ItemStatus>,
+                #[serde(default)]
+                title: Option<String>,
+                #[serde(default)]
+                body: Option<String>,
+            }
+            let P { id, status, title, body } = p(params)?;
+            ok(d.set_item(&id, status, title, body)?)
+        }
+        "item.comment" => {
+            #[derive(Deserialize)]
+            struct P {
+                id: String,
+                text: String,
+            }
+            let P { id, text } = p(params)?;
+            ok(d.comment_item(&id, &text)?)
+        }
+        "item.delete" => ok(d.delete_item(&p::<IdP>(params)?.id)?),
+        "memory.read" => ok(d.memory_read(&p::<BotP>(params)?.bot_id)?),
+        "memory.write" => {
+            #[derive(Deserialize)]
+            struct P {
+                bot_id: String,
+                text: String,
+            }
+            let P { bot_id, text } = p(params)?;
+            ok(d.memory_write(&bot_id, &text)?)
+        }
+        "routine.list" => ok(d.db.routines(p::<OptBotP>(params)?.bot_id.as_deref())?),
+        "run.list" => {
+            #[derive(Deserialize)]
+            struct P {
+                #[serde(default)]
+                routine_id: Option<String>,
+                #[serde(default)]
+                limit: Option<i64>,
+            }
+            let P { routine_id, limit } = p(params)?;
+            ok(d.db.runs(routine_id.as_deref(), limit.unwrap_or(50))?)
+        }
+        _ => Err(RpcErr::new(codes::METHOD_NOT_FOUND, format!("unknown method {method}"))),
+    }
+}

@@ -52,7 +52,10 @@ function show(): void {
 }
 function hide(save = true): void {
   open.value = false
-  if (save) commit()
+  if (!save) return
+  const text = model.value.trim()
+  if (text !== model.value) model.value = text
+  commit(text)
 }
 function pick(id: string): void {
   // The model's own value follows a moment later, so what was picked is passed on as it is.
@@ -73,6 +76,7 @@ function reveal(): void {
   list.value?.querySelector('[data-at="1"]')?.scrollIntoView({ block: 'nearest' })
 }
 function onKey(e: KeyboardEvent): void {
+  if (e.isComposing) return
   if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
     e.preventDefault()
     if (!open.value) return show()
@@ -112,7 +116,7 @@ function onKey(e: KeyboardEvent): void {
       <PopoverContent
         align="start" :side-offset="4" class="no-drag z-[60] w-(--reka-popover-trigger-width) min-w-56 rounded-xl border border-border bg-popover p-1 text-[13px] outline-none"
         data-testid="model-list" @open-auto-focus.prevent @close-auto-focus.prevent @interact-outside="(e) => (anchor?.contains(e.target as Node) ? e.preventDefault() : hide())">
-        <div ref="list" class="scroll max-h-64 overflow-y-auto" role="listbox" :aria-label="label">
+        <div ref="list" class="scroll max-h-64 overflow-y-auto" role="listbox" :aria-label="label" @mousedown.prevent>
           <!-- mousedown is held back so the field keeps the focus and the click lands. -->
           <button
             v-for="(r, i) in rows" :key="`${r.id}:${r.note}`" type="button" role="option" :aria-selected="r.id === model" :data-at="i === at ? 1 : undefined" :data-model="r.id" tabindex="-1"

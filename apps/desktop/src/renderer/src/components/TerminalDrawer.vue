@@ -2,7 +2,7 @@
 // Live worker terminals. Off screen by default; opens from the workers chip or a worker card.
 import { UiButton } from '@bosun/ui'
 import { X } from 'lucide-vue-next'
-import { computed, ref } from 'vue'
+import { computed, ref, watch } from 'vue'
 import { RUNNING, app, selectedBot, selectedHost } from '../store'
 import TermView from './TermView.vue'
 
@@ -14,6 +14,7 @@ function stop(): void {
 }
 /** The worker whose removal was asked for once: the worktree and what is in it go, so it takes a second click. */
 const removing = ref('')
+watch(() => current.value?.id, () => (removing.value = ''))
 function remove(): void {
   const w = current.value
   if (!w) return

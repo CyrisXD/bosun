@@ -208,7 +208,7 @@ const CHAT_MIN = 380
 const PANEL_DEFAULT: Record<MainView, number> = { chat: 320, overview: 460, source: 720, settings: 600 }
 /** The widest the right panel can be in this window. */
 /** The sidebar as drawn: what the owner set, less whatever a small window cannot spare. */
-export const sidebarWidth = computed(() => Math.max(SIDEBAR_MIN, Math.min(app.sidebarWidth, app.winWidth - CHAT_MIN - (app.panelOpen && app.sel ? PANEL_MIN : 0))))
+export const sidebarWidth = computed(() => Math.max(SIDEBAR_MIN, Math.min(app.sidebarWidth, app.winWidth - CHAT_MIN - (app.panelOpen && (selectedBot.value || selectedGroup.value) ? PANEL_MIN : 0))))
 export const panelMax = computed(() => Math.max(PANEL_MIN, app.winWidth - sidebarWidth.value - CHAT_MIN))
 /** The tab whose width applies: a group's panel is always the narrow one. */
 const widthKey = computed<MainView>(() => (selectedGroup.value ? 'chat' : app.view))

@@ -12,7 +12,7 @@ Updated 2026-12-11.
 | M5 Automations | done | Routines with cron (timezone), one-off, deadline, webhook (signed), GitHub (polls `gh`) and watch triggers; filters and seen-item memory before any model call; run history; run now, pause, delete in the bot panel; project-manager template adds its four routines. Gaps: no creation form (bots make routines in chat); GitHub trigger tested on recorded `gh` answers only; webhook secret sits in the database until the vault (M7) |
 | M6 Bot groups | done | Group chats of 2 to 10 bots, @mention routing in order, catch-up for each bot, bot-to-bot questions ("Messaged X"), shared group memory, hand-off with an item; groups in the sidebar, a create dialog and a group panel. Gaps: no @name autocomplete in the composer; members cannot be changed in the app (RPC only); only tested with the fake agent |
 | M7 Vault, approvals, cookies | done | Vault sealed with XChaCha20-Poly1305 (key in the Keychain or a 0600 key file), `vault_request` card, value injected by the daemon on the entry's origin only, redaction; approval modes Ask / Auto / Never with allow and block lists and 30-minute expiry; Chromium cookie import into the vault; vault section in Settings. Gaps: the Keychain path and the real cookie import were never run (by the plan's rule); Helium and Safari are not supported; one-time codes are stored but unused until M8's browser; no UI for the allow and block lists |
-| M8 Micro VM computers | done | Reworked after M9 on the Rakazo method: a computer is a Linux desktop in a hardened Docker container with no published port; each bot has a seat (own display, headed Chromium, kept profile); Private (default) or Team computers; shell, browser, whole-screen (`computer_observe`, `computer_act`) and `request_takeover` tools over MCP; vault cookies and logins into the browser; start on demand, stop when idle, files kept; live VNC screen in the bot panel, a large view and a "Computers" overview; "Take control" is an exclusive lease. Gaps: no Apple `container` provider (not installed) and no cloud providers; no terminal or file window on the screen; Team bots are not walled off from each other inside their computer; the screen is plain `ws://` like the rest; the Docker checks are not part of `pnpm check`; `browser_fill_login` and `request_takeover` are untested against a real agent |
+| M8 Micro VM computers | done | Reworked after M9 on the Rakazo method (M8 follow-up): a bot's computer is a Linux desktop in hardened Docker containers with no published port; headed Chromium with a kept profile; the bot's shell and its desktop are two containers that share nothing, so the shell cannot reach the screen, the keyboard or the browser's logins; Private (default) or Team shells; shell, browser, whole-screen (`computer_observe`, `computer_act`), `browser_downloads` and `request_takeover` tools over MCP; vault cookies and logins into the browser; start on demand, stop when idle, files kept; live VNC screen in the bot panel, a large view and a "Computers" overview; "Take control" is an exclusive lease during which the bot can neither act nor look. Gaps: no Apple `container` provider (not installed) and no cloud providers; no terminal or file window on the screen, and the shell cannot open windows there; no file upload from the bot's folder into a web form; Team bots can read each other's files in their shared shell; the screen is plain `ws://` like the rest; the Docker checks are not part of `pnpm check`; `browser_fill_login` and `request_takeover` are untested against a real agent |
 | M9 Many hosts | done | The app holds one connection per daemon; bots, groups and chats are listed under their host and every action goes to that host. Add a host by pasting a pairing link (`bosun pair`, or "Copy link for this Mac" in Settings); a wrong token is refused; added hosts are remembered. `bosund` Docker image with a `/data` volume and Claude Code inside. The image builds for amd64 and arm64 (90 s here) and both start. Gaps: no QR code and no `bosun://` handler (the link is pasted); the link carries the host's one token and does not expire; plain `ws://`, so use it over Tailscale only; no real second machine was used (two daemons on this Mac, and one in a container); file attach is hidden for remote hosts; a daemon in the container has no computers (M8) |
 
 ## Run it
@@ -51,20 +51,26 @@ The daemon keeps its data in `~/.bosun` (`BOSUN_HOME` to change).
   `claude --version` ran inside; the container and its volume were removed after.
   `scripts/docker-bosund.sh multi` built both platforms and `bosund --version` ran on each
   (amd64 under emulation).
-- M8: `crates/bosund/tests/m8_computers.rs`. In every run, on an in-memory sandbox: a computer is
-  made on first use, a bot without one is refused, idle ones stop and start again on use, deleting
-  the bot removes it; Team bots share one computer with a seat each and the mode cannot change
-  while a seat exists; a screen key works once, a watcher and a controller get different sockets,
-  control is refused while the bot works, the bot's acting tools are refused while the owner holds
-  control. With Docker (ignored by default, passes here in about 12 s once the image is built): the
-  container's limits read back from `docker inspect`, no published port, shell, a page opened and
-  read, a screenshot, `computer_observe` returns a 1280x800 PNG, a small VNC client through
-  `/screen/<key>` gets frames, a watcher's click is ignored and a controller's click lands, vault
-  cookies in the browser only after approval, a snapshot, idle stop with `/data` kept, two Team
-  seats in one container, container and volume gone after delete. App (Docker):
-  `apps/desktop/e2e/computer.spec.ts` (bot opens a page, the live screen shows in the panel, large
-  view, take control, click on the screen, hand back, the Computers overview); screenshots
-  `docs/screenshots/m8-computer.png`, `m8-computer-large.png`, `m8-computers.png`.
+- M8: `crates/bosund/tests/m8_computers.rs`. In every run, on an in-memory sandbox: a shell and a
+  desktop sandbox are made on first use and the command runs in the shell; a bot without a computer
+  is refused; idle ones stop and start again on use; a desktop removed behind the daemon's back and
+  a sandbox from an older image are made again; deleting the bot removes both. Team bots share a
+  shell and keep their own desktops, and removing one wipes its folder even while the shell sleeps.
+  A screen key works once, a watcher and a controller get different sockets, control is refused
+  while the bot works, and every screen and browser tool of the bot is refused while the owner
+  holds control. With Docker (ignored by default, passes here in about 15 s once the image is
+  built): both containers' limits and single disk read back from `docker inspect`, no published
+  port; from the shell there are no screen sockets, no DevTools port, no browser profile and no
+  browser process; a page opened and read, a screenshot, `computer_observe` returns a 1280x800 PNG;
+  a small VNC client through `/screen/<key>` gets frames, a watcher's click is ignored and a
+  controller's click lands; `file://` and `chrome://` pages are blocked; a download is carried into
+  the shell by `browser_downloads`; vault cookies in the browser only after approval; a snapshot;
+  idle stop with `/data` kept; two Team bots; every container and volume gone after delete. App
+  (Docker): `apps/desktop/e2e/computer.spec.ts` (bot opens a page, the live screen shows it in the
+  panel, a watcher's click does nothing, take control, the click lands, hand back, large view, the
+  Computers overview, stop, remove, choose Team); screenshots `docs/screenshots/m8-computer.png`,
+  `m8-computer-large.png`, `m8-computers.png`. Two reviews (security, whole diff) were run on the
+  first version; the security one blocked it and led to the shell/desktop split.
 - M7: unit tests in `crates/bosund/src/vault.rs` and `cookies.rs` (seal/open, wrong key, tamper,
   key file mode, redaction, origin rules, RFC 6238 codes, v10 cookie values).
   `crates/bosund/tests/m7_vault.rs` (3 tests): without approval nothing is returned or sent; after

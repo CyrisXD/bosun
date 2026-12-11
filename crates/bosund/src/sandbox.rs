@@ -94,8 +94,10 @@ impl RawOutput {
 #[async_trait]
 pub trait Sandbox: Send + Sync {
     fn provider(&self) -> &'static str;
-    /// Make the sandbox (stopped) with its own persistent disk.
-    async fn create(&self, name: &str) -> Result<(), String>;
+    /// Make the sandbox (stopped) with its own persistent disk, mounted at `disk_at`.
+    async fn create(&self, name: &str, disk_at: &str) -> Result<(), String>;
+    /// Was this sandbox made from an older image than the one in use now?
+    async fn outdated(&self, name: &str) -> bool;
     async fn start(&self, name: &str) -> Result<(), String>;
     async fn stop(&self, name: &str) -> Result<(), String>;
     async fn state(&self, name: &str) -> Result<State, String>;
@@ -157,6 +159,32 @@ async fn run(
 }
 
 const QUICK: Duration = Duration::from_secs(30);
+/// The most a program inside a sandbox may print before it is cut off.
+pub const MAX_STDOUT: usize = 32 * 1024 * 1024;
+const MAX_STDERR: usize = 1024 * 1024;
+
+/// Read a stream to its end, keeping at most `max` bytes. Past that, either drop the rest
+/// (`drop_rest`) or give up.
+async fn read_capped(
+    mut from: impl tokio::io::AsyncRead + Unpin,
+    max: usize,
+    drop_rest: bool,
+) -> Result<Vec<u8>, String> {
+    use tokio::io::AsyncReadExt;
+    let mut kept = Vec::new();
+    let mut buf = vec![0u8; 64 * 1024];
+    loop {
+        let n = from.read(&mut buf).await.map_err(|e| e.to_string())?;
+        if n == 0 {
+            return Ok(kept);
+        }
+        let room = max.saturating_sub(kept.len());
+        kept.extend_from_slice(&buf[..n.min(room)]);
+        if n > room && !drop_rest {
+            return Err(format!("the program printed more than {} MB", max / (1024 * 1024)));
+        }
+    }
+}
 
 impl DockerSandbox {
     pub fn new(bin: PathBuf, home_label: String) -> Self {
@@ -204,9 +232,9 @@ impl Sandbox for DockerSandbox {
         "docker"
     }
 
-    async fn create(&self, name: &str) -> Result<(), String> {
+    async fn create(&self, name: &str, disk_at: &str) -> Result<(), String> {
         let image = self.ensure_image().await?;
-        let disk = format!("{name}:/data");
+        let disk = format!("{name}:{disk_at}");
         let label = format!("bosun.home={}", self.home_label);
         // The container is the wall around the bot: no extra rights, bounded memory, CPU and
         // process count, and no published port. The daemon reaches inside with `docker exec` only.
@@ -244,6 +272,11 @@ impl Sandbox for DockerSandbox {
         .map(|_| ())
     }
 
+    async fn outdated(&self, name: &str) -> bool {
+        let args = ["inspect", "--type", "container", "--format", "{{.Config.Image}}", name];
+        self.ok(&args, QUICK).await.is_ok_and(|i| i.trim() != Self::image())
+    }
+
     async fn start(&self, name: &str) -> Result<(), String> {
         self.ok(&["start", name], QUICK).await.map(|_| ())
     }
@@ -275,7 +308,7 @@ impl Sandbox for DockerSandbox {
         argv: &[String],
         timeout: Duration,
     ) -> Result<RawOutput, String> {
-        let child = tokio::process::Command::new(&self.bin)
+        let mut child = tokio::process::Command::new(&self.bin)
             .args(["exec", "-w", cwd, name])
             .args(argv)
             .stdin(Stdio::null())
@@ -284,15 +317,25 @@ impl Sandbox for DockerSandbox {
             .kill_on_drop(true)
             .spawn()
             .map_err(|e| format!("could not run {}: {e}", self.bin.display()))?;
-        let out = tokio::time::timeout(timeout, child.wait_with_output())
+        let (Some(stdout), Some(stderr)) = (child.stdout.take(), child.stderr.take()) else {
+            return Err("could not read the program's output".into());
+        };
+        // What runs inside is not trusted: it must not be able to fill the daemon's memory.
+        let collect = async {
+            let (stdout, stderr) = tokio::try_join!(
+                read_capped(stdout, MAX_STDOUT, false),
+                read_capped(stderr, MAX_STDERR, true)
+            )?;
+            let status = child.wait().await.map_err(|e| e.to_string())?;
+            Ok::<_, String>(RawOutput {
+                code: status.code().unwrap_or(-1),
+                stdout,
+                stderr: String::from_utf8_lossy(&stderr).to_string(),
+            })
+        };
+        tokio::time::timeout(timeout, collect)
             .await
             .map_err(|_| format!("timed out after {} s", timeout.as_secs()))?
-            .map_err(|e| e.to_string())?;
-        Ok(RawOutput {
-            code: out.status.code().unwrap_or(-1),
-            stdout: out.stdout,
-            stderr: String::from_utf8_lossy(&out.stderr).to_string(),
-        })
     }
 
     async fn tunnel(&self, name: &str, argv: &[String]) -> Result<Tunnel, String> {
@@ -315,7 +358,7 @@ impl Sandbox for DockerSandbox {
         let script = r#"mkdir -p "$(dirname "$1")" && cat > "$1""#;
         let out = run(
             &self.bin,
-            &["exec", "-i", "-w", "/data/work", name, "sh", "-c", script, "sh", path],
+            &["exec", "-i", "-w", "/", name, "sh", "-c", script, "sh", path],
             Some(bytes),
             QUICK,
         )
@@ -325,7 +368,7 @@ impl Sandbox for DockerSandbox {
 
     async fn read_file(&self, name: &str, path: &str) -> Result<Vec<u8>, String> {
         let out = tokio::process::Command::new(&self.bin)
-            .args(["exec", "-w", "/data/work", name, "cat", path])
+            .args(["exec", "-w", "/", name, "cat", "--", path])
             .output()
             .await
             .map_err(|e| e.to_string())?;
@@ -367,6 +410,8 @@ pub const MEMORY_GREETING: &[u8] = b"RFB 003.008\n";
 #[derive(Default)]
 pub struct MemorySandbox {
     boxes: Mutex<HashMap<String, Box_>>,
+    /// Sandboxes a test says come from an older image.
+    pub old: Mutex<std::collections::HashSet<String>>,
     /// Everything that was asked of it, like `start bosun-bot-1`.
     pub log: Mutex<Vec<String>>,
 }
@@ -389,10 +434,13 @@ impl Sandbox for MemorySandbox {
     fn provider(&self) -> &'static str {
         "memory"
     }
-    async fn create(&self, name: &str) -> Result<(), String> {
-        self.log.lock().unwrap_or_else(|e| e.into_inner()).push(format!("create {name}"));
+    async fn create(&self, name: &str, disk_at: &str) -> Result<(), String> {
+        self.log.lock().unwrap_or_else(|e| e.into_inner()).push(format!("create {name} {disk_at}"));
         self.boxes.lock().unwrap_or_else(|e| e.into_inner()).entry(name.to_string()).or_default();
         Ok(())
+    }
+    async fn outdated(&self, name: &str) -> bool {
+        self.old.lock().unwrap_or_else(|e| e.into_inner()).contains(name)
     }
     async fn start(&self, name: &str) -> Result<(), String> {
         self.with(name, "start", |b| {
@@ -463,6 +511,7 @@ impl Sandbox for MemorySandbox {
     }
     async fn destroy(&self, name: &str, _keep_disk: bool) -> Result<(), String> {
         self.log.lock().unwrap_or_else(|e| e.into_inner()).push(format!("destroy {name}"));
+        self.old.lock().unwrap_or_else(|e| e.into_inner()).remove(name);
         self.boxes.lock().unwrap_or_else(|e| e.into_inner()).remove(name);
         Ok(())
     }

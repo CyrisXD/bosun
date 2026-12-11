@@ -15,7 +15,6 @@ const MIGRATIONS: &[&str] = &[
     include_str!("../migrations/002_agents.sql"),
     include_str!("../migrations/003_workers.sql"),
     include_str!("../migrations/004_vault.sql"),
-    include_str!("../migrations/005_seats.sql"),
 ];
 
 pub struct Db {
@@ -639,12 +638,12 @@ impl Db {
         self.with(|c| {
             list(
                 c,
-                "SELECT id, bot_id, provider, status, created_at, last_used_at, container, display FROM sandboxes ORDER BY created_at",
+                "SELECT id, bot_id, provider, status, created_at, last_used_at, container FROM sandboxes ORDER BY created_at",
                 [],
                 |r| {
                     let bot_id: String = r.get(1)?;
                     let computer: String = r.get(6)?;
-                    // A bot's own computer is named after the bot; anything else is the team's.
+                    // A bot's own shell is named after the bot; anything else is the team's.
                     let private = computer == format!("bosun-{}", bot_id.replace('_', "-"));
                     Ok(Sandbox {
                         id: r.get(0)?,
@@ -654,7 +653,6 @@ impl Db {
                         created_at: r.get(4)?,
                         last_used_at: r.get(5)?,
                         computer,
-                        display: r.get(7)?,
                         mode: if private { "private" } else { "team" }.into(),
                         controlled: false,
                     })
@@ -668,10 +666,10 @@ impl Db {
     pub fn save_sandbox(&self, s: &Sandbox) -> RpcResult<()> {
         self.with(|c| {
             c.execute(
-                "INSERT INTO sandboxes (id, bot_id, provider, container, status, created_at, last_used_at, display)
-                 VALUES (?1,?2,?3,?4,?5,?6,?7,?8)
+                "INSERT INTO sandboxes (id, bot_id, provider, container, status, created_at, last_used_at)
+                 VALUES (?1,?2,?3,?4,?5,?6,?7)
                  ON CONFLICT(bot_id) DO UPDATE SET status = excluded.status, last_used_at = excluded.last_used_at",
-                params![s.id, s.bot_id, s.provider, s.computer, s.status, s.created_at, s.last_used_at, s.display],
+                params![s.id, s.bot_id, s.provider, s.computer, s.status, s.created_at, s.last_used_at],
             )
         })?;
         Ok(())

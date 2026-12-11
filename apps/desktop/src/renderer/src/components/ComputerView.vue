@@ -18,12 +18,25 @@ const controlling = ref(false)
 const large = computed(() => app.computers?.focus?.host === props.host.key && app.computers.focus.botId === props.botId)
 const STATUS: Record<string, string> = { running: 'Running', stopped: 'Sleeping', missing: 'Sleeping', none: 'Not started yet' }
 
+const confirmRemove = ref(false)
 watch([() => props.botId, running], () => {
   controlling.value = false
+  confirmRemove.value = false
   error.value = ''
 })
+// Control belongs to the view that asked for it: opening the large view gives it back.
+watch(large, (on) => on && (controlling.value = false))
 
-async function call(method: 'computer.start' | 'computer.stop' | 'computer.release'): Promise<void> {
+async function remove(): Promise<void> {
+  if (!confirmRemove.value) {
+    confirmRemove.value = true
+    return
+  }
+  confirmRemove.value = false
+  await call('computer.destroy')
+}
+
+async function call(method: 'computer.start' | 'computer.stop' | 'computer.release' | 'computer.destroy'): Promise<void> {
   busy.value = true
   error.value = ''
   try {
@@ -83,10 +96,15 @@ async function setMode(mode: 'private' | 'team'): Promise<void> {
             {{ m }}
           </button>
         </div>
-        <span class="leading-[18px]">{{ (computer?.mode ?? 'private') === 'team' ? 'Shares one computer with your other team bots. Own screen and browser; files are not walled off.' : 'Its own computer. No other bot can reach it.' }}</span>
+        <span class="leading-[18px]">{{ (computer?.mode ?? 'private') === 'team' ? 'Shares a shell and its files with your other team bots. Its screen and browser stay its own.' : 'Its own computer. No other bot can reach it.' }}</span>
       </div>
     </template>
-    <p v-else class="px-2 text-[13px] leading-[18px] text-muted-foreground">Sleeping. It wakes when the bot needs it, or press Start to look at it.</p>
+    <template v-else>
+      <p class="px-2 text-[13px] leading-[18px] text-muted-foreground">Sleeping. It wakes when the bot needs it, or press Start to look at it.</p>
+      <button type="button" class="mx-2 mt-1 text-[13px] text-muted-foreground hover:text-foreground" :class="confirmRemove && 'text-destructive hover:text-destructive'" :disabled="busy" data-testid="computer-remove" @click="remove">
+        {{ confirmRemove ? 'Remove its files and browser logins for good' : 'Remove this computer' }}
+      </button>
+    </template>
     <p v-if="error" class="px-2 pt-1 text-[13px] text-destructive" data-testid="computer-error">{{ error }}</p>
   </section>
 </template>

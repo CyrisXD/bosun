@@ -94,8 +94,8 @@ impl Daemon {
     }
 
     async fn control_socket(&self, seat: &Seat, on: bool) -> Result<(), String> {
-        let cmd = argv(&["desktop-control", &seat.display.to_string(), if on { "on" } else { "off" }]);
-        let out = self.sandbox.run(&seat.computer, "/", &cmd, QUICK).await?;
+        let cmd = argv(&["desktop-control", "1", if on { "on" } else { "off" }]);
+        let out = self.sandbox.run(&seat.desk(), "/", &cmd, QUICK).await?;
         if out.code == 0 { Ok(()) } else { Err(format!("could not switch control: {}", out.stderr.trim())) }
     }
 
@@ -110,6 +110,9 @@ impl Daemon {
             if matches!(status, BotStatus::Thinking | BotStatus::Working) {
                 return Err("Stop the bot first: it is working on its screen.".into());
             }
+            // Taking and giving back control never overlap for one bot.
+            let guard = self.computer_lock(&format!("lease:{bot_id}"));
+            let _held = guard.lock().await;
             self.control_socket(&seat, true).await?;
             let id = {
                 let mut next = lock(&self.screens.next_lease);
@@ -148,6 +151,8 @@ impl Daemon {
 
     /// Give control back, if this lease still holds it.
     async fn release_lease(&self, bot_id: &str, id: u64) {
+        let guard = self.computer_lock(&format!("lease:{bot_id}"));
+        let _held = guard.lock().await;
         let held = {
             let mut control = lock(&self.screens.control);
             match control.get(bot_id) {
@@ -204,7 +209,7 @@ async fn carry(socket: WebSocket, d: Arc<Daemon>, key: Key) {
     let stream = async {
         let seat = d.seat(&key.bot_id)?.ok_or("the computer is gone")?;
         let target = format!("UNIX-CONNECT:{}", seat.socket(control));
-        d.sandbox.tunnel(&seat.computer, &argv(&["socat", "-", &target])).await
+        d.sandbox.tunnel(&seat.desk(), &argv(&["socat", "-", &target])).await
     };
     let (mut to_app, mut from_app) = socket.split();
     match stream.await {

@@ -239,30 +239,56 @@ Each entry: date, choice, why, how to change. Newest last.
 - Replaces "Docker containers driven over CDP" and "Take control is clicks and typing on a live
   picture". Studied in Rakazo (`docs/computer-runtime.md`, `infra/sandboxes/computer`), written
   fresh here.
-- Choice: a computer is a container with a real desktop. Each bot on it has a seat: its own X
-  display (Xvfb, 1280x800), window manager (fluxbox), headed Chromium with a profile kept on the
-  disk, and a view-only VNC server (x11vnc) on a Unix socket. The image
-  (`docker/computer/Dockerfile`) is built by the daemon on first use and tagged with the file's
-  hash; a container from an older image is rebuilt on next use and keeps its disk.
+- Choice: a bot's computer has a real desktop: an X display (Xvfb, 1280x800), a window manager
+  (fluxbox), a headed Chromium with a profile that is kept, and a view-only VNC server (x11vnc) on
+  a Unix socket. The image (`docker/computer/Dockerfile`) is built by the daemon on first use and
+  tagged with the file's hash; a container from an older image is made again when it next starts
+  and keeps its disk (browser logins from the phase 1 image are not carried over).
 - Hardening: no port is published at all. `--cap-drop ALL`, `no-new-privileges`, uid 1000, 2 GB
   memory, 2 CPUs, 2048 processes, `--init`. The `Sandbox` trait runs commands as an argv list (no
-  shell string built by the daemon) and opens a `tunnel` (stdio of `docker exec … socat`). The
-  daemon reaches DevTools and the VNC sockets only through such tunnels, so the old "DevTools port
-  is open to other programs on this Mac" limit is gone. Chromium runs with `--no-sandbox` (it has
-  no capabilities to build its own); the container is the boundary.
+  shell string built by the daemon), caps what a command may print (32 MB) and opens a `tunnel`
+  (stdio of `docker exec … socat`). The daemon reaches DevTools and the VNC sockets only through
+  such tunnels, so the old "DevTools port is open to other programs on this Mac" limit is gone.
 - Tools: `computer_exec` and the `browser_*` tools as before, plus `computer_observe` (a picture of
   the whole screen), `computer_act` (mouse and keyboard through xdotool; a fixed list of actions,
-  each checked) and `request_takeover`.
+  each checked), `browser_downloads` and `request_takeover`.
 - Not built: Rakazo's cloud providers (E2B, Daytona, Boat), its terminal and file windows, the
   Apple `container` provider.
 
+## 2026-12-11 The shell and the desktop are two containers
+- Where Bosun leaves Rakazo's method. Found by the security review of the first version, where the
+  bot's shell ran in the same container and as the same user as its screen and browser. A bot that
+  a web page had talked into misbehaving could then log what the owner typed during "Take
+  control", put a fake screen in front of them, or read the cookies the vault had put in the
+  browser. That breaks "bots never hold a secret".
+- Choice: two containers per bot from the one image, sharing no disk, network or processes. The
+  **shell** (`bosun-<bot>`, disk at `/data`) runs `computer_exec`. The **desktop**
+  (`bosun-<bot>-desk`, disk at `/seat`) has the display, the VNC sockets, Chromium, its DevTools
+  port and its profile. No tool runs a bot's command in the desktop. The desktop has no terminal,
+  an empty window-manager menu and no key bindings (fluxbox's defaults include a run dialog).
+- Chromium policy in the image blocks `file://`, `chrome://`, `devtools://` and `view-source:`
+  however they are asked for (a tool, the address bar typed through `computer_act`, F12), so what
+  drives the browser cannot read its stored logins. Tried `DeveloperToolsAvailability: 2` too: it
+  also refuses the daemon's own DevTools connection (HTTP 403), so it is not used.
+- Files cross only when the daemon carries them: `browser_downloads` moves finished downloads
+  (up to 25 MB each, names cleaned) from the desktop into `downloads/` in the bot's folder.
+- Cost: a bot's shell cannot open windows on its screen, and a web form cannot upload a file from
+  the bot's folder yet.
+- Known limits: Chromium runs with `--no-sandbox` (it has no capabilities to build its own), so
+  the desktop container is the only wall around a hostile web page, and such a page could reach
+  that desktop's own logins. The bot chooses what page is on the screen: look at the address bar
+  before typing a password during "Take control". A login the owner types stays in that bot's
+  browser, which the bot then uses as them. That is what it is for.
+
 ## 2026-12-11 Private and Team computers
-- Choice: Private is the default: one container and disk per bot (`bosun-<bot id>`). Team is a
-  switch per bot: Team bots on a host share one container (`bosun-team-<host id>`), each with its
-  own display, browser profile and folder `/data/bots/<bot id>`, plus `/data/shared`.
-- Why Private by default: Team bots run as the same Linux user, so one can read another's files
-  and browser profile. Team is for bots that work together; the app says so next to the switch.
-- The switch only works while the bot has no computer, so no data moves silently between disks.
+- Choice: Private is the default: a shell and disk of its own per bot. Team is a switch per bot:
+  Team bots on a host share one shell (`bosun-team-<host id>`), each with its own folder
+  `/data/bots/<bot id>`, plus `/data/shared`. Desktops are never shared: every bot has its own, so
+  a Team bot cannot reach another bot's screen, browser or logins.
+- Why Private by default: Team bots run as the same Linux user in one shell, so one can read
+  another's files. Team is for bots that work together; the app says so next to the switch.
+- The switch only works while the bot has no computer ("Remove this computer" in the bot panel),
+  so no data moves silently between disks.
 
 ## 2026-12-11 Who has a computer and when it runs
 - Choice: only automation bots. No tool takes a computer's name, so a bot can only ever touch its
@@ -275,13 +301,14 @@ Each entry: date, choice, why, how to change. Newest last.
 ## 2026-12-11 Live screen: the daemon is the gateway
 - Choice: the app asks `computer.screen` over the signed-in connection and gets a path
   `/screen/<key>` on the daemon's own port. The key is 256 random bits, works once and for 30
-  seconds. The daemon then carries the VNC bytes between that WebSocket and the seat's socket. The
-  app draws it with noVNC (`@novnc/novnc`, MPL-2.0, no dependencies of its own). Works the same
-  for a remote host; nothing extra is opened.
+  seconds. The daemon then carries the VNC bytes between that WebSocket and the desktop's socket.
+  The app draws it with noVNC (`@novnc/novnc`, MPL-2.0, no dependencies of its own). Works the
+  same for a remote host; nothing extra is opened.
 - Watching is view-only at the VNC server, not just in the app. "Take control" is a lease: one
   owner connection at a time, refused while the bot is thinking or working, and the input-accepting
-  socket only exists while the lease is held. While the owner holds it the bot's acting tools
-  answer "the owner is using the screen". A bot that needs hands (a captcha, a login) calls
+  socket only exists while the lease is held. While the owner holds it the bot can neither act on
+  the screen nor look at it (`browser_read`, `computer_observe` and screenshots are refused too):
+  what the owner types there is theirs. A bot that needs hands (a captcha, a login) calls
   `request_takeover`, which posts a card.
 - "Computers" (sidebar, command palette) shows every running computer live, across hosts.
 - Known limit: like the rest of the protocol this is plain `ws://`; use Tailscale for remote hosts.

@@ -1,5 +1,5 @@
-//! Computer checks. The rules (who gets a seat, team and private, idle stop, who may drive the
-//! screen) run against an in-memory sandbox in every test run. The checks that need a real
+//! Computer checks. The rules (who gets a seat, the shell kept apart from the desktop, team and
+//! private, idle stop, who may drive the screen) run against an in-memory sandbox in every test run. The checks that need a real
 //! computer (a desktop, a live screen, a click that lands) need Docker and are ignored by default:
 //!
 //!     cargo test -p bosund --test m8_computers -- --ignored
@@ -11,7 +11,7 @@ use std::time::Duration;
 
 use bosund::FakeClock;
 use bosund::cdp::Cdp;
-use bosund::sandbox::{DockerSandbox, MEMORY_GREETING, MemorySandbox, Sandbox, State};
+use bosund::sandbox::{DockerSandbox, MEMORY_GREETING, MemorySandbox, Sandbox, State, argv};
 use bosund::vault::{Cookie, Secret};
 use common::*;
 use futures_util::{SinkExt, StreamExt};
@@ -30,6 +30,11 @@ async fn automation_bot(c: &bosun_cli::Client, name: &str) -> Value {
 
 fn computer(bot: &Value) -> String {
     format!("bosun-{}", bot["id"].as_str().unwrap().replace('_', "-"))
+}
+
+/// The sandbox with the bot's screen and browser.
+fn desk(bot: &Value) -> String {
+    format!("{}-desk", computer(bot))
 }
 
 fn id(bot: &Value) -> &str {
@@ -76,33 +81,30 @@ async fn computers_start_on_demand_stop_when_idle_and_belong_to_one_bot() {
     let plain = make_bot(&c, "Plain").await;
     let log = || boxes.log.lock().unwrap().clone();
 
-    // No computer until the bot needs one; then it is made, started and its desktop comes up.
+    // No computer until the bot needs one. Then a shell and a desktop are made and started: two
+    // sandboxes, each with a disk of its own. The command runs in the shell, away from the screen.
     let list = c.call("computer.list", json!({})).await.unwrap();
     assert_eq!(list.as_array().unwrap().len(), 2, "a row per automation bot");
     assert!(list.as_array().unwrap().iter().all(|r| r["status"] == "none" && r["mode"] == "private"));
     assert!(log().is_empty());
     let done =
         say(&c, robo["chat_id"].as_str().unwrap(), r#"[[show:computer_exec {"command":"echo hi"}]]"#).await;
-    assert!(
-        text_of(&done).contains("computer_exec → ran: env DISPLAY=:1 sh -lc echo hi"),
-        "{}",
-        text_of(&done)
-    );
-    let name = computer(&robo);
+    assert!(text_of(&done).contains("computer_exec → ran: sh -lc echo hi"), "{}", text_of(&done));
+    let (name, screen) = (computer(&robo), desk(&robo));
     assert_eq!(
         log(),
         [
-            format!("create {name}"),
+            format!("create {name} /data"),
             format!("start {name}"),
-            format!("run [desktop-up 1 /data/.browser/{} /data/work] {name}", id(&robo)),
-            format!("run [env DISPLAY=:1 sh -lc echo hi] {name}"),
+            format!("create {screen} /seat"),
+            format!("start {screen}"),
+            format!("run [mkdir -p /data/work /data/shared] {name}"),
+            format!("run [desktop-up 1 /seat/browser /seat] {screen}"),
+            format!("run [sh -lc echo hi] {name}"),
         ]
     );
     let mine = row(&c, &robo).await;
-    assert_eq!(
-        (mine["status"].as_str(), mine["computer"].as_str(), mine["display"].as_u64()),
-        (Some("running"), Some(name.as_str()), Some(1))
-    );
+    assert_eq!((mine["status"].as_str(), mine["computer"].as_str()), (Some("running"), Some(name.as_str())));
 
     // A bot without a computer cannot use one, and no tool takes another bot's computer.
     let done = say(
@@ -112,12 +114,12 @@ async fn computers_start_on_demand_stop_when_idle_and_belong_to_one_bot() {
     )
     .await;
     assert_eq!(text_of(&done).matches("You have no computer").count(), 3, "{}", text_of(&done));
-    assert_eq!(log().len(), 4, "nothing ran for it");
+    assert_eq!(log().len(), 7, "nothing ran for it");
     assert!(c.call("computer.screen", json!({ "bot_id": plain["id"] })).await.is_err());
     // Another automation bot gets its own.
     say(&c, other["chat_id"].as_str().unwrap(), r#"[[do:computer_exec {"command":"pwd"}]]"#).await;
-    assert!(log().contains(&format!("run [env DISPLAY=:1 sh -lc pwd] {}", computer(&other))));
-    assert_ne!(computer(&other), name);
+    assert!(log().contains(&format!("run [sh -lc pwd] {}", computer(&other))));
+    assert!(log().contains(&format!("run [desktop-up 1 /seat/browser /seat] {}", desk(&other))));
 
     // Idle for less than the limit: it stays. Past it: it is stopped. Use starts it again.
     clock.advance(9 * MIN);
@@ -126,25 +128,42 @@ async fn computers_start_on_demand_stop_when_idle_and_belong_to_one_bot() {
     clock.advance(2 * MIN);
     assert_eq!(h.daemon.reap_idle_computers().await, 1, "only the one that sat idle");
     assert_eq!(boxes.state(&name).await.unwrap(), State::Stopped);
+    assert_eq!(boxes.state(&screen).await.unwrap(), State::Stopped);
     assert_eq!(boxes.state(&computer(&other)).await.unwrap(), State::Running);
     assert_eq!(row(&c, &robo).await["status"], "stopped");
     assert!(
         c.call("computer.screen", json!({ "bot_id": robo["id"] })).await.is_err(),
         "watching does not wake it"
     );
+    let count = |line: String| log().iter().filter(|l| **l == line).count();
     let done = say(&c, robo["chat_id"].as_str().unwrap(), r#"[[show:computer_exec {"command":"ls"}]]"#).await;
     assert!(text_of(&done).contains("sh -lc ls"));
-    assert_eq!(log().iter().filter(|l| **l == format!("start {name}")).count(), 2);
+    assert_eq!(count(format!("start {name}")), 2);
+    assert_eq!(count(format!("run [desktop-up 1 /seat/browser /seat] {screen}")), 2, "the desktop came back");
 
-    // Deleting the bot removes its computer.
+    // A desktop that someone removed behind the daemon's back is made again on the next use.
+    boxes.destroy(&screen, false).await.unwrap();
+    say(&c, robo["chat_id"].as_str().unwrap(), r#"[[do:computer_exec {"command":"ls"}]]"#).await;
+    assert_eq!(boxes.state(&screen).await.unwrap(), State::Running);
+    assert_eq!(count(format!("run [desktop-up 1 /seat/browser /seat] {screen}")), 3);
+
+    // A sandbox from an older image is made again when it next starts. Its disk stays.
+    c.call("computer.stop", json!({ "bot_id": robo["id"] })).await.unwrap();
+    boxes.old.lock().unwrap().insert(name.clone());
+    say(&c, robo["chat_id"].as_str().unwrap(), r#"[[do:computer_exec {"command":"ls"}]]"#).await;
+    assert_eq!(count(format!("create {name} /data")), 2);
+    assert_eq!(boxes.state(&name).await.unwrap(), State::Running);
+
+    // Deleting the bot removes its computer: both sandboxes.
     c.call("bot.delete", json!({ "id": robo["id"] })).await.unwrap();
     assert_eq!(boxes.state(&name).await.unwrap(), State::Missing);
+    assert_eq!(boxes.state(&screen).await.unwrap(), State::Missing);
     assert_eq!(c.call("computer.list", json!({})).await.unwrap().as_array().unwrap().len(), 1);
     h.stop().await;
 }
 
 #[tokio::test]
-async fn team_bots_share_one_computer_with_a_seat_each() {
+async fn team_bots_share_a_shell_and_keep_their_own_desktops() {
     let home = tempfile::tempdir().unwrap();
     let boxes = Arc::new(MemorySandbox::default());
     let provider = boxes.clone();
@@ -168,33 +187,33 @@ async fn team_bots_share_one_computer_with_a_seat_each() {
     assert!(c.call("computer.set_mode", json!({ "bot_id": plain["id"], "mode": "team" })).await.is_err());
     assert_eq!(row(&c, &ada).await["mode"], "team");
 
-    // Two team bots: one computer, a display, a browser profile and a folder each.
+    // Two team bots: one shell with a folder each. Their desktops are never shared.
     for bot in [&ada, &ben, &solo] {
         say(&c, bot["chat_id"].as_str().unwrap(), r#"[[do:computer_exec {"command":"pwd"}]]"#).await;
     }
     let (a, b, s) = (row(&c, &ada).await, row(&c, &ben).await, row(&c, &solo).await);
     assert_eq!((a["computer"].as_str(), b["computer"].as_str()), (Some(team.as_str()), Some(team.as_str())));
-    assert_eq!((a["display"].as_u64(), b["display"].as_u64()), (Some(1), Some(2)));
     assert_eq!(
         (s["computer"].as_str(), s["mode"].as_str()),
         (Some(computer(&solo).as_str()), Some("private"))
     );
-    assert_eq!(log().iter().filter(|l| **l == format!("create {team}")).count(), 1);
-    assert!(
-        log().contains(&format!("run [desktop-up 1 /data/.browser/{0} /data/bots/{0}] {team}", id(&ada)))
-    );
-    assert!(
-        log().contains(&format!("run [desktop-up 2 /data/.browser/{0} /data/bots/{0}] {team}", id(&ben)))
-    );
-    assert!(log().contains(&format!("run [env DISPLAY=:2 sh -lc pwd] {team}")));
+    assert_eq!(log().iter().filter(|l| **l == format!("create {team} /data")).count(), 1);
+    for bot in [&ada, &ben] {
+        assert!(log().contains(&format!("run [mkdir -p /data/bots/{} /data/shared] {team}", id(bot))));
+        assert!(log().contains(&format!("run [desktop-up 1 /seat/browser /seat] {}", desk(bot))));
+        assert_eq!(boxes.state(&desk(bot)).await.unwrap(), State::Running);
+    }
+    assert_eq!(log().iter().filter(|l| **l == format!("run [sh -lc pwd] {team}")).count(), 2);
+    // Nothing of a desktop is ever asked of the shared shell.
+    assert!(!log().iter().any(|l| l.ends_with(&team) && (l.contains("desktop-") || l.contains("socat"))));
     // The choice is fixed while the seat exists.
     let err =
         c.call("computer.set_mode", json!({ "bot_id": ada["id"], "mode": "private" })).await.unwrap_err();
     assert!(err.message.contains("Remove this bot's computer first"), "{}", err.message);
 
-    // Stopping one bot closes its desktop only; the computer stops with the last one.
+    // Stopping one bot stops its desktop only; the shared shell stops with the last one.
     c.call("computer.stop", json!({ "bot_id": ada["id"] })).await.unwrap();
-    assert!(log().contains(&format!("run [desktop-down 1] {team}")));
+    assert_eq!(boxes.state(&desk(&ada)).await.unwrap(), State::Stopped);
     assert_eq!(boxes.state(&team).await.unwrap(), State::Running);
     assert_eq!(
         (row(&c, &ada).await["status"].as_str(), row(&c, &ben).await["status"].as_str()),
@@ -203,19 +222,32 @@ async fn team_bots_share_one_computer_with_a_seat_each() {
     c.call("computer.stop", json!({ "bot_id": ben["id"] })).await.unwrap();
     assert_eq!(boxes.state(&team).await.unwrap(), State::Stopped);
 
-    // Removing a bot removes its folder and browser profile; the team computer goes with its last seat.
-    say(&c, ben["chat_id"].as_str().unwrap(), r#"[[do:computer_exec {"command":"pwd"}]]"#).await;
+    // Removing a bot removes its desktop (with the browser's logins) and its folder, even while
+    // the shared shell is asleep. The shell itself goes with its last bot.
     c.call("bot.delete", json!({ "id": ada["id"] })).await.unwrap();
-    assert!(log().contains(&format!("run [rm -rf -- /data/bots/{0} /data/.browser/{0}] {team}", id(&ada))));
-    assert_eq!(boxes.state(&team).await.unwrap(), State::Running);
-    // A new team bot takes the free display.
+    assert_eq!(boxes.state(&desk(&ada)).await.unwrap(), State::Missing);
+    let tail: Vec<String> = log().iter().rev().take(4).rev().cloned().collect();
+    assert_eq!(
+        tail,
+        [
+            format!("destroy {}", desk(&ada)),
+            format!("start {team}"),
+            format!("run [rm -rf -- /data/bots/{}] {team}", id(&ada)),
+            format!("stop {team}"),
+        ]
+    );
+    assert_eq!(boxes.state(&team).await.unwrap(), State::Stopped);
+    say(&c, ben["chat_id"].as_str().unwrap(), r#"[[do:computer_exec {"command":"pwd"}]]"#).await;
     let cy = automation_bot(&c, "Cy").await;
     c.call("computer.set_mode", json!({ "bot_id": cy["id"], "mode": "team" })).await.unwrap();
     c.call("computer.start", json!({ "bot_id": cy["id"] })).await.unwrap();
-    assert_eq!(row(&c, &cy).await["display"], 1);
+    assert_eq!(row(&c, &cy).await["computer"], team.as_str());
     c.call("computer.destroy", json!({ "bot_id": cy["id"] })).await.unwrap();
+    assert_eq!(boxes.state(&team).await.unwrap(), State::Running, "Ben still uses it");
+    assert_eq!(row(&c, &cy).await["status"], "none");
     c.call("bot.delete", json!({ "id": ben["id"] })).await.unwrap();
     assert_eq!(boxes.state(&team).await.unwrap(), State::Missing);
+    assert_eq!(boxes.state(&desk(&ben)).await.unwrap(), State::Missing);
     assert_eq!(boxes.state(&computer(&solo)).await.unwrap(), State::Running);
     h.stop().await;
 }
@@ -233,8 +265,9 @@ async fn the_owner_watches_a_screen_and_only_one_side_drives_it() {
     let c = client(&h).await;
     let robo = automation_bot(&c, "Robo").await;
     let chat = robo["chat_id"].as_str().unwrap();
-    let name = computer(&robo);
+    let name = desk(&robo);
     let log = || boxes.log.lock().unwrap().clone();
+    // What ran on the bot's desktop.
     let ran = |what: &str| log().iter().filter(|l| **l == format!("run [{what}] {name}")).count();
 
     // No screen before there is a computer.
@@ -273,7 +306,8 @@ async fn the_owner_watches_a_screen_and_only_one_side_drives_it() {
     assert_eq!(ran("desktop-control 1 on"), 0);
     wait_done(&c, chat).await;
 
-    // Once it is idle: control. The bot may look and run commands, but not act on the screen.
+    // Once it is idle: control. The bot's shell still works, but it may neither act on the screen
+    // nor look at it: what the owner types there is theirs.
     let screen = c.call("computer.screen", json!({ "bot_id": robo["id"], "control": true })).await.unwrap();
     assert_eq!(ran("desktop-control 1 on"), 1);
     let mut control = open_screen(&h, &screen).await.expect("control opens");
@@ -283,11 +317,12 @@ async fn the_owner_watches_a_screen_and_only_one_side_drives_it() {
     let done = say(
         &c,
         chat,
-        r#"[[show:computer_act {"actions":[{"type":"click","x":10,"y":10}]}]] [[show:browser_click {"target":"Go"}]] [[show:computer_exec {"command":"ls"}]]"#,
+        r#"[[show:computer_act {"actions":[{"type":"click","x":10,"y":10}]}]] [[show:browser_click {"target":"Go"}]] [[show:browser_read {}]] [[show:computer_observe {}]] [[show:browser_downloads {}]] [[show:computer_exec {"command":"ls"}]]"#,
     )
     .await;
-    assert_eq!(text_of(&done).matches("Your owner is using your screen").count(), 2, "{}", text_of(&done));
-    assert!(text_of(&done).contains("computer_exec → ran: env DISPLAY=:1 sh -lc ls"), "{}", text_of(&done));
+    assert_eq!(text_of(&done).matches("Your owner is using your screen").count(), 5, "{}", text_of(&done));
+    assert!(text_of(&done).contains("computer_exec → ran: sh -lc ls"), "{}", text_of(&done));
+    assert!(log().contains(&format!("run [sh -lc ls] {}", computer(&robo))), "the shell is not the desktop");
     assert_eq!(ran("env DISPLAY=:1 xdotool mousemove -- 10 10 click 1"), 0);
 
     // Taking control again drops the earlier control connection.
@@ -423,9 +458,9 @@ async fn a_real_desktop_is_watched_driven_and_shared() {
     let robo = automation_bot(&c, "Robo").await;
     let plain = make_bot(&c, "Plain").await;
     let chat = robo["chat_id"].as_str().unwrap();
-    let name = computer(&robo);
+    let (name, screen_box) = (computer(&robo), desk(&robo));
     let team = h.daemon.team_computer_name();
-    let _cleanup = Cleanup(vec![name.clone(), team.clone()]);
+    let mut cleanup = Cleanup(vec![name.clone(), screen_box.clone(), team.clone()]);
     let inspect = |format: &str, of: &str| {
         let out =
             std::process::Command::new("docker").args(["inspect", "--format", format, of]).output().unwrap();
@@ -446,22 +481,25 @@ async fn a_real_desktop_is_watched_driven_and_shared() {
         }
     };
 
-    // A shell in the computer, on the bot's own display; files under /data are on its disk.
+    // A shell in the computer; files under /data are on its disk. It has no display.
     let done = say(
         &c,
         chat,
-        r#"[[show:computer_exec {"command":"echo kept > /data/note.txt && uname -s && whoami && echo $DISPLAY"}]]"#,
+        r#"[[show:computer_exec {"command":"echo kept > /data/note.txt && uname -s && whoami && echo \"display=[$DISPLAY]\""}]]"#,
     )
     .await;
-    assert!(text_of(&done).contains("Linux\nbot\n:1"), "{}", text_of(&done));
+    assert!(text_of(&done).contains("Linux\nbot\ndisplay=[]"), "{}", text_of(&done));
 
-    // The container is locked down and publishes no port: the screen and the browser's debug
-    // port are only reachable from inside.
-    assert_eq!(inspect("{{.HostConfig.CapDrop}}", &name), "[ALL]");
-    assert!(inspect("{{.HostConfig.SecurityOpt}}", &name).contains("no-new-privileges"));
-    assert_eq!(inspect("{{.HostConfig.PidsLimit}} {{.HostConfig.Memory}}", &name), "2048 2147483648");
-    assert_eq!(inspect("{{.NetworkSettings.Ports}} {{.HostConfig.PortBindings}}", &name), "map[] map[]");
-    assert_eq!(inspect("{{.Config.User}}", &name), "bot");
+    // Both containers are locked down and publish no port: the screen and the browser's debug
+    // port are only reachable from inside the desktop. Each has one disk and they share none.
+    for (of, disk) in [(&name, "/data"), (&screen_box, "/seat")] {
+        assert_eq!(inspect("{{.HostConfig.CapDrop}}", of), "[ALL]");
+        assert!(inspect("{{.HostConfig.SecurityOpt}}", of).contains("no-new-privileges"));
+        assert_eq!(inspect("{{.HostConfig.PidsLimit}} {{.HostConfig.Memory}}", of), "2048 2147483648");
+        assert_eq!(inspect("{{.NetworkSettings.Ports}} {{.HostConfig.PortBindings}}", of), "map[] map[]");
+        assert_eq!(inspect("{{.Config.User}}", of), "bot");
+        assert_eq!(inspect("{{range .Mounts}}{{.Destination}} {{end}}", of), disk);
+    }
 
     // Open a page with two buttons, read it, and post a screenshot.
     let page = "data:text/html,<title>Hello</title><h1>Hello from Bosun</h1><button id=a style='font-size:40px' onclick=\\\"document.title='A'\\\">Alpha</button> <button id=b style='font-size:40px' onclick=\\\"document.title='B'\\\">Beta</button>";
@@ -479,9 +517,19 @@ async fn a_real_desktop_is_watched_driven_and_shared() {
     let png = c.call("shot.get", json!({ "id": shot })).await.unwrap();
     assert!(png.as_str().unwrap().starts_with("iVBORw0KGgo"), "a PNG");
 
+    // With the browser running, the bot's shell still sees nothing of the desktop: no screen
+    // sockets, no DevTools port, no browser profile, no browser process.
+    let done = say(
+        &c,
+        chat,
+        r#"[[show:computer_exec {"command":"ls /tmp/bosun | wc -l; curl -s -m 2 127.0.0.1:9223/json/version >/dev/null && echo devtools || echo no-devtools; ls -A /seat | wc -l; pgrep -c chromium; true"}]]"#,
+    )
+    .await;
+    assert!(text_of(&done).contains("computer_exec → 0\nno-devtools\n0\n0"), "{}", text_of(&done));
+
     // Where the two buttons are on the screen (not just in the page).
     let seat = h.daemon.seat(id(&robo)).unwrap().expect("a seat");
-    let mut cdp = Cdp::connect(h.daemon.sandbox.as_ref(), &name, seat.cdp_port()).await.unwrap();
+    let mut cdp = Cdp::connect(h.daemon.sandbox.as_ref(), &screen_box, seat.cdp_port()).await.unwrap();
     let spots = cdp
         .eval("JSON.stringify(['a','b'].map((i) => { const r = document.getElementById(i).getBoundingClientRect(); return [Math.round(r.left + r.width / 2 + window.screenX), Math.round(r.top + r.height / 2 + window.screenY + window.outerHeight - window.innerHeight)] }))")
         .await
@@ -515,26 +563,64 @@ async fn a_real_desktop_is_watched_driven_and_shared() {
     let screen = c.call("computer.screen", json!({ "bot_id": robo["id"], "control": true })).await.unwrap();
     let (mut control, _, _) = Rfb::open(open_screen(&h, &screen).await.unwrap()).await;
     control.click(spots[0].0, spots[0].1).await;
-    eventually(|| async { (title(&robo).await == "A").then_some(()) }).await;
+    // The bot may not even look now, so the test reads the page itself.
+    let page_title = || async {
+        let mut cdp = Cdp::connect(h.daemon.sandbox.as_ref(), &screen_box, seat.cdp_port()).await.unwrap();
+        cdp.eval("document.title").await.unwrap().as_str().unwrap_or("").to_string()
+    };
+    eventually(|| async { (page_title().await == "A").then_some(()) }).await;
+    assert!(
+        title(&robo).await.contains("Your owner is using your screen"),
+        "the bot cannot read the page now"
+    );
     let act = format!(
         r#"[[show:computer_act {{"actions":[{{"type":"click","x":{},"y":{}}}]}}]]"#,
         spots[1].0, spots[1].1
     );
     let done = say(&c, chat, &act).await;
     assert!(text_of(&done).contains("Your owner is using your screen"), "{}", text_of(&done));
-    assert_eq!(title(&robo).await, "A");
+    assert_eq!(page_title().await, "A");
 
-    // Released: the control socket is gone from the computer and the bot's own click lands.
+    // Released: the control socket is gone from the desktop and the bot's own click lands.
     c.call("computer.release", json!({ "bot_id": robo["id"] })).await.unwrap();
-    let sockets = say(&c, chat, r#"[[show:computer_exec {"command":"ls /tmp/bosun | grep sock"}]]"#).await;
-    assert!(
-        text_of(&sockets).contains("view-1.sock") && !text_of(&sockets).contains("control-1.sock"),
-        "{}",
-        text_of(&sockets)
-    );
+    let sockets = h
+        .daemon
+        .sandbox
+        .run(&screen_box, "/", &argv(&["ls", "/tmp/bosun"]), Duration::from_secs(20))
+        .await
+        .unwrap()
+        .text()
+        .unwrap();
+    assert!(sockets.contains("view-1.sock") && !sockets.contains("control-1.sock"), "{sockets}");
     let done = say(&c, chat, &act).await;
     assert!(text_of(&done).contains("Did 1 action(s)"), "{}", text_of(&done));
     eventually(|| async { (title(&robo).await == "B").then_some(()) }).await;
+
+    // The browser will not show local files or its own settings, however it is asked.
+    let done = say(
+        &c,
+        chat,
+        r#"[[show:browser_open {"url":"file:///etc/passwd"}]] [[show:browser_open {"url":"chrome://settings/cookies"}]] [[show:browser_read {}]]"#,
+    )
+    .await;
+    assert!(!text_of(&done).contains("root:"), "{}", text_of(&done));
+    assert!(!text_of(&done).to_lowercase().contains("cookies and"), "{}", text_of(&done));
+
+    // A file the browser downloads reaches the shell only when the daemon carries it across.
+    let link = "data:text/html,<title>Files</title><a id=d download='report.txt' href='data:text/plain,hello-download'>get</a>";
+    say(
+        &c,
+        chat,
+        &format!(r##"[[do:browser_open {{"url":"{link}"}}]] [[do:browser_click {{"target":"#d"}}]]"##),
+    )
+    .await;
+    eventually(|| async {
+        let done = say(&c, chat, r#"[[show:browser_downloads {}]]"#).await;
+        text_of(&done).contains("Moved 1 file(s) into downloads/: report.txt").then_some(())
+    })
+    .await;
+    let done = say(&c, chat, r#"[[show:computer_exec {"command":"cat downloads/report.txt"}]]"#).await;
+    assert!(text_of(&done).contains("hello-download"), "{}", text_of(&done));
 
     // Vault cookies load into the browser only after the owner approved the entry.
     let cookie = Cookie {
@@ -566,7 +652,7 @@ async fn a_real_desktop_is_watched_driven_and_shared() {
     let done = wait_done(&c, chat).await;
     assert!(text_of(&done).contains("Loaded 1 cookies for https://example.com"), "{}", text_of(&done));
     assert!(!done.to_string().contains("fixture-cookie-value"));
-    let mut cdp = Cdp::connect(h.daemon.sandbox.as_ref(), &name, seat.cdp_port()).await.unwrap();
+    let mut cdp = Cdp::connect(h.daemon.sandbox.as_ref(), &screen_box, seat.cdp_port()).await.unwrap();
     let jar = cdp.call("Network.getAllCookies", json!({})).await.unwrap();
     drop(cdp);
     let got = jar["cookies"]
@@ -594,6 +680,7 @@ async fn a_real_desktop_is_watched_driven_and_shared() {
     tokio::time::sleep(Duration::from_millis(20)).await;
     assert_eq!(h.daemon.reap_idle_computers().await, 1);
     assert_eq!(h.daemon.sandbox.state(&name).await.unwrap(), State::Stopped);
+    assert_eq!(h.daemon.sandbox.state(&screen_box).await.unwrap(), State::Stopped);
     // Whatever was still on its way arrives, then the stream ends.
     while next_bytes(&mut view.ws).await.is_some() {}
     assert!(
@@ -605,12 +692,13 @@ async fn a_real_desktop_is_watched_driven_and_shared() {
     assert!(text_of(&done).contains("Opened: Back"), "{}", text_of(&done));
     assert_eq!(h.daemon.sandbox.state(&name).await.unwrap(), State::Running);
 
-    // Team: two bots on one computer, each with its own screen, browser and folder.
+    // Team: two bots share a shell with a folder each. Each keeps a desktop of its own.
     let (ada, ben) = (automation_bot(&c, "Ada").await, automation_bot(&c, "Ben").await);
+    cleanup.0.extend([desk(&ada), desk(&ben)]);
     for (bot, word) in [(&ada, "Apple"), (&ben, "Banana")] {
         c.call("computer.set_mode", json!({ "bot_id": bot["id"], "mode": "team" })).await.unwrap();
         let open = format!(
-            r#"[[show:browser_open {{"url":"data:text/html,<title>{word}</title>{word}"}}]] [[show:computer_exec {{"command":"pwd && echo $DISPLAY && echo {word} > mine.txt"}}]]"#
+            r#"[[show:browser_open {{"url":"data:text/html,<title>{word}</title>{word}"}}]] [[show:computer_exec {{"command":"pwd && echo {word} > mine.txt"}}]]"#
         );
         let done = say(&c, bot["chat_id"].as_str().unwrap(), &open).await;
         assert!(text_of(&done).contains(&format!("Opened: {word}")), "{}", text_of(&done));
@@ -619,7 +707,7 @@ async fn a_real_desktop_is_watched_driven_and_shared() {
     assert_eq!((title(&ada).await.as_str(), title(&ben).await.as_str()), ("Apple", "Banana"));
     let (a, b) = (row(&c, &ada).await, row(&c, &ben).await);
     assert_eq!((a["computer"].as_str(), b["computer"].as_str()), (Some(team.as_str()), Some(team.as_str())));
-    assert_eq!((a["display"].as_u64(), b["display"].as_u64()), (Some(1), Some(2)));
+    assert_ne!(desk(&ada), desk(&ben));
     let screen = c.call("computer.screen", json!({ "bot_id": ben["id"] })).await.unwrap();
     let (_ben_view, w, _) = Rfb::open(open_screen(&h, &screen).await.unwrap()).await;
     assert_eq!(w, 1280);
@@ -636,11 +724,12 @@ async fn a_real_desktop_is_watched_driven_and_shared() {
     c.call("bot.delete", json!({ "id": ben["id"] })).await.unwrap();
     assert_eq!(h.daemon.sandbox.state(&team).await.unwrap(), State::Missing);
 
-    // Deleting the bot removes the container and its disk.
+    // Deleting the bot removes both containers and their disks.
     c.call("bot.delete", json!({ "id": robo["id"] })).await.unwrap();
     assert_eq!(h.daemon.sandbox.state(&name).await.unwrap(), State::Missing);
+    assert_eq!(h.daemon.sandbox.state(&screen_box).await.unwrap(), State::Missing);
     let volumes = std::process::Command::new("docker").args(["volume", "ls", "-q"]).output().unwrap();
     let volumes = String::from_utf8_lossy(&volumes.stdout).to_string();
-    assert!(!volumes.lines().any(|v| v == name || v == team), "{volumes}");
+    assert!(!volumes.lines().any(|v| cleanup.0.iter().any(|n| n == v)), "{volumes}");
     h.stop().await;
 }

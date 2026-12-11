@@ -141,13 +141,10 @@ export type Sandbox = { id: string, bot_id: string, provider: string,
  */
 status: string, created_at: number, last_used_at: number | null, 
 /**
- * Name of the computer this seat is on. Team bots share one.
+ * Name of the sandbox the bot's commands and files are in. Team bots share one.
+ * Its screen and browser are in a sandbox of their own, never shared.
  */
 computer: string, 
-/**
- * The seat's display number on that computer, from 1.
- */
-display: number, 
 /**
  * "private" or "team".
  */

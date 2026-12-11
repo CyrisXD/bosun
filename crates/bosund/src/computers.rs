@@ -1,12 +1,20 @@
-//! Computers: where automation bots work. A computer is a sandbox with a Linux desktop; each bot
-//! on it has its own seat: an X display, a window manager and a Chromium with its own profile.
+//! Computers: where automation bots work. A bot's computer is two sandboxes with nothing shared
+//! between them:
 //!
-//! Two kinds. A private computer belongs to one bot. The team computer is shared: every bot on it
-//! has its own screen, browser and folder, but they share the disk and could read each other's files.
+//! - the **shell**, where the bot's own commands run and its files live (`/data`);
+//! - the **desktop**: an X display, a window manager and a Chromium with a kept profile (`/seat`).
 //!
-//! A computer starts when a bot needs it and stops after sitting idle; its disk stays. A bot's
-//! tools only ever act on that bot's own seat: no tool takes a computer's name or a display.
-//! The owner watches a seat live and can take control of it (see `screens.rs`).
+//! The split is the point. The bot's commands cannot reach the screen, the keyboard, the browser's
+//! DevTools port or its stored logins, so a bot that was talked into misbehaving cannot log what
+//! the owner types, fake the screen or read cookies the vault put in the browser. Files the
+//! browser downloads are carried across by the daemon (`browser_downloads`).
+//!
+//! Two kinds of shell. A private one belongs to one bot. The team shell is shared by a host's team
+//! bots: each has its own folder, but they could read each other's files. Desktops are never shared.
+//!
+//! A computer starts when a bot needs it and stops after sitting idle; its disks stay. A bot's
+//! tools only ever act on that bot's own seat: no tool takes a sandbox's name.
+//! The owner watches a desktop live and can take control of it (see `screens.rs`).
 
 use std::sync::Arc;
 use std::time::Duration;
@@ -32,7 +40,7 @@ pub const SHOT_SCHEME: &str = "bosun-shot:";
 /// Every desktop is this size.
 pub const SCREEN_W: i64 = 1280;
 pub const SCREEN_H: i64 = 800;
-const OWNER_HAS_CONTROL: &str = "Your owner is using your screen right now, so you cannot act on it. You can still look (browser_read, computer_observe). Wait for them to finish.";
+const OWNER_HAS_CONTROL: &str = "Your owner is using your screen right now, so you cannot act on it or look at it. Wait for them to finish.";
 
 fn cut(text: &str, max: usize) -> String {
     if text.chars().count() <= max {
@@ -46,35 +54,52 @@ fn js_string(text: &str) -> String {
     serde_json::to_string(text).unwrap_or_else(|_| "\"\"".into())
 }
 
-/// A bot's place on a computer.
+/// The one display on a desktop.
+const DISPLAY: &str = ":1";
+const DISPLAY_ENV: &str = "DISPLAY=:1";
+/// The desktop's own disk: the browser profile and what the browser downloads.
+const SEAT_HOME: &str = "/seat";
+const SEAT_PROFILE: &str = "/seat/browser";
+const SEAT_DOWNLOADS: &str = "/seat/Downloads";
+/// A download bigger than this stays in the browser's folder.
+const MAX_DOWNLOAD: u64 = 25 * 1024 * 1024;
+
+/// A bot's place: a shell with its files, and a desktop of its own.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Seat {
     pub bot_id: String,
-    /// The sandbox's name.
+    /// The sandbox the bot's commands run in. Team bots share one.
     pub computer: String,
-    /// The X display number, from 1.
-    pub display: u32,
     pub team: bool,
 }
 
 impl Seat {
+    /// The sandbox with the bot's screen and browser. Never shared.
+    pub fn desk(&self) -> String {
+        format!("{}-desk", Daemon::computer_name(&self.bot_id))
+    }
     /// Where the bot's shell starts and its files go.
     pub fn work(&self) -> String {
         if self.team { format!("/data/bots/{}", self.bot_id) } else { "/data/work".into() }
     }
-    pub fn profile(&self) -> String {
-        format!("/data/.browser/{}", self.bot_id)
-    }
-    /// The browser's DevTools port, on the computer's own loopback.
+    /// The browser's DevTools port, on the desktop's own loopback.
     pub fn cdp_port(&self) -> u16 {
-        9222 + self.display as u16
+        9223
     }
+    /// The screen's socket in the desktop sandbox.
     pub fn socket(&self, control: bool) -> String {
-        format!("/tmp/bosun/{}-{}.sock", if control { "control" } else { "view" }, self.display)
+        format!("/tmp/bosun/{}-1.sock", if control { "control" } else { "view" })
     }
-    fn display_env(&self) -> String {
-        format!("DISPLAY=:{}", self.display)
-    }
+}
+
+/// A file name that is safe to write in the bot's folder, whatever the web site called it.
+fn safe_file_name(name: &str) -> String {
+    let clean: String = name
+        .chars()
+        .map(|c| if c.is_alphanumeric() || matches!(c, '.' | '-' | '_' | ' ' | '(' | ')') { c } else { '_' })
+        .collect();
+    let clean = clean.trim().trim_start_matches('.').to_string();
+    if clean.is_empty() { "download".into() } else { clean.chars().take(120).collect() }
 }
 
 /// One thing a bot does on its desktop, as the arguments for `xdotool`.
@@ -199,7 +224,7 @@ impl Daemon {
         Ok(bot)
     }
 
-    fn computer_lock(&self, computer: &str) -> Arc<tokio::sync::Mutex<()>> {
+    pub(crate) fn computer_lock(&self, computer: &str) -> Arc<tokio::sync::Mutex<()>> {
         lock(&self.computer_locks).entry(computer.to_string()).or_default().clone()
     }
 
@@ -232,27 +257,16 @@ impl Daemon {
             bot_id: bot_id.to_string(),
             team: r.computer != Self::computer_name(bot_id),
             computer: r.computer,
-            display: r.display,
         }))
     }
 
-    /// The bot's seat, giving it one if it has none: its own computer, or the next free display
-    /// on the team computer.
+    /// The bot's seat, giving it one if it has none: its own shell or the team's.
     fn seat_claim(&self, bot_id: &str) -> Result<Seat, String> {
         if let Some(seat) = self.seat(bot_id)? {
             return Ok(seat);
         }
         let team = self.computer_mode(bot_id) == "team";
         let computer = if team { self.team_computer_name() } else { Self::computer_name(bot_id) };
-        let taken: Vec<u32> = self
-            .db
-            .sandboxes()
-            .map_err(|e| e.message)?
-            .into_iter()
-            .filter(|r| r.computer == computer)
-            .map(|r| r.display)
-            .collect();
-        let display = (1..=200u32).find(|n| !taken.contains(n)).ok_or("the team computer is full")?;
         let row = Sandbox {
             id: new_id("box"),
             bot_id: bot_id.to_string(),
@@ -261,12 +275,11 @@ impl Daemon {
             created_at: self.now(),
             last_used_at: None,
             computer: computer.clone(),
-            display,
             mode: if team { "team" } else { "private" }.into(),
             controlled: false,
         };
         self.db.save_sandbox(&row).map_err(|e| e.message)?;
-        Ok(Seat { bot_id: bot_id.to_string(), computer, display, team })
+        Ok(Seat { bot_id: bot_id.to_string(), computer, team })
     }
 
     fn note_used(&self, bot_id: &str) {
@@ -280,49 +293,57 @@ impl Daemon {
         }
     }
 
-    /// Is this seat's desktop running? Asked of the computer once, then remembered.
+    /// Is this seat's desktop running? Asked of the sandbox once, then remembered.
     async fn desktop_is_up(&self, seat: &Seat) -> bool {
         if let Some(up) = lock(&self.desktops).get(&seat.bot_id).copied() {
             return up;
         }
-        let probe = argv(&["xdpyinfo", "-display", &format!(":{}", seat.display)]);
-        let up = self.sandbox.run(&seat.computer, "/", &probe, QUICK).await.is_ok_and(|o| o.code == 0);
+        let probe = argv(&["xdpyinfo", "-display", DISPLAY]);
+        let up = self.sandbox.run(&seat.desk(), "/", &probe, QUICK).await.is_ok_and(|o| o.code == 0);
         lock(&self.desktops).insert(seat.bot_id.clone(), up);
         up
     }
 
-    async fn start_desktop(&self, seat: &Seat) -> Result<i32, String> {
-        let up = argv(&["desktop-up", &seat.display.to_string(), &seat.profile(), &seat.work()]);
-        let out = self.sandbox.run(&seat.computer, "/", &up, Duration::from_secs(60)).await?;
-        if out.code != 0 && !matches!(out.code, 126 | 127) {
-            return Err(format!("the desktop did not start: {}", out.stderr.trim()));
+    /// Make sure a sandbox runs. One from an older image is made again when it next starts; its
+    /// disk stays. Says whether it was running already.
+    async fn sandbox_up(&self, name: &str, disk_at: &str) -> Result<bool, String> {
+        let mut state = self.sandbox.state(name).await?;
+        if state == State::Running {
+            return Ok(true);
         }
-        Ok(out.code)
+        if state == State::Stopped && self.sandbox.outdated(name).await {
+            self.sandbox.destroy(name, true).await?;
+            state = State::Missing;
+        }
+        if state == State::Missing {
+            self.sandbox.create(name, disk_at).await?;
+        }
+        self.sandbox.start(name).await?;
+        Ok(false)
     }
 
-    /// Make sure the bot's computer runs and its desktop is up, and note that it is in use.
+    /// Make sure the bot's shell and desktop run, and note that the computer is in use.
     pub async fn computer_up(&self, bot_id: &str) -> Result<Seat, String> {
         self.computer_owner(bot_id)?;
         let seat = self.seat_claim(bot_id)?;
         let guard = self.computer_lock(&seat.computer);
         let _held = guard.lock().await;
-        match self.sandbox.state(&seat.computer).await? {
-            State::Running => {}
-            State::Stopped => self.sandbox.start(&seat.computer).await?,
-            State::Missing => {
-                self.sandbox.create(&seat.computer).await?;
-                self.sandbox.start(&seat.computer).await?;
-            }
+        let shell_was_up = self.sandbox_up(&seat.computer, "/data").await?;
+        if !self.sandbox_up(&seat.desk(), SEAT_HOME).await? {
+            // The sandbox was started just now (first use, after sleep, or after someone removed
+            // it): whatever we remembered about its desktop is stale.
+            lock(&self.desktops).remove(bot_id);
         }
-        if !lock(&self.desktops).get(bot_id).copied().unwrap_or(false) {
-            if matches!(self.start_desktop(&seat).await?, 126 | 127) {
-                // A computer from an older image has no desktop. Make it again; its disk stays.
-                self.sandbox.destroy(&seat.computer, true).await?;
-                self.sandbox.create(&seat.computer).await?;
-                self.sandbox.start(&seat.computer).await?;
-                if self.start_desktop(&seat).await? != 0 {
-                    return Err("the desktop did not start".into());
-                }
+        let desktop_up = lock(&self.desktops).get(bot_id).copied().unwrap_or(false);
+        if !shell_was_up || !desktop_up {
+            let folders = argv(&["mkdir", "-p", &seat.work(), "/data/shared"]);
+            self.sandbox.run(&seat.computer, "/", &folders, QUICK).await?;
+        }
+        if !desktop_up {
+            let up = argv(&["desktop-up", "1", SEAT_PROFILE, SEAT_HOME]);
+            let out = self.sandbox.run(&seat.desk(), "/", &up, Duration::from_secs(60)).await?;
+            if out.code != 0 {
+                return Err(format!("the desktop did not start: {}", out.stderr.trim()));
             }
             self.set_desktop(bot_id, true);
         }
@@ -333,22 +354,24 @@ impl Daemon {
     /// The bot's browser, once it answers.
     async fn browser(&self, bot_id: &str) -> Result<Cdp, String> {
         let seat = self.computer_up(bot_id).await?;
+        let desk = seat.desk();
         let deadline = tokio::time::Instant::now() + BROWSER_START;
-        while !crate::cdp::ready(self.sandbox.as_ref(), &seat.computer, seat.cdp_port()).await {
+        while !crate::cdp::ready(self.sandbox.as_ref(), &desk, seat.cdp_port()).await {
             if tokio::time::Instant::now() > deadline {
                 return Err("the computer's browser did not start".into());
             }
             tokio::time::sleep(Duration::from_millis(200)).await;
         }
-        Cdp::connect(self.sandbox.as_ref(), &seat.computer, seat.cdp_port()).await
+        Cdp::connect(self.sandbox.as_ref(), &desk, seat.cdp_port()).await
     }
 
-    /// Refuse when the owner holds this bot's screen: one driver at a time.
+    /// Refuse when the owner holds this bot's screen. The bot may neither act on it nor look at
+    /// it then: what the owner types there is theirs.
     fn may_act(&self, bot_id: &str) -> Result<(), String> {
         if self.screens.controlled(bot_id) { Err(OWNER_HAS_CONTROL.into()) } else { Ok(()) }
     }
 
-    /// Seats on `computer` whose desktops are up, other than `except`.
+    /// Does another bot on this shell have its desktop up?
     fn other_seats_up(&self, computer: &str, except: &str) -> bool {
         let rows = self.db.sandboxes().unwrap_or_default();
         let up = lock(&self.desktops);
@@ -357,31 +380,33 @@ impl Daemon {
         })
     }
 
-    /// Close a bot's desktop. Its own computer stops; the team computer stops with its last desktop.
+    /// Put a bot's computer to sleep: its desktop stops, and its shell too unless a team mate
+    /// is still using it. Files and browser logins stay.
     pub async fn computer_stop(&self, bot_id: &str) -> Result<(), String> {
         let Some(seat) = self.seat(bot_id)? else { return Ok(()) };
         self.screens.close(bot_id);
         let guard = self.computer_lock(&seat.computer);
         let _held = guard.lock().await;
-        if self.sandbox.state(&seat.computer).await? == State::Running {
-            if seat.team && self.other_seats_up(&seat.computer, bot_id) {
-                let down = argv(&["desktop-down", &seat.display.to_string()]);
-                self.sandbox.run(&seat.computer, "/", &down, QUICK).await?;
-            } else {
-                self.sandbox.stop(&seat.computer).await?;
-            }
+        let desk = seat.desk();
+        if self.sandbox.state(&desk).await? == State::Running {
+            self.sandbox.stop(&desk).await?;
+        }
+        let shared = seat.team && self.other_seats_up(&seat.computer, bot_id);
+        if !shared && self.sandbox.state(&seat.computer).await? == State::Running {
+            self.sandbox.stop(&seat.computer).await?;
         }
         self.set_desktop(bot_id, false);
         Ok(())
     }
 
-    /// Remove a bot's seat with its files and browser profile. Its own computer goes with its
-    /// disk; the team computer goes when its last seat does.
+    /// Remove a bot's computer: its desktop with the browser profile, and its files. A private
+    /// shell goes with its disk; the team shell goes when its last bot does.
     pub async fn computer_destroy(&self, bot_id: &str) -> Result<(), String> {
         let Some(seat) = self.seat(bot_id)? else { return Ok(()) };
         self.screens.close(bot_id);
         let guard = self.computer_lock(&seat.computer);
         let _held = guard.lock().await;
+        self.sandbox.destroy(&seat.desk(), false).await?;
         let shared = self
             .db
             .sandboxes()
@@ -389,11 +414,17 @@ impl Daemon {
             .iter()
             .any(|r| r.computer == seat.computer && r.bot_id != bot_id);
         if shared {
-            if self.sandbox.state(&seat.computer).await? == State::Running {
-                let down = argv(&["desktop-down", &seat.display.to_string()]);
-                self.sandbox.run(&seat.computer, "/", &down, QUICK).await?;
-                let wipe = argv(&["rm", "-rf", "--", &seat.work(), &seat.profile()]);
+            // Only this bot's folder goes. The shell has to run for that, even if it was asleep.
+            let state = self.sandbox.state(&seat.computer).await?;
+            if state != State::Missing {
+                if state == State::Stopped {
+                    self.sandbox.start(&seat.computer).await?;
+                }
+                let wipe = argv(&["rm", "-rf", "--", &seat.work()]);
                 self.sandbox.run(&seat.computer, "/", &wipe, QUICK).await?;
+                if state == State::Stopped {
+                    self.sandbox.stop(&seat.computer).await?;
+                }
             }
         } else {
             self.sandbox.destroy(&seat.computer, false).await?;
@@ -408,7 +439,6 @@ impl Daemon {
     /// computer has status "none".
     pub async fn computers(&self) -> RpcResult<Vec<Sandbox>> {
         let rows = self.db.sandboxes()?;
-        let mut states: std::collections::HashMap<String, State> = Default::default();
         let mut out = vec![];
         for bot in self.db.bots()?.into_iter().filter(|b| b.kind == BotKind::Automation) {
             let Some(mut row) = rows.iter().find(|r| r.bot_id == bot.id).cloned() else {
@@ -420,32 +450,22 @@ impl Daemon {
                     created_at: bot.created_at,
                     last_used_at: None,
                     computer: String::new(),
-                    display: 0,
                     mode: self.computer_mode(&bot.id),
                     controlled: false,
                 });
                 continue;
             };
-            let state = match states.get(&row.computer) {
-                Some(s) => *s,
-                None => {
-                    let s = self.sandbox.state(&row.computer).await.unwrap_or(State::Missing);
-                    states.insert(row.computer.clone(), s);
-                    s
-                }
-            };
-            let seat = Seat {
-                bot_id: bot.id.clone(),
-                computer: row.computer.clone(),
-                display: row.display,
-                team: row.mode == "team",
-            };
-            row.status = match state {
-                State::Running if self.desktop_is_up(&seat).await => "running",
-                State::Missing => "missing",
-                _ => {
-                    lock(&self.desktops).insert(bot.id.clone(), false);
-                    "stopped"
+            let seat =
+                Seat { bot_id: bot.id.clone(), computer: row.computer.clone(), team: row.mode == "team" };
+            let desk = self.sandbox.state(&seat.desk()).await.unwrap_or(State::Missing);
+            row.status = if desk == State::Running && self.desktop_is_up(&seat).await {
+                "running"
+            } else {
+                // Not running: forget what we knew, so the next start brings the desktop up again.
+                lock(&self.desktops).remove(&bot.id);
+                match self.sandbox.state(&row.computer).await.unwrap_or(State::Missing) {
+                    State::Missing if desk == State::Missing => "missing",
+                    _ => "stopped",
                 }
             }
             .to_string();
@@ -474,6 +494,7 @@ impl Daemon {
     }
 
     // ---- what a bot can do in its computer ----
+    /// Run a shell command in the bot's shell. The screen and the browser are not there.
     pub async fn computer_exec(
         &self,
         bot_id: &str,
@@ -481,7 +502,7 @@ impl Daemon {
         timeout_secs: u64,
     ) -> Result<String, String> {
         let seat = self.computer_up(bot_id).await?;
-        let run = argv(&["env", &seat.display_env(), "sh", "-lc", command]);
+        let run = argv(&["sh", "-lc", command]);
         let out = self
             .sandbox
             .run(&seat.computer, &seat.work(), &run, Duration::from_secs(timeout_secs.clamp(1, 600)))
@@ -493,11 +514,53 @@ impl Daemon {
         Ok(if out.code == 0 { text } else { format!("exit {}\n{text}", out.code) })
     }
 
+    /// Move what the browser downloaded into the bot's folder (`downloads/`), where its shell can
+    /// use it. The daemon carries each file across: the two sandboxes share nothing.
+    pub async fn browser_downloads(&self, bot_id: &str) -> Result<String, String> {
+        self.may_act(bot_id)?;
+        let seat = self.computer_up(bot_id).await?;
+        let desk = seat.desk();
+        let find = argv(&["find", SEAT_DOWNLOADS, "-maxdepth", "1", "-type", "f", "-printf", r"%s\t%f\0"]);
+        let listing = self.sandbox.run(&desk, "/", &find, QUICK).await?;
+        let (mut moved, mut left) = (vec![], vec![]);
+        for entry in listing.stdout.split(|b| *b == 0).filter(|e| !e.is_empty()) {
+            let entry = String::from_utf8_lossy(entry);
+            let Some((size, name)) = entry.split_once('\t') else { continue };
+            if name.ends_with(".crdownload") {
+                left.push(format!("{name} (still downloading)"));
+                continue;
+            }
+            if size.parse::<u64>().unwrap_or(u64::MAX) > MAX_DOWNLOAD {
+                left.push(format!("{name} (over {} MB)", MAX_DOWNLOAD / (1024 * 1024)));
+                continue;
+            }
+            let from = format!("{SEAT_DOWNLOADS}/{name}");
+            let bytes = self.sandbox.read_file(&desk, &from).await?;
+            let safe = safe_file_name(name);
+            self.sandbox
+                .write_file(&seat.computer, &format!("{}/downloads/{safe}", seat.work()), &bytes)
+                .await?;
+            self.sandbox.run(&desk, "/", &argv(&["rm", "-f", "--", &from]), QUICK).await?;
+            moved.push(safe);
+        }
+        self.note_used(bot_id);
+        let mut text = if moved.is_empty() {
+            "No finished downloads.".to_string()
+        } else {
+            format!("Moved {} file(s) into downloads/: {}", moved.len(), moved.join(", "))
+        };
+        if !left.is_empty() {
+            text.push_str(&format!("\nLeft in the browser: {}", left.join(", ")));
+        }
+        Ok(text)
+    }
+
     /// A PNG of the bot's whole desktop, as it is right now.
     pub async fn computer_observe(&self, bot_id: &str) -> Result<Vec<u8>, String> {
+        self.may_act(bot_id)?;
         let seat = self.computer_up(bot_id).await?;
-        let shot = argv(&["import", "-display", &format!(":{}", seat.display), "-window", "root", "png:-"]);
-        let out = self.sandbox.run(&seat.computer, "/", &shot, QUICK).await?;
+        let shot = argv(&["import", "-display", DISPLAY, "-window", "root", "png:-"]);
+        let out = self.sandbox.run(&seat.desk(), "/", &shot, QUICK).await?;
         if out.code != 0 || out.stdout.is_empty() {
             return Err(format!("could not capture the screen: {}", out.stderr.trim()));
         }
@@ -523,9 +586,9 @@ impl Daemon {
             match step {
                 None => tokio::time::sleep(Duration::from_millis(action["ms"].as_u64().unwrap_or(500))).await,
                 Some(tool) => {
-                    let mut run = argv(&["env", &seat.display_env()]);
+                    let mut run = argv(&["env", DISPLAY_ENV]);
                     run.extend(tool.iter().cloned());
-                    let out = self.sandbox.run(&seat.computer, "/", &run, QUICK).await?;
+                    let out = self.sandbox.run(&seat.desk(), "/", &run, QUICK).await?;
                     if out.code != 0 {
                         return Err(format!(
                             "action {} failed: {} ({i} of {} were done.)",
@@ -551,6 +614,7 @@ impl Daemon {
     }
 
     pub async fn browser_read(&self, bot_id: &str) -> Result<String, String> {
+        self.may_act(bot_id)?;
         let mut page = self.browser(bot_id).await?;
         let v = page.eval("JSON.stringify({ url: location.href, title: document.title, text: document.body ? document.body.innerText : '' })").await?;
         let v: Value = serde_json::from_str(v.as_str().unwrap_or("{}")).unwrap_or_default();
@@ -599,6 +663,7 @@ impl Daemon {
 
     /// Take a screenshot of the bot's browser and keep it. Returns the shot's id.
     pub async fn browser_shot(&self, bot_id: &str) -> Result<String, String> {
+        self.may_act(bot_id)?;
         let mut page = self.browser(bot_id).await?;
         let png = page.screenshot().await?;
         let id = new_id("shot");

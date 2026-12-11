@@ -88,13 +88,24 @@ test('the owner watches a bot work on its desktop and takes control', async () =
     await expect(page.getByTestId('computer-status')).toHaveText('Sleeping')
     await page.getByTestId('open-computers').click()
     await expect(page.getByTestId('computers-empty')).toBeVisible()
+    await page.keyboard.press('Escape')
+
+    // Removing the computer asks twice, then the bot is back to choosing a kind.
+    await page.getByTestId('computer-remove').click()
+    await expect(page.getByTestId('computer-remove')).toContainText('for good')
+    await page.getByTestId('computer-remove').click()
+    await expect(page.getByTestId('computer-status')).toHaveText('Not started yet')
+    await page.locator('[data-computer-mode="team"]').click()
+    await expect(page.getByTestId('computer')).toHaveAttribute('data-mode', 'team')
+    await expect(page.getByTestId('computer')).toContainText('Its screen and browser stay its own.')
   } finally {
     try {
       rpc('bot.delete', { id: bot.id })
     } catch {
       // Fall through to the backstop below.
     }
-    for (const args of [['rm', '-f', container], ['volume', 'rm', container]]) {
+    const names = [container, `${container}-desk`]
+    for (const args of [...names.map((n) => ['rm', '-f', n]), ...names.map((n) => ['volume', 'rm', n])]) {
       try {
         execFileSync('docker', args, { stdio: 'ignore' })
       } catch {

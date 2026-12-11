@@ -131,7 +131,7 @@ pub fn tool_defs() -> Vec<Value> {
         tool("worker_list", "List your workers with their status.", json!({}), &[]),
         tool(
             "computer_exec",
-            "Run a shell command in your computer (a Linux desktop with curl, git, jq and python3). Your files stay between runs. Programs with a window open on your screen.",
+            "Run a shell command in your computer (Linux, with curl, git, jq and python3). Your files stay between runs. The shell is apart from your screen and browser: it cannot open windows or see the browser's files. Files the browser downloads arrive with browser_downloads.",
             json!({ "command": s("The command."), "timeout_secs": { "type": "integer", "description": "Default 60, at most 600." } }),
             &["command"],
         ),
@@ -156,6 +156,12 @@ pub fn tool_defs() -> Vec<Value> {
         ),
         tool("browser_screenshot", "Post a screenshot of your browser in the chat.", json!({}), &[]),
         tool(
+            "browser_downloads",
+            "Move the files your browser has downloaded into `downloads/` in your shell's folder, so your commands can use them.",
+            json!({}),
+            &[],
+        ),
+        tool(
             "computer_observe",
             "Look at your computer's whole screen (1280x800): you get a picture. Use it when page text is not enough, such as dialogs, pop-ups, canvases or other programs.",
             json!({}),
@@ -169,7 +175,7 @@ pub fn tool_defs() -> Vec<Value> {
         ),
         tool(
             "request_takeover",
-            "Ask your owner to take over your screen for something only a person can do: a CAPTCHA, a passkey, a password you may not see, a judgement call. They get a card, take control of your screen, and answer when done.",
+            "Ask your owner to take over your screen for something only a person can do: a CAPTCHA, a passkey, a password you may not see, a judgement call. They get a card, take control of your screen, and answer when done. While they hold it you can neither act on the screen nor look at it.",
             json!({ "reason": s("One line: what you need them to do on the screen.") }),
             &["reason"],
         ),
@@ -332,6 +338,7 @@ pub async fn call_tool(d: &Arc<Daemon>, ctx: &TurnCtx, name: &str, args: Value) 
         "browser_click" => d.browser_click(&ctx.bot_id, arg(&args, "target")?).await,
         "browser_type" => d.browser_type(&ctx.bot_id, arg(&args, "selector")?, arg(&args, "text")?).await,
         "browser_screenshot" => d.browser_screenshot(ctx).await,
+        "browser_downloads" => d.browser_downloads(&ctx.bot_id).await,
         "computer_act" => d.computer_act(&ctx.bot_id, args.get("actions").unwrap_or(&Value::Null)).await,
         "request_takeover" => {
             let reason = arg(&args, "reason")?.to_string();

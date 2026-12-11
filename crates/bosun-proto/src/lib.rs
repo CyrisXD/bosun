@@ -396,10 +396,9 @@ proto! {
         pub status: String,
         pub created_at: i64,
         pub last_used_at: Option<i64>,
-        /// Name of the computer this seat is on. Team bots share one.
+        /// Name of the sandbox the bot's commands and files are in. Team bots share one.
+        /// Its screen and browser are in a sandbox of their own, never shared.
         pub computer: String,
-        /// The seat's display number on that computer, from 1.
-        pub display: u32,
         /// "private" or "team".
         pub mode: String,
         /// The owner holds this screen's mouse and keyboard.

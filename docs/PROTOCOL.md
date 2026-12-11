@@ -121,13 +121,14 @@ Nothing a worker needs is only in its terminal:
   there" for a run without the owner; Auto judges against that turn's request, not the task the
   manager wrote). What is left is an `approval` card in the manager's chat, in a message of its
   own: `intent` "Worker <name> wants to run a command", `preview` the exact command (a long one
-  is cut in the middle, never at the end) and every other field of the tool's input. `tool` is
+  is cut in the middle, never at the end) and up to 8 other fields of the tool's input. `tool` is
   empty: the card offers Allow and Deny only and makes no rule. A card for a run without the
   owner has `expires_at` and is a deny when it runs out. The terminal's dialog stays up beside
   the card; the first answer counts.
 - **A question** (`AskUserQuestion`, one answer per question) is a `decision` card per question:
   `question` is "Worker <name> asks: …" with one more line per option that has a description.
-  The answer goes back to the worker; the manager gets no turn for it.
+  The answer goes back to the worker; the manager gets no turn for it. One that runs out on a
+  run without the owner is a deny.
 - **Any other wait** (`notify`) is a message "Worker <name> is waiting for you in its terminal."
   with a `worker` block, once per wait. It is not a card.
 - While a card of a worker is open or a worker is `waiting`, its manager's status is `waiting`,

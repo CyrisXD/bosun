@@ -176,10 +176,12 @@ impl Daemon {
             .filter(|c| c.expires_at.is_some_and(|at| at <= now))
             .collect();
         for card in &due {
-            if let Some(tx) = lock(&self.turns.waiters).remove(&card.id) {
+            // Closed first: whoever waits must find it closed when it wakes.
+            let waiter = lock(&self.turns.waiters).remove(&card.id);
+            self.expire_card(&card.id)?;
+            if let Some(tx) = waiter {
                 let _ = tx.send("expired".into());
             }
-            self.expire_card(&card.id)?;
         }
         Ok(due.len())
     }

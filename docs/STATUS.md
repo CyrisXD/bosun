@@ -10,7 +10,7 @@ Updated 2026-12-11.
 | M3 Desktop app | done | Electron + Vue app: bot list, chat with streaming and rich blocks, cards, items panel, bot settings, create dialog, palette, find, light/dark. Cold start 0.4 to 1.0 s; typing in a 500-message chat: worst frame 10 ms. Gaps: start-at-login installer written but never run; terminal drawer is empty until M4 |
 | M4 Project bots and workers | done | Project bots with memory/chat index/skills in `.bosun/`, worktree workers in a PTY, terminal stream to the app, worker and PR cards, repo fence, project-manager template (its routines arrive with M5). Gaps: terminal state is `alacritty_terminal` (libghostty-vt needs Zig); interactive Claude Code and Codex workers only ran against the fake agent; no UI for the fence switch |
 | M5 Automations | done | Routines with cron (timezone), one-off, deadline, webhook (signed), GitHub (polls `gh`) and watch triggers; filters and seen-item memory before any model call; run history; run now, pause, delete in the bot panel; project-manager template adds its four routines. Gaps: no creation form (bots make routines in chat); GitHub trigger tested on recorded `gh` answers only; webhook secret sits in the database until the vault (M7) |
-| M6 Bot groups | not started | |
+| M6 Bot groups | done | Group chats of 2 to 10 bots, @mention routing in order, catch-up for each bot, bot-to-bot questions ("Messaged X"), shared group memory, hand-off with an item; groups in the sidebar, a create dialog and a group panel. Gaps: no @name autocomplete in the composer; members cannot be changed in the app (RPC only); only tested with the fake agent |
 | M7 Vault, approvals, cookies | not started | |
 | M8 Micro VM computers | not started | |
 | M9 Many hosts | not started | |
@@ -27,6 +27,12 @@ BOSUN_SHOTS=1 pnpm e2e   # same, and rewrite docs/screenshots
 The daemon keeps its data in `~/.bosun` (`BOSUN_HOME` to change).
 
 ## Verified
+- M6: `crates/bosund/tests/m6_groups.rs` (3 tests): two mentioned bots reply in mention order, the
+  last speaker answers an unaddressed message, `@all`, catch-up text; bot A asks bot B and B's answer
+  is in A's turn, no chains, unknown bot refused; group memory written by one member is read by
+  another and sits in its system prompt, own memories stay apart, hand-off creates or moves an item
+  and starts the other bot. App: `apps/desktop/e2e/groups.spec.ts`; screenshot
+  `docs/screenshots/m6-group.png`.
 - M5: `crates/bosund/tests/m5_routines.rs` (4 tests): cron fires once per slot with a fake clock,
   survives a restart, skips a missed run, pause stops it; webhook refuses a bad or missing signature,
   a filtered event starts no turn, a repeated item is skipped; GitHub events from recorded `gh` JSON;

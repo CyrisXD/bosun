@@ -73,9 +73,18 @@ export type ChatEvent = { "type": "turn_started", message: Message, } | { "type"
  */
 export type ChatEventNote = { chat_id: string, event: ChatEvent, };
 
-export type ChatKind = "bot" | "group" | "runs";
+export type ChatKind = "bot" | "group" | "runs" | "direct";
 
 export type DiffFile = { path: string, added: number, removed: number, };
+
+/**
+ * A group chat as the app lists it.
+ */
+export type Group = { 
+/**
+ * The chat's id.
+ */
+id: string, name: string, bot_ids: Array<string>, last_message: string | null, last_message_at: number | null, created_at: number, };
 
 export type HostInfo = { id: string, name: string, 
 /**

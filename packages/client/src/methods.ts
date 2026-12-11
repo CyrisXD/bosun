@@ -4,6 +4,7 @@ import type {
   BotCreate,
   BotUpdate,
   Chat,
+  Group,
   HostInfo,
   Item,
   ItemStatus,
@@ -43,6 +44,12 @@ export interface Methods {
   'bot.create': [Loose<BotCreate>, Bot]
   'bot.update': [Loose<BotUpdate>, Bot]
   'bot.delete': [{ id: string }, null]
+  'group.list': [void, Group[]]
+  'group.create': [{ name: string; bot_ids: string[] }, Group]
+  'group.update': [{ chat_id: string; name?: string; bot_ids?: string[] }, Group]
+  'group.delete': [{ chat_id: string }, null]
+  'group.memory.get': [{ chat_id: string }, string]
+  'group.memory.set': [{ chat_id: string; text: string }, null]
   'chat.list': [void, Chat[]]
   'chat.get': [{ chat_id: string }, Chat]
   'chat.messages': [{ chat_id: string; before_seq?: number; limit?: number }, Message[]]

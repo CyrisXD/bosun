@@ -5,7 +5,8 @@
 //! - `[[show:TOOL {json}]]`  call a tool and add its result to the reply
 //! - `[[permission:TOOL {json}]]`  ask the permission-prompt tool, reply "allowed"/"denied"
 //! - `[[say:TEXT]]`          reply with exactly TEXT instead of the echo
-//! - `[[sleep:MS]]`, `[[error:MESSAGE]]`, `[[args]]` (reply with the CLI arguments)
+//! - `[[sleep:MS]]`, `[[error:MESSAGE]]`, `[[args]]` (reply with the CLI arguments),
+//!   `[[context]]` (reply with what Bosun put before the owner's words)
 //!
 //! Started with `--worker [--oneshot] TASK` it plays a worker in a terminal instead: prints
 //! "Working on: TASK", runs `[[write:FILE TEXT]]`, `[[sleep:MS]]`, `[[notify:TEXT]]`,
@@ -168,7 +169,7 @@ fn stream_text(sid: &str, index: usize, text: &str) {
         "message": { "role": "assistant", "content": [{ "type": "text", "text": text }] } }));
 }
 
-async fn turn(args: &Args, sid: &str, prompt: &str) {
+async fn turn(args: &Args, sid: &str, prompt: &str, context: &str) {
     let limited = std::env::var_os("CLAUDE_CONFIG_DIR")
         .is_some_and(|d| std::path::Path::new(&d).join("usage-limited").exists());
     if limited {
@@ -241,6 +242,7 @@ async fn turn(args: &Args, sid: &str, prompt: &str) {
                 None
             }
             "args" => Some(args.all.join(" ")),
+            "context" => Some(context.to_string()),
             "error" => {
                 emit(
                     json!({ "type": "result", "subtype": "error_during_execution", "is_error": true, "session_id": sid, "result": body }),
@@ -362,7 +364,10 @@ async fn main() {
             _ => String::new(),
         };
         // Only the owner's words script the fake: skip the context Bosun adds before a marker line.
-        let prompt = prompt.rsplit("\n---\n").next().unwrap_or(&prompt).to_string();
-        turn(&args, &sid, &prompt).await;
+        let (context, prompt) = match prompt.rsplit_once("\n---\n") {
+            Some((before, after)) => (before.to_string(), after.to_string()),
+            None => (String::new(), prompt),
+        };
+        turn(&args, &sid, &prompt, &context).await;
     }
 }

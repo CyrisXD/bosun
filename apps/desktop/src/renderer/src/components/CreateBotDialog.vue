@@ -69,6 +69,11 @@ async function create(): Promise<void> {
       </select>
       <p v-if="error" class="text-[13px] text-destructive">{{ error }}</p>
       <UiButton variant="primary" size="lg" block type="submit" data-testid="create-bot-submit" :disabled="!name.trim()">Create</UiButton>
+      <button
+        v-if="app.hosts.some((h) => h.bots.length > 1)" type="button" data-testid="open-new-group"
+        class="-mt-2 text-[13px] text-muted-foreground hover:text-foreground" @click="((app.createOpen = false), (app.groupOpen = true))">
+        Put bots in a group instead
+      </button>
     </form>
   </ModalShell>
 </template>

@@ -42,7 +42,7 @@ const STATUS: Record<string, string> = { needs_you: 'Needs you', in_progress: 'I
   </span>
   <div v-else-if="block.type === 'bot_message'" data-block="bot_message" class="flex items-center gap-1.5 text-[13px] leading-[18px] text-muted-foreground">
     <ArrowLeftRight :size="13" :stroke-width="1.75" />
-    <span>{{ block.direction === 'sent' ? 'Messaged' : 'Message from' }} {{ block.peer_name }}</span>
+    <span>{{ block.direction === 'sent' ? 'Messaged' : block.direction === 'handoff' ? 'Handed to' : 'Message from' }} {{ block.peer_name }}</span>
     <span class="truncate text-faint-foreground">{{ block.text }}</span>
   </div>
   <div v-else-if="block.type === 'routine_event'" data-block="routine_event" class="flex items-center gap-1.5 text-[13px] leading-[18px] text-muted-foreground">

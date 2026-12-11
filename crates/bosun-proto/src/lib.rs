@@ -137,6 +137,19 @@ proto! {
         Group,
         /// Holds a routine's run reports when they do not go into the bot's chat.
         Runs,
+        /// One bot asking another. Not shown as a chat of its own.
+        Direct,
+    }
+
+    /// A group chat as the app lists it.
+    pub struct Group {
+        /// The chat's id.
+        pub id: String,
+        pub name: String,
+        pub bot_ids: Vec<String>,
+        pub last_message: Option<String>,
+        pub last_message_at: Option<i64>,
+        pub created_at: i64,
     }
 
     pub struct Chat {
@@ -243,7 +256,7 @@ proto! {
         /// A request to use a vault entry on one origin. The value is never shown.
         Vault { card_id: String, entry: String, origin: String, decision: Option<String> },
         Item { item_id: String, title: String, status: ItemStatus },
-        /// "Messaged X" / "Message from X".
+        /// `direction`: "sent" (Messaged X), "received" (Message from X) or "handoff" (Handed to X).
         BotMessage { direction: String, peer_bot_id: String, peer_name: String, text: String },
         RoutineEvent { routine_id: String, name: String, trigger: String },
         Attachment { name: String, path: String },

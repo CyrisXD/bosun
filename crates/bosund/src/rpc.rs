@@ -39,6 +39,12 @@ pub const METHODS: &[&str] = &[
     "bot.create",
     "bot.update",
     "bot.delete",
+    "group.list",
+    "group.create",
+    "group.update",
+    "group.delete",
+    "group.memory.get",
+    "group.memory.set",
     "chat.list",
     "chat.get",
     "chat.messages",
@@ -312,6 +318,39 @@ pub async fn dispatch(
         "bot.create" => ok(d.create_bot(p(params)?)?),
         "bot.update" => ok(d.update_bot(p(params)?)?),
         "bot.delete" => ok(d.delete_bot(&p::<IdP>(params)?.id)?),
+        "group.list" => ok(d.list_groups()?),
+        "group.create" => {
+            #[derive(Deserialize)]
+            struct P {
+                name: String,
+                bot_ids: Vec<String>,
+            }
+            let P { name, bot_ids } = p(params)?;
+            ok(d.create_group(&name, &bot_ids)?)
+        }
+        "group.update" => {
+            #[derive(Deserialize)]
+            struct P {
+                chat_id: String,
+                #[serde(default)]
+                name: Option<String>,
+                #[serde(default)]
+                bot_ids: Option<Vec<String>>,
+            }
+            let P { chat_id, name, bot_ids } = p(params)?;
+            ok(d.update_group(&chat_id, name, bot_ids)?)
+        }
+        "group.delete" => ok(d.delete_group(&p::<ChatP>(params)?.chat_id)?),
+        "group.memory.get" => ok(d.group_memory_read(&p::<ChatP>(params)?.chat_id)?),
+        "group.memory.set" => {
+            #[derive(Deserialize)]
+            struct P {
+                chat_id: String,
+                text: String,
+            }
+            let P { chat_id, text } = p(params)?;
+            ok(d.group_memory_write(&chat_id, &text)?)
+        }
         "chat.list" => ok(d.db.chats()?),
         "chat.get" => ok(d.db.chat(&p::<ChatP>(params)?.chat_id)?),
         "chat.messages" => {

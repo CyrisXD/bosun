@@ -283,14 +283,19 @@ impl Daemon {
             Err(e) => error = Some(e.message),
             Ok(harness) => {
                 let memory = self.memory_read(&bot.id).unwrap_or_default();
-                let extra = format!("{}\n\n{}", self.project_context(&bot), spec.extra_system);
+                // In a group: who else is here, the shared memory, and what this bot missed.
+                let (group_system, prompt) = self
+                    .group_turn(&spec.chat_id, &bot, &spec.prompt)
+                    .unwrap_or_else(|| (String::new(), spec.prompt.clone()));
+                let extra =
+                    format!("{}\n\n{group_system}\n\n{}", self.project_context(&bot), spec.extra_system);
                 let system_prompt = crate::prompt::system_prompt(&bot, &memory, &extra);
                 let chain = self.account_chain(&bot);
                 for (i, (account, account_dir)) in chain.iter().enumerate() {
                     let session_id =
                         self.db.session(&spec.chat_id, &bot.id, &bot.harness, account).ok().flatten();
                     let req = TurnRequest {
-                        prompt: spec.prompt.clone(),
+                        prompt: prompt.clone(),
                         system_prompt: system_prompt.clone(),
                         session_id,
                         model: bot.model.clone(),
@@ -368,6 +373,7 @@ impl Daemon {
         self.hub.chat(&spec.chat_id, ChatEvent::Done { message: done.clone(), usage });
         self.hub.changed(format!("chat:{}", spec.chat_id));
         self.hub.changed("bots");
+        self.hub.changed("groups");
         TurnResult { message_id: done.id.clone(), text: message_text(&done.blocks), error }
     }
 
@@ -398,20 +404,29 @@ impl Daemon {
             blocks.push(Block::Attachment { name, path });
         }
         let msg = self.post_message(chat_id, Role::User, None, blocks)?;
-        for bot_id in self.responders(&chat, text) {
-            self.spawn_turn(TurnSpec {
+        let specs = self
+            .responders(&chat, text)
+            .into_iter()
+            .map(|bot_id| TurnSpec {
                 chat_id: chat_id.to_string(),
                 bot_id,
                 prompt: prompt.clone(),
                 unattended: false,
                 extra_system: String::new(),
-            });
+            })
+            .collect();
+        self.spawn_turns_in_order(specs);
+        if chat.kind == ChatKind::Group {
+            self.hub.changed("groups");
         }
         Ok(msg)
     }
 
     /// Which bots answer a message in this chat.
-    pub fn responders(&self, chat: &Chat, _text: &str) -> Vec<String> {
+    pub fn responders(&self, chat: &Chat, text: &str) -> Vec<String> {
+        if chat.kind == ChatKind::Group {
+            return self.group_responders(chat, text);
+        }
         chat.bot_ids.iter().take(1).cloned().collect()
     }
 }

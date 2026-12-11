@@ -96,3 +96,12 @@ Triggers: `{type:"cron", expr}`, `{type:"at", at}`, `{type:"deadline", at}`, `{t
 `POST /hooks/<routine id>` with the raw body and `X-Bosun-Signature: sha256=<hex hmac-sha256(secret, body)>`
 (or `X-Hub-Signature-256`). Answers: `202 {"status": "running"|"skipped"}`, `401` bad or missing
 signature, `404` unknown or paused routine.
+
+## Groups (M6)
+RPC: `group.list`, `group.create {name, bot_ids}` (2 to 10 bots), `group.update {chat_id, name?, bot_ids?}`,
+`group.delete {chat_id}`, `group.memory.get {chat_id}`, `group.memory.set {chat_id, text}`. A group's id
+is its chat id: use `chat.send`, `chat.messages` and `chat.subscribe` with it.
+Signals: `changed {topic: "groups"}`, `changed {topic: "group-memory:<chat id>"}`.
+MCP tools for bots: `bot_message {to, message}` (blocks until the other bot answers),
+`hand_off {to, task, item?}`, `group_memory_read {group?}`, `group_memory_write {text, group?}`.
+Chat kinds: `bot`, `group`, `runs` (routine reports), `direct` (one bot asking another).

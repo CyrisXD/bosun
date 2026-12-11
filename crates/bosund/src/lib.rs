@@ -4,6 +4,7 @@ pub mod cards;
 pub mod config;
 pub mod db;
 pub mod error;
+pub mod groups;
 pub mod harness;
 pub mod hub;
 pub mod mcp;

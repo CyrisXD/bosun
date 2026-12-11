@@ -167,3 +167,27 @@ Each entry: date, choice, why, how to change. Newest last.
 - Choice: `in_chat: true` (default) posts a small "routine" line and the bot's reply in the bot's
   chat. `in_chat: false` and test runs go to a hidden report chat `runs_<routine id>`; the run row
   keeps the summary either way.
+
+## 2026-12-11 Who answers in a group
+- Choice: the bots a message mentions with `@Name`, in the order they are named, one after
+  another. `@all` asks every member. With no mention, the bot that spoke last answers (the first
+  member in a new group). A bot answers to its full name, its name without spaces, or its first
+  word when no other member shares it.
+- Each bot keeps its own session, so before its turn it is shown what the owner and the other
+  bots said since it last spoke (last 20 messages, 2,000 characters each).
+
+## 2026-12-11 Bots ask each other in a side chat
+- Choice: `bot_message {to, message}` runs the other bot's turn in a hidden chat of the two
+  (`direct_<a>_<b>`, kind `direct`) and returns its reply as the tool result. The asking bot's
+  message shows "Messaged X". A bot that is answering another bot cannot ask on, so there are no
+  loops or chains. Any bot on the host can be asked, not only group members.
+- Why a side chat: turns in one chat run one at a time, so the asked bot could not answer in the
+  chat the asker is still writing in.
+
+## 2026-12-11 Group memory and hand-off
+- Choice: one markdown file per group at `$BOSUN_HOME/groups/<chat id>/memory.md`, read and
+  replaced by members with `group_memory_read` / `group_memory_write`, put in each member's system
+  prompt in that group, and editable by the owner in the group panel.
+- `hand_off {to, task, item?}` gives the other bot an item (a new one, or one of the giver's) and
+  starts its turn: in the group when both are members, otherwise in the other bot's own chat.
+  The giver does not wait and gets no result.

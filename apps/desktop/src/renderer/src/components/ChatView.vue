@@ -3,7 +3,7 @@
 import type { Message } from '@bosun/client'
 import { ChevronDown, ChevronUp, PanelRight, Search, SquareTerminal, X } from 'lucide-vue-next'
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
-import { RUNNING, app, loadOlder, openWorker, selectedBot, selectedChat, selectedHost, togglePanel } from '../store'
+import { RUNNING, app, loadOlder, openWorker, selectedBot, selectedChat, selectedChatId, selectedGroup, selectedHost, togglePanel } from '../store'
 import Composer from './Composer.vue'
 import MessageRow from './MessageRow.vue'
 import TerminalDrawer from './TerminalDrawer.vue'
@@ -19,6 +19,8 @@ let atBottom = true
 let revealing = false
 
 const bot = selectedBot
+const group = selectedGroup
+const title = computed(() => group.value?.name ?? bot.value?.name ?? '')
 const messages = computed<Message[]>(() => selectedChat.value?.messages ?? [])
 const start = computed(() => Math.max(0, messages.value.length - WINDOW - extra.value))
 const rows = computed(() => messages.value.slice(start.value))
@@ -69,7 +71,7 @@ onMounted(() => {
 })
 onBeforeUnmount(() => observer?.disconnect())
 watch(
-  () => bot.value?.id,
+  () => selectedChatId.value,
   async () => {
     extra.value = 0
     atBottom = true
@@ -128,9 +130,10 @@ watch(matches, (m) => m.length && void goTo(m.length - 1))
 </script>
 
 <template>
-  <section v-if="bot" class="flex min-w-0 flex-1 flex-col" data-testid="chat">
+  <section v-if="bot || group" class="flex min-w-0 flex-1 flex-col" data-testid="chat">
     <header class="drag flex h-11 shrink-0 items-center gap-2 px-5">
-      <h1 class="truncate font-medium" data-testid="chat-title">{{ bot.name }}</h1>
+      <h1 class="truncate font-medium" data-testid="chat-title">{{ title }}</h1>
+      <span v-if="group" class="text-[13px] text-muted-foreground">{{ group.bot_ids.length }} bots</span>
       <span v-if="statusText" class="text-[13px] text-muted-foreground" data-testid="bot-status">{{ statusText }}</span>
       <div class="no-drag ml-auto flex items-center gap-0.5">
         <button
@@ -138,7 +141,7 @@ watch(matches, (m) => m.length && void goTo(m.length - 1))
           data-testid="workers-chip" @click="openWorker(running[0]!.id)">
           <i class="size-1.5 rounded-full bg-success" />{{ running.length }} {{ running.length === 1 ? 'worker' : 'workers' }} running
         </button>
-        <button type="button" class="grid size-8 place-items-center rounded-lg text-muted-foreground hover:bg-accent hover:text-foreground" aria-label="Terminals" :aria-pressed="app.drawerOpen" data-testid="toggle-drawer" @click="app.drawerOpen = !app.drawerOpen">
+        <button v-if="bot" type="button" class="grid size-8 place-items-center rounded-lg text-muted-foreground hover:bg-accent hover:text-foreground" aria-label="Terminals" :aria-pressed="app.drawerOpen" data-testid="toggle-drawer" @click="app.drawerOpen = !app.drawerOpen">
           <SquareTerminal :size="16" :stroke-width="1.75" />
         </button>
         <button type="button" class="grid size-8 place-items-center rounded-lg text-muted-foreground hover:bg-accent hover:text-foreground" aria-label="Find in chat" @click="app.findOpen = !app.findOpen">
@@ -168,16 +171,16 @@ watch(matches, (m) => m.length && void goTo(m.length - 1))
     <div ref="scroller" class="scroll min-h-0 flex-1" data-testid="messages" @scroll.passive="onScroll">
       <div ref="inner" class="mx-auto w-full max-w-3xl px-6 pt-2 pb-4">
         <p v-if="selectedChat?.loaded && !messages.length" class="pt-[22vh] text-center text-muted-foreground" data-testid="chat-empty">
-          Tell {{ bot.name }} its job.
+          {{ group ? 'Say @Name to pick who answers.' : `Tell ${title} its job.` }}
         </p>
         <MessageRow
-          v-for="m in rows" :key="m.id" :message="m" :bot="m.bot_id ? (botsById.get(m.bot_id) ?? bot) : bot"
+          v-for="m in rows" :key="m.id" :message="m" :bot="m.bot_id ? (botsById.get(m.bot_id) ?? bot) : bot" :show-name="!!group"
           :find="query.trim().length >= 2 ? query.trim() : undefined" :current="m.id === currentId"
           @open-worker="openWorker" />
       </div>
     </div>
 
-    <TerminalDrawer v-if="app.drawerOpen" />
-    <Composer ref="composer" :busy="busy" :placeholder="`Message ${bot.name}`" />
+    <TerminalDrawer v-if="app.drawerOpen && bot" />
+    <Composer ref="composer" :busy="busy" :placeholder="group ? `Message ${title}: @Name picks who answers` : `Message ${title}`" />
   </section>
 </template>

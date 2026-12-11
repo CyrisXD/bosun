@@ -463,6 +463,20 @@ impl Db {
             Ok(())
         })
     }
+    /// Rename a group and replace its members.
+    pub fn save_group(&self, chat: &Chat) -> RpcResult<()> {
+        self.with(|c| {
+            c.execute("UPDATE chats SET title = ?2 WHERE id = ?1", params![chat.id, chat.title])?;
+            c.execute("DELETE FROM chat_members WHERE chat_id = ?1", [&chat.id])?;
+            for (i, bot) in chat.bot_ids.iter().enumerate() {
+                c.execute(
+                    "INSERT INTO chat_members (chat_id, bot_id, position) VALUES (?1, ?2, ?3)",
+                    params![chat.id, bot, i as i64],
+                )?;
+            }
+            Ok(())
+        })
+    }
     pub fn delete_chat(&self, id: &str) -> RpcResult<()> {
         self.with(|c| c.execute("DELETE FROM chats WHERE id = ?1", [id]))?;
         Ok(())
@@ -696,6 +710,13 @@ impl Db {
                 "UPDATE items SET title=?2, body=?3, status=?4, comments=?5, updated_at=?6 WHERE id=?1",
                 params![i.id, i.title, i.body, es(&i.status), js(&i.comments), i.updated_at],
             )
+        })?;
+        Ok(())
+    }
+    /// Give an item to another bot.
+    pub fn move_item(&self, id: &str, bot_id: &str, now: i64) -> RpcResult<()> {
+        self.with(|c| {
+            c.execute("UPDATE items SET bot_id = ?2, updated_at = ?3 WHERE id = ?1", params![id, bot_id, now])
         })?;
         Ok(())
     }

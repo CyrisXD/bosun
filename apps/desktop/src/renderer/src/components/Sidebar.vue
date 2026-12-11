@@ -3,7 +3,7 @@ import { BotFace, faceForStatus } from '@bosun/ui'
 import { Plus, Search, Settings } from 'lucide-vue-next'
 import { computed, ref } from 'vue'
 import { shortTime } from '../lib/time'
-import { RUNNING, app, openWorker, selectBot } from '../store'
+import { RUNNING, app, openWorker, selectBot, selectGroup } from '../store'
 
 const filter = ref('')
 const groups = computed(() => {
@@ -14,6 +14,7 @@ const groups = computed(() => {
       .filter((b) => !q || b.name.toLowerCase().includes(q))
       .slice()
       .sort((a, b) => (b.last_message_at ?? b.created_at) - (a.last_message_at ?? a.created_at)),
+    chats: host.groups.filter((c) => !q || c.name.toLowerCase().includes(q)),
   }))
 })
 const total = computed(() => app.hosts.reduce((n, h) => n + h.bots.length, 0))
@@ -34,7 +35,7 @@ const total = computed(() => app.hosts.reduce((n, h) => n + h.bots.length, 0))
     <nav class="scroll min-h-0 flex-1 px-2 pb-2" aria-label="Bots">
       <section v-for="g in groups" :key="g.host.key" :data-host="g.host.info?.tag">
         <!-- The host label says where these bots live; the dot says whether we can reach it. -->
-        <div v-if="g.bots.length || app.hosts.length > 1" class="flex h-7 items-center gap-1.5 px-2 text-xs text-faint-foreground" data-testid="host-label">
+        <div v-if="g.bots.length || g.chats.length || app.hosts.length > 1" class="flex h-7 items-center gap-1.5 px-2 text-xs text-faint-foreground" data-testid="host-label">
           <span>{{ g.host.info?.tag ?? g.host.key }}</span>
           <i class="size-1.5 rounded-full" :class="g.host.state === 'open' ? 'bg-success' : 'bg-faint-foreground'" :title="g.host.state === 'open' ? 'Online' : 'Offline'" />
         </div>
@@ -65,8 +66,28 @@ const total = computed(() => app.hosts.reduce((n, h) => n + h.bots.length, 0))
             <span class="truncate">{{ w.name }}</span>
           </button>
         </template>
+        <!-- Group chats: the faces of the first members, stacked. -->
+        <button
+          v-for="c in g.chats" :key="c.id" type="button" data-testid="group-row" :data-group="c.name"
+          class="flex h-[52px] w-full items-center gap-2.5 rounded-xl px-2 text-left"
+          :class="app.sel?.host === g.host.key && app.sel.groupId === c.id ? 'bg-accent' : 'hover:bg-secondary'"
+          @click="selectGroup(g.host.key, c.id)"
+        >
+          <span class="relative size-9 shrink-0">
+            <BotFace
+              v-for="(b, n) in g.host.bots.filter((x) => c.bot_ids.includes(x.id)).slice(0, 2)" :key="b.id" state="idle" still :color="b.colour" :size="24"
+              class="absolute" :class="n ? 'right-0 bottom-0' : 'top-0 left-0'" />
+          </span>
+          <span class="min-w-0 flex-1">
+            <span class="flex items-baseline gap-2">
+              <span class="truncate font-medium">{{ c.name }}</span>
+              <span class="ml-auto shrink-0 text-xs text-faint-foreground">{{ shortTime(c.last_message_at) }}</span>
+            </span>
+            <span class="block truncate text-[13px] leading-[18px] text-muted-foreground">{{ c.last_message || `${c.bot_ids.length} bots` }}</span>
+          </span>
+        </button>
       </section>
-      <p v-if="total && !groups.some((g) => g.bots.length)" class="px-2 py-3 text-[13px] text-muted-foreground">No bots match.</p>
+      <p v-if="total && !groups.some((g) => g.bots.length || g.chats.length)" class="px-2 py-3 text-[13px] text-muted-foreground">No bots match.</p>
     </nav>
     <div class="flex h-11 shrink-0 items-center px-3">
       <button type="button" data-testid="open-settings" class="grid size-8 place-items-center rounded-lg text-muted-foreground hover:bg-accent hover:text-foreground" aria-label="Settings" @click="app.settingsOpen = true">

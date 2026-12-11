@@ -1,7 +1,7 @@
 // App state. The daemon owns the truth; this is a cache of what the app shows, refreshed when the
 // daemon signals a change. Several hosts can be connected at once.
 import {
-  type Account, type Attachment, type Block, type Bot, BosunClient, type ChatEvent, type ConnState, type HostInfo,
+  type Account, type Attachment, type Block, type Bot, BosunClient, type ChatEvent, type ConnState, type Group, type HostInfo,
   type Item, type Loose, type BotCreate, type Message, type Project, type Routine, type Run, type Worker,
 } from '@bosun/client'
 import { type Raw, computed, markRaw, reactive } from 'vue'
@@ -16,6 +16,7 @@ export interface HostConn {
   state: ConnState
   info: HostInfo | null
   bots: Bot[]
+  groups: Group[]
   projects: Project[]
   items: Item[]
   routines: Routine[]
@@ -38,7 +39,8 @@ export const app = reactive({
   ready: false,
   error: '',
   hosts: [] as HostConn[],
-  sel: null as { host: string; botId: string } | null,
+  /** What is open: a bot's chat, or a group (then `botId` is empty). */
+  sel: null as { host: string; botId: string; groupId?: string } | null,
   chats: {} as Record<string, ChatState>,
   panelOpen: localStorage.getItem('bosun.panel') !== '0',
   drawerOpen: false,
@@ -48,15 +50,21 @@ export const app = reactive({
   showTools: localStorage.getItem('bosun.tools') === '1',
   paletteOpen: false,
   createOpen: false,
+  groupOpen: false,
+  /** Goes up when a group's shared memory changes on a daemon. */
+  groupMemoryTick: 0,
   settingsOpen: false,
   findOpen: false,
 })
 
 export const selectedHost = computed(() => app.hosts.find((h) => h.key === app.sel?.host) ?? null)
 export const selectedBot = computed(() => selectedHost.value?.bots.find((b) => b.id === app.sel?.botId) ?? null)
+export const selectedGroup = computed(() => selectedHost.value?.groups.find((g) => g.id === app.sel?.groupId) ?? null)
+/** The chat on screen: the group's, or the bot's own. */
+export const selectedChatId = computed(() => selectedGroup.value?.id ?? selectedBot.value?.chat_id ?? '')
 export const selectedChat = computed(() => {
-  const bot = selectedBot.value
-  return bot && app.sel ? (app.chats[chatKey(app.sel.host, bot.chat_id)] ?? null) : null
+  const id = selectedChatId.value
+  return id && app.sel ? (app.chats[chatKey(app.sel.host, id)] ?? null) : null
 })
 export const allBots = computed(() => app.hosts.flatMap((h) => h.bots.map((bot) => ({ host: h, bot }))))
 
@@ -87,6 +95,7 @@ async function refresh(host: HostConn, topic: string): Promise<void> {
   const all = topic === '*'
   try {
     if (all || topic === 'bots') host.bots = await c.call('bot.list')
+    if (all || topic === 'groups') host.groups = await c.call('group.list')
     if (all || topic === 'projects') host.projects = await c.call('project.list')
     if (all || topic === 'items') host.items = await c.call('item.list', {})
     if (all || topic === 'routines' || topic === 'runs') host.routines = await c.call('routine.list', {})
@@ -95,6 +104,7 @@ async function refresh(host: HostConn, topic: string): Promise<void> {
     if (all || topic === 'accounts') host.accounts = await c.call('account.list')
     if (all || topic === 'host') host.info = await c.call('host.info')
     if (all) host.harnesses = await c.call('harness.list')
+    if (topic.startsWith('group-memory:')) app.groupMemoryTick++
     if (topic.startsWith('chat:')) await reloadChat(host, topic.slice(5))
     if (all) for (const key of Object.keys(app.chats)) if (key.startsWith(`${host.key}:`)) await reloadChat(host, key.slice(host.key.length + 1))
   } catch {
@@ -110,7 +120,7 @@ async function refresh(host: HostConn, topic: string): Promise<void> {
 export function addHost(def: { key: string; url: string; token: string; local: boolean }): HostConn {
   const client = markRaw(new BosunClient({ url: def.url, token: def.token }))
   const host = reactive<HostConn>({
-    ...def, client, state: 'connecting', info: null, bots: [], projects: [], items: [], routines: [], runs: [], workers: [], accounts: [], harnesses: [],
+    ...def, client, state: 'connecting', info: null, bots: [], groups: [], projects: [], items: [], routines: [], runs: [], workers: [], accounts: [], harnesses: [],
   }) as HostConn
   app.hosts.push(host)
   client.on('state', (s) => (host.state = s))
@@ -166,13 +176,13 @@ function upsert(chat: ChatState, m: Message): void {
 /** Load older messages of the selected chat. Returns how many arrived. */
 export async function loadOlder(all = false): Promise<number> {
   const host = selectedHost.value
-  const bot = selectedBot.value
+  const chatId = selectedChatId.value
   const chat = selectedChat.value
-  if (!host || !bot || !chat || !chat.more) return 0
+  if (!host || !chatId || !chat || !chat.more) return 0
   let added = 0
   do {
     const first = chat.messages[0]
-    const older = await host.client.call('chat.messages', { chat_id: bot.chat_id, before_seq: first?.seq, limit: all ? 500 : PAGE })
+    const older = await host.client.call('chat.messages', { chat_id: chatId, before_seq: first?.seq, limit: all ? 500 : PAGE })
     chat.messages.unshift(...older)
     chat.more = older.length === (all ? 500 : PAGE)
     added += older.length
@@ -244,18 +254,37 @@ export async function selectBot(hostKey: string, botId: string): Promise<void> {
   const bot = host?.bots.find((b) => b.id === botId)
   if (!host || !bot) return
   app.sel = { host: hostKey, botId }
+  await openChat(host, bot.chat_id)
+}
+
+export async function selectGroup(hostKey: string, groupId: string): Promise<void> {
+  const host = app.hosts.find((h) => h.key === hostKey)
+  if (!host?.groups.some((g) => g.id === groupId)) return
+  app.sel = { host: hostKey, botId: '', groupId }
+  await openChat(host, groupId)
+}
+
+async function openChat(host: HostConn, chatId: string): Promise<void> {
   app.findOpen = false
-  const chat = chatState(host, bot.chat_id)
-  await host.client.call('chat.subscribe', { chat_id: bot.chat_id }).catch(() => {})
-  if (!chat.loaded) await reloadChat(host, bot.chat_id).catch(() => {})
+  const chat = chatState(host, chatId)
+  await host.client.call('chat.subscribe', { chat_id: chatId }).catch(() => {})
+  if (!chat.loaded) await reloadChat(host, chatId).catch(() => {})
+}
+
+export async function createGroup(hostKey: string, name: string, botIds: string[]): Promise<void> {
+  const host = app.hosts.find((h) => h.key === hostKey)
+  if (!host) return
+  const group = await host.client.call('group.create', { name, bot_ids: botIds })
+  host.groups = await host.client.call('group.list')
+  await selectGroup(hostKey, group.id)
 }
 
 export async function send(text: string, attachments: Attachment[] = []): Promise<void> {
   const host = selectedHost.value
-  const bot = selectedBot.value
-  if (!host || !bot) return
-  const m = await host.client.call('chat.send', { chat_id: bot.chat_id, text, attachments })
-  upsert(chatState(host, bot.chat_id), m)
+  const chatId = selectedChatId.value
+  if (!host || !chatId) return
+  const m = await host.client.call('chat.send', { chat_id: chatId, text, attachments })
+  upsert(chatState(host, chatId), m)
 }
 
 /** Open the terminal drawer on a worker. */
@@ -268,8 +297,8 @@ export const RUNNING = ['working', 'waiting']
 
 export function stopTurn(): void {
   const host = selectedHost.value
-  const bot = selectedBot.value
-  if (host && bot) void host.client.call('chat.cancel', { chat_id: bot.chat_id })
+  const chatId = selectedChatId.value
+  if (host && chatId) void host.client.call('chat.cancel', { chat_id: chatId })
 }
 
 export function answerCard(cardId: string, answer: string): void {

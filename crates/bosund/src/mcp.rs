@@ -130,6 +130,30 @@ pub fn tool_defs() -> Vec<Value> {
         ),
         tool("worker_list", "List your workers with their status.", json!({}), &[]),
         tool(
+            "bot_message",
+            "Ask another bot something. Its answer comes back as this tool's result. Use it for a question, not for giving work away.",
+            json!({ "to": s("The bot's name."), "message": s("What to ask, with everything it needs to answer.") }),
+            &["to", "message"],
+        ),
+        tool(
+            "hand_off",
+            "Give a task to another bot. It gets an item for it and starts at once. Does not block; you do not get its result.",
+            json!({ "to": s("The bot's name."), "task": s("The task, in full."), "item": s("One of your items to pass on (id or exact title). Leave out to make a new one.") }),
+            &["to", "task"],
+        ),
+        tool(
+            "group_memory_read",
+            "Read the memory your group shares.",
+            json!({ "group": s("Group name. Only needed if you are in several and not answering in one.") }),
+            &[],
+        ),
+        tool(
+            "group_memory_write",
+            "Replace the memory your group shares. One fact per line; keep what the others wrote unless it is wrong.",
+            json!({ "text": s("The whole new group memory."), "group": s("Group name. Only needed if you are in several and not answering in one.") }),
+            &["text"],
+        ),
+        tool(
             "approval_prompt",
             "Permission prompt for agent tools. Called by the agent runtime, not by you.",
             json!({ "tool_name": s("Tool asking for permission."), "input": { "type": "object" }, "tool_use_id": s("Id of the call.") }),
@@ -204,6 +228,18 @@ fn find_item(d: &Daemon, bot_id: &str, key: &str) -> Result<Item, String> {
 /// Run a tool for the bot behind `ctx`. `Err` is a message the agent sees as a tool error.
 pub async fn call_tool(d: &Arc<Daemon>, ctx: &TurnCtx, name: &str, args: Value) -> Result<String, String> {
     match name {
+        "bot_message" => d.bot_message(ctx, arg(&args, "to")?, arg(&args, "message")?).await,
+        "hand_off" => d.hand_off(ctx, arg(&args, "to")?, arg(&args, "task")?, opt(&args, "item")),
+        "group_memory_read" => {
+            let group = d.group_for(ctx, opt(&args, "group"))?;
+            let text = d.group_memory_read(&group.id).map_err(err)?;
+            Ok(if text.trim().is_empty() { "(empty)".into() } else { text })
+        }
+        "group_memory_write" => {
+            let group = d.group_for(ctx, opt(&args, "group"))?;
+            d.group_memory_write(&group.id, arg(&args, "text")?).map_err(err)?;
+            Ok("Group memory saved.".into())
+        }
         "memory_read" => d.memory_read(&ctx.bot_id).map_err(err),
         "memory_write" => {
             d.memory_write(&ctx.bot_id, arg(&args, "text")?).map_err(err)?;

@@ -28,7 +28,7 @@ pub async fn client(h: &Handle) -> Client {
 }
 
 pub async fn make_bot(c: &Client, name: &str) -> Value {
-    c.call("bot.create", json!({ "name": name, "colour": "#44e3ff", "kind": "project" })).await.expect("bot")
+    c.call("bot.create", json!({ "name": name, "colour": "#44e3ff", "kind": "personal" })).await.expect("bot")
 }
 
 /// Wait for a `changed` signal on `topic`.

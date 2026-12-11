@@ -65,11 +65,11 @@ async fn claude_code_worker_writes_a_file_and_exits() {
 
     let h = start(home.path()).await;
     let c = client(&h).await;
-    let project = c.call("project.add", json!({ "path": repo })).await.unwrap();
-    let bot = c
-        .call("bot.create", json!({ "name": "Smoke", "colour": "#44e3ff", "kind": "project", "project_id": project["id"], "harness": "fake" }))
+    let added = c
+        .call("project.add", json!({ "path": repo, "name": "Smoke", "harness": "fake", "hello": false }))
         .await
         .unwrap();
+    let bot = added["bot"].clone();
     let start = json!({ "name": "hello", "harness": "claude", "mode": "oneshot",
         "task": "Create a file named hello.txt in the current directory containing the single word hello. Do nothing else." });
     say(&c, bot["chat_id"].as_str().unwrap(), &format!("[[do:worker_start {start}]]")).await;

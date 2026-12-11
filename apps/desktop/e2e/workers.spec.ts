@@ -5,7 +5,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { launch, say, shot } from './helpers'
 
-test('a project bot starts a worker and its terminal streams to the app', async () => {
+test('a project manager starts a worker and its terminal streams to the app', async () => {
   const repo = realpathSync(mkdtempSync(join(tmpdir(), 'bosun-repo-')))
   const git = (...args: string[]): string => execFileSync('git', ['-C', repo, ...args], { encoding: 'utf8' })
   git('init', '-q', '-b', 'main')
@@ -16,9 +16,8 @@ test('a project bot starts a worker and its terminal streams to the app', async 
   const t = await launch()
   const { page, rpc } = t
   try {
-    const project = rpc<{ id: string }>('project.add', { path: repo })
-    rpc('bot.create', { name: 'Harbor', colour: '#3d8bff', kind: 'project', project_id: project.id })
-    await page.locator('[data-testid="bot-row"][data-bot="Harbor"]').click()
+    rpc('project.add', { path: repo, name: 'Harbor', colour: '#3d8bff', hello: false })
+    await page.locator('[data-testid="project-row"][data-project="Harbor"]').click()
 
     await say(page, 'Start a worker to add release notes')
     const card = page.locator('[data-block="worker"]')

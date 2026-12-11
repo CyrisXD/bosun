@@ -2,7 +2,7 @@
 // daemon signals a change. Several hosts can be connected at once.
 import {
   type Account, type Attachment, type Block, type Bot, BosunClient, type ChatEvent, type ConnState, type Group, type HostInfo,
-  type Item, type Loose, type BotCreate, type Message, parsePairLink, type Project, type Routine, RpcError, type Run, type Sandbox, UNAUTHORIZED, type VaultEntry, type Worker,
+  type Item, type Loose, type BotCreate, type Message, type Methods, parsePairLink, type Project, type Routine, RpcError, type Run, type Sandbox, UNAUTHORIZED, type VaultEntry, type Worker,
 } from '@bosun/client'
 import { type Raw, computed, markRaw, reactive } from 'vue'
 
@@ -37,6 +37,8 @@ export interface ChatState {
 
 const PAGE = 80
 
+export type MainView = 'chat' | 'overview' | 'source' | 'settings'
+
 export const app = reactive({
   ready: false,
   error: '',
@@ -44,6 +46,8 @@ export const app = reactive({
   /** What is open: a bot's chat, or a group (then `botId` is empty). */
   sel: null as { host: string; botId: string; groupId?: string } | null,
   chats: {} as Record<string, ChatState>,
+  /** What the main area shows for the selected bot. Projects have all four; other bots chat and settings. */
+  view: 'chat' as MainView,
   panelOpen: localStorage.getItem('bosun.panel') !== '0',
   drawerOpen: false,
   /** Worker whose terminal the drawer shows. */
@@ -52,7 +56,10 @@ export const app = reactive({
   showTools: localStorage.getItem('bosun.tools') === '1',
   paletteOpen: false,
   createOpen: false,
+  projectOpen: false,
   groupOpen: false,
+  /** Projects whose workers are folded away in the sidebar. */
+  folded: JSON.parse(localStorage.getItem('bosun.folded') ?? '[]') as string[],
   /** Goes up when a group's shared memory changes on a daemon. */
   groupMemoryTick: 0,
   /** Stored screenshots by `host:id`, as data URLs, loaded when a chat shows them. */
@@ -66,6 +73,11 @@ export const app = reactive({
 export const selectedHost = computed(() => app.hosts.find((h) => h.key === app.sel?.host) ?? null)
 export const selectedBot = computed(() => selectedHost.value?.bots.find((b) => b.id === app.sel?.botId) ?? null)
 export const selectedGroup = computed(() => selectedHost.value?.groups.find((g) => g.id === app.sel?.groupId) ?? null)
+/** The project the selected bot manages, if it is a project manager. */
+export const selectedProject = computed(() => {
+  const id = selectedBot.value?.project_id
+  return (id && selectedHost.value?.projects.find((p) => p.id === id)) || null
+})
 /** The chat on screen: the group's, or the bot's own. */
 export const selectedChatId = computed(() => selectedGroup.value?.id ?? selectedBot.value?.chat_id ?? '')
 export const selectedChat = computed(() => {
@@ -87,6 +99,18 @@ export function setTheme(theme: 'dark' | 'light'): void {
 export function setShowTools(on: boolean): void {
   app.showTools = on
   localStorage.setItem('bosun.tools', on ? '1' : '0')
+}
+
+export function setView(view: MainView): void {
+  app.view = view
+  app.findOpen = false
+}
+
+export function toggleFolded(projectId: string): void {
+  const i = app.folded.indexOf(projectId)
+  if (i >= 0) app.folded.splice(i, 1)
+  else app.folded.push(projectId)
+  localStorage.setItem('bosun.folded', JSON.stringify(app.folded))
 }
 
 export function togglePanel(): void {
@@ -299,6 +323,7 @@ export async function selectBot(hostKey: string, botId: string): Promise<void> {
   const bot = host?.bots.find((b) => b.id === botId)
   if (!host || !bot) return
   app.sel = { host: hostKey, botId }
+  app.view = 'chat'
   await openChat(host, bot.chat_id)
 }
 
@@ -306,6 +331,7 @@ export async function selectGroup(hostKey: string, groupId: string): Promise<voi
   const host = app.hosts.find((h) => h.key === hostKey)
   if (!host?.groups.some((g) => g.id === groupId)) return
   app.sel = { host: hostKey, botId: '', groupId }
+  app.view = 'chat'
   await openChat(host, groupId)
 }
 
@@ -376,6 +402,16 @@ export async function createBot(hostKey: string, params: Loose<BotCreate>): Prom
   const bot = await host.client.call('bot.create', params)
   host.bots = await host.client.call('bot.list')
   await selectBot(hostKey, bot.id)
+}
+
+/** Add a project. Its project manager comes with it and its chat opens. */
+export async function addProject(hostKey: string, params: Methods['project.add'][0]): Promise<void> {
+  const host = app.hosts.find((h) => h.key === hostKey)
+  if (!host) return
+  const added = await host.client.call('project.add', params)
+  host.projects = await host.client.call('project.list')
+  host.bots = await host.client.call('bot.list')
+  await selectBot(hostKey, added.bot.id)
 }
 
 /** Connect to the local daemon. Called once at start. */

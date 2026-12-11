@@ -342,3 +342,39 @@ Each entry: date, choice, why, how to change. Newest last.
   for none). Data, token and the agent's sign-in live in the `/data` volume. Built here only;
   nothing is pushed.
 - Not in the image: Docker itself, so automation bots on such a host have no computer (M8).
+
+## 2026-12-12 One project, one project manager (M10)
+- The owner's rule from the phase 2 plan. In the database: a unique index on `bots.project_id`. In
+  the daemon: only `project.add` makes a project bot; `bot.create` with kind `project` or a
+  `project_id` is refused, `bot.update` cannot change a bot's project, `bot.delete` refuses a
+  manager (delete the project instead).
+- Migration (`005_projects.sql` plus `Daemon::settle_projects` at start): for each project the
+  oldest bot stays as its manager; any other bot on it becomes a personal bot and its memory file
+  is copied from the repo into the Bosun home; a project with no bot gets a manager named after it;
+  kind `group-member` (and `project` without a project) becomes `personal`. The per-bot "fence
+  open" switch moves to the project.
+- The kind is called `personal` on the wire. The old name `group-member` is not accepted any more:
+  the only client is in this repo.
+- A project and its manager share one colour (changing the project's changes the manager's).
+- The manager's standard routines (weekly digest, GitHub watchers) are not added on their own:
+  they would spend agent quota the owner did not ask for. `project.add {routines: true}` adds them.
+- `git init` is offered, never done silently: `project.add` refuses a folder without a repo unless
+  `init_git` is set, and the dialog shows it as a tick box.
+- Removing a project never deletes files, so workers' worktrees and branches stay on disk. Their
+  programs are stopped. The manager's memory file also stays in `.bosun/memory/`; the dated copy
+  in `.bosun/pm-memory-<date>.md` is what the plan asks for.
+- Project settings reach workers: worktrees go to `worktree_root` when set, `env_files` are copied
+  in next to what `.bosun/worktree.toml` lists, and `setup_script` runs with `sh -c` in the new
+  worktree before the agent starts (five minutes at most; a failure stops the worker and removes
+  the worktree). Run commands are stored now and started from the app in M14.
+- Icons: twelve lucide icons to pick from, stored by lucide name (`lucide-vue-next`, already in
+  the app). The "+" menu is reka-ui's dropdown menu (already in the app).
+
+## 2026-12-12 Settings are pages, not panel forms (M10)
+- The bot settings form left the right panel. A project's Settings tab has the project's settings
+  and its manager's; a personal or automation bot has a Settings button in its chat header that
+  opens the same form as a page, with Back. The panel keeps a "Settings" link.
+- Found on the way: an unlayered `* { border-color }` rule in the app's stylesheet beat every
+  Tailwind border colour utility, so selected swatches and inputs never showed their own border.
+  It is in `@layer base` now.
+

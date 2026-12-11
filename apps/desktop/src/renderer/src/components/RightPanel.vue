@@ -1,10 +1,10 @@
 <script setup lang="ts">
-// The bot panel: its face, what it tracks, its routines and its settings.
-import type { ApprovalMode, Item, ItemStatus } from '@bosun/client'
-import { BotFace, UiButton, faceForStatus } from '@bosun/ui'
-import { Check, ChevronRight } from 'lucide-vue-next'
+// The bot panel: its face, what it tracks and its routines. Settings live on their own page.
+import type { Item, ItemStatus } from '@bosun/client'
+import { BotFace, faceForStatus } from '@bosun/ui'
+import { Check } from 'lucide-vue-next'
 import { computed, ref, watch } from 'vue'
-import { app, selectedBot, selectedHost } from '../store'
+import { selectedBot, selectedHost, setView } from '../store'
 import ComputerView from './ComputerView.vue'
 import RoutineList from './RoutineList.vue'
 
@@ -27,53 +27,10 @@ function finish(item: Item): void {
   void host.value?.client.call('item.set', { id: item.id, status: 'done' })
 }
 
-// ---- settings ----
-const settingsOpen = ref(false)
-const instructions = ref('')
-const model = ref('')
-const confirmDelete = ref(false)
 watch(
   () => bot.value?.id,
-  () => {
-    instructions.value = bot.value?.instructions ?? ''
-    model.value = bot.value?.model ?? ''
-    confirmDelete.value = false
-    openItem.value = ''
-  },
-  { immediate: true },
+  () => (openItem.value = ''),
 )
-
-const MODES: { value: ApprovalMode; label: string }[] = [
-  { value: 'ask', label: 'Ask' },
-  { value: 'auto', label: 'Auto' },
-  { value: 'never', label: 'Never ask' },
-]
-const accounts = computed(() => (host.value?.accounts ?? []).filter((a) => a.harness === bot.value?.harness))
-
-function update(patch: Record<string, string>): void {
-  if (!bot.value) return
-  void host.value?.client.call('bot.update', { id: bot.value.id, ...patch })
-}
-
-const remotePath = ref('')
-async function addProject(): Promise<void> {
-  // A folder on another machine can't be picked with this Mac's dialog: the owner types its path.
-  const path = host.value?.local ? await window.bosunShell.pickFolder() : remotePath.value.trim()
-  if (!path || !host.value) return
-  remotePath.value = ''
-  const project = await host.value.client.call('project.add', { path })
-  update({ project_id: project.id })
-}
-
-async function remove(): Promise<void> {
-  if (!bot.value || !host.value) return
-  if (!confirmDelete.value) {
-    confirmDelete.value = true
-    return
-  }
-  await host.value.client.call('bot.delete', { id: bot.value.id })
-  app.sel = null
-}
 </script>
 
 <template>
@@ -115,57 +72,8 @@ async function remove(): Promise<void> {
 
     <slot />
 
-    <section class="mt-auto px-3 pb-3">
-      <button type="button" class="flex h-8 w-full items-center gap-1 rounded-lg px-2 text-[13px] text-muted-foreground hover:bg-secondary" :aria-expanded="settingsOpen" data-testid="bot-settings-toggle" @click="settingsOpen = !settingsOpen">
-        <ChevronRight :size="14" class="transition-transform duration-150" :class="settingsOpen && 'rotate-90'" />
-        Bot settings
-      </button>
-      <div v-if="settingsOpen" class="flex flex-col gap-3 px-2 pt-2" data-testid="bot-settings">
-        <label class="flex flex-col gap-1 text-[13px] text-muted-foreground">
-          Instructions
-          <textarea
-            v-model="instructions" rows="4" data-testid="bot-instructions"
-            class="selectable scroll resize-none rounded-lg border border-input bg-transparent px-2.5 py-1.5 text-sm text-foreground outline-none focus:border-ring"
-            @change="update({ instructions })" />
-        </label>
-        <label class="flex h-8 items-center text-[13px] text-muted-foreground">
-          Agent
-          <select class="ml-auto h-7 w-[150px] rounded-lg border border-input bg-transparent px-1.5 text-foreground outline-none" :value="bot.harness" data-testid="bot-harness" @change="update({ harness: ($event.target as HTMLSelectElement).value })">
-            <option v-for="h in host.harnesses" :key="h" :value="h">{{ h }}</option>
-          </select>
-        </label>
-        <label class="flex h-8 items-center text-[13px] text-muted-foreground">
-          Model
-          <input v-model="model" placeholder="Default" class="selectable ml-auto h-7 w-[150px] rounded-lg border border-input bg-transparent px-2 text-foreground outline-none placeholder:text-faint-foreground focus:border-ring" @change="update({ model })" />
-        </label>
-        <label v-if="accounts.length" class="flex h-8 items-center text-[13px] text-muted-foreground">
-          Account
-          <select class="ml-auto h-7 w-[150px] rounded-lg border border-input bg-transparent px-1.5 text-foreground outline-none" :value="bot.account ?? ''" @change="update({ account: ($event.target as HTMLSelectElement).value })">
-            <option value="">Default</option>
-            <option v-for="a in accounts" :key="a.id" :value="a.id">{{ a.name }}</option>
-          </select>
-        </label>
-        <div class="flex h-8 items-center text-[13px] text-muted-foreground">
-          Project
-          <select v-if="host.projects.length" class="ml-auto h-7 w-[150px] rounded-lg border border-input bg-transparent px-1.5 text-foreground outline-none" :value="bot.project_id ?? ''" data-testid="bot-project" @change="update({ project_id: ($event.target as HTMLSelectElement).value })">
-            <option value="">None</option>
-            <option v-for="p in host.projects" :key="p.id" :value="p.id">{{ p.name }}</option>
-          </select>
-          <UiButton v-else-if="host.local" class="ml-auto" size="sm" @click="addProject">Choose folder</UiButton>
-          <input v-else v-model="remotePath" class="selectable ml-auto h-7 w-[150px] rounded-lg border border-input bg-transparent px-1.5 text-foreground outline-none placeholder:text-faint-foreground" :placeholder="`Folder on ${host.info?.name ?? 'the host'}`" aria-label="Project folder on the host" data-testid="bot-project-path" @keydown.enter="addProject" />
-        </div>
-        <div class="flex h-8 items-center text-[13px] text-muted-foreground">
-          Approvals
-          <div class="ml-auto flex rounded-lg bg-secondary p-0.5" role="radiogroup" aria-label="Approvals">
-            <button
-              v-for="m in MODES" :key="m.value" type="button" role="radio" :aria-checked="bot.approval_mode === m.value" :data-mode="m.value"
-              class="h-6 rounded-md px-2 text-xs" :class="bot.approval_mode === m.value ? 'bg-popover text-foreground' : 'text-muted-foreground'" @click="update({ approval_mode: m.value })">
-              {{ m.label }}
-            </button>
-          </div>
-        </div>
-        <UiButton variant="destructive" size="sm" class="self-start" data-testid="bot-delete" @click="remove">{{ confirmDelete ? 'Delete this bot and its chat' : 'Delete bot' }}</UiButton>
-      </div>
-    </section>
+    <div class="mt-auto px-3 pb-3">
+      <button type="button" class="flex h-8 w-full items-center rounded-lg px-2 text-[13px] text-muted-foreground hover:bg-secondary hover:text-foreground" data-testid="panel-settings" @click="setView('settings')">Settings</button>
+    </div>
   </aside>
 </template>

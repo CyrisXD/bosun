@@ -25,8 +25,11 @@ body {
   user-select: none;
 }
 
-* {
-  border-color: var(--border);
+/* In the base layer, so border colour utilities (border-input, border-foreground) can win. */
+@layer base {
+  * {
+    border-color: var(--border);
+  }
 }
 
 button {

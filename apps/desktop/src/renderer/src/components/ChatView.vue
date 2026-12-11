@@ -1,12 +1,13 @@
 <script setup lang="ts">
 // The chat: header, a windowed message list, find bar and composer.
 import type { Message } from '@bosun/client'
-import { ChevronDown, ChevronUp, PanelRight, Search, SquareTerminal, X } from 'lucide-vue-next'
+import { ChevronDown, ChevronUp, PanelRight, Search, Settings2, SquareTerminal, X } from 'lucide-vue-next'
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
-import { RUNNING, app, loadOlder, openWorker, selectedBot, selectedChat, selectedChatId, selectedGroup, selectedHost, togglePanel } from '../store'
+import { RUNNING, app, loadOlder, openWorker, selectedBot, selectedChat, selectedChatId, selectedGroup, selectedHost, selectedProject, setView, togglePanel } from '../store'
 import Composer from './Composer.vue'
 import MessageRow from './MessageRow.vue'
 import TerminalDrawer from './TerminalDrawer.vue'
+import ViewHeader from './ViewHeader.vue'
 
 // Only the tail of a long chat is in the DOM. Scrolling up reveals more, a page at a time.
 const WINDOW = 60
@@ -131,11 +132,11 @@ watch(matches, (m) => m.length && void goTo(m.length - 1))
 
 <template>
   <section v-if="bot || group" class="flex min-w-0 flex-1 flex-col" data-testid="chat">
-    <header class="drag flex h-11 shrink-0 items-center gap-2 px-5">
-      <h1 class="truncate font-medium" data-testid="chat-title">{{ title }}</h1>
-      <span v-if="group" class="text-[13px] text-muted-foreground">{{ group.bot_ids.length }} bots</span>
-      <span v-if="statusText" class="text-[13px] text-muted-foreground" data-testid="bot-status">{{ statusText }}</span>
-      <div class="no-drag ml-auto flex items-center gap-0.5">
+    <ViewHeader>
+      <template #status>
+        <span v-if="group" class="text-[13px] text-muted-foreground">{{ group.bot_ids.length }} bots</span>
+        <span v-if="statusText" class="truncate text-[13px] text-muted-foreground" data-testid="bot-status">{{ statusText }}</span>
+      </template>
         <button
           v-if="running.length" type="button" class="mr-1 flex h-7 items-center gap-1.5 rounded-lg bg-secondary px-2.5 text-[13px] text-muted-foreground hover:bg-accent hover:text-foreground"
           data-testid="workers-chip" @click="openWorker(running[0]!.id)">
@@ -147,11 +148,13 @@ watch(matches, (m) => m.length && void goTo(m.length - 1))
         <button type="button" class="grid size-8 place-items-center rounded-lg text-muted-foreground hover:bg-accent hover:text-foreground" aria-label="Find in chat" @click="app.findOpen = !app.findOpen">
           <Search :size="16" :stroke-width="1.75" />
         </button>
-        <button type="button" class="grid size-8 place-items-center rounded-lg text-muted-foreground hover:bg-accent hover:text-foreground" aria-label="Bot panel" :aria-pressed="app.panelOpen" data-testid="toggle-panel" @click="togglePanel">
+        <button v-if="bot && !selectedProject" type="button" class="grid size-8 place-items-center rounded-lg text-muted-foreground hover:bg-accent hover:text-foreground" aria-label="Bot settings" title="Settings" data-testid="open-bot-settings" @click="setView('settings')">
+          <Settings2 :size="16" :stroke-width="1.75" />
+        </button>
+        <button type="button" class="grid size-8 place-items-center rounded-lg text-muted-foreground hover:bg-accent hover:text-foreground" aria-label="Panel" :aria-pressed="app.panelOpen" data-testid="toggle-panel" @click="togglePanel">
           <PanelRight :size="16" :stroke-width="1.75" />
         </button>
-      </div>
-    </header>
+    </ViewHeader>
 
     <div v-if="app.findOpen" class="mx-auto flex w-full max-w-3xl items-center gap-1 px-6 pb-2" data-testid="find-bar">
       <label class="flex h-8 flex-1 items-center gap-2 rounded-lg bg-secondary px-2.5">

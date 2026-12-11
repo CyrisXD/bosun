@@ -11,6 +11,10 @@ import type {
   ItemStatus,
   Message,
   Project,
+  ProjectAdd,
+  ProjectAdded,
+  ProjectCheck,
+  ProjectUpdate,
   Routine,
   RoutineCreate,
   Run,
@@ -39,7 +43,10 @@ export interface Methods {
   'host.rename': [{ name: string; tag: string }, HostInfo]
   'host.pair_link': [{ address?: string } | void, { link: string; loopback_only: boolean }]
   'project.list': [void, Project[]]
-  'project.add': [{ path: string; name?: string }, Project]
+  'project.get': [{ id: string }, Project]
+  'project.check': [{ path: string }, ProjectCheck]
+  'project.add': [Loose<Omit<ProjectAdd, 'init_git' | 'routines'>> & { init_git?: boolean; routines?: boolean }, ProjectAdded]
+  'project.update': [Loose<ProjectUpdate>, Project]
   'project.remove': [{ id: string }, null]
   'account.list': [void, Account[]]
   'account.add': [{ name: string; harness: string; config_dir?: string; fallback_order?: number }, Account]
@@ -102,7 +109,6 @@ export interface Methods {
   'worker.stop': [{ id: string }, null]
   'worker.remove': [{ id: string }, null]
   'worker.pr.refresh': [{ id: string }, boolean]
-  'worker.fence': [{ bot_id: string; open?: boolean }, boolean]
 }
 
 export type Method = keyof Methods

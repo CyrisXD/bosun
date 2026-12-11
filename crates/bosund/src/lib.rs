@@ -201,6 +201,8 @@ pub async fn start(config: Config) -> anyhow::Result<Handle> {
         shutdown: CancellationToken::new(),
     });
 
+    daemon.settle_projects().context("settle projects")?;
+
     let listener = tokio::net::TcpListener::bind((config.bind, config.port))
         .await
         .with_context(|| format!("bind {}:{}", config.bind, config.port))?;

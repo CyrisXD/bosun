@@ -41,7 +41,11 @@ chat_id: string, status: BotStatus, last_message: string | null, last_message_at
 
 export type BotCreate = { name: string, colour: string, kind: BotKind, instructions: string | null, harness: string | null, model: string | null, account: string | null, project_id: string | null, template: string | null, };
 
-export type BotKind = "project" | "group-member" | "automation";
+/**
+ * `project`: the manager of one project, made with it. `personal`: a general assistant with
+ * no project. `automation`: runs routines, has a computer of its own.
+ */
+export type BotKind = "project" | "personal" | "automation";
 
 /**
  * What the bot is doing right now. Drives the face.
@@ -49,8 +53,8 @@ export type BotKind = "project" | "group-member" | "automation";
 export type BotStatus = "idle" | "thinking" | "working" | "coding" | "waiting" | "error";
 
 /**
- * Fields left out stay as they are. `model`, `account` and `project_id` accept an empty
- * string to clear the value.
+ * Fields left out stay as they are. `model` and `account` accept an empty string to clear the
+ * value. A bot's project cannot be changed.
  */
 export type BotUpdate = { id: string, name: string | null, colour: string | null, instructions: string | null, harness: string | null, model: string | null, account: string | null, project_id: string | null, approval_mode: ApprovalMode | null, };
 
@@ -113,7 +117,71 @@ export type PrCheck = { name: string,
  */
 status: string, };
 
-export type Project = { id: string, name: string, path: string, created_at: number, };
+/**
+ * A folder with a git repo on this host. It has exactly one bot: its project manager.
+ */
+export type Project = { id: string, name: string, path: string, colour: string, 
+/**
+ * A lucide icon name, like "folder-git-2".
+ */
+icon: string, default_branch: string, 
+/**
+ * Where workers' worktrees go. Empty: `.bosun/worktrees` in the repo.
+ */
+worktree_root: string, 
+/**
+ * Shell script run in every new worktree before its agent starts.
+ */
+setup_script: string, run_commands: Array<RunCommand>, 
+/**
+ * Files (paths inside the repo) copied into every new worktree, like `.env`.
+ */
+env_files: Array<string>, 
+/**
+ * On: the manager's workers stay inside this project.
+ */
+fence: boolean, created_at: number, };
+
+/**
+ * `project.add`: the project and its project manager are made together.
+ */
+export type ProjectAdd = { path: string, name: string | null, colour: string | null, icon: string | null, harness: string | null, model: string | null, account: string | null, approval_mode: ApprovalMode | null, 
+/**
+ * Run `git init` when the folder is not a git repo yet.
+ */
+init_git: boolean, 
+/**
+ * Also give the manager its standard routines (weekly digest, issue and PR watchers).
+ */
+routines: boolean, 
+/**
+ * Start a first turn in which the manager says hello. Default: yes.
+ */
+hello: boolean | null, };
+
+export type ProjectAdded = { project: Project, bot: Bot, };
+
+/**
+ * What `project.check` says about a folder before it is added.
+ */
+export type ProjectCheck = { 
+/**
+ * The folder's full path, or the text as given when there is no such folder.
+ */
+path: string, exists: boolean, is_git: boolean, 
+/**
+ * A name for the project, from the folder.
+ */
+name: string, default_branch: string, 
+/**
+ * This folder is a project here already.
+ */
+taken: boolean, };
+
+/**
+ * Fields left out stay as they are.
+ */
+export type ProjectUpdate = { id: string, name: string | null, colour: string | null, icon: string | null, default_branch: string | null, worktree_root: string | null, setup_script: string | null, run_commands: Array<RunCommand> | null, env_files: Array<string> | null, fence: boolean | null, };
 
 export type Role = "user" | "bot" | "system";
 
@@ -134,6 +202,11 @@ export type Run = { id: string, routine_id: string, bot_id: string, trigger: str
  * "running", "done", "error" or "skipped".
  */
 status: string, summary: string, test: boolean, started_at: number, finished_at: number | null, };
+
+/**
+ * A command the owner can start for a project (a dev server, a test watcher).
+ */
+export type RunCommand = { name: string, command: string, };
 
 export type Sandbox = { id: string, bot_id: string, provider: string, 
 /**

@@ -8,6 +8,33 @@ use crate::db::new_id;
 use crate::error::{RpcErr, RpcResult};
 use crate::{Daemon, lock};
 
+/// `~/x` as typed by a person.
+pub fn expand_home(path: &str) -> String {
+    match (path.strip_prefix("~/"), std::env::var("HOME")) {
+        (Some(rest), Ok(home)) => format!("{home}/{rest}"),
+        _ => path.to_string(),
+    }
+}
+
+fn folder_name(dir: &std::path::Path) -> String {
+    dir.file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or_else(|| "project".into())
+}
+
+/// Run git in a folder; its trimmed output, or `None` when it fails.
+fn git_in(dir: &std::path::Path, args: &[&str]) -> Option<String> {
+    let out = std::process::Command::new("git").arg("-C").arg(dir).args(args).output().ok()?;
+    out.status.success().then(|| String::from_utf8_lossy(&out.stdout).trim().to_string())
+}
+
+/// The branch new work starts from: what the remote calls its head, else the branch checked out.
+pub fn default_branch(dir: &std::path::Path) -> String {
+    git_in(dir, &["symbolic-ref", "--short", "refs/remotes/origin/HEAD"])
+        .and_then(|s| s.strip_prefix("origin/").map(str::to_string))
+        .or_else(|| git_in(dir, &["branch", "--show-current"]))
+        .filter(|b| !b.is_empty())
+        .unwrap_or_else(|| "main".into())
+}
+
 /// One line that stands for a message in lists.
 pub fn preview(blocks: &[Block]) -> String {
     let text = blocks.iter().find_map(|b| match b {
@@ -60,8 +87,11 @@ impl Daemon {
         if name.is_empty() {
             return Err(RpcErr::invalid("a bot needs a name"));
         }
-        if let Some(pid) = &p.project_id {
-            self.db.project(pid)?;
+        // One project, one manager, made together with it.
+        if p.kind == BotKind::Project || p.project_id.as_ref().is_some_and(|id| !id.is_empty()) {
+            return Err(RpcErr::refused(
+                "a project manager is made with its project: add the project instead (project.add)",
+            ));
         }
         let bot = Bot {
             id: new_id("bot"),
@@ -76,7 +106,7 @@ impl Daemon {
             harness: p.harness.filter(|h| !h.is_empty()).unwrap_or_else(|| self.default_harness()),
             model: p.model.filter(|m| !m.is_empty()),
             account: p.account.filter(|a| !a.is_empty()),
-            project_id: p.project_id.filter(|a| !a.is_empty()),
+            project_id: None,
             approval_mode: ApprovalMode::Ask,
             chat_id: new_id("chat"),
             status: BotStatus::Idle,
@@ -85,14 +115,6 @@ impl Daemon {
             created_at: self.now(),
         };
         self.db.insert_bot(&bot)?;
-        if let Some(pid) = &bot.project_id {
-            self.write_chat_index(pid);
-        }
-        if p.template.as_deref() == Some("project-manager") {
-            let repo = bot.project_id.as_ref().and_then(|id| self.db.project(id).ok());
-            let slug = repo.and_then(|p| crate::routines::github_slug(std::path::Path::new(&p.path)));
-            self.add_project_manager_routines(&bot.id, slug);
-        }
         self.hub.changed("bots");
         Ok(bot)
     }
@@ -118,9 +140,12 @@ impl Daemon {
         }
         bot.model = clearable(p.model, bot.model);
         bot.account = clearable(p.account, bot.account);
-        bot.project_id = clearable(p.project_id, bot.project_id);
-        if let Some(pid) = &bot.project_id {
-            self.db.project(pid)?;
+        if p.project_id.is_some_and(|id| Some(&id) != bot.project_id.as_ref()) {
+            return Err(RpcErr::refused(if bot.project_id.is_some() {
+                "a project manager stays with its project"
+            } else {
+                "only a project's own manager belongs to it: add a project instead (project.add)"
+            }));
         }
         if let Some(m) = p.approval_mode {
             bot.approval_mode = m;
@@ -135,6 +160,11 @@ impl Daemon {
 
     pub fn delete_bot(&self, id: &str) -> RpcResult<()> {
         let bot = self.db.bot(id)?;
+        if bot.project_id.is_some() {
+            return Err(RpcErr::refused(
+                "this is a project's manager: delete the project to delete it (the files stay)",
+            ));
+        }
         self.db.delete_bot(&bot)?;
         self.hub.changed("bots");
         Ok(())
@@ -148,24 +178,250 @@ impl Daemon {
     }
 
     // ---- projects ----
-    pub fn add_project(&self, name: Option<String>, path: &str) -> RpcResult<Project> {
-        let dir = std::fs::canonicalize(path).map_err(|_| RpcErr::invalid(format!("no folder at {path}")))?;
-        if !dir.is_dir() {
-            return Err(RpcErr::invalid(format!("{path} is not a folder")));
+    /// What a folder looks like before it becomes a project.
+    pub fn check_project(&self, path: &str) -> ProjectCheck {
+        let dir = std::fs::canonicalize(expand_home(path)).ok().filter(|d| d.is_dir());
+        let Some(dir) = dir else {
+            return ProjectCheck {
+                path: path.to_string(),
+                exists: false,
+                is_git: false,
+                name: String::new(),
+                default_branch: String::new(),
+                taken: false,
+            };
+        };
+        let full = dir.to_string_lossy().to_string();
+        let is_git = git_in(&dir, &["rev-parse", "--git-dir"]).is_some();
+        ProjectCheck {
+            exists: true,
+            is_git,
+            name: folder_name(&dir),
+            default_branch: if is_git { default_branch(&dir) } else { String::new() },
+            taken: self.db.projects().unwrap_or_default().iter().any(|p| p.path == full),
+            path: full,
         }
-        let name = name.filter(|n| !n.trim().is_empty()).unwrap_or_else(|| {
-            dir.file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or_else(|| "project".into())
-        });
-        let project = self.db.add_project(&name, &dir.to_string_lossy(), self.now())?;
-        let _ = crate::workers::ensure_project_dir(&dir);
-        self.hub.changed("projects");
-        Ok(project)
     }
 
+    /// Add a project and its project manager in one step.
+    pub fn add_project(self: &std::sync::Arc<Self>, p: ProjectAdd) -> RpcResult<ProjectAdded> {
+        let dir = std::fs::canonicalize(expand_home(&p.path))
+            .map_err(|_| RpcErr::invalid(format!("no folder at {}", p.path)))?;
+        if !dir.is_dir() {
+            return Err(RpcErr::invalid(format!("{} is not a folder", p.path)));
+        }
+        let full = dir.to_string_lossy().to_string();
+        if self.db.projects()?.iter().any(|x| x.path == full) {
+            return Err(RpcErr::invalid("that folder is a project already"));
+        }
+        if git_in(&dir, &["rev-parse", "--git-dir"]).is_none() {
+            if !p.init_git {
+                return Err(RpcErr::refused(format!(
+                    "{full} is not a git repo yet. Add it with \"Start a git repo here\" switched on."
+                )));
+            }
+            let made = std::process::Command::new("git").arg("-C").arg(&dir).args(["init", "-q"]).output();
+            if !made.is_ok_and(|o| o.status.success()) {
+                return Err(RpcErr::internal(format!("git init failed in {full}")));
+            }
+        }
+        let name = p.name.filter(|n| !n.trim().is_empty()).unwrap_or_else(|| folder_name(&dir));
+        let name = name.trim().to_string();
+        let colour = p.colour.filter(|c| !c.is_empty()).unwrap_or_else(|| "#44e3ff".into());
+        let now = self.now();
+        let project = Project {
+            id: new_id("proj"),
+            name: name.clone(),
+            path: full,
+            colour: colour.clone(),
+            icon: p.icon.filter(|i| !i.is_empty()).unwrap_or_else(|| "folder-git-2".into()),
+            default_branch: default_branch(&dir),
+            worktree_root: String::new(),
+            setup_script: String::new(),
+            run_commands: vec![],
+            env_files: vec![],
+            fence: true,
+            created_at: now,
+        };
+        let mut bot = self.manager_for(&project);
+        bot.harness = p.harness.filter(|h| !h.is_empty()).unwrap_or(bot.harness);
+        bot.model = p.model.filter(|m| !m.is_empty());
+        bot.account = p.account.filter(|a| !a.is_empty());
+        bot.approval_mode = p.approval_mode.unwrap_or(ApprovalMode::Ask);
+        self.db.add_project(&project, &bot)?;
+        let _ = crate::workers::ensure_project_dir(&dir);
+        self.write_chat_index(&project.id);
+        if p.routines {
+            self.add_project_manager_routines(&bot.id, crate::routines::github_slug(&dir));
+        }
+        self.hub.changed("projects");
+        self.hub.changed("bots");
+        if p.hello.unwrap_or(true) {
+            let mut prompt = format!(
+                "You were just made the project manager of the project \"{name}\". Say hello to your owner in \
+                 one or two short lines: who you are and what you can do for this project. Use no tools."
+            );
+            if bot.harness == "fake" {
+                prompt.push_str(&format!("[[say:Hello. I'm the project manager for {name}.]]"));
+            }
+            self.spawn_turn(crate::turns::TurnSpec {
+                chat_id: bot.chat_id.clone(),
+                bot_id: bot.id.clone(),
+                prompt,
+                unattended: false,
+                extra_system: String::new(),
+            });
+        }
+        Ok(ProjectAdded { project, bot })
+    }
+
+    /// A new project manager for a project. Not stored yet.
+    fn manager_for(&self, project: &Project) -> Bot {
+        Bot {
+            id: new_id("bot"),
+            kind: BotKind::Project,
+            name: project.name.clone(),
+            colour: if project.colour.is_empty() { "#44e3ff".into() } else { project.colour.clone() },
+            instructions: crate::prompt::PROJECT_MANAGER.to_string(),
+            harness: self.default_harness(),
+            model: None,
+            account: None,
+            project_id: Some(project.id.clone()),
+            approval_mode: ApprovalMode::Ask,
+            chat_id: new_id("chat"),
+            status: BotStatus::Idle,
+            last_message: None,
+            last_message_at: None,
+            created_at: self.now(),
+        }
+    }
+
+    pub fn update_project(&self, u: ProjectUpdate) -> RpcResult<Project> {
+        let mut p = self.db.project(&u.id)?;
+        if let Some(n) = u.name.filter(|n| !n.trim().is_empty()) {
+            p.name = n.trim().to_string();
+        }
+        if let Some(c) = u.colour.filter(|c| !c.is_empty()) {
+            // A project and its manager share one colour.
+            if let Some(mut bot) = self.db.project_bot(&p.id)? {
+                bot.colour = c.clone();
+                self.db.save_bot(&bot)?;
+                self.hub.changed("bots");
+            }
+            p.colour = c;
+        }
+        if let Some(i) = u.icon.filter(|i| !i.is_empty()) {
+            p.icon = i;
+        }
+        if let Some(b) = u.default_branch {
+            p.default_branch = b.trim().to_string();
+        }
+        if let Some(w) = u.worktree_root {
+            let w = w.trim().to_string();
+            if !w.is_empty() && !std::path::Path::new(&expand_home(&w)).is_absolute() {
+                return Err(RpcErr::invalid("the worktree folder must be a full path (or empty)"));
+            }
+            p.worktree_root = w;
+        }
+        if let Some(s) = u.setup_script {
+            p.setup_script = s;
+        }
+        if let Some(cmds) = u.run_commands {
+            p.run_commands = cmds
+                .into_iter()
+                .map(|c| RunCommand {
+                    name: c.name.trim().to_string(),
+                    command: c.command.trim().to_string(),
+                })
+                .filter(|c| !c.command.is_empty())
+                .map(|c| if c.name.is_empty() { RunCommand { name: c.command.clone(), ..c } } else { c })
+                .collect();
+        }
+        if let Some(files) = u.env_files {
+            let mut out = vec![];
+            for f in files.iter().map(|f| f.trim()).filter(|f| !f.is_empty()) {
+                if !crate::workers::plain_relative(f) {
+                    return Err(RpcErr::invalid(format!("\"{f}\" must be a path inside the project")));
+                }
+                out.push(f.to_string());
+            }
+            p.env_files = out;
+        }
+        if let Some(f) = u.fence {
+            p.fence = f;
+        }
+        self.db.save_project(&p)?;
+        self.hub.changed("projects");
+        Ok(p)
+    }
+
+    /// Delete a project and its manager. The project's files are never deleted; the manager's
+    /// memory is first copied to `.bosun/pm-memory-<date>.md` in the repo.
     pub fn remove_project(&self, id: &str) -> RpcResult<()> {
+        let project = self.db.project(id)?;
+        if let Some(bot) = self.db.project_bot(id)? {
+            let memory = std::fs::read_to_string(self.memory_path(&bot)).unwrap_or_default();
+            if !memory.trim().is_empty() {
+                let day = chrono::DateTime::from_timestamp_millis(self.now())
+                    .unwrap_or_default()
+                    .format("%Y-%m-%d");
+                let dir = std::path::Path::new(&project.path).join(".bosun");
+                if std::fs::create_dir_all(&dir).is_ok() {
+                    let text =
+                        format!("# Memory of {} (project manager of {})\n\n{memory}", bot.name, project.name);
+                    std::fs::write(dir.join(format!("pm-memory-{day}.md")), text)
+                        .map_err(|e| RpcErr::internal(format!("could not save the manager's memory: {e}")))?;
+                }
+            }
+            // Its workers' programs stop; their worktrees and branches stay on disk.
+            for w in self.db.workers(Some(&bot.id))? {
+                if let Some(term) = w.w.term_id.as_ref().and_then(|t| lock(&self.terms).remove(t)) {
+                    term.kill();
+                }
+            }
+        }
         self.db.remove_project(id)?;
         self.hub.changed("projects");
         self.hub.changed("bots");
+        self.hub.changed("workers");
+        Ok(())
+    }
+
+    /// Tidy data from before M10: every project gets a manager, and bots the migration moved out
+    /// of a project keep their memory.
+    pub fn settle_projects(&self) -> RpcResult<()> {
+        for (bot_id, project_id) in self.db.take_moved_bots()? {
+            let (Ok(bot), Ok(project)) = (self.db.bot(&bot_id), self.db.project(&project_id)) else {
+                continue;
+            };
+            let old = PathBuf::from(&project.path)
+                .join(".bosun/memory")
+                .join(format!("{}.md", crate::workers::slug(&bot.name)));
+            let new = self.memory_path(&bot);
+            if old.is_file() && !new.exists() {
+                if let Some(dir) = new.parent() {
+                    let _ = std::fs::create_dir_all(dir);
+                }
+                let _ = std::fs::copy(&old, &new);
+            }
+            tracing::info!(
+                "{} is a personal bot now: {} already had an older bot as its project manager",
+                bot.name,
+                project.name
+            );
+        }
+        for project in self.db.projects()? {
+            if self.db.project_bot(&project.id)?.is_none() {
+                let bot = self.manager_for(&project);
+                self.db.add_project_bot(&bot)?;
+                tracing::info!("{} had no bot: made its project manager", project.name);
+            }
+            if project.default_branch.is_empty() {
+                let mut p = project.clone();
+                p.default_branch = default_branch(std::path::Path::new(&p.path));
+                self.db.save_project(&p)?;
+            }
+        }
         Ok(())
     }
 

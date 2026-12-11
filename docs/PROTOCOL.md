@@ -20,7 +20,7 @@ Remote clients get the token through a pairing link (M9).
 
 ## Requests
 ```
-→ {"jsonrpc":"2.0","id":1,"method":"bot.create","params":{"name":"Deck","colour":"#44e3ff","kind":"project"}}
+→ {"jsonrpc":"2.0","id":1,"method":"bot.create","params":{"name":"Deck","colour":"#44e3ff","kind":"personal"}}
 ← {"jsonrpc":"2.0","id":1,"result":{"id":"bot_…","chat_id":"chat_…",…}}
 ```
 Errors use `{code, message}`. Codes: `-32700` parse, `-32601` unknown method, `-32602` bad params,
@@ -62,7 +62,7 @@ JSON: `{"type":"input","data":"…"}` or `{"type":"resize","cols":120,"rows":32}
 
 ## Workers (M4)
 RPC: `worker.list {bot_id?}`, `worker.read {id, lines?}`, `worker.send {id, text}`, `worker.stop {id}`,
-`worker.remove {id}` (also removes the worktree), `worker.pr.refresh {id}`, `worker.fence {bot_id, open?}`.
+`worker.remove {id}` (also removes the worktree), `worker.pr.refresh {id}`.
 Signal: `changed {topic: "workers"}`.
 MCP tools for bots: `worker_start {name, task, harness?, mode?, repo?}`, `worker_send`, `worker_read`,
 `worker_stop {worker, remove?}`, `worker_list`.
@@ -142,3 +142,23 @@ RPC: `host.pair_link {address?}` → `{link, loopback_only}`. The link is `bosun
 the RPC address is `ws://<host:port>/rpc`. Without `address` the link uses the address the daemon listens on.
 `loopback_only` is true when the daemon listens on `127.0.0.1`, where no other machine can reach it
 (start it with `BOSUN_BIND=0.0.0.0` or a Tailscale IP). CLI: `bosun pair [address]`, `bosun --link <link> <command>`.
+
+## Projects (M10)
+A project is a folder with a git repo on the host. It has exactly one bot, its project manager,
+made with it and deleted with it.
+
+`project.list`, `project.get {id}`, `project.check {path}` (is the folder there, a git repo, taken;
+a name and default branch for it), `project.add {path, name?, colour?, icon?, harness?, model?,
+account?, approval_mode?, init_git?, routines?, hello?}` → `{project, bot}`,
+`project.update {id, name?, colour?, icon?, default_branch?, worktree_root?, setup_script?,
+run_commands?, env_files?, fence?}`, `project.remove {id}`.
+
+- `project.add` refuses a folder that is not a git repo unless `init_git` is true (then it runs
+  `git init`). The manager is named after the project and starts a first turn in which it says
+  hello (`hello: false` skips it). `routines: true` adds the manager's standard routines.
+- `fence` (default on) keeps the manager's workers inside the project. `worktree_root`,
+  `env_files` and `setup_script` apply to every new worktree in the project.
+- `project.remove` deletes the project and its manager with its chat. It deletes no file: worktrees
+  and branches stay, and the manager's memory is first written to `.bosun/pm-memory-<date>.md`.
+- Bot kinds are `project`, `personal` and `automation`. `bot.create` refuses kind `project` and a
+  `project_id`; `bot.update` refuses a change of project; `bot.delete` refuses a project manager.

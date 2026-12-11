@@ -42,8 +42,8 @@ test('a second host is added with a pairing link and both hosts chat', async () 
   const mini = await secondDaemon('Mini')
   const { page, rpc } = t
   try {
-    rpc('bot.create', { name: 'Ada', colour: '#44e3ff', kind: 'project' })
-    mini.rpc('bot.create', { name: 'Brook', colour: '#ffb86b', kind: 'project' })
+    rpc('bot.create', { name: 'Ada', colour: '#44e3ff', kind: 'personal' })
+    mini.rpc('bot.create', { name: 'Brook', colour: '#ffb86b', kind: 'personal' })
     await expect(page.locator('[data-testid="bot-row"][data-bot="Ada"]')).toBeVisible()
 
     await page.getByTestId('open-settings').click()

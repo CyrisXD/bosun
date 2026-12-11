@@ -35,13 +35,8 @@ fn make_repo(dir: &Path) {
 }
 
 async fn project_bot(c: &Client, repo: &Path, name: &str) -> Value {
-    let project = c.call("project.add", json!({ "path": repo })).await.unwrap();
-    c.call(
-        "bot.create",
-        json!({ "name": name, "colour": "#44e3ff", "kind": "project", "project_id": project["id"] }),
-    )
-    .await
-    .unwrap()
+    let added = c.call("project.add", json!({ "path": repo, "name": name, "hello": false })).await.unwrap();
+    added["bot"].clone()
 }
 
 async fn workers(c: &Client, bot: &Value) -> Vec<Value> {
@@ -178,8 +173,9 @@ async fn the_repo_fence_keeps_workers_inside_the_project() {
     assert!(!other.join(".bosun/worktrees").exists());
     assert!(workers(&c, &bot).await.is_empty());
 
-    // The owner can open the fence for this bot.
-    assert_eq!(c.call("worker.fence", json!({ "bot_id": bot["id"], "open": true })).await.unwrap(), true);
+    // The owner can open the fence in the project's settings.
+    let project = c.call("project.update", json!({ "id": bot["project_id"], "fence": false })).await.unwrap();
+    assert_eq!(project["fence"], false);
     say(&c, chat, &format!("[[do:worker_start {outside}]]")).await;
     worker_with(&c, &bot, "done").await;
     assert!(other.join(".bosun/worktrees/sneak").exists());

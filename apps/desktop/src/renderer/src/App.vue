@@ -1,16 +1,21 @@
 <script setup lang="ts">
 import { BotFace, UiButton } from '@bosun/ui'
 import { onBeforeUnmount, onMounted } from 'vue'
+import BotSettingsPage from './components/BotSettingsPage.vue'
 import ChatView from './components/ChatView.vue'
 import CommandPalette from './components/CommandPalette.vue'
 import CreateBotDialog from './components/CreateBotDialog.vue'
 import CreateGroupDialog from './components/CreateGroupDialog.vue'
 import GroupPanel from './components/GroupPanel.vue'
+import NewProjectDialog from './components/NewProjectDialog.vue'
+import ProjectOverview from './components/ProjectOverview.vue'
+import ProjectSettings from './components/ProjectSettings.vue'
+import SourceControlView from './components/SourceControlView.vue'
 import RightPanel from './components/RightPanel.vue'
 import ComputersOverlay from './components/ComputersOverlay.vue'
 import SettingsDialog from './components/SettingsDialog.vue'
 import Sidebar from './components/Sidebar.vue'
-import { allBots, app, selectedBot, selectedGroup } from './store'
+import { allBots, app, selectedBot, selectedGroup, selectedProject } from './store'
 
 function onKey(e: KeyboardEvent): void {
   if (!e.metaKey && !e.ctrlKey) return
@@ -37,21 +42,29 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onKey))
       </main>
       <template v-else-if="allBots.length">
         <Sidebar />
-        <ChatView v-if="selectedBot || selectedGroup" />
-        <main v-else class="flex-1" />
+        <main v-if="!selectedBot && !selectedGroup" class="flex-1" />
+        <ChatView v-else-if="app.view === 'chat' || selectedGroup" />
+        <BotSettingsPage v-else-if="!selectedProject" />
+        <ProjectOverview v-else-if="app.view === 'overview'" />
+        <SourceControlView v-else-if="app.view === 'source'" />
+        <ProjectSettings v-else />
         <GroupPanel v-if="app.panelOpen && selectedGroup" />
-        <RightPanel v-else-if="app.panelOpen" />
+        <RightPanel v-else-if="app.panelOpen && app.view !== 'settings'" />
       </template>
       <main v-else class="drag grid flex-1 place-items-center" data-testid="empty">
         <div class="no-drag flex flex-col items-center">
           <BotFace state="sleeping" :size="96" />
           <p class="mt-6 text-[17px] leading-6 font-medium">No bots yet</p>
-          <p class="mt-1 text-muted-foreground">A bot remembers its job and works while you are away.</p>
-          <UiButton class="mt-5" variant="primary" size="lg" data-testid="empty-new-bot" @click="app.createOpen = true">New bot</UiButton>
+          <p class="mt-1 text-muted-foreground">Add a project to get its project manager, or make a bot of your own.</p>
+          <div class="mt-5 flex gap-2">
+            <UiButton variant="primary" size="lg" data-testid="empty-new-project" @click="app.projectOpen = true">New project</UiButton>
+            <UiButton size="lg" data-testid="empty-new-bot" @click="app.createOpen = true">New bot</UiButton>
+          </div>
         </div>
       </main>
     </template>
     <CreateBotDialog />
+    <NewProjectDialog />
     <CreateGroupDialog />
     <CommandPalette />
     <SettingsDialog />

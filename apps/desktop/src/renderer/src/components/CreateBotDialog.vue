@@ -7,13 +7,12 @@ import { app, createBot } from '../store'
 import ModalShell from './ModalShell.vue'
 
 const KINDS: { value: BotKind; label: string }[] = [
-  { value: 'project', label: 'Project' },
-  { value: 'group-member', label: 'Group' },
+  { value: 'personal', label: 'Personal' },
   { value: 'automation', label: 'Automation' },
 ]
 const name = ref('')
 const colour = ref<string>(BOT_COLORS[0].hex)
-const kind = ref<BotKind>('project')
+const kind = ref<BotKind>('personal')
 const hostKey = ref('local')
 const error = ref('')
 const input = ref<HTMLInputElement>()
@@ -69,10 +68,8 @@ async function create(): Promise<void> {
       </select>
       <p v-if="error" class="text-[13px] text-destructive">{{ error }}</p>
       <UiButton variant="primary" size="lg" block type="submit" data-testid="create-bot-submit" :disabled="!name.trim()">Create</UiButton>
-      <button
-        v-if="app.hosts.some((h) => h.bots.length > 1)" type="button" data-testid="open-new-group"
-        class="-mt-2 text-[13px] text-muted-foreground hover:text-foreground" @click="((app.createOpen = false), (app.groupOpen = true))">
-        Put bots in a group instead
+      <button type="button" data-testid="open-new-project" class="-mt-2 text-[13px] text-muted-foreground hover:text-foreground" @click="((app.createOpen = false), (app.projectOpen = true))">
+        Want a bot for a codebase? Add a project
       </button>
     </form>
   </ModalShell>

@@ -5,9 +5,9 @@ test('a group chat routes by mention and shares a memory', async () => {
   const t = await launch()
   const { page, rpc } = t
   try {
-    rpc('bot.create', { name: 'Atlas', colour: '#44e3ff', kind: 'group-member' })
-    rpc('bot.create', { name: 'Juno', colour: '#ff9d5c', kind: 'group-member' })
-    rpc('bot.create', { name: 'Vega', colour: '#b48cff', kind: 'group-member' })
+    rpc('bot.create', { name: 'Atlas', colour: '#44e3ff', kind: 'personal' })
+    rpc('bot.create', { name: 'Juno', colour: '#ff9d5c', kind: 'personal' })
+    rpc('bot.create', { name: 'Vega', colour: '#b48cff', kind: 'personal' })
     await expect(page.getByTestId('bot-row')).toHaveCount(3)
 
     // Make the group from the palette.

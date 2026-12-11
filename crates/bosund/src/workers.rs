@@ -94,14 +94,34 @@ fn files_to_copy(repo: &Path) -> Vec<String> {
         .ok()
         .and_then(|s| toml::from_str(&s).ok())
         .unwrap_or_default();
-    // Only plain relative paths: nothing may reach outside the repo.
-    conf.copy
-        .into_iter()
-        .filter(|p| {
-            let path = Path::new(p);
-            path.is_relative() && path.components().all(|c| matches!(c, std::path::Component::Normal(_)))
-        })
-        .collect()
+    conf.copy.into_iter().filter(|p| plain_relative(p)).collect()
+}
+
+/// Only plain relative paths: nothing may reach outside the repo.
+pub fn plain_relative(p: &str) -> bool {
+    let path = Path::new(p);
+    path.is_relative() && path.components().all(|c| matches!(c, std::path::Component::Normal(_)))
+}
+
+/// Run a project's setup script in a new worktree. Five minutes at most.
+async fn run_setup(worktree: &Path, script: &str) -> Result<(), String> {
+    let run = tokio::process::Command::new("sh")
+        .arg("-c")
+        .arg(script)
+        .current_dir(worktree)
+        .stdin(std::process::Stdio::null())
+        .kill_on_drop(true)
+        .output();
+    match tokio::time::timeout(std::time::Duration::from_secs(300), run).await {
+        Err(_) => Err("it ran for more than five minutes".into()),
+        Ok(Err(e)) => Err(format!("it did not start: {e}")),
+        Ok(Ok(out)) if out.status.success() => Ok(()),
+        Ok(Ok(out)) => {
+            let err = String::from_utf8_lossy(&out.stderr);
+            let tail: String = err.trim().chars().rev().take(400).collect::<String>().chars().rev().collect();
+            Err(if tail.is_empty() { format!("{}", out.status) } else { tail })
+        }
+    }
 }
 
 /// Workers left "working" by a daemon that stopped have no terminal any more.
@@ -124,20 +144,11 @@ pub struct StartWorker {
     pub harness: Option<String>,
     /// "interactive" (default) keeps the agent open for follow-ups; "oneshot" runs the task and exits.
     pub mode: Option<String>,
-    /// Another repo than the bot's project. Refused unless the owner opened the fence.
+    /// Another repo than the bot's project. Refused while the project's fence is on.
     pub repo: Option<String>,
 }
 
 impl Daemon {
-    /// May this bot start workers outside its own project?
-    pub fn fence_open(&self, bot_id: &str) -> bool {
-        self.db.kv_get(&format!("fence_open:{bot_id}")).ok().flatten().as_deref() == Some("1")
-    }
-    pub fn set_fence(&self, bot_id: &str, open: bool) -> RpcResult<()> {
-        self.db.bot(bot_id)?;
-        self.db.kv_set(&format!("fence_open:{bot_id}"), if open { "1" } else { "0" })
-    }
-
     pub fn list_workers(&self, bot_id: Option<&str>) -> RpcResult<Vec<Worker>> {
         Ok(self.db.workers(bot_id)?.into_iter().map(|r| r.w).collect())
     }
@@ -213,10 +224,11 @@ impl Daemon {
             }
             _ => home.clone(),
         };
-        // The repo fence: a bot's workers stay inside its own project unless the owner says otherwise.
-        if repo != home && !self.fence_open(&bot.id) {
+        // The repo fence: a manager's workers stay inside its project unless the owner says otherwise.
+        if repo != home && project.fence {
             return Err(RpcErr::refused(format!(
-                "workers of this bot only start inside its project ({}). The owner can allow other repos.",
+                "workers of this bot only start inside its project ({}). The owner can allow other repos \
+                 in the project's settings.",
                 project.path
             )));
         }
@@ -228,7 +240,17 @@ impl Daemon {
         }
 
         let base = slug(&p.name);
-        let dir = ensure_project_dir(&repo)?.join("worktrees");
+        let own_root = (repo == home && !project.worktree_root.is_empty())
+            .then(|| PathBuf::from(crate::ops::expand_home(&project.worktree_root)));
+        let dir = match own_root {
+            Some(root) => {
+                ensure_project_dir(&repo)?;
+                std::fs::create_dir_all(&root)
+                    .map_err(|e| RpcErr::invalid(format!("no worktree folder at {}: {e}", root.display())))?;
+                root
+            }
+            None => ensure_project_dir(&repo)?.join("worktrees"),
+        };
         let mut name = base.clone();
         let mut n = 1;
         while dir.join(&name).exists()
@@ -244,7 +266,11 @@ impl Daemon {
         git(&repo, &["worktree", "add", "-b", &branch, &worktree.to_string_lossy()])
             .await
             .map_err(|e| RpcErr::internal(format!("could not create the worktree: {e}")))?;
-        for file in files_to_copy(&repo) {
+        let mut copy = files_to_copy(&repo);
+        if repo == home {
+            copy.extend(project.env_files.iter().filter(|f| plain_relative(f)).cloned());
+        }
+        for file in copy {
             let (from, to) = (repo.join(&file), worktree.join(&file));
             if from.is_file() {
                 if let Some(parent) = to.parent() {
@@ -252,6 +278,15 @@ impl Daemon {
                 }
                 let _ = std::fs::copy(from, to);
             }
+        }
+        // The project's setup script runs in the new worktree before the agent starts.
+        if repo == home
+            && !project.setup_script.trim().is_empty()
+            && let Err(e) = run_setup(&worktree, &project.setup_script).await
+        {
+            let _ = git(&repo, &["worktree", "remove", "--force", &worktree.to_string_lossy()]).await;
+            let _ = git(&repo, &["branch", "-D", &branch]).await;
+            return Err(RpcErr::refused(format!("the project's setup script failed: {e}")));
         }
 
         let harness = p.harness.filter(|h| !h.is_empty()).unwrap_or_else(|| bot.harness.clone());

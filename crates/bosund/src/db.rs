@@ -15,6 +15,7 @@ const MIGRATIONS: &[&str] = &[
     include_str!("../migrations/002_agents.sql"),
     include_str!("../migrations/003_workers.sql"),
     include_str!("../migrations/004_vault.sql"),
+    include_str!("../migrations/005_projects.sql"),
 ];
 
 pub struct Db {
@@ -62,6 +63,7 @@ pub struct Card {
     pub expires_at: Option<i64>,
 }
 
+const PROJECT_COLS: &str = "id, name, path, colour, icon, default_branch, worktree_root, setup_script, run_commands, env_files, fence, created_at";
 const BOT_COLS: &str = "id, kind, name, colour, instructions, harness, model, account, project_id, approval_mode, chat_id, created_at";
 const MSG_COLS: &str = "id, chat_id, seq, role, bot_id, blocks, status, created_at";
 const ITEM_COLS: &str = "id, bot_id, title, body, status, comments, created_at, updated_at";
@@ -69,6 +71,49 @@ const ROUTINE_COLS: &str = "id, bot_id, name, prompt, triggers, filters, active,
 const RUN_COLS: &str = "id, routine_id, bot_id, trigger, status, summary, test, started_at, finished_at";
 const CARD_COLS: &str =
     "id, chat_id, message_id, bot_id, kind, payload, status, answer, created_at, expires_at";
+
+fn project_row(r: &Row) -> rusqlite::Result<Project> {
+    Ok(Project {
+        id: r.get(0)?,
+        name: r.get(1)?,
+        path: r.get(2)?,
+        colour: r.get(3)?,
+        icon: r.get(4)?,
+        default_branch: r.get(5)?,
+        worktree_root: r.get(6)?,
+        setup_script: r.get(7)?,
+        run_commands: serde_json::from_str(&r.get::<_, String>(8)?).unwrap_or_default(),
+        env_files: serde_json::from_str(&r.get::<_, String>(9)?).unwrap_or_default(),
+        fence: r.get(10)?,
+        created_at: r.get(11)?,
+    })
+}
+
+fn insert_bot_rows(c: &Connection, b: &Bot) -> rusqlite::Result<()> {
+    c.execute(
+        "INSERT INTO chats (id, kind, title, created_at) VALUES (?1, 'bot', ?2, ?3)",
+        params![b.chat_id, b.name, b.created_at],
+    )?;
+    c.execute(
+        &format!("INSERT INTO bots ({BOT_COLS}) VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12)"),
+        params![
+            b.id,
+            es(&b.kind),
+            b.name,
+            b.colour,
+            b.instructions,
+            b.harness,
+            b.model,
+            b.account,
+            b.project_id,
+            es(&b.approval_mode),
+            b.chat_id,
+            b.created_at
+        ],
+    )?;
+    c.execute("INSERT INTO chat_members (chat_id, bot_id) VALUES (?1, ?2)", [&b.chat_id, &b.id])?;
+    Ok(())
+}
 
 fn bot_row(r: &Row) -> rusqlite::Result<Bot> {
     Ok(Bot {
@@ -278,28 +323,105 @@ impl Db {
     // ---- projects ----
     pub fn projects(&self) -> RpcResult<Vec<Project>> {
         self.with(|c| {
-            list(c, "SELECT id, name, path, created_at FROM projects ORDER BY created_at", [], |r| {
-                Ok(Project { id: r.get(0)?, name: r.get(1)?, path: r.get(2)?, created_at: r.get(3)? })
-            })
+            list(c, &format!("SELECT {PROJECT_COLS} FROM projects ORDER BY created_at"), [], project_row)
         })
     }
     pub fn project(&self, id: &str) -> RpcResult<Project> {
         self.projects()?.into_iter().find(|p| p.id == id).ok_or_else(|| RpcErr::not_found("project"))
     }
-    pub fn add_project(&self, name: &str, path: &str, now: i64) -> RpcResult<Project> {
-        let p = Project { id: new_id("proj"), name: name.into(), path: path.into(), created_at: now };
+    /// The project's manager.
+    pub fn project_bot(&self, project_id: &str) -> RpcResult<Option<Bot>> {
+        self.with(|c| {
+            c.query_row(&format!("SELECT {BOT_COLS} FROM bots WHERE project_id = ?1"), [project_id], bot_row)
+                .optional()
+        })
+    }
+    /// Insert a project and its manager together, or neither.
+    pub fn add_project(&self, p: &Project, pm: &Bot) -> RpcResult<()> {
+        self.with(|c| {
+            let tx = c.unchecked_transaction()?;
+            tx.execute(
+                &format!(
+                    "INSERT INTO projects ({PROJECT_COLS}) VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12)"
+                ),
+                params![
+                    p.id,
+                    p.name,
+                    p.path,
+                    p.colour,
+                    p.icon,
+                    p.default_branch,
+                    p.worktree_root,
+                    p.setup_script,
+                    js(&p.run_commands),
+                    js(&p.env_files),
+                    p.fence,
+                    p.created_at
+                ],
+            )?;
+            insert_bot_rows(&tx, pm)?;
+            tx.commit()
+        })
+        .map_err(|e| {
+            if e.message.contains("projects.path") {
+                RpcErr::invalid("that folder is a project already")
+            } else {
+                RpcErr::invalid(format!("could not add the project: {}", e.message))
+            }
+        })
+    }
+    /// Give a project that has no bot its manager (data from before M10).
+    pub fn add_project_bot(&self, pm: &Bot) -> RpcResult<()> {
+        self.with(|c| {
+            let tx = c.unchecked_transaction()?;
+            insert_bot_rows(&tx, pm)?;
+            tx.commit()
+        })
+    }
+    pub fn save_project(&self, p: &Project) -> RpcResult<()> {
         self.with(|c| {
             c.execute(
-                "INSERT INTO projects (id, name, path, created_at) VALUES (?1, ?2, ?3, ?4)",
-                params![p.id, p.name, p.path, p.created_at],
+                "UPDATE projects SET name=?2, colour=?3, icon=?4, default_branch=?5, worktree_root=?6,
+                 setup_script=?7, run_commands=?8, env_files=?9, fence=?10 WHERE id=?1",
+                params![
+                    p.id,
+                    p.name,
+                    p.colour,
+                    p.icon,
+                    p.default_branch,
+                    p.worktree_root,
+                    p.setup_script,
+                    js(&p.run_commands),
+                    js(&p.env_files),
+                    p.fence
+                ],
             )
-        })
-        .map_err(|e| RpcErr::invalid(format!("could not add project: {}", e.message)))?;
-        Ok(p)
-    }
-    pub fn remove_project(&self, id: &str) -> RpcResult<()> {
-        self.with(|c| c.execute("DELETE FROM projects WHERE id = ?1", [id]))?;
+        })?;
         Ok(())
+    }
+    /// Delete a project and its manager (with the manager's chat) together.
+    pub fn remove_project(&self, id: &str) -> RpcResult<()> {
+        self.with(|c| {
+            let tx = c.unchecked_transaction()?;
+            tx.execute(
+                "DELETE FROM chats WHERE id IN (SELECT chat_id FROM bots WHERE project_id = ?1)",
+                [id],
+            )?;
+            tx.execute("DELETE FROM bots WHERE project_id = ?1", [id])?;
+            tx.execute("DELETE FROM projects WHERE id = ?1", [id])?;
+            tx.commit()
+        })
+    }
+    /// Notes the M10 migration left: bots that lost their project, as `(bot id, project id)`.
+    pub fn take_moved_bots(&self) -> RpcResult<Vec<(String, String)>> {
+        self.with(|c| {
+            let rows =
+                list(c, "SELECT substr(key, 11), value FROM kv WHERE key LIKE 'm10_moved:%'", [], |r| {
+                    Ok((r.get(0)?, r.get(1)?))
+                })?;
+            c.execute("DELETE FROM kv WHERE key LIKE 'm10_moved:%'", [])?;
+            Ok(rows)
+        })
     }
 
     // ---- accounts ----
@@ -356,30 +478,12 @@ impl Db {
     }
     /// Insert a bot and its own chat.
     pub fn insert_bot(&self, b: &Bot) -> RpcResult<()> {
-        self.with(|c| {
-            c.execute(
-                "INSERT INTO chats (id, kind, title, created_at) VALUES (?1, 'bot', ?2, ?3)",
-                params![b.chat_id, b.name, b.created_at],
-            )?;
-            c.execute(
-                &format!("INSERT INTO bots ({BOT_COLS}) VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12)"),
-                params![
-                    b.id,
-                    es(&b.kind),
-                    b.name,
-                    b.colour,
-                    b.instructions,
-                    b.harness,
-                    b.model,
-                    b.account,
-                    b.project_id,
-                    es(&b.approval_mode),
-                    b.chat_id,
-                    b.created_at
-                ],
-            )?;
-            c.execute("INSERT INTO chat_members (chat_id, bot_id) VALUES (?1, ?2)", [&b.chat_id, &b.id])?;
-            Ok(())
+        self.with(|c| insert_bot_rows(c, b)).map_err(|e| {
+            if e.message.contains("bots.project_id") {
+                RpcErr::refused("that project already has its project manager")
+            } else {
+                e
+            }
         })
     }
     pub fn save_bot(&self, b: &Bot) -> RpcResult<()> {

@@ -6,7 +6,10 @@ export const METHODS = [
   'host.rename',
   'host.pair_link',
   'project.list',
+  'project.get',
+  'project.check',
   'project.add',
+  'project.update',
   'project.remove',
   'account.list',
   'account.add',
@@ -66,5 +69,4 @@ export const METHODS = [
   'worker.stop',
   'worker.remove',
   'worker.pr.refresh',
-  'worker.fence',
 ] as const

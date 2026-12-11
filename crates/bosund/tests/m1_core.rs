@@ -14,16 +14,12 @@ async fn create_bot_and_project_signals_a_second_client() {
     let a = client(&h).await;
     let b = client(&h).await;
 
-    let project = a.call("project.add", json!({ "path": repo.path() })).await.unwrap();
-    assert!(wait_changed(&b, "projects").await, "second client sees the project signal");
-
-    let bot = a
-        .call(
-            "bot.create",
-            json!({ "name": "Deck", "colour": "#44e3ff", "kind": "project", "project_id": project["id"] }),
-        )
+    let added = a
+        .call("project.add", json!({ "path": repo.path(), "name": "Deck", "init_git": true, "hello": false }))
         .await
         .unwrap();
+    let (project, bot) = (&added["project"], &added["bot"]);
+    assert!(wait_changed(&b, "projects").await, "second client sees the project signal");
     assert!(wait_changed(&b, "bots").await, "second client sees the bot signal");
 
     // The signal carries no content: the second client re-reads.

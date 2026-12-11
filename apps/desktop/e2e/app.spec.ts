@@ -76,7 +76,7 @@ test('command palette, find and settings', async () => {
 
 test('typing stays smooth in a 500-message chat', async () => {
   const { page, rpc } = t
-  const bot = rpc<{ id: string; chat_id: string }>('bot.create', { name: 'Archive', colour: '#9a6bff', kind: 'project' })
+  const bot = rpc<{ id: string; chat_id: string }>('bot.create', { name: 'Archive', colour: '#9a6bff', kind: 'personal' })
   expect(rpc<number>('chat.seed', { chat_id: bot.chat_id, count: 500 })).toBe(500)
   await page.locator('[data-testid="bot-row"][data-bot="Archive"]').click()
   await expect(page.getByTestId('chat-title')).toHaveText('Archive')

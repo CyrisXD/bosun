@@ -40,17 +40,108 @@ proto! {
         pub protocol: u32,
     }
 
+    /// A command the owner can start for a project (a dev server, a test watcher).
+    pub struct RunCommand {
+        pub name: String,
+        pub command: String,
+    }
+
+    /// A folder with a git repo on this host. It has exactly one bot: its project manager.
     pub struct Project {
         pub id: String,
         pub name: String,
         pub path: String,
+        pub colour: String,
+        /// A lucide icon name, like "folder-git-2".
+        pub icon: String,
+        pub default_branch: String,
+        /// Where workers' worktrees go. Empty: `.bosun/worktrees` in the repo.
+        pub worktree_root: String,
+        /// Shell script run in every new worktree before its agent starts.
+        pub setup_script: String,
+        pub run_commands: Vec<RunCommand>,
+        /// Files (paths inside the repo) copied into every new worktree, like `.env`.
+        pub env_files: Vec<String>,
+        /// On: the manager's workers stay inside this project.
+        pub fence: bool,
         pub created_at: i64,
     }
 
+    /// `project.add`: the project and its project manager are made together.
+    pub struct ProjectAdd {
+        pub path: String,
+        #[serde(default)]
+        pub name: Option<String>,
+        #[serde(default)]
+        pub colour: Option<String>,
+        #[serde(default)]
+        pub icon: Option<String>,
+        #[serde(default)]
+        pub harness: Option<String>,
+        #[serde(default)]
+        pub model: Option<String>,
+        #[serde(default)]
+        pub account: Option<String>,
+        #[serde(default)]
+        pub approval_mode: Option<ApprovalMode>,
+        /// Run `git init` when the folder is not a git repo yet.
+        #[serde(default)]
+        pub init_git: bool,
+        /// Also give the manager its standard routines (weekly digest, issue and PR watchers).
+        #[serde(default)]
+        pub routines: bool,
+        /// Start a first turn in which the manager says hello. Default: yes.
+        #[serde(default)]
+        pub hello: Option<bool>,
+    }
+
+    pub struct ProjectAdded {
+        pub project: Project,
+        pub bot: Bot,
+    }
+
+    /// Fields left out stay as they are.
+    pub struct ProjectUpdate {
+        pub id: String,
+        #[serde(default)]
+        pub name: Option<String>,
+        #[serde(default)]
+        pub colour: Option<String>,
+        #[serde(default)]
+        pub icon: Option<String>,
+        #[serde(default)]
+        pub default_branch: Option<String>,
+        #[serde(default)]
+        pub worktree_root: Option<String>,
+        #[serde(default)]
+        pub setup_script: Option<String>,
+        #[serde(default)]
+        pub run_commands: Option<Vec<RunCommand>>,
+        #[serde(default)]
+        pub env_files: Option<Vec<String>>,
+        #[serde(default)]
+        pub fence: Option<bool>,
+    }
+
+    /// What `project.check` says about a folder before it is added.
+    pub struct ProjectCheck {
+        /// The folder's full path, or the text as given when there is no such folder.
+        pub path: String,
+        pub exists: bool,
+        pub is_git: bool,
+        /// A name for the project, from the folder.
+        pub name: String,
+        pub default_branch: String,
+        /// This folder is a project here already.
+        pub taken: bool,
+    }
+
+    /// `project`: the manager of one project, made with it. `personal`: a general assistant with
+    /// no project. `automation`: runs routines, has a computer of its own.
     #[serde(rename_all = "kebab-case")]
     pub enum BotKind {
         Project,
-        GroupMember,
+        Personal,
         Automation,
     }
 
@@ -109,8 +200,8 @@ proto! {
         pub template: Option<String>,
     }
 
-    /// Fields left out stay as they are. `model`, `account` and `project_id` accept an empty
-    /// string to clear the value.
+    /// Fields left out stay as they are. `model` and `account` accept an empty string to clear the
+    /// value. A bot's project cannot be changed.
     pub struct BotUpdate {
         pub id: String,
         #[serde(default)]
@@ -524,7 +615,7 @@ mod tests {
 
     #[test]
     fn bot_kind_uses_kebab_case() {
-        assert_eq!(serde_json::to_string(&BotKind::GroupMember).unwrap(), "\"group-member\"");
+        assert_eq!(serde_json::to_string(&BotKind::Personal).unwrap(), "\"personal\"");
     }
 
     #[test]

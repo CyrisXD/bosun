@@ -30,7 +30,10 @@ pub const METHODS: &[&str] = &[
     "host.rename",
     "host.pair_link",
     "project.list",
+    "project.get",
+    "project.check",
     "project.add",
+    "project.update",
     "project.remove",
     "account.list",
     "account.add",
@@ -90,7 +93,6 @@ pub const METHODS: &[&str] = &[
     "worker.stop",
     "worker.remove",
     "worker.pr.refresh",
-    "worker.fence",
 ];
 
 pub fn router(daemon: Arc<Daemon>) -> Router {
@@ -304,17 +306,26 @@ pub async fn dispatch(
             ok(d.host_info())
         }
         "project.list" => ok(d.db.projects()?),
-        "project.add" => {
+        "project.get" => ok(d.db.project(&p::<IdP>(params)?.id)?),
+        "project.check" => {
             #[derive(Deserialize)]
             struct P {
                 path: String,
-                #[serde(default)]
-                name: Option<String>,
             }
-            let P { path, name } = p(params)?;
-            ok(d.add_project(name, &path)?)
+            ok(d.check_project(&p::<P>(params)?.path))
         }
-        "project.remove" => ok(d.remove_project(&p::<IdP>(params)?.id)?),
+        "project.add" => ok(d.add_project(p(params)?)?),
+        "project.update" => ok(d.update_project(p(params)?)?),
+        "project.remove" => {
+            let id = p::<IdP>(params)?.id;
+            // The manager's computer and its disk go with it.
+            if let Some(bot) = d.db.project_bot(&id)?
+                && d.db.sandbox_for(&bot.id)?.is_some()
+            {
+                d.computer_destroy(&bot.id).await.map_err(RpcErr::refused)?;
+            }
+            ok(d.remove_project(&id)?)
+        }
         "account.list" => ok(d.db.accounts()?),
         "account.add" => {
             #[derive(Deserialize)]
@@ -659,19 +670,6 @@ pub async fn dispatch(
             ok(())
         }
         "worker.pr.refresh" => ok(d.refresh_pr(&p::<IdP>(params)?.id).await?),
-        "worker.fence" => {
-            #[derive(Deserialize)]
-            struct P {
-                bot_id: String,
-                #[serde(default)]
-                open: Option<bool>,
-            }
-            let P { bot_id, open } = p(params)?;
-            if let Some(open) = open {
-                d.set_fence(&bot_id, open)?;
-            }
-            ok(d.fence_open(&bot_id))
-        }
         _ => Err(RpcErr::new(codes::METHOD_NOT_FOUND, format!("unknown method {method}"))),
     }
 }

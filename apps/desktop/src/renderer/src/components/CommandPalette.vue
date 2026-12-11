@@ -16,10 +16,11 @@ const input = ref<HTMLInputElement>()
 const commands = computed<Command[]>(() => [
   ...allBots.value.map(({ host, bot }) => ({ label: bot.name, hint: host.info?.tag, run: () => void selectBot(host.key, bot.id) })),
   ...app.hosts.flatMap((host) => host.groups.map((g) => ({ label: g.name, hint: 'Group', run: () => void selectGroup(host.key, g.id) }))),
+  { label: 'New project', run: () => (app.projectOpen = true) },
   { label: 'New bot', run: () => (app.createOpen = true) },
   ...(allBots.value.length > 1 ? [{ label: 'New group', run: () => (app.groupOpen = true) }] : []),
   { label: 'Find in chat', hint: '⌘F', run: () => (app.findOpen = true) },
-  { label: app.panelOpen ? 'Hide bot panel' : 'Show bot panel', run: togglePanel },
+  { label: app.panelOpen ? 'Hide panel' : 'Show panel', run: togglePanel },
   { label: app.drawerOpen ? 'Hide terminals' : 'Show terminals', run: () => (app.drawerOpen = !app.drawerOpen) },
   { label: app.theme === 'dark' ? 'Use light theme' : 'Use dark theme', run: () => setTheme(app.theme === 'dark' ? 'light' : 'dark') },
   { label: 'Computers', hint: 'Live screens', run: () => (app.computers = {}) },

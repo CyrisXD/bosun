@@ -299,14 +299,16 @@ async fn one_off_watch_test_runs_and_bot_made_routines() {
     assert!(text_of(&reply).contains("Created routine Morning"), "{}", text_of(&reply));
     assert!(text_of(&reply).contains("Morning [cron]"), "{}", text_of(&reply));
 
-    // The project-manager template brings its routines; GitHub ones wait for a GitHub remote.
-    let pm = c
+    // A project can be added with its manager's standard routines; GitHub ones wait for a GitHub remote.
+    let repo = tempfile::tempdir().unwrap();
+    let added = c
         .call(
-            "bot.create",
-            json!({ "name": "PM", "colour": "#9a6bff", "kind": "project", "template": "project-manager" }),
+            "project.add",
+            json!({ "path": repo.path(), "name": "PM", "init_git": true, "routines": true, "hello": false }),
         )
         .await
         .unwrap();
+    let pm = &added["bot"];
     assert!(pm["instructions"].as_str().unwrap().contains("project manager"));
     let defaults = c.call("routine.list", json!({ "bot_id": pm["id"] })).await.unwrap();
     let names: Vec<(&str, bool)> = defaults

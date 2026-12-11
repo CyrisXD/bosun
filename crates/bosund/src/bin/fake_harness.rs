@@ -374,6 +374,8 @@ async fn worker(task: &str, oneshot: bool) -> i32 {
                 tokio::time::sleep(std::time::Duration::from_millis(body.parse().unwrap_or(100))).await
             }
             "notify" => hook("notify", json!({ "message": body })).await,
+            // `[[moved]]`: a tool ran (Claude Code's PostToolUse hook).
+            "moved" => hook("moved", json!({})).await,
             // `[[notice:TYPE words]]`: a notification of one of Claude Code's types.
             "notice" => {
                 let (kind, words) = body.split_once(' ').unwrap_or((body, ""));

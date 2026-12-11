@@ -710,9 +710,11 @@ Each entry: date, choice, why, how to change. Newest last.
   well have been done.
 - **The manager's rules apply to its workers.** A worker is its manager's hands: the manager's
   block list, allow list and approval mode (ask, auto, never) decide before a card is made.
-  "Always allow" on a worker's card puts the tool on the manager's allow list, as on the
-  manager's own cards. Only Claude Code's own tools can get a rule this way: the tool's name
-  comes from the worker, and a worker must not be able to get a rule made for another tool.
+  The mode is the one of the turn that started the worker: a routine that asks keeps asking
+  through its workers, its cards run out when nobody is there, and Auto judges against what
+  that turn was asked, not the task the manager wrote for the worker (review finding).
+  A worker's card has Allow and Deny only. "Always allow" was dropped after review: a rule for
+  "Bash" made from one worker's request would let every later worker run anything.
   Claude Code's own deny rules still win over an allow from the hook.
 - **Questions are cards too.** `AskUserQuestion` reaches the same hook, and an allow with the
   answers filled in answers it. One decision card per question; the answer goes to the worker
@@ -727,6 +729,12 @@ Each entry: date, choice, why, how to change. Newest last.
 - **A tool that ran means the wait is over.** Answering a dialog in the terminal fires no hook
   of its own, so `PostToolUse` and `PostToolUseFailure` (background hooks, no body) tell the
   daemon the worker moved.
-- **The hook route is loopback only**, as the protocol always said; the code did not check it.
+- **The hook route is for this machine only**, as the protocol always said; the code did not
+  check it. This machine is loopback, or the daemon's one address when `BOSUN_BIND` names one:
+  hooks, the agent's tools and the model proxy are then told that address instead of
+  `127.0.0.1`, where nothing would answer. The desktop app still needs loopback, so pairing a
+  phone uses `BOSUN_BIND=0.0.0.0`.
+- **"Needs you" holds through the manager's turn.** Progress in a turn used to set the status
+  back to working, so a worker's card that came mid-turn lost the face within a second.
 - Left out: Codex workers, multi-select questions, plan mode, dialogs before hooks run. See
   STATUS.

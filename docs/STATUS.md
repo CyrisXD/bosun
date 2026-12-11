@@ -49,8 +49,11 @@ Found by using the app with a real project, a real Claude Code worker and a real
   answered there or in the terminal, whichever comes first; a worker's question is a decision
   card; any other wait is a line in the chat with the way to the terminal. The manager shows
   "Needs you" (face, sidebar, phone Home) until the worker moves on. Checked with a real Claude
-  Code 2.1.345 worker: the card appeared, a deny on the card reached the worker, and an answer
-  in the terminal closed the card. Allow was only run against the fake agent.
+  Code 2.1.345 worker: the card appeared, a deny on the card reached the worker, an answer
+  in the terminal closed the card, and a question ("Tea or coffee?") was answered on its card
+  and the worker got the answer. Allow on a real command was only run against the fake agent.
+  A worker's card has Allow and Deny only (no "Always allow"); the manager's own allow list,
+  block list and approval mode still decide before a card is made.
   Not covered: Codex workers (Codex has no such hook), a worker's question with several answers
   allowed and leaving plan mode (both stay in the terminal, with the line in the chat), a
   dialog Claude Code shows before any hook runs (sign-in), and a worker the owner interrupts in

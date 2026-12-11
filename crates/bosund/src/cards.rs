@@ -57,6 +57,7 @@ impl Daemon {
         bot_id: &str,
         kind: &str,
         payload: Value,
+        expires_at: Option<i64>,
         make: impl FnOnce(&str) -> Block,
     ) -> RpcResult<String> {
         let id = new_id("card");
@@ -71,7 +72,7 @@ impl Daemon {
             status: "pending".into(),
             answer: None,
             created_at: self.now(),
-            expires_at: None,
+            expires_at,
         })?;
         self.set_status(bot_id, BotStatus::Waiting);
         self.hub.changed("cards");
@@ -189,14 +190,20 @@ impl Daemon {
             || self.db.workers(Some(bot_id)).is_ok_and(|all| all.iter().any(|r| r.w.status == "waiting"))
     }
 
-    /// Bring a resting bot's status in line with whether the owner is needed. A bot in the
-    /// middle of a turn keeps its status; the end of the turn settles it.
+    /// Bring a bot's status in line with whether the owner is needed. Nothing waits any more:
+    /// a bot that showed "needs you" goes back to its turn if one is running, else to rest.
+    /// Something waits: a resting bot shows it (a bot in a turn shows it from `post_card`).
     pub fn refresh_waiting(&self, bot_id: &str) {
         let needs = self.needs_owner(bot_id);
         let current = lock(&self.statuses).get(bot_id).cloned().unwrap_or(BotStatus::Idle);
         match (needs, current) {
-            (false, BotStatus::Waiting) => self.set_status(bot_id, BotStatus::Idle),
-            (true, BotStatus::Idle) => self.set_status(bot_id, BotStatus::Waiting),
+            (false, BotStatus::Waiting) => {
+                let back = if self.in_turn(bot_id) { BotStatus::Working } else { BotStatus::Idle };
+                self.set_status(bot_id, back)
+            }
+            (true, BotStatus::Idle | BotStatus::Working | BotStatus::Thinking) => {
+                self.set_status(bot_id, BotStatus::Waiting)
+            }
             _ => {}
         }
     }
@@ -403,7 +410,15 @@ impl Daemon {
             cancel: tokio_util::sync::CancellationToken::new(),
         };
         let (tx, mut rx) = tokio::sync::mpsc::channel(64);
-        let run = tokio::spawn(async move { harness.run_turn(req, tx).await });
+        // Dropped with this call (the worker's hook hung up, say): the judge stops too.
+        struct Stop<T>(tokio::task::JoinHandle<T>, std::path::PathBuf);
+        impl<T> Drop for Stop<T> {
+            fn drop(&mut self) {
+                self.0.abort();
+                let _ = std::fs::remove_dir_all(&self.1);
+            }
+        }
+        let _run = Stop(tokio::spawn(async move { harness.run_turn(req, tx).await }), scratch.clone());
         let read = async {
             let mut text = String::new();
             while let Some(event) = rx.recv().await {
@@ -414,8 +429,6 @@ impl Daemon {
             text
         };
         let text = tokio::time::timeout(JUDGE_TIMEOUT, read).await.unwrap_or_default();
-        run.abort();
-        let _ = std::fs::remove_dir_all(&scratch);
         text.trim().to_uppercase().starts_with("ALLOW")
     }
 }

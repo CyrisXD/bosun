@@ -92,8 +92,10 @@ test('a worker that needs the owner asks with cards in the chat, and its manager
     await shot(page, 'worker-asks.png')
 
     // Answered in the chat. The worker goes on to its question, which is a card too.
-    await ask.getByRole('button', { name: 'Allow once' }).click()
-    await expect(ask).toContainText('Allowed once')
+    // One request never becomes a rule: allow or deny, nothing "always".
+    await expect(ask.getByRole('button')).toHaveText(['Allow', 'Deny'])
+    await ask.getByRole('button', { name: 'Allow' }).click()
+    await expect(ask).toContainText('Allowed')
     const question = page.locator('[data-block="decision"]')
     await expect(question).toContainText('Worker Paint asks: Which red?')
     await expect(question).toContainText('Scarlet: Pick Scarlet')

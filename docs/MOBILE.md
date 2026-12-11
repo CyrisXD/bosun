@@ -22,7 +22,8 @@ sh apps/ios-native/scripts/build.sh run        # native spike (needs xcodegen to
 pnpm e2e:mobile
 ```
 
-Pair: on the Mac, start the daemon so the phone can reach it (`BOSUN_BIND=<its Tailscale IP>`),
+Pair: on the Mac, start the daemon so the phone can reach it (`BOSUN_BIND=0.0.0.0`; with only
+the Tailscale address the desktop app and `bosun` on the Mac cannot reach it),
 open Settings > Hosts in the desktop app, make a pairing link, and scan its QR code or paste it
 in the phone app. In the simulator the Mac is `127.0.0.1`.
 

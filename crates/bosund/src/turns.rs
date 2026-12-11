@@ -178,11 +178,24 @@ impl Daemon {
     }
 
     pub fn mcp_url(&self, token: &str) -> String {
-        format!("http://127.0.0.1:{}/mcp/{token}", self.port())
+        format!("http://{}/mcp/{token}", self.local_addr())
     }
 
     fn chat_lock(&self, chat_id: &str) -> Arc<tokio::sync::Mutex<()>> {
         lock(&self.turns.chat_locks).entry(chat_id.to_string()).or_default().clone()
+    }
+
+    /// A turn made progress. "Needs you" stays up while something of this bot waits for the
+    /// owner (a worker's card, say): the turn going on does not make that less true.
+    fn set_working(&self, bot_id: &str) {
+        if lock(&self.statuses).get(bot_id) != Some(&BotStatus::Waiting) {
+            self.set_status(bot_id, BotStatus::Working);
+        }
+    }
+
+    /// Is a turn of this bot running right now.
+    pub fn in_turn(&self, bot_id: &str) -> bool {
+        lock(&self.turns.live).values().any(|m| m.bot_id.as_deref() == Some(bot_id))
     }
 
     /// Add a block to a message: live if it is still streaming, stored otherwise.
@@ -270,7 +283,7 @@ impl Daemon {
                         _ => m.blocks.push(Block::Text { text: text.trim_start_matches('\n').to_string() }),
                     }
                 }
-                self.set_status(bot_id, BotStatus::Working);
+                self.set_working(bot_id);
                 self.hub.chat(chat_id, ChatEvent::Text { message_id: message_id.to_string(), text });
             }
             HarnessEvent::ToolStep { name, summary } => {
@@ -284,7 +297,7 @@ impl Daemon {
                         steps.push(step.clone());
                     }
                 }
-                self.set_status(bot_id, BotStatus::Working);
+                self.set_working(bot_id);
                 self.hub.chat(chat_id, ChatEvent::ToolStep { message_id: message_id.to_string(), step });
             }
         }

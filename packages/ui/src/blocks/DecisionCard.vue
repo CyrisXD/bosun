@@ -19,7 +19,7 @@ const closed: Record<string, string> = { expired: 'Expired', gone: 'No longer wa
       <UiButton v-for="o in options" :key="o" variant="outline" class="h-auto! min-h-8 max-w-full shrink! py-1.5 text-left whitespace-normal!" @click="$emit('answer', cardId, o)">{{ o }}</UiButton>
     </div>
     <div v-else class="mt-1 inline-flex items-center gap-1.5 text-[13px] text-muted-foreground">
-      <Check v-if="!(answer in closed)" :size="14" :stroke-width="1.75" />{{ closed[answer] ?? answer }}
+      <Check v-if="!Object.hasOwn(closed, answer)" :size="14" :stroke-width="1.75" />{{ Object.hasOwn(closed, answer) ? closed[answer] : answer }}
     </div>
   </div>
 </template>

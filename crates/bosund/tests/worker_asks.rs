@@ -132,7 +132,8 @@ async fn a_workers_permission_request_is_a_card_the_owner_answers_in_the_chat() 
     assert_eq!(card["chat_id"].as_str(), Some(rig.chat.as_str()));
     assert_eq!(card["block"]["intent"], "Worker Rig wants to run a command");
     assert_eq!(card["block"]["preview"], "cargo build --release");
-    assert_eq!(card["block"]["tool"], "Bash");
+    // One request never becomes a rule: the card offers allow and deny, not "always".
+    assert_eq!(card["block"]["tool"], "");
     let last = rig.messages().await.pop().unwrap();
     assert_eq!((last["id"].clone(), last["role"].as_str()), (card["message_id"].clone(), Some("bot")));
     assert_eq!(last["blocks"].as_array().unwrap().len(), 1, "{last}");
@@ -212,30 +213,21 @@ async fn the_bots_lists_and_approval_mode_decide_before_a_card() {
     assert_eq!(rig.worker_now(&id).await["status"], "working");
     rig.c.call("worker.stop", json!({ "id": id })).await.unwrap();
 
-    // "Always allow" on a card puts the tool on the bot's allow list: the next one passes.
+    // A worker's card makes no rule, whatever is answered: the next request asks again.
     let id =
-        rig.worker("build [[permission:Bash make]] [[permission:Bash make install]] [[sleep:60000]]").await;
+        rig.worker("build [[permission:Bash make]] [[permission:mcp__x__send hello]] [[sleep:60000]]").await;
     let card = rig.card().await;
     rig.answer(&card, "always").await;
-    eventually(|| async {
-        let screen = rig.c.call("worker.read", json!({ "id": id })).await.unwrap().to_string();
-        (screen.matches("Permission Bash: allow").count() == 2).then_some(())
-    })
-    .await;
-    assert!(rig.pending().await.is_empty());
+    rig.screen_has(&id, "Permission Bash: allow").await;
+    let next =
+        eventually(|| async { rig.pending().await.into_iter().find(|c| c["card_id"] != card["card_id"]) })
+            .await;
+    assert_eq!(next["block"]["intent"], "Worker Rig wants to use mcp__x__send");
+    assert_eq!(next["block"]["tool"], "");
+    rig.answer(&next, "never").await;
+    rig.screen_has(&id, "Permission mcp__x__send: deny").await;
     let rules = rig.c.call("approval.rules", json!({ "bot_id": rig.bot["id"] })).await.unwrap();
-    assert!(rules.to_string().contains("Bash"), "{rules}");
-    rig.c.call("worker.stop", json!({ "id": id })).await.unwrap();
-
-    // A tool Bosun does not know gets a card without "always": no rule can come of it.
-    let id = rig.worker("odd [[permission:mcp__x__send hello]] [[sleep:60000]]").await;
-    let card = rig.card().await;
-    assert_eq!(card["block"]["intent"], "Worker Rig wants to use mcp__x__send");
-    assert_eq!(card["block"]["tool"], "");
-    rig.answer(&card, "always").await;
-    rig.screen_has(&id, "Permission mcp__x__send: allow").await;
-    let rules = rig.c.call("approval.rules", json!({ "bot_id": rig.bot["id"] })).await.unwrap();
-    assert!(!rules.to_string().contains("mcp__x__send"), "{rules}");
+    assert!(!rules.to_string().contains("Bash") && !rules.to_string().contains("mcp__x__send"), "{rules}");
     rig.c.call("worker.stop", json!({ "id": id })).await.unwrap();
 
     // "Never ask" on the bot: its workers are not asked either.
@@ -312,6 +304,14 @@ async fn a_wait_with_no_card_is_a_note_in_the_chat_with_the_way_to_the_terminal(
     assert_eq!((shown["worker_id"].as_str(), shown["status"].as_str()), (Some(id.as_str()), Some("waiting")));
     assert!(rig.pending().await.is_empty(), "a note is not a card");
 
+    // A tool ran (the dialog was answered in the terminal): the wait is over.
+    let moving = rig
+        .worker("go [[notice:permission_prompt Claude needs your permission]] [[sleep:300]] [[moved]] [[write:on.txt x]] [[sleep:60000]]")
+        .await;
+    rig.screen_has(&moving, "Wrote on.txt").await;
+    rig.worker_is(&moving, "working").await;
+    rig.c.call("worker.stop", json!({ "id": moving })).await.unwrap();
+
     // The worker moves on: the note's worker card follows, and the bot stops waiting.
     rig.worker_is(&id, "done").await;
     eventually(|| async {
@@ -355,5 +355,85 @@ async fn cards_of_a_worker_that_ended_close() {
     assert!(rig.pending().await.is_empty());
     assert_eq!(rig.card_block(&card["card_id"]).await["decision"], "gone");
     assert_eq!(rig.bot_status().await, "idle");
+    h.stop().await;
+}
+
+#[tokio::test]
+async fn a_worker_is_judged_by_the_turn_that_started_it() {
+    let (home, repo) = (tempfile::tempdir().unwrap(), tempfile::tempdir().unwrap());
+    let repo = repo.path().canonicalize().unwrap();
+    make_repo(&repo);
+    let h = start(home.path()).await;
+    let rig = Rig::new(&h, &repo).await;
+    // The bot never asks, but this routine does (its input is not the owner's): a worker the
+    // routine's run starts asks too, and its card runs out like any card nobody is there for.
+    rig.c.call("bot.update", json!({ "id": rig.bot["id"], "approval_mode": "never" })).await.unwrap();
+    let start = json!({ "name": "Rig", "task": "night [[permission:Bash make deploy]] [[sleep:60000]]" });
+    let routine = rig
+        .c
+        .call(
+            "routine.create",
+            json!({ "bot_id": rig.bot["id"], "name": "Nightly", "prompt": format!("[[do:worker_start {start}]]"),
+                "triggers": [{ "type": "cron", "expr": "0 3 * * *" }], "timezone": "UTC", "approval_mode": "ask" }),
+        )
+        .await
+        .unwrap();
+    rig.c.call("routine.run", json!({ "id": routine["id"] })).await.unwrap();
+    let card = rig.card().await;
+    assert_eq!(card["block"]["preview"], "make deploy");
+    assert!(card["expires_at"].as_i64().is_some(), "{card}");
+    assert_eq!(card["block"]["expires_at"], card["expires_at"]);
+
+    // A worker the owner starts by hand under the same bot is not asked.
+    for w in rig.c.call("worker.list", json!({ "bot_id": rig.bot["id"] })).await.unwrap().as_array().unwrap()
+    {
+        rig.c.call("worker.stop", json!({ "id": w["id"] })).await.unwrap();
+    }
+    rig.no_cards().await;
+    let id = rig.worker("day [[permission:Bash make deploy]] [[sleep:60000]]").await;
+    rig.screen_has(&id, "Permission Bash: allow").await;
+    assert!(rig.pending().await.is_empty());
+    h.stop().await;
+}
+
+#[tokio::test]
+async fn a_manager_in_the_middle_of_a_turn_still_shows_it_needs_the_owner() {
+    let (home, repo) = (tempfile::tempdir().unwrap(), tempfile::tempdir().unwrap());
+    let repo = repo.path().canonicalize().unwrap();
+    make_repo(&repo);
+    let h = start(home.path()).await;
+    let rig = Rig::new(&h, &repo).await;
+    // The manager starts a worker and goes on with its turn: more text, another tool call.
+    let start = json!({ "name": "Rig", "task": "ship [[permission:Bash make deploy]] [[sleep:60000]]" });
+    let turn = format!("[[do:worker_start {start}]] [[sleep:1500]] [[show:worker_list {{}}]] [[sleep:5000]]");
+    rig.c.call("chat.subscribe", json!({ "chat_id": rig.chat })).await.unwrap();
+    rig.c.call("chat.send", json!({ "chat_id": rig.chat, "text": turn })).await.unwrap();
+    let card = rig.card().await;
+    rig.bot_is("waiting").await;
+    // Its own turn going on does not take "needs you" away.
+    let until = std::time::Instant::now() + std::time::Duration::from_millis(2200);
+    while std::time::Instant::now() < until {
+        assert_eq!(rig.bot_status().await, "waiting");
+        tokio::time::sleep(std::time::Duration::from_millis(40)).await;
+    }
+    // Answered while the turn still runs: back to work, and to rest when the turn ends.
+    rig.answer(&card, "allow").await;
+    rig.bot_is("working").await;
+    wait_done(&rig.c, &rig.chat).await;
+    rig.bot_is("idle").await;
+    h.stop().await;
+}
+
+#[tokio::test]
+async fn a_daemon_that_listens_on_one_address_is_reached_there_by_its_workers() {
+    let (home, repo) = (tempfile::tempdir().unwrap(), tempfile::tempdir().unwrap());
+    let repo = repo.path().canonicalize().unwrap();
+    make_repo(&repo);
+    // Not 127.0.0.1: what the hooks and the agent's tools are told must follow the address.
+    let h = start_with(home.path(), |c| c.bind = std::net::Ipv6Addr::LOCALHOST.into()).await;
+    let rig = Rig::new(&h, &repo).await;
+    rig.worker("ship [[permission:Bash make deploy]] [[sleep:60000]]").await;
+    let card = rig.card().await;
+    assert_eq!(card["block"]["preview"], "make deploy");
     h.stop().await;
 }

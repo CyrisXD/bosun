@@ -855,7 +855,7 @@ impl Daemon {
 
     /// Where the API proxy takes calls for an account. Claude Code adds `/v1/messages` itself.
     pub fn proxy_base(&self, account_id: &str) -> String {
-        format!("http://127.0.0.1:{}/proxy/{account_id}", self.port())
+        format!("http://{}/proxy/{account_id}", self.local_addr())
     }
 
     /// The `CODEX_HOME` Bosun keeps for an API account, with a config that sends Codex's model

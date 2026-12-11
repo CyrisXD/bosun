@@ -132,7 +132,19 @@ impl Harness for ClaudeHarness {
         std::fs::create_dir_all(&req.scratch)
             .map_err(|e| HarnessError::new(FailKind::Other, e.to_string()))?;
         let mcp_file = req.scratch.join("mcp.json");
-        let mcp = json!({ "mcpServers": { "bosun": { "type": "http", "url": req.mcp_url } } });
+        let mut servers = serde_json::Map::new();
+        servers.insert("bosun".into(), json!({ "type": "http", "url": req.mcp_url }));
+        let mut allowed = String::from("mcp__bosun");
+        for m in &req.extra_mcp {
+            let server = if m.url.is_empty() {
+                json!({ "command": "sh", "args": ["-c", m.command] })
+            } else {
+                json!({ "type": "http", "url": m.url })
+            };
+            servers.insert(m.name.clone(), server);
+            allowed.push_str(&format!(",mcp__{}", m.name));
+        }
+        let mcp = json!({ "mcpServers": servers });
         std::fs::write(&mcp_file, mcp.to_string())
             .map_err(|e| HarnessError::new(FailKind::Other, e.to_string()))?;
 
@@ -142,13 +154,16 @@ impl Harness for ClaudeHarness {
             .arg("--mcp-config")
             .arg(&mcp_file)
             .args(["--permission-prompt-tool", PERMISSION_TOOL])
-            .args(["--allowedTools", "mcp__bosun"])
+            .args(["--allowedTools", &allowed])
             .args(["--append-system-prompt", &req.system_prompt]);
         if let Some(sid) = &req.session_id {
             cmd.args(["--resume", sid]);
         }
         if let Some(model) = &req.model {
             cmd.args(["--model", model]);
+        }
+        if let Some(effort) = &req.effort {
+            cmd.args(["--effort", effort]);
         }
         if req.isolated {
             // Project-only tools: no user-level MCP servers, settings or skills.

@@ -23,6 +23,34 @@ test('a group chat routes by mention and shares a memory', async () => {
     await expect(page.getByTestId('chat-title')).toHaveText('Launch')
     await expect(page.getByTestId('group-panel-member')).toHaveCount(2)
 
+    // Edit the group: rename it, add a member, remove one. Two is the least a group can have.
+    await page.getByTestId('group-rename').fill('Launch crew')
+    await page.getByTestId('group-rename').press('Enter')
+    await expect(page.getByTestId('chat-title')).toHaveText('Launch crew')
+    await expect(page.getByTestId('group-row')).toContainText('Launch crew')
+    await expect(page.getByTestId('group-member-remove')).toHaveCount(0)
+    await page.getByTestId('group-member-add').selectOption({ label: 'Vega' })
+    await expect(page.getByTestId('group-panel-member')).toHaveCount(3)
+    const vega = page.locator('[data-testid="group-panel-member"][data-bot="Vega"]')
+    await vega.hover()
+    await vega.getByTestId('group-member-remove').click()
+    await expect(page.getByTestId('group-panel-member')).toHaveCount(2)
+    expect(rpc<{ name: string; bot_ids: string[] }[]>('group.list')[0]).toMatchObject({ name: 'Launch crew' })
+    expect(rpc<{ bot_ids: string[] }[]>('group.list')[0].bot_ids).toHaveLength(2)
+
+    // Typing @ offers the members; Enter writes the name.
+    const composer = page.getByTestId('composer')
+    await composer.pressSequentially('@ju')
+    await expect(page.getByTestId('mention-option')).toHaveText(['Juno@Juno'])
+    await composer.press('Enter')
+    await expect(composer).toHaveValue('@Juno ')
+    await composer.pressSequentially('and @')
+    await expect(page.getByTestId('mention-option')).toHaveCount(3)
+    await composer.press('ArrowDown')
+    await composer.press('Tab')
+    await expect(composer).toHaveValue('@Juno and @Juno ')
+    await composer.fill('')
+
     // Two mentions, two replies, in the order they were named. Each reply carries its bot's name.
     const box = page.getByRole('textbox', { name: /Message Launch/ })
     await box.fill('@Juno and @Atlas: are we ready? [[say:Ready on my side.]]')

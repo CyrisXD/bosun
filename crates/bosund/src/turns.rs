@@ -23,6 +23,8 @@ pub struct TurnSpec {
     pub prompt: String,
     /// Nobody is watching (a routine or webhook started it): cards expire after 30 minutes.
     pub unattended: bool,
+    /// Approval mode for this turn instead of the bot's own (a routine can set one for its runs).
+    pub approval_mode: Option<ApprovalMode>,
     /// Extra system-prompt text for this turn (group rules, routine context).
     pub extra_system: String,
 }
@@ -42,6 +44,7 @@ pub struct TurnCtx {
     pub chat_id: String,
     pub message_id: String,
     pub unattended: bool,
+    pub approval_mode: Option<ApprovalMode>,
     /// What the bot was asked this turn. The Auto approval mode judges tool calls against it.
     pub request: String,
 }
@@ -117,7 +120,14 @@ impl Daemon {
             Some(a) => vec![(a.name.clone(), dir(a))],
             None => vec![(String::new(), None)],
         };
-        for a in &accounts {
+        // Then the fallbacks: the ones this bot names, in its order, or else every account.
+        let named = &bot.settings.fallback_accounts;
+        let fallbacks: Vec<&Account> = if named.is_empty() {
+            accounts.iter().collect()
+        } else {
+            named.iter().filter_map(|key| accounts.iter().find(|a| &a.id == key || &a.name == key)).collect()
+        };
+        for a in fallbacks {
             if !chain.iter().any(|(name, _)| name == &a.name) {
                 chain.push((a.name.clone(), dir(a)));
             }
@@ -273,6 +283,7 @@ impl Daemon {
                 chat_id: spec.chat_id.clone(),
                 message_id: msg.id.clone(),
                 unattended: spec.unattended,
+                approval_mode: spec.approval_mode.clone(),
                 request: spec.prompt.clone(),
             },
         );
@@ -291,8 +302,12 @@ impl Daemon {
                 let (group_system, prompt) = self
                     .group_turn(&spec.chat_id, &bot, &spec.prompt)
                     .unwrap_or_else(|| (String::new(), spec.prompt.clone()));
-                let extra =
-                    format!("{}\n\n{group_system}\n\n{}", self.project_context(&bot), spec.extra_system);
+                let extra = format!(
+                    "{}\n\n{}\n\n{group_system}\n\n{}",
+                    self.project_context(&bot),
+                    self.skills_context(&bot),
+                    spec.extra_system
+                );
                 let system_prompt = crate::prompt::system_prompt(&bot, &memory, &extra);
                 let chain = self.account_chain(&bot);
                 for (i, (account, account_dir)) in chain.iter().enumerate() {
@@ -303,6 +318,8 @@ impl Daemon {
                         system_prompt: system_prompt.clone(),
                         session_id,
                         model: bot.model.clone(),
+                        effort: Some(bot.settings.effort.clone()).filter(|e| !e.is_empty()),
+                        extra_mcp: bot.settings.mcp_servers.iter().filter(|m| m.enabled).cloned().collect(),
                         cwd: self.bot_cwd(&bot),
                         account_dir: account_dir.clone(),
                         mcp_url: self.mcp_url(&token),
@@ -422,6 +439,7 @@ impl Daemon {
                 bot_id,
                 prompt: prompt.clone(),
                 unattended: false,
+                approval_mode: None,
                 extra_system: String::new(),
             })
             .collect();

@@ -361,6 +361,7 @@ impl Daemon {
             bot_id: peer.id.clone(),
             prompt: format!("[message from {}] {text}", from.name),
             unattended: ctx.unattended,
+            approval_mode: None,
             extra_system: format!(
                 "## A bot is asking you\n{} sent you this message. Your reply goes back to it, not to the owner. \
                  Answer in your reply; you cannot message other bots from here.",
@@ -444,6 +445,7 @@ impl Daemon {
                 from.name, it.title, it.id
             ),
             unattended: ctx.unattended,
+            approval_mode: None,
             extra_system: String::new(),
         });
         Ok(format!("Handed to {}. It has the item \"{}\" and is starting now.", peer.name, it.title))

@@ -33,19 +33,60 @@ kind: string, labels: Array<string>, series: Array<ChartSeries>, } | { "type": "
  */
 decision: string | null, expires_at: number | null, } | { "type": "vault", card_id: string, entry: string, origin: string, decision: string | null, } | { "type": "item", item_id: string, title: string, status: ItemStatus, } | { "type": "bot_message", direction: string, peer_bot_id: string, peer_name: string, text: string, } | { "type": "routine_event", routine_id: string, name: string, trigger: string, } | { "type": "attachment", name: string, path: string, } | { "type": "error", message: string, };
 
-export type Bot = { id: string, kind: BotKind, name: string, colour: string, instructions: string, harness: string, model: string | null, account: string | null, project_id: string | null, approval_mode: ApprovalMode, 
+export type Bot = { id: string, kind: BotKind, name: string, colour: string, instructions: string, harness: string, model: string | null, account: string | null, project_id: string | null, approval_mode: ApprovalMode, settings: BotSettings, 
 /**
  * The bot's own continuous chat.
  */
 chat_id: string, status: BotStatus, last_message: string | null, last_message_at: number | null, created_at: number, };
 
-export type BotCreate = { name: string, colour: string, kind: BotKind, instructions: string | null, harness: string | null, model: string | null, account: string | null, project_id: string | null, template: string | null, };
+export type BotCreate = { name: string, colour: string, kind: BotKind, instructions: string | null, harness: string | null, model: string | null, account: string | null, project_id: string | null, 
+/**
+ * "researcher", "assistant", "watcher" or "daily-report": instructions and routines to start with.
+ */
+template: string | null, approval_mode: ApprovalMode | null, 
+/**
+ * Start a first turn in which the bot says hello.
+ */
+hello: boolean | null, };
 
 /**
  * `project`: the manager of one project, made with it. `personal`: a general assistant with
  * no project. `automation`: runs routines, has a computer of its own.
  */
 export type BotKind = "project" | "personal" | "automation";
+
+/**
+ * What a bot is set up with beyond its core fields.
+ */
+export type BotSettings = { 
+/**
+ * Thinking effort for the agent: "", "low", "medium" or "high".
+ */
+effort: string, 
+/**
+ * Accounts to fall back to, in order, when the bot's own hits a limit. Empty: all of them.
+ */
+fallback_accounts: Array<string>, 
+/**
+ * Project managers: the agent and model workers get unless a start names another.
+ */
+worker_harness: string, worker_model: string, 
+/**
+ * Project managers: how many workers may run at once.
+ */
+max_workers: number, 
+/**
+ * Project managers: workers may push their branch and open a pull request.
+ */
+workers_open_prs: boolean, 
+/**
+ * Vault entries (by id) this bot may ask for. `null`: any.
+ */
+vault_allow: Array<string> | null, mcp_servers: Array<McpServer>, 
+/**
+ * Skills (by name) the bot is not told about.
+ */
+skills_off: Array<string>, };
 
 /**
  * What the bot is doing right now. Drives the face.
@@ -56,7 +97,11 @@ export type BotStatus = "idle" | "thinking" | "working" | "coding" | "waiting" |
  * Fields left out stay as they are. `model` and `account` accept an empty string to clear the
  * value. A bot's project cannot be changed.
  */
-export type BotUpdate = { id: string, name: string | null, colour: string | null, instructions: string | null, harness: string | null, model: string | null, account: string | null, project_id: string | null, approval_mode: ApprovalMode | null, };
+export type BotUpdate = { id: string, name: string | null, colour: string | null, instructions: string | null, harness: string | null, model: string | null, account: string | null, project_id: string | null, approval_mode: ApprovalMode | null, 
+/**
+ * Replaces all of the bot's settings.
+ */
+settings: BotSettings | null, };
 
 /**
  * A browser on this machine whose cookies can be imported, with its profiles.
@@ -84,6 +129,15 @@ export type ChatEventNote = { chat_id: string, event: ChatEvent, };
 
 export type ChatKind = "bot" | "group" | "runs" | "direct";
 
+/**
+ * What a cron expression means and when it fires next.
+ */
+export type CronPreview = { valid: boolean, 
+/**
+ * The schedule in plain words, or what is wrong with the expression.
+ */
+words: string, next: Array<number>, };
+
 export type DiffFile = { path: string, added: number, removed: number, };
 
 /**
@@ -106,6 +160,25 @@ export type Item = { id: string, bot_id: string, title: string, body: string, st
 export type ItemComment = { at: number, text: string, };
 
 export type ItemStatus = "needs_you" | "in_progress" | "waiting" | "done";
+
+/**
+ * One more MCP server a bot's agent is given. Either a command to start or a URL.
+ */
+export type McpServer = { name: string, command: string, url: string, enabled: boolean, };
+
+/**
+ * The outcome of trying an MCP server.
+ */
+export type McpTest = { ok: boolean, server: string, tools: Array<string>, error: string, };
+
+/**
+ * One of a bot's memory files.
+ */
+export type MemoryFile = { name: string, 
+/**
+ * The file the bot's `memory_write` rewrites and every turn reads.
+ */
+main: boolean, size: number, updated_at: number, };
 
 export type Message = { id: string, chat_id: string, seq: number, role: Role, bot_id: string | null, blocks: Array<Block>, status: MessageStatus, created_at: number, };
 
@@ -193,9 +266,13 @@ filters: Array<string>, active: boolean, timezone: string,
 /**
  * Post results in the bot's chat (true) or only as a run report (false).
  */
-in_chat: boolean, remember_items: boolean, next_run_at: number | null, last_run_at: number | null, created_at: number, };
+in_chat: boolean, remember_items: boolean, 
+/**
+ * Approval mode for this routine's runs. `null`: the bot's own.
+ */
+approval_mode: ApprovalMode | null, next_run_at: number | null, last_run_at: number | null, created_at: number, };
 
-export type RoutineCreate = { bot_id: string, name: string, prompt: string, triggers: Array<Trigger>, filters: Array<string>, timezone: string | null, in_chat: boolean | null, remember_items: boolean | null, active: boolean | null, };
+export type RoutineCreate = { bot_id: string, name: string, prompt: string, triggers: Array<Trigger>, filters: Array<string>, timezone: string | null, in_chat: boolean | null, remember_items: boolean | null, active: boolean | null, approval_mode: ApprovalMode | null, };
 
 export type Run = { id: string, routine_id: string, bot_id: string, trigger: string, 
 /**
@@ -226,6 +303,11 @@ mode: string,
  * The owner holds this screen's mouse and keyboard.
  */
 controlled: boolean, };
+
+/**
+ * One of a bot's skills: a Markdown file in its skills folder.
+ */
+export type Skill = { name: string, description: string, enabled: boolean, };
 
 export type ToolStep = { name: string, summary: string, };
 

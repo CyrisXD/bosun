@@ -1,7 +1,6 @@
 <script setup lang="ts">
 import { BotFace, UiButton } from '@bosun/ui'
 import { onBeforeUnmount, onMounted } from 'vue'
-import BotSettingsPage from './components/BotSettingsPage.vue'
 import ChatView from './components/ChatView.vue'
 import CommandPalette from './components/CommandPalette.vue'
 import CreateBotDialog from './components/CreateBotDialog.vue'
@@ -9,7 +8,7 @@ import CreateGroupDialog from './components/CreateGroupDialog.vue'
 import GroupPanel from './components/GroupPanel.vue'
 import NewProjectDialog from './components/NewProjectDialog.vue'
 import ProjectOverview from './components/ProjectOverview.vue'
-import ProjectSettings from './components/ProjectSettings.vue'
+import SettingsPage from './components/SettingsPage.vue'
 import SourceControlView from './components/SourceControlView.vue'
 import RightPanel from './components/RightPanel.vue'
 import ComputersOverlay from './components/ComputersOverlay.vue'
@@ -44,10 +43,9 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onKey))
         <Sidebar />
         <main v-if="!selectedBot && !selectedGroup" class="flex-1" />
         <ChatView v-else-if="app.view === 'chat' || selectedGroup" />
-        <BotSettingsPage v-else-if="!selectedProject" />
-        <ProjectOverview v-else-if="app.view === 'overview'" />
-        <SourceControlView v-else-if="app.view === 'source'" />
-        <ProjectSettings v-else />
+        <ProjectOverview v-else-if="selectedProject && app.view === 'overview'" />
+        <SourceControlView v-else-if="selectedProject && app.view === 'source'" />
+        <SettingsPage v-else />
         <GroupPanel v-if="app.panelOpen && selectedGroup" />
         <RightPanel v-else-if="app.panelOpen && app.view !== 'settings'" />
       </template>

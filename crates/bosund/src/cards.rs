@@ -148,6 +148,7 @@ impl Daemon {
                     bot_id: card.bot_id.clone(),
                     prompt: format!("[card answer] You asked: {question}\n---\nThe owner chose: {answer}"),
                     unattended: false,
+                    approval_mode: None,
                     extra_system: String::new(),
                 });
             }
@@ -187,6 +188,7 @@ impl Daemon {
                                 "[card answer] You asked to: {what}\n---\nThe owner {verdict} it."
                             ),
                             unattended: false,
+                            approval_mode: None,
                             extra_system: String::new(),
                         });
                     }
@@ -245,7 +247,7 @@ impl Daemon {
         tool: &str,
         input: &Value,
     ) -> Option<(bool, String)> {
-        match bot.approval_mode {
+        match ctx.approval_mode.as_ref().unwrap_or(&bot.approval_mode) {
             ApprovalMode::Never => Some((true, String::new())),
             // Auto only ever says yes. Anything the judge is unsure of goes to the owner.
             ApprovalMode::Auto => {
@@ -274,6 +276,8 @@ impl Daemon {
                 .into(),
             session_id: None,
             model: (bot.harness == "claude").then(|| "haiku".to_string()),
+            effort: None,
+            extra_mcp: vec![],
             cwd: self.config.home.clone(),
             account_dir: self.account_chain(bot).into_iter().next().and_then(|(_, dir)| dir),
             // A URL no turn owns: the judge cannot call Bosun's tools.

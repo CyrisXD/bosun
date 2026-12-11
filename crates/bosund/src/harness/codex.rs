@@ -124,8 +124,20 @@ impl Harness for CodexHarness {
         };
         cmd.args(["--json", "--skip-git-repo-check"]);
         cmd.arg("-c").arg(format!("mcp_servers.bosun.url=\"{}\"", req.mcp_url));
+        for m in &req.extra_mcp {
+            if m.url.is_empty() {
+                cmd.arg("-c").arg(format!("mcp_servers.{}.command=\"sh\"", m.name));
+                let script = serde_json::to_string(&m.command).unwrap_or_default();
+                cmd.arg("-c").arg(format!("mcp_servers.{}.args=[\"-c\",{script}]", m.name));
+            } else {
+                cmd.arg("-c").arg(format!("mcp_servers.{}.url=\"{}\"", m.name, m.url));
+            }
+        }
         if let Some(model) = &req.model {
             cmd.args(["-m", model]);
+        }
+        if let Some(effort) = &req.effort {
+            cmd.arg("-c").arg(format!("model_reasoning_effort=\"{effort}\""));
         }
         if req.isolated {
             cmd.arg("--ignore-user-config");

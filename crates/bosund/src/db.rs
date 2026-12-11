@@ -16,6 +16,7 @@ const MIGRATIONS: &[&str] = &[
     include_str!("../migrations/003_workers.sql"),
     include_str!("../migrations/004_vault.sql"),
     include_str!("../migrations/005_projects.sql"),
+    include_str!("../migrations/006_bot_settings.sql"),
 ];
 
 pub struct Db {
@@ -64,10 +65,10 @@ pub struct Card {
 }
 
 const PROJECT_COLS: &str = "id, name, path, colour, icon, default_branch, worktree_root, setup_script, run_commands, env_files, fence, created_at";
-const BOT_COLS: &str = "id, kind, name, colour, instructions, harness, model, account, project_id, approval_mode, chat_id, created_at";
+const BOT_COLS: &str = "id, kind, name, colour, instructions, harness, model, account, project_id, approval_mode, chat_id, created_at, settings";
 const MSG_COLS: &str = "id, chat_id, seq, role, bot_id, blocks, status, created_at";
 const ITEM_COLS: &str = "id, bot_id, title, body, status, comments, created_at, updated_at";
-const ROUTINE_COLS: &str = "id, bot_id, name, prompt, triggers, filters, active, timezone, in_chat, remember_items, next_run_at, last_run_at, created_at";
+const ROUTINE_COLS: &str = "id, bot_id, name, prompt, triggers, filters, active, timezone, in_chat, remember_items, next_run_at, last_run_at, created_at, approval_mode";
 const RUN_COLS: &str = "id, routine_id, bot_id, trigger, status, summary, test, started_at, finished_at";
 const CARD_COLS: &str =
     "id, chat_id, message_id, bot_id, kind, payload, status, answer, created_at, expires_at";
@@ -95,7 +96,7 @@ fn insert_bot_rows(c: &Connection, b: &Bot) -> rusqlite::Result<()> {
         params![b.chat_id, b.name, b.created_at],
     )?;
     c.execute(
-        &format!("INSERT INTO bots ({BOT_COLS}) VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12)"),
+        &format!("INSERT INTO bots ({BOT_COLS}) VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12,?13)"),
         params![
             b.id,
             es(&b.kind),
@@ -108,7 +109,8 @@ fn insert_bot_rows(c: &Connection, b: &Bot) -> rusqlite::Result<()> {
             b.project_id,
             es(&b.approval_mode),
             b.chat_id,
-            b.created_at
+            b.created_at,
+            js(&b.settings)
         ],
     )?;
     c.execute("INSERT INTO chat_members (chat_id, bot_id) VALUES (?1, ?2)", [&b.chat_id, &b.id])?;
@@ -127,6 +129,7 @@ fn bot_row(r: &Row) -> rusqlite::Result<Bot> {
         account: r.get(7)?,
         project_id: r.get(8)?,
         approval_mode: ed(r.get(9)?)?,
+        settings: serde_json::from_str(&r.get::<_, String>(12)?).unwrap_or_default(),
         chat_id: r.get(10)?,
         status: BotStatus::Idle,
         last_message: None,
@@ -173,6 +176,7 @@ fn routine_row(r: &Row) -> rusqlite::Result<Routine> {
         timezone: r.get(7)?,
         in_chat: r.get(8)?,
         remember_items: r.get(9)?,
+        approval_mode: r.get::<_, Option<String>>(13)?.map(ed).transpose()?,
         next_run_at: r.get(10)?,
         last_run_at: r.get(11)?,
         created_at: r.get(12)?,
@@ -490,7 +494,7 @@ impl Db {
         self.with(|c| {
             c.execute(
                 "UPDATE bots SET kind=?2, name=?3, colour=?4, instructions=?5, harness=?6, model=?7, account=?8,
-                 project_id=?9, approval_mode=?10 WHERE id=?1",
+                 project_id=?9, approval_mode=?10, settings=?11 WHERE id=?1",
                 params![
                     b.id,
                     es(&b.kind),
@@ -501,7 +505,8 @@ impl Db {
                     b.model,
                     b.account,
                     b.project_id,
-                    es(&b.approval_mode)
+                    es(&b.approval_mode),
+                    js(&b.settings)
                 ],
             )?;
             c.execute("UPDATE chats SET title = ?2 WHERE id = ?1", [&b.chat_id, &b.name])
@@ -949,7 +954,7 @@ impl Db {
     pub fn insert_routine(&self, r: &Routine) -> RpcResult<()> {
         self.with(|c| {
             c.execute(
-                &format!("INSERT INTO routines ({ROUTINE_COLS}) VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12,?13)"),
+                &format!("INSERT INTO routines ({ROUTINE_COLS}) VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12,?13,?14)"),
                 params![
                     r.id,
                     r.bot_id,
@@ -963,7 +968,8 @@ impl Db {
                     r.remember_items,
                     r.next_run_at,
                     r.last_run_at,
-                    r.created_at
+                    r.created_at,
+                    r.approval_mode.as_ref().map(es)
                 ],
             )
         })?;
@@ -973,7 +979,7 @@ impl Db {
         self.with(|c| {
             c.execute(
                 "UPDATE routines SET name=?2, prompt=?3, triggers=?4, filters=?5, active=?6, timezone=?7,
-                 in_chat=?8, remember_items=?9, next_run_at=?10, last_run_at=?11 WHERE id=?1",
+                 in_chat=?8, remember_items=?9, next_run_at=?10, last_run_at=?11, approval_mode=?12 WHERE id=?1",
                 params![
                     r.id,
                     r.name,
@@ -985,7 +991,8 @@ impl Db {
                     r.in_chat,
                     r.remember_items,
                     r.next_run_at,
-                    r.last_run_at
+                    r.last_run_at,
+                    r.approval_mode.as_ref().map(es)
                 ],
             )
         })?;

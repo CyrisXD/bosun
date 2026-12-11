@@ -162,3 +162,21 @@ run_commands?, env_files?, fence?}`, `project.remove {id}`.
   and branches stay, and the manager's memory is first written to `.bosun/pm-memory-<date>.md`.
 - Bot kinds are `project`, `personal` and `automation`. `bot.create` refuses kind `project` and a
   `project_id`; `bot.update` refuses a change of project; `bot.delete` refuses a project manager.
+
+## Bots: settings, skills, memory files (M11)
+- `Bot.settings` (`BotSettings`): `effort` ("", low, medium, high), `fallback_accounts`,
+  `worker_harness`, `worker_model`, `max_workers` (1..10, default 3), `workers_open_prs`,
+  `vault_allow` (`null` or entry ids), `mcp_servers` (`{name, command, url, enabled}`),
+  `skills_off`. `bot.update {id, settings}` replaces all of it and refuses bad values.
+- `bot.create` also takes `template` (researcher, assistant, watcher, daily-report),
+  `approval_mode` and `hello` (start a first turn in which the bot greets the owner).
+- `skill.list {bot_id}` → `Skill[]`; `skill.read {bot_id, name}`; `skill.write {bot_id, name, text}`;
+  `skill.set {bot_id, name, enabled}`. Names are plain `*.md` file names.
+- `memory.files {bot_id}` → `MemoryFile[]` (main file first); `memory.read` and `memory.write`
+  take an optional `name`; `memory.delete {bot_id, name}` (not the main file).
+- `mcp.test {command?, url?}` → `McpTest {ok, server, tools, error}`: starts the command (stdio)
+  or calls the URL, shakes hands and lists tools; eight seconds at most.
+- `routine.preview {expr, timezone?}` → `CronPreview {valid, words, next}` (3 run times, ms).
+- `Routine.approval_mode` (`null`: the bot's own); `routine.create` and `routine.update` take it,
+  `routine.update {approval_mode: null}` clears it.
+- Change signals: `memory:<bot>`, `skills:<bot>`.

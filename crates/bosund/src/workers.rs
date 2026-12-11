@@ -20,6 +20,20 @@ use crate::term::{Frame, Spawn, Terminal};
 use crate::turns::{TurnCtx, TurnSpec};
 use crate::{Daemon, lock};
 
+/// The task a worker is given: the manager's words plus the owner's rule about pull requests.
+/// The fake agent gets the task as written, so tests read what they sent.
+pub fn worker_task(task: &str, harness: &str, open_prs: bool) -> String {
+    if harness == "fake" {
+        return task.to_string();
+    }
+    let rule = if open_prs {
+        "When you are done, commit your work on this branch. You may push the branch and open a pull request."
+    } else {
+        "When you are done, commit your work on this branch. Do not push and do not open a pull request."
+    };
+    format!("{task}\n\n{rule}")
+}
+
 /// What `.bosun/.gitignore` holds: memory and skills are shared with the repo, the rest is private.
 const PROJECT_GITIGNORE: &str = "\
 # Bosun project data. Memory and skills are meant to be committed; these are private.
@@ -166,6 +180,25 @@ impl Daemon {
     fn worker_command(
         &self,
         harness: &str,
+        model: &str,
+        oneshot: bool,
+        task: &str,
+        isolated: bool,
+    ) -> RpcResult<(String, Vec<String>)> {
+        let s = |v: &[&str]| v.iter().map(|x| x.to_string()).collect::<Vec<_>>();
+        let (program, mut args) = self.worker_command_plain(harness, oneshot, task, isolated)?;
+        if !model.is_empty() {
+            // The task stays the last argument.
+            let flag = if harness == "codex" { "-m" } else { "--model" };
+            let at = args.len().saturating_sub(1);
+            args.splice(at..at, s(&[flag, model]));
+        }
+        Ok((program, args))
+    }
+
+    fn worker_command_plain(
+        &self,
+        harness: &str,
         oneshot: bool,
         task: &str,
         isolated: bool,
@@ -238,6 +271,19 @@ impl Daemon {
         if p.task.trim().is_empty() {
             return Err(RpcErr::invalid("a worker needs a task"));
         }
+        let running = self
+            .db
+            .workers(Some(&bot.id))?
+            .iter()
+            .filter(|r| r.w.status == "working" || r.w.status == "waiting")
+            .count();
+        if running >= bot.settings.max_workers as usize {
+            return Err(RpcErr::refused(format!(
+                "{running} workers are already running and the owner set the limit to {}. Wait for one to \
+                 finish or stop one first.",
+                bot.settings.max_workers
+            )));
+        }
 
         let base = slug(&p.name);
         let own_root = (repo == home && !project.worktree_root.is_empty())
@@ -289,12 +335,20 @@ impl Daemon {
             return Err(RpcErr::refused(format!("the project's setup script failed: {e}")));
         }
 
-        let harness = p.harness.filter(|h| !h.is_empty()).unwrap_or_else(|| bot.harness.clone());
+        // The owner's worker settings on the manager win over the manager's own agent.
+        let set = &bot.settings;
+        let harness = p
+            .harness
+            .filter(|h| !h.is_empty())
+            .or_else(|| (!set.worker_harness.is_empty()).then(|| set.worker_harness.clone()))
+            .unwrap_or_else(|| bot.harness.clone());
+        let model = set.worker_model.trim().to_string();
+        let task = worker_task(p.task.trim(), &harness, set.workers_open_prs);
         let oneshot = p.mode.as_deref() == Some("oneshot");
         let id = new_id("wrk");
         let hook_token = format!("{}", uuid::Uuid::new_v4().simple());
         let spawned =
-            self.worker_command(&harness, oneshot, p.task.trim(), true).and_then(|(program, args)| {
+            self.worker_command(&harness, &model, oneshot, &task, true).and_then(|(program, args)| {
                 let env = vec![
                     (
                         "BOSUN_WORKER_HOOK".to_string(),
@@ -395,6 +449,7 @@ impl Daemon {
                 r.w.name, r.w.branch
             ),
             unattended: false,
+            approval_mode: None,
             extra_system: String::new(),
         });
     }
@@ -671,22 +726,15 @@ impl Daemon {
             project.path,
             slug(&bot.name)
         );
-        let skills = Path::new(&project.path).join(".bosun/skills");
-        let mut names: Vec<String> = std::fs::read_dir(&skills)
-            .map(|rd| {
-                rd.flatten()
-                    .filter_map(|e| e.file_name().into_string().ok())
-                    .filter(|n| n.ends_with(".md"))
-                    .collect()
-            })
-            .unwrap_or_default();
-        names.sort();
-        if !names.is_empty() {
-            out.push_str("\n\n## Project skills\nRead a skill file before doing that kind of work:\n");
-            for n in names {
-                out.push_str(&format!("- .bosun/skills/{n}\n"));
+        out.push_str(&format!(
+            "\nAt most {} workers run at once. {}",
+            bot.settings.max_workers,
+            if bot.settings.workers_open_prs {
+                "Workers may open pull requests."
+            } else {
+                "Workers do not open pull requests: you review their branches first."
             }
-        }
+        ));
         out
     }
 }
@@ -796,6 +844,13 @@ async fn term_socket(mut socket: WebSocket, d: Arc<Daemon>, id: String, mut auth
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn worker_tasks_carry_the_pull_request_rule() {
+        assert_eq!(worker_task("Fix it", "fake", false), "Fix it");
+        assert!(worker_task("Fix it", "claude", false).ends_with("do not open a pull request."));
+        assert!(worker_task("Fix it", "codex", true).contains("You may push"));
+    }
 
     #[test]
     fn slugs_are_branch_safe() {

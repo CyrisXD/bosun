@@ -1,0 +1,29 @@
+// Saving a bot's fields and settings from the settings sections.
+import type { Bot, BotSettings, BotUpdate, Loose } from '@bosun/client'
+import { ref } from 'vue'
+import type { HostConn } from '../store'
+
+export const FIELD =
+  'selectable h-8 w-full max-w-[280px] rounded-lg border border-input bg-transparent px-2.5 outline-none placeholder:text-faint-foreground focus:border-ring'
+export const WIDE = FIELD.replace(' max-w-[280px]', '')
+export const AREA =
+  'selectable scroll w-full resize-y rounded-lg border border-input bg-transparent px-2.5 py-1.5 outline-none placeholder:text-faint-foreground focus:border-ring'
+export const LIST = 'divide-y divide-border rounded-xl border border-border'
+
+export function useBotEdit(props: { host: HostConn; bot: Bot }) {
+  const error = ref('')
+  async function update(patch: Omit<Loose<BotUpdate>, 'id'>): Promise<void> {
+    error.value = ''
+    try {
+      const saved = await props.host.client.call('bot.update', { id: props.bot.id, ...patch })
+      // Show the stored value at once, not after the daemon's change signal.
+      const i = props.host.bots.findIndex((b) => b.id === saved.id)
+      if (i >= 0) props.host.bots[i] = saved
+    } catch (e) {
+      error.value = (e as Error).message
+    }
+  }
+  /** Change some of the bot's settings; the rest stay. */
+  const set = (part: Partial<BotSettings>): Promise<void> => update({ settings: { ...props.bot.settings, ...part } })
+  return { error, update, set }
+}

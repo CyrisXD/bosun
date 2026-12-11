@@ -82,7 +82,7 @@ impl Daemon {
         })
     }
 
-    pub fn create_bot(&self, p: BotCreate) -> RpcResult<Bot> {
+    pub fn create_bot(self: &std::sync::Arc<Self>, p: BotCreate) -> RpcResult<Bot> {
         let name = p.name.trim().to_string();
         if name.is_empty() {
             return Err(RpcErr::invalid("a bot needs a name"));
@@ -93,6 +93,7 @@ impl Daemon {
                 "a project manager is made with its project: add the project instead (project.add)",
             ));
         }
+        let template = crate::prompt::template(p.template.as_deref());
         let bot = Bot {
             id: new_id("bot"),
             kind: p.kind,
@@ -101,13 +102,14 @@ impl Daemon {
             instructions: p
                 .instructions
                 .filter(|i| !i.trim().is_empty())
-                .or_else(|| crate::prompt::template_instructions(p.template.as_deref()).map(str::to_string))
+                .or_else(|| template.map(|(text, _)| text.to_string()))
                 .unwrap_or_default(),
             harness: p.harness.filter(|h| !h.is_empty()).unwrap_or_else(|| self.default_harness()),
             model: p.model.filter(|m| !m.is_empty()),
             account: p.account.filter(|a| !a.is_empty()),
             project_id: None,
-            approval_mode: ApprovalMode::Ask,
+            approval_mode: p.approval_mode.unwrap_or(ApprovalMode::Ask),
+            settings: BotSettings::default(),
             chat_id: new_id("chat"),
             status: BotStatus::Idle,
             last_message: None,
@@ -115,7 +117,24 @@ impl Daemon {
             created_at: self.now(),
         };
         self.db.insert_bot(&bot)?;
+        for (name, prompt, cron) in template.map(|(_, routines)| routines).unwrap_or_default() {
+            let _ = self.create_routine(RoutineCreate {
+                bot_id: bot.id.clone(),
+                name: name.to_string(),
+                prompt: prompt.to_string(),
+                triggers: vec![Trigger::Cron { expr: cron.to_string() }],
+                filters: vec![],
+                timezone: None,
+                in_chat: Some(true),
+                remember_items: Some(false),
+                active: Some(false),
+                approval_mode: None,
+            });
+        }
         self.hub.changed("bots");
+        if p.hello.unwrap_or(false) {
+            self.say_hello(&bot, "You were just made. Say hello to your owner in one or two short lines: who you are and what you can do for them. Use no tools.", "Hello. I'm ready when you are.");
+        }
         Ok(bot)
     }
 
@@ -149,6 +168,9 @@ impl Daemon {
         }
         if let Some(m) = p.approval_mode {
             bot.approval_mode = m;
+        }
+        if let Some(s) = p.settings {
+            bot.settings = self.clean_settings(s)?;
         }
         self.db.save_bot(&bot)?;
         if let Some(pid) = &bot.project_id {
@@ -257,22 +279,32 @@ impl Daemon {
         self.hub.changed("projects");
         self.hub.changed("bots");
         if p.hello.unwrap_or(true) {
-            let mut prompt = format!(
-                "You were just made the project manager of the project \"{name}\". Say hello to your owner in \
-                 one or two short lines: who you are and what you can do for this project. Use no tools."
+            self.say_hello(
+                &bot,
+                &format!(
+                    "You were just made the project manager of the project \"{name}\". Say hello to your \
+                     owner in one or two short lines: who you are and what you can do for this project. Use no tools."
+                ),
+                &format!("Hello. I'm the project manager for {name}."),
             );
-            if bot.harness == "fake" {
-                prompt.push_str(&format!("[[say:Hello. I'm the project manager for {name}.]]"));
-            }
-            self.spawn_turn(crate::turns::TurnSpec {
-                chat_id: bot.chat_id.clone(),
-                bot_id: bot.id.clone(),
-                prompt,
-                unattended: false,
-                extra_system: String::new(),
-            });
         }
         Ok(ProjectAdded { project, bot })
+    }
+
+    /// Start a new bot's first turn: it says hello unasked. `fake` is what the fake agent says.
+    fn say_hello(self: &std::sync::Arc<Self>, bot: &Bot, prompt: &str, fake: &str) {
+        let mut prompt = prompt.to_string();
+        if bot.harness == "fake" {
+            prompt.push_str(&format!("[[say:{fake}]]"));
+        }
+        self.spawn_turn(crate::turns::TurnSpec {
+            chat_id: bot.chat_id.clone(),
+            bot_id: bot.id.clone(),
+            prompt,
+            unattended: false,
+            approval_mode: None,
+            extra_system: String::new(),
+        });
     }
 
     /// A new project manager for a project. Not stored yet.
@@ -288,6 +320,7 @@ impl Daemon {
             account: None,
             project_id: Some(project.id.clone()),
             approval_mode: ApprovalMode::Ask,
+            settings: BotSettings::default(),
             chat_id: new_id("chat"),
             status: BotStatus::Idle,
             last_message: None,

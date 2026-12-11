@@ -359,7 +359,8 @@ pub async fn call_tool(d: &Arc<Daemon>, ctx: &TurnCtx, name: &str, args: Value) 
         "browser_use_cookies" => d.browser_use_cookies(&ctx.bot_id, arg(&args, "vault")?).await,
         "browser_fill_login" => d.browser_fill_login(&ctx.bot_id, arg(&args, "vault")?).await,
         "vault_list" => {
-            let entries = d.vault_list().map_err(err)?;
+            let mut entries = d.vault_list().map_err(err)?;
+            entries.retain(|e| d.vault_open_to(&ctx.bot_id, e));
             if entries.is_empty() {
                 return Ok("The vault is empty.".into());
             }

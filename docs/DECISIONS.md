@@ -378,3 +378,38 @@ Each entry: date, choice, why, how to change. Newest last.
   Tailwind border colour utility, so selected swatches and inputs never showed their own border.
   It is in `@layer base` now.
 
+
+## 2026-12-12 Bot settings and the settings page (M11)
+- Everything a bot is set up with beyond its core fields is one JSON value, `bots.settings`
+  (`BotSettings`): effort, fallback accounts, worker agent/model/limit/pull requests, vault allow
+  list, extra MCP servers, skills switched off. `bot.update {settings}` replaces the whole value;
+  the app sends the old value with its change. New fields get defaults, so no migration per field.
+- Templates are in the daemon (`prompt::template`): Researcher, Assistant, Watcher, Daily report.
+  A template's routine is created paused: a new bot must not start spending agent quota on a
+  schedule before the owner has said what to watch or report.
+- The hello turn is asked for by the caller (`bot.create {hello: true}`; the app sets it). Over
+  plain RPC it is off, so scripts and tests make quiet bots. `project.add` keeps hello on by default.
+- The dialog's agent select starts on "Default agent" (empty), never on the first installed
+  agent, for the same reason as in M10: no surprise real-agent turns.
+- Worker settings live on the manager, not the project. A `worker_start` that names an agent still
+  wins; otherwise the manager's worker agent, then the manager's own. The model is passed as
+  `--model` (claude, fake) or `-m` (codex). The limit counts workers that are working or waiting
+  and is clamped to 1..10. "Workers may open pull requests" is a sentence added to the worker's
+  task (and the manager's prompt), not a technical block: a worker with a shell can still run `gh`.
+- Effort is passed to Claude Code as `--effort` and to Codex as `model_reasoning_effort`.
+  Extra MCP servers go into the turn's MCP config (Claude) or `-c mcp_servers.<name>` (Codex);
+  their tools are allowed like Bosun's own and still go through approvals.
+- Skills are Markdown files: a manager's in the repo (`.bosun/skills`), another bot's in the Bosun
+  home (`bots/<id>/skills`). Off means "not listed in the prompt"; the file stays.
+- Memory "files" are the main memory file plus other `.md` files next to it. "Forget a line"
+  rewrites the file without that line; there is no separate store of facts.
+- The vault allow list narrows what a bot may ask for (`null`: any). It does not grant anything:
+  every use still needs the owner's yes.
+- A routine can carry its own approval mode (`null`: the bot's). The form edits a routine's first
+  trigger and keeps any others a bot gave it.
+- The cron preview is the daemon's (`routine.preview`): same parser and timezone rules as the
+  scheduler, so the app cannot show a time the scheduler would not use. Shapes it cannot put in
+  words are "Custom schedule" and still get run times.
+- Settings sections are one page with a list on the left (`SettingsPage.vue`). A project's
+  Settings tab is the same page with "Project" first and the manager's sections under "Project
+  manager". Not built: disk size and snapshot list for a computer (no daemon support yet).

@@ -5,7 +5,7 @@ defineProps<{ label: string; hint?: string; stacked?: boolean }>()
 
 <template>
   <div class="px-4" :class="stacked ? 'flex flex-col gap-2 py-3' : 'flex min-h-[52px] items-center gap-4 py-2'">
-    <div class="min-w-0" :class="!stacked && 'w-[190px] shrink-0'">
+    <div class="min-w-0" :class="!stacked && 'w-[250px] shrink-0'">
       <div>{{ label }}</div>
       <div v-if="hint" class="text-[13px] leading-[18px] text-muted-foreground">{{ hint }}</div>
     </div>

@@ -1,0 +1,359 @@
+//! M11 checks with the fake harness: a bot's settings are stored, checked and reach the agent;
+//! a manager's worker settings shape its next worker; the vault allow list, skills, memory files,
+//! the cron preview, the MCP connection test, templates with a first hello, and a routine's own
+//! approval mode.
+
+mod common;
+
+use std::path::Path;
+use std::process::Command;
+
+use common::*;
+use serde_json::{Value, json};
+
+fn git(dir: &Path, args: &[&str]) {
+    let out = Command::new("git").arg("-C").arg(dir).args(args).output().expect("git runs");
+    assert!(out.status.success(), "git {args:?}: {}", String::from_utf8_lossy(&out.stderr));
+}
+
+fn make_repo(dir: &Path) {
+    std::fs::create_dir_all(dir).unwrap();
+    git(dir, &["init", "-q", "-b", "main"]);
+    std::fs::write(dir.join("README.md"), "# demo\n").unwrap();
+    git(dir, &["add", "-A"]);
+    git(
+        dir,
+        &["-c", "user.name=Test", "-c", "user.email=test@example.invalid", "commit", "-q", "-m", "first"],
+    );
+}
+
+fn fake_mcp() -> String {
+    format!("{} --mcp-server", env!("CARGO_BIN_EXE_bosun-fake-harness"))
+}
+
+#[tokio::test]
+async fn settings_are_stored_checked_and_reach_the_agent() {
+    let home = tempfile::tempdir().unwrap();
+    let h = start(home.path()).await;
+    let c = client(&h).await;
+    let bot = make_bot(&c, "Tuner").await;
+    let chat = bot["chat_id"].as_str().unwrap();
+    assert_eq!(bot["settings"]["max_workers"], 3);
+    assert_eq!(bot["settings"]["vault_allow"], Value::Null);
+
+    let settings = json!({
+        "effort": "high",
+        "max_workers": 99,
+        "mcp_servers": [
+            { "name": "notes", "command": fake_mcp(), "url": "", "enabled": true },
+            { "name": "off", "command": "", "url": "http://127.0.0.1:9/mcp", "enabled": false },
+        ],
+    });
+    let saved = c
+        .call("bot.update", json!({ "id": bot["id"], "model": "fake-2", "settings": settings }))
+        .await
+        .unwrap();
+    assert_eq!(saved["settings"]["effort"], "high");
+    assert_eq!(saved["settings"]["max_workers"], 10, "the limit is clamped");
+
+    // The agent is started with the model, the effort and the switched-on MCP server only.
+    let args = text_of(&say(&c, chat, "[[args]]").await);
+    assert!(args.contains("--model fake-2"), "{args}");
+    assert!(args.contains("--effort high"), "{args}");
+    assert!(args.contains("mcp__notes"), "{args}");
+    assert!(!args.contains("mcp__off"), "{args}");
+    let servers = text_of(&say(&c, chat, "[[mcp]]").await);
+    assert!(servers.ends_with("bosun notes"), "{servers}");
+
+    // Bad settings are refused with a reason and change nothing.
+    for (bad, why) in [
+        (json!({ "effort": "extreme" }), "effort"),
+        (
+            json!({ "mcp_servers": [{ "name": "bosun", "command": "x", "url": "", "enabled": true }] }),
+            "bosun",
+        ),
+        (json!({ "mcp_servers": [{ "name": "a b", "command": "x", "url": "", "enabled": true }] }), "name"),
+        (
+            json!({ "mcp_servers": [{ "name": "x", "command": "", "url": "ftp://x", "enabled": true }] }),
+            "http",
+        ),
+        (json!({ "worker_harness": "nope" }), "nope"),
+    ] {
+        let e = c.call("bot.update", json!({ "id": bot["id"], "settings": bad })).await.unwrap_err();
+        assert!(e.message.to_lowercase().contains(why), "{why}: {}", e.message);
+    }
+    h.stop().await;
+
+    // Settings survive a restart.
+    let h = start(home.path()).await;
+    let c = client(&h).await;
+    let again = c.call("bot.get", json!({ "id": bot["id"] })).await.unwrap();
+    assert_eq!(again["settings"], saved["settings"]);
+    assert_eq!(again["model"], "fake-2");
+    h.stop().await;
+}
+
+#[tokio::test]
+async fn a_bot_falls_back_only_to_the_accounts_it_names() {
+    let home = tempfile::tempdir().unwrap();
+    let (limited, also_limited, spare) =
+        (tempfile::tempdir().unwrap(), tempfile::tempdir().unwrap(), tempfile::tempdir().unwrap());
+    std::fs::write(limited.path().join("usage-limited"), "").unwrap();
+    std::fs::write(also_limited.path().join("usage-limited"), "").unwrap();
+    let h = start(home.path()).await;
+    let c = client(&h).await;
+    for (name, dir, order) in [("main", &limited, 0), ("second", &also_limited, 1), ("spare", &spare, 2)] {
+        c.call(
+            "account.add",
+            json!({ "name": name, "harness": "fake", "config_dir": dir.path(), "fallback_order": order }),
+        )
+        .await
+        .unwrap();
+    }
+    let bot = make_bot(&c, "Deck").await;
+    let chat = bot["chat_id"].as_str().unwrap();
+    // Only "second" is named, and it is limited too: the turn fails, "spare" is not tried.
+    c.call(
+        "bot.update",
+        json!({ "id": bot["id"], "account": "main", "settings": { "fallback_accounts": ["second"] } }),
+    )
+    .await
+    .unwrap();
+    assert_eq!(say(&c, chat, "hello").await["status"], "error");
+    // With "spare" named the turn moves on to it.
+    c.call(
+        "bot.update",
+        json!({ "id": bot["id"], "settings": { "fallback_accounts": ["second", "spare"] } }),
+    )
+    .await
+    .unwrap();
+    let done = say(&c, chat, "hello again").await;
+    assert_eq!((done["status"].as_str(), text_of(&done).as_str()), (Some("done"), "You said: hello again"));
+    h.stop().await;
+}
+
+#[tokio::test]
+async fn a_managers_worker_settings_shape_its_next_worker() {
+    let home = tempfile::tempdir().unwrap();
+    let repo = tempfile::tempdir().unwrap();
+    make_repo(repo.path());
+    let h = start(home.path()).await;
+    let c = client(&h).await;
+    let added =
+        c.call("project.add", json!({ "path": repo.path(), "name": "Demo", "hello": false })).await.unwrap();
+    let bot = &added["bot"];
+    let chat = bot["chat_id"].as_str().unwrap();
+    assert!(bot["instructions"].as_str().unwrap().contains("never write code yourself"));
+
+    c.call(
+        "bot.update",
+        json!({ "id": bot["id"], "settings": { "worker_harness": "fake", "worker_model": "fake-worker-9", "max_workers": 1 } }),
+    )
+    .await
+    .unwrap();
+    let context = text_of(&say(&c, chat, "[[args]]").await);
+    assert!(context.contains("At most 1 workers run at once"), "{context}");
+    assert!(context.contains("do not open pull requests"), "{context}");
+
+    // The next worker gets the model; a second one is refused while the first runs.
+    let first = json!({ "name": "one", "task": "hold on [[sleep:4000]]" });
+    say(&c, chat, &format!("[[do:worker_start {first}]]")).await;
+    let workers = c.call("worker.list", json!({ "bot_id": bot["id"] })).await.unwrap();
+    let id = workers[0]["id"].clone();
+    assert_eq!(workers[0]["harness"], "fake");
+    eventually(|| async {
+        let screen = c.call("worker.read", json!({ "id": id })).await.unwrap();
+        screen.as_str().unwrap().contains("Model: fake-worker-9").then_some(())
+    })
+    .await;
+    let second = json!({ "name": "two", "task": "wait" });
+    let reply = text_of(&say(&c, chat, &format!("[[show:worker_start {second}]]")).await);
+    assert!(reply.contains("the owner set the limit to 1"), "{reply}");
+    assert_eq!(
+        c.call("worker.list", json!({ "bot_id": bot["id"] })).await.unwrap().as_array().unwrap().len(),
+        1
+    );
+    c.call("worker.stop", json!({ "id": id })).await.unwrap();
+    h.stop().await;
+}
+
+#[tokio::test]
+async fn the_vault_allow_list_narrows_what_a_bot_may_ask_for() {
+    let home = tempfile::tempdir().unwrap();
+    let h = start(home.path()).await;
+    let c = client(&h).await;
+    let bot = make_bot(&c, "Courier").await;
+    let chat = bot["chat_id"].as_str().unwrap();
+    let mut ids = vec![];
+    for name in ["Open key", "Shut key"] {
+        let e = c
+            .call("vault.add", json!({ "kind": "api_key", "name": name, "origin": "http://127.0.0.1:9", "secret": "fake-secret" }))
+            .await
+            .unwrap();
+        ids.push(e["id"].clone());
+    }
+    c.call("bot.update", json!({ "id": bot["id"], "settings": { "vault_allow": [ids[0]] } })).await.unwrap();
+    let listed = text_of(&say(&c, chat, "[[show:vault_list {}]]").await);
+    assert!(listed.contains("Open key") && !listed.contains("Shut key"), "{listed}");
+    let asked =
+        text_of(&say(&c, chat, r#"[[show:vault_request {"entry":"Shut key","reason":"try"}]]"#).await);
+    assert!(asked.contains("has not given you access to Shut key"), "{asked}");
+    h.stop().await;
+}
+
+#[tokio::test]
+async fn skills_and_memory_files_are_listed_edited_and_switched() {
+    let home = tempfile::tempdir().unwrap();
+    let h = start(home.path()).await;
+    let c = client(&h).await;
+    let bot = make_bot(&c, "Reader").await;
+    let chat = bot["chat_id"].as_str().unwrap();
+    let id = &bot["id"];
+
+    // Skills: write two, switch one off, the bot is told only about the other.
+    for (name, text) in
+        [("deploy.md", "# Deploy\nHow to ship.\n"), ("review.md", "# Review\nHow to review.\n")]
+    {
+        c.call("skill.write", json!({ "bot_id": id, "name": name, "text": text })).await.unwrap();
+    }
+    let skills = c.call("skill.list", json!({ "bot_id": id })).await.unwrap();
+    assert_eq!(skills[0], json!({ "name": "deploy.md", "description": "How to ship.", "enabled": true }));
+    let after =
+        c.call("skill.set", json!({ "bot_id": id, "name": "review.md", "enabled": false })).await.unwrap();
+    assert_eq!(after[1]["enabled"], false);
+    assert_eq!(
+        c.call("skill.read", json!({ "bot_id": id, "name": "deploy.md" })).await.unwrap(),
+        "# Deploy\nHow to ship.\n"
+    );
+    let context = text_of(&say(&c, chat, "[[args]]").await);
+    assert!(context.contains("deploy.md") && !context.contains("review.md"), "{context}");
+    assert!(c.call("skill.write", json!({ "bot_id": id, "name": "../x.md", "text": "" })).await.is_err());
+
+    // Memory: the main file plus others next to it.
+    c.call("memory.write", json!({ "bot_id": id, "text": "- likes tea\n- lives in Lisbon\n" }))
+        .await
+        .unwrap();
+    c.call("memory.write", json!({ "bot_id": id, "name": "people.md", "text": "Ana: sister\n" }))
+        .await
+        .unwrap();
+    let files = c.call("memory.files", json!({ "bot_id": id })).await.unwrap();
+    assert_eq!(files.as_array().unwrap().len(), 2);
+    assert_eq!((files[0]["main"].as_bool(), files[1]["name"].as_str()), (Some(true), Some("people.md")));
+    assert_eq!(
+        c.call("memory.read", json!({ "bot_id": id, "name": "people.md" })).await.unwrap(),
+        "Ana: sister\n"
+    );
+    assert_eq!(
+        c.call("memory.read", json!({ "bot_id": id })).await.unwrap(),
+        "- likes tea\n- lives in Lisbon\n"
+    );
+    c.call("memory.delete", json!({ "bot_id": id, "name": "people.md" })).await.unwrap();
+    assert_eq!(c.call("memory.files", json!({ "bot_id": id })).await.unwrap().as_array().unwrap().len(), 1);
+    assert!(c.call("memory.read", json!({ "bot_id": id, "name": "../../etc/passwd" })).await.is_err());
+    h.stop().await;
+}
+
+#[tokio::test]
+async fn cron_preview_and_mcp_test_answer_plainly() {
+    let home = tempfile::tempdir().unwrap();
+    let h = start(home.path()).await;
+    let c = client(&h).await;
+
+    let p = c.call("routine.preview", json!({ "expr": "0 9 * * 1-5", "timezone": "UTC" })).await.unwrap();
+    assert_eq!(p["valid"], true);
+    assert_eq!(p["words"], "Weekdays at 09:00");
+    let next: Vec<i64> = p["next"].as_array().unwrap().iter().map(|v| v.as_i64().unwrap()).collect();
+    assert_eq!(next.len(), 3);
+    assert!(next[0] < next[1] && next[1] < next[2]);
+    let bad = c.call("routine.preview", json!({ "expr": "every day" })).await.unwrap();
+    assert_eq!((bad["valid"].as_bool(), bad["next"].as_array().unwrap().len()), (Some(false), 0));
+
+    let ok = c.call("mcp.test", json!({ "command": fake_mcp() })).await.unwrap();
+    assert_eq!(ok, json!({ "ok": true, "server": "fake-mcp", "tools": ["ping"], "error": "" }));
+    let dead = c.call("mcp.test", json!({ "command": "exit 3" })).await.unwrap();
+    assert_eq!(dead["ok"], false);
+    assert!(!dead["error"].as_str().unwrap().is_empty());
+    let nowhere = c.call("mcp.test", json!({ "url": "http://127.0.0.1:9/mcp" })).await.unwrap();
+    assert_eq!(nowhere["ok"], false);
+    h.stop().await;
+}
+
+#[tokio::test]
+async fn templates_fill_a_new_bot_and_it_says_hello() {
+    let home = tempfile::tempdir().unwrap();
+    let h = start(home.path()).await;
+    let c = client(&h).await;
+
+    let made = c
+        .call(
+            "bot.create",
+            json!({ "name": "Lookout", "colour": "#ffc857", "kind": "automation", "template": "watcher",
+                "approval_mode": "auto", "hello": true }),
+        )
+        .await
+        .unwrap();
+    let chat = made["chat_id"].as_str().unwrap();
+    assert_eq!(made["approval_mode"], "auto");
+    assert!(made["instructions"].as_str().unwrap().contains("only when something changed"));
+    // Its routine exists and is paused until the owner switches it on.
+    let routines = c.call("routine.list", json!({ "bot_id": made["id"] })).await.unwrap();
+    assert_eq!(routines.as_array().unwrap().len(), 1);
+    assert_eq!((routines[0]["name"].as_str(), routines[0]["active"].as_bool()), (Some("Check"), Some(false)));
+    // The first message in the chat is the bot's hello; the owner said nothing.
+    let hello = eventually(|| async {
+        let all = c.call("chat.messages", json!({ "chat_id": chat })).await.unwrap();
+        let all = all.as_array().cloned().unwrap();
+        all.iter().find(|m| m["role"] == "bot" && m["status"] == "done").cloned()
+    })
+    .await;
+    assert_eq!(text_of(&hello), "Hello. I'm ready when you are.");
+
+    // Without `hello` nothing is said; a project manager cannot be made this way.
+    let quiet = c
+        .call(
+            "bot.create",
+            json!({ "name": "Quiet", "colour": "#44e3ff", "kind": "personal", "template": "researcher" }),
+        )
+        .await
+        .unwrap();
+    assert!(quiet["instructions"].as_str().unwrap().contains("researcher"));
+    let none = c.call("chat.messages", json!({ "chat_id": quiet["chat_id"] })).await.unwrap();
+    assert!(none.as_array().unwrap().is_empty());
+    assert!(
+        c.call("bot.create", json!({ "name": "PM", "colour": "#44e3ff", "kind": "project" })).await.is_err()
+    );
+    h.stop().await;
+}
+
+#[tokio::test]
+async fn a_routine_can_carry_its_own_approval_mode() {
+    let home = tempfile::tempdir().unwrap();
+    let h = start(home.path()).await;
+    let c = client(&h).await;
+    let bot = make_bot(&c, "Nightly").await;
+    let chat = bot["chat_id"].as_str().unwrap();
+    c.call("chat.subscribe", json!({ "chat_id": chat })).await.unwrap();
+    // The bot asks; this routine never does.
+    let routine = c
+        .call(
+            "routine.create",
+            json!({ "bot_id": bot["id"], "name": "Tidy", "prompt": r#"[[permission:Write {"file_path":"notes.md"}]]"#,
+                "triggers": [{ "type": "cron", "expr": "0 3 * * *" }], "timezone": "UTC", "approval_mode": "never" }),
+        )
+        .await
+        .unwrap();
+    assert_eq!(routine["approval_mode"], "never");
+    c.call("routine.run", json!({ "id": routine["id"] })).await.unwrap();
+    let done = wait_done(&c, chat).await;
+    assert!(text_of(&done).contains("Write allowed"), "{}", text_of(&done));
+    assert!(block(&done, "approval").is_none());
+
+    // Back to the bot's own mode with null.
+    let cleared =
+        c.call("routine.update", json!({ "id": routine["id"], "approval_mode": null })).await.unwrap();
+    assert_eq!(cleared["approval_mode"], Value::Null);
+    assert!(
+        c.call("routine.update", json!({ "id": routine["id"], "approval_mode": "sometimes" })).await.is_err()
+    );
+    h.stop().await;
+}

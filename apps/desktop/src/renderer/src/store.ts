@@ -62,6 +62,10 @@ export const app = reactive({
   folded: JSON.parse(localStorage.getItem('bosun.folded') ?? '[]') as string[],
   /** Goes up when a group's shared memory changes on a daemon. */
   groupMemoryTick: 0,
+  /** Goes up when a bot's memory or skill files change on a daemon. */
+  memoryTick: 0,
+  /** The settings section that is open (see SettingsPage). */
+  settingsSection: '',
   /** Stored screenshots by `host:id`, as data URLs, loaded when a chat shows them. */
   shots: {} as Record<string, string>,
   settingsOpen: false,
@@ -137,6 +141,7 @@ async function refresh(host: HostConn, topic: string): Promise<void> {
     if (all || topic === 'host') host.info = await c.call('host.info')
     if (all) host.harnesses = await c.call('harness.list')
     if (topic.startsWith('group-memory:')) app.groupMemoryTick++
+    if (topic.startsWith('memory:') || topic.startsWith('skills:')) app.memoryTick++
     if (topic.startsWith('chat:')) await reloadChat(host, topic.slice(5))
     if (all) for (const key of Object.keys(app.chats)) if (key.startsWith(`${host.key}:`)) await reloadChat(host, key.slice(host.key.length + 1))
   } catch {

@@ -5,10 +5,14 @@ import type {
   BotCreate,
   BotUpdate,
   Chat,
+  CronPreview,
   Group,
   HostInfo,
   Item,
   ItemStatus,
+  ApprovalMode,
+  McpTest,
+  MemoryFile,
   Message,
   Project,
   ProjectAdd,
@@ -19,6 +23,7 @@ import type {
   RoutineCreate,
   Run,
   Sandbox,
+  Skill,
   Trigger,
   VaultAdd,
   VaultEntry,
@@ -92,12 +97,20 @@ export interface Methods {
   'item.set': [{ id: string; status?: ItemStatus; title?: string; body?: string }, Item]
   'item.comment': [{ id: string; text: string }, Item]
   'item.delete': [{ id: string }, null]
-  'memory.read': [{ bot_id: string }, string]
-  'memory.write': [{ bot_id: string; text: string }, null]
+  'memory.read': [{ bot_id: string; name?: string }, string]
+  'memory.write': [{ bot_id: string; name?: string; text: string }, null]
+  'memory.files': [{ bot_id: string }, MemoryFile[]]
+  'memory.delete': [{ bot_id: string; name: string }, null]
+  'skill.list': [{ bot_id: string }, Skill[]]
+  'skill.read': [{ bot_id: string; name: string }, string]
+  'skill.write': [{ bot_id: string; name: string; text: string }, null]
+  'skill.set': [{ bot_id: string; name: string; enabled: boolean }, Skill[]]
+  'mcp.test': [{ command?: string; url?: string }, McpTest]
+  'routine.preview': [{ expr: string; timezone?: string }, CronPreview]
   'routine.list': [{ bot_id?: string }, Routine[]]
   'routine.create': [Loose<RoutineCreate>, Routine]
   'routine.update': [
-    { id: string; name?: string; prompt?: string; triggers?: Trigger[]; filters?: string[]; timezone?: string; active?: boolean; in_chat?: boolean; remember_items?: boolean },
+    { id: string; name?: string; prompt?: string; triggers?: Trigger[]; filters?: string[]; timezone?: string; active?: boolean; in_chat?: boolean; remember_items?: boolean; approval_mode?: ApprovalMode | null },
     Routine,
   ]
   'routine.delete': [{ id: string }, null]

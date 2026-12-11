@@ -15,7 +15,7 @@ Updated 2026-12-12.
 | M8 Micro VM computers | done | Reworked after M9 on the Rakazo method (M8 follow-up): a bot's computer is a Linux desktop in hardened Docker containers with no published port; headed Chromium with a kept profile; the bot's shell and its desktop are two containers that share nothing, so the shell cannot reach the screen, the keyboard or the browser's logins; Private (default) or Team shells; shell, browser, whole-screen (`computer_observe`, `computer_act`), `browser_downloads` and `request_takeover` tools over MCP; vault cookies and logins into the browser; start on demand, stop when idle, files kept; live VNC screen in the bot panel, a large view and a "Computers" overview; "Take control" is an exclusive lease during which the bot can neither act nor look. Gaps: no Apple `container` provider (not installed) and no cloud providers; no terminal or file window on the screen, and the shell cannot open windows there; no file upload from the bot's folder into a web form; Team bots can read each other's files in their shared shell; the screen is plain `ws://` like the rest; the Docker checks are not part of `pnpm check`; `browser_fill_login` and `request_takeover` are untested against a real agent |
 | M9 Many hosts | done | The app holds one connection per daemon; bots, groups and chats are listed under their host and every action goes to that host. Add a host by pasting a pairing link (`bosun pair`, or "Copy link for this Mac" in Settings); a wrong token is refused; added hosts are remembered. `bosund` Docker image with a `/data` volume and Claude Code inside. The image builds for amd64 and arm64 (90 s here) and both start. Gaps: no QR code and no `bosun://` handler (the link is pasted); the link carries the host's one token and does not expire; plain `ws://`, so use it over Tailscale only; no real second machine was used (two daemons on this Mac, and one in a container); file attach is hidden for remote hosts; a daemon in the container has no computers (M8) |
 | M10 Projects as first-class | done | A project is a folder with a git repo and exactly one bot, its project manager, made and deleted with it (`project.add/get/check/update/remove`; a unique index and daemon rules refuse a second project bot). Older data is migrated: the oldest bot on a project stays its manager, others become personal bots and keep their memory, a project without a bot gets a manager. Sidebar sections Projects (manager face, needs-you badge, live workers), Bots, Automations (next run), Groups; a "+" menu; a New project dialog (folder check, `git init` on request); project tabs Chat, Overview, Source control (empty until M13), Settings; settings as pages. Gaps: run commands are stored but not started yet (M14); a manager renamed after it wrote memory looks for a new memory file (as in M4) |
-| M11 Creating, viewing and editing bots | not started | |
+| M11 Creating, viewing and editing bots | done | New bot is two steps: kind (Personal or Automation, with a link to New project), then name, 8 colours with a live face, template, agent and model, account, approval mode; the bot says hello first. Settings are a page with sections: Profile, Workers (managers), Agent (model, effort, account, fallback accounts), Instructions (Markdown with preview), Memory (files; forget a line), Skills and tools (skill files on/off; MCP servers with a connection test), Routines (form with a cron preview in words and the next 3 runs), Computer (automations), Vault access, Approvals (mode plus allow/block list), Danger. A manager never writes code itself and its worker settings (agent, model, at most N at once, pull requests off by default) shape its next worker. Groups can be renamed and their members changed; `@` in a group composer offers the members. Gaps: the Computer section has status, start/stop and remove, but no disk size and no snapshot list; "workers may open pull requests" is a rule in the worker's task, not a hard block |
 | M12 Right panel | not started | |
 | M13 Source control view | not started | |
 | M14 Project control | not started | |
@@ -49,6 +49,21 @@ docker exec -it bosund claude                  # sign Claude Code in there, once
 The daemon keeps its data in `~/.bosun` (`BOSUN_HOME` to change).
 
 ## Verified
+- M11: `crates/bosund/tests/m11_bots.rs` (8 tests): settings are stored, checked (bad effort, a
+  server named `bosun`, a bad name, a non-http URL, an unknown worker agent are refused) and
+  survive a restart; model, effort and only the switched-on MCP server reach the agent; a bot falls
+  back only to the accounts it names; a manager's worker gets the set model and a second worker is
+  refused at the limit; the vault allow list hides and refuses other entries; skills on/off reach
+  the prompt; memory files are listed, read, written and deleted and paths outside are refused;
+  `routine.preview` gives words and 3 run times; `mcp.test` talks to a fake MCP server and reports
+  dead ones; templates fill instructions and a paused routine and the bot says hello; a routine's
+  own approval mode wins over the bot's. `apps/desktop/e2e/bots.spec.ts` (2 tests): a personal and
+  an automation bot are made through the flow and each says hello; the flow offers no project bot;
+  every settings section is edited and read back after the app is quit and started again; a cron
+  routine is made with the form and shows its next runs; a manager's changed worker settings are
+  used by its next worker. `groups.spec.ts`: rename, add and remove a member, `@` autocomplete
+  inserts a member. Screenshots `docs/screenshots/m11-new-bot.png`, `m11-settings.png`,
+  `m11-routine-form.png`. `pnpm check` passed; all 12 app tests passed (with the Docker one).
 - M10: `crates/bosund/tests/m10_projects.rs` (4 tests): a database as M9 left it (two bots on one
   project, a project with no bot, a group bot, an open fence) comes up with one manager per
   project, the second bot personal with its memory, and SQLite refusing a second bot on a project;

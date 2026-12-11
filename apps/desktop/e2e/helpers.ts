@@ -17,11 +17,13 @@ export interface Launched {
   /** Call the daemon the app started. */
   rpc: <T>(method: string, params?: unknown) => T
   close: () => Promise<void>
+  /** Quit the app and start it again on the same home, as the owner would. */
+  restart: () => Promise<Launched>
 }
 
 /** Start the app against a fresh home and the fake agent. Nothing touches the owner's real data. */
-export async function launch(extraEnv: Record<string, string> = {}): Promise<Launched> {
-  const home = mkdtempSync(join(tmpdir(), 'bosun-e2e-'))
+export async function launch(extraEnv: Record<string, string> = {}, sameHome?: string): Promise<Launched> {
+  const home = sameHome ?? mkdtempSync(join(tmpdir(), 'bosun-e2e-'))
   const env = {
     ...(process.env as Record<string, string>),
     BOSUN_E2E: '1',
@@ -57,6 +59,10 @@ export async function launch(extraEnv: Record<string, string> = {}): Promise<Lau
     close: async () => {
       await app.close()
       rmSync(home, { recursive: true, force: true })
+    },
+    restart: async () => {
+      await app.close()
+      return launch(extraEnv, home)
     },
   }
 }

@@ -81,6 +81,14 @@ pub const METHODS: &[&str] = &[
     "item.delete",
     "memory.read",
     "memory.write",
+    "memory.files",
+    "memory.delete",
+    "skill.list",
+    "skill.read",
+    "skill.write",
+    "skill.set",
+    "mcp.test",
+    "routine.preview",
     "routine.list",
     "routine.create",
     "routine.update",
@@ -259,6 +267,13 @@ struct IdP {
 #[derive(Deserialize)]
 struct BotP {
     bot_id: String,
+}
+use NamedP as P;
+#[derive(Deserialize)]
+struct NamedP {
+    bot_id: String,
+    #[serde(default)]
+    name: Option<String>,
 }
 #[derive(Deserialize)]
 struct OptBotP {
@@ -595,15 +610,72 @@ pub async fn dispatch(
             ok(d.comment_item(&id, &text)?)
         }
         "item.delete" => ok(d.delete_item(&p::<IdP>(params)?.id)?),
-        "memory.read" => ok(d.memory_read(&p::<BotP>(params)?.bot_id)?),
+        "memory.read" => {
+            let P { bot_id, name } = p::<NamedP>(params)?;
+            ok(d.memory_file_read(&bot_id, name.as_deref())?)
+        }
         "memory.write" => {
             #[derive(Deserialize)]
             struct P {
                 bot_id: String,
+                #[serde(default)]
+                name: Option<String>,
                 text: String,
             }
-            let P { bot_id, text } = p(params)?;
-            ok(d.memory_write(&bot_id, &text)?)
+            let P { bot_id, name, text } = p(params)?;
+            ok(d.memory_file_write(&bot_id, name.as_deref(), &text)?)
+        }
+        "memory.files" => ok(d.memory_files(&p::<BotP>(params)?.bot_id)?),
+        "memory.delete" => {
+            let P { bot_id, name } = p::<NamedP>(params)?;
+            ok(d.memory_file_delete(&bot_id, &name.unwrap_or_default())?)
+        }
+        "skill.list" => ok(d.skills(&p::<BotP>(params)?.bot_id)?),
+        "skill.read" => {
+            let P { bot_id, name } = p::<NamedP>(params)?;
+            ok(d.skill_read(&bot_id, &name.unwrap_or_default())?)
+        }
+        "skill.write" => {
+            #[derive(Deserialize)]
+            struct P {
+                bot_id: String,
+                name: String,
+                text: String,
+            }
+            let P { bot_id, name, text } = p(params)?;
+            ok(d.skill_write(&bot_id, &name, &text)?)
+        }
+        "skill.set" => {
+            #[derive(Deserialize)]
+            struct P {
+                bot_id: String,
+                name: String,
+                enabled: bool,
+            }
+            let P { bot_id, name, enabled } = p(params)?;
+            ok(d.skill_set(&bot_id, &name, enabled)?)
+        }
+        "mcp.test" => {
+            #[derive(Deserialize)]
+            struct P {
+                #[serde(default)]
+                command: String,
+                #[serde(default)]
+                url: String,
+            }
+            let P { command, url } = p(params)?;
+            ok(crate::botcfg::mcp_test(&command, &url).await)
+        }
+        "routine.preview" => {
+            #[derive(Deserialize)]
+            struct P {
+                expr: String,
+                #[serde(default)]
+                timezone: Option<String>,
+            }
+            let P { expr, timezone } = p(params)?;
+            let tz = timezone.filter(|t| !t.is_empty()).unwrap_or_else(crate::routines::host_timezone);
+            ok(crate::botcfg::cron_preview(&expr, &tz, d.now(), 3))
         }
         "routine.list" => ok(d.db.routines(p::<OptBotP>(params)?.bot_id.as_deref())?),
         "run.list" => {

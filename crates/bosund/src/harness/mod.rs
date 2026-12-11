@@ -25,6 +25,10 @@ pub struct TurnRequest {
     /// Session to resume, if this chat already has one with this harness and account.
     pub session_id: Option<String>,
     pub model: Option<String>,
+    /// Thinking effort: "low", "medium" or "high".
+    pub effort: Option<String>,
+    /// More MCP servers for this bot, next to Bosun's own.
+    pub extra_mcp: Vec<bosun_proto::McpServer>,
     pub cwd: PathBuf,
     /// Config dir of the account to run as (`CLAUDE_CONFIG_DIR` / `CODEX_HOME`). `None` = the user's default.
     pub account_dir: Option<PathBuf>,

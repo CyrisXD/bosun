@@ -22,6 +22,16 @@ pub mod codes {
     pub const REFUSED: i32 = -32010;
 }
 
+fn default_max_workers() -> u32 {
+    3
+}
+
+impl Default for BotSettings {
+    fn default() -> Self {
+        serde_json::from_str("{}").expect("every field has a default")
+    }
+}
+
 macro_rules! proto {
     ($($item:item)*) => {$(
         #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS)]
@@ -163,6 +173,78 @@ proto! {
         Never,
     }
 
+    /// One more MCP server a bot's agent is given. Either a command to start or a URL.
+    pub struct McpServer {
+        pub name: String,
+        #[serde(default)]
+        pub command: String,
+        #[serde(default)]
+        pub url: String,
+        #[serde(default)]
+        pub enabled: bool,
+    }
+
+    /// What a bot is set up with beyond its core fields.
+    pub struct BotSettings {
+        /// Thinking effort for the agent: "", "low", "medium" or "high".
+        #[serde(default)]
+        pub effort: String,
+        /// Accounts to fall back to, in order, when the bot's own hits a limit. Empty: all of them.
+        #[serde(default)]
+        pub fallback_accounts: Vec<String>,
+        /// Project managers: the agent and model workers get unless a start names another.
+        #[serde(default)]
+        pub worker_harness: String,
+        #[serde(default)]
+        pub worker_model: String,
+        /// Project managers: how many workers may run at once.
+        #[serde(default = "default_max_workers")]
+        pub max_workers: u32,
+        /// Project managers: workers may push their branch and open a pull request.
+        #[serde(default)]
+        pub workers_open_prs: bool,
+        /// Vault entries (by id) this bot may ask for. `null`: any.
+        #[serde(default)]
+        pub vault_allow: Option<Vec<String>>,
+        #[serde(default)]
+        pub mcp_servers: Vec<McpServer>,
+        /// Skills (by name) the bot is not told about.
+        #[serde(default)]
+        pub skills_off: Vec<String>,
+    }
+
+    /// One of a bot's skills: a Markdown file in its skills folder.
+    pub struct Skill {
+        pub name: String,
+        pub description: String,
+        pub enabled: bool,
+    }
+
+    /// One of a bot's memory files.
+    pub struct MemoryFile {
+        pub name: String,
+        /// The file the bot's `memory_write` rewrites and every turn reads.
+        pub main: bool,
+        pub size: u32,
+        pub updated_at: i64,
+    }
+
+    /// What a cron expression means and when it fires next.
+    pub struct CronPreview {
+        pub valid: bool,
+        /// The schedule in plain words, or what is wrong with the expression.
+        pub words: String,
+        pub next: Vec<i64>,
+    }
+
+    /// The outcome of trying an MCP server.
+    pub struct McpTest {
+        pub ok: bool,
+        pub server: String,
+        pub tools: Vec<String>,
+        pub error: String,
+    }
+
     pub struct Bot {
         pub id: String,
         pub kind: BotKind,
@@ -174,6 +256,8 @@ proto! {
         pub account: Option<String>,
         pub project_id: Option<String>,
         pub approval_mode: ApprovalMode,
+        #[serde(default)]
+        pub settings: BotSettings,
         /// The bot's own continuous chat.
         pub chat_id: String,
         pub status: BotStatus,
@@ -196,8 +280,14 @@ proto! {
         pub account: Option<String>,
         #[serde(default)]
         pub project_id: Option<String>,
+        /// "researcher", "assistant", "watcher" or "daily-report": instructions and routines to start with.
         #[serde(default)]
         pub template: Option<String>,
+        #[serde(default)]
+        pub approval_mode: Option<ApprovalMode>,
+        /// Start a first turn in which the bot says hello.
+        #[serde(default)]
+        pub hello: Option<bool>,
     }
 
     /// Fields left out stay as they are. `model` and `account` accept an empty string to clear the
@@ -220,6 +310,9 @@ proto! {
         pub project_id: Option<String>,
         #[serde(default)]
         pub approval_mode: Option<ApprovalMode>,
+        /// Replaces all of the bot's settings.
+        #[serde(default)]
+        pub settings: Option<BotSettings>,
     }
 
     #[serde(rename_all = "snake_case")]
@@ -444,6 +537,8 @@ proto! {
         /// Post results in the bot's chat (true) or only as a run report (false).
         pub in_chat: bool,
         pub remember_items: bool,
+        /// Approval mode for this routine's runs. `null`: the bot's own.
+        pub approval_mode: Option<ApprovalMode>,
         pub next_run_at: Option<i64>,
         pub last_run_at: Option<i64>,
         pub created_at: i64,
@@ -464,6 +559,8 @@ proto! {
         pub remember_items: Option<bool>,
         #[serde(default)]
         pub active: Option<bool>,
+        #[serde(default)]
+        pub approval_mode: Option<ApprovalMode>,
     }
 
     pub struct Run {

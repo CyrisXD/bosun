@@ -155,6 +155,7 @@ impl Daemon {
             timezone,
             in_chat: p.in_chat.unwrap_or(true),
             remember_items: p.remember_items.unwrap_or(false),
+            approval_mode: p.approval_mode,
             next_run_at: None,
             last_run_at: None,
             created_at: now,
@@ -190,6 +191,16 @@ impl Daemon {
         r.active = flag("active").unwrap_or(r.active);
         r.in_chat = flag("in_chat").unwrap_or(r.in_chat);
         r.remember_items = flag("remember_items").unwrap_or(r.remember_items);
+        // `null` or "" goes back to the bot's own mode.
+        if let Some(v) = patch.get("approval_mode") {
+            r.approval_mode = match v.as_str() {
+                None | Some("") => None,
+                Some(_) => Some(
+                    serde_json::from_value(v.clone())
+                        .map_err(|_| RpcErr::invalid("approval_mode is ask, auto or never"))?,
+                ),
+            };
+        }
         validate(&mut r.triggers, &r.timezone)?;
         r.next_run_at = next_run(&r, &self.db.routine_state(id)?, self.now());
         self.db.save_routine(&r)?;
@@ -284,6 +295,7 @@ impl Daemon {
             bot_id: bot.id.clone(),
             prompt,
             unattended: true,
+            approval_mode: r.approval_mode.clone(),
             extra_system: "This turn was started by one of your routines; nobody is watching right now. \
                            Do the work, then report the result in a few lines. Cards you post expire after 30 minutes."
                 .into(),
@@ -582,6 +594,7 @@ impl Daemon {
                 in_chat: Some(true),
                 remember_items: Some(true),
                 active: Some(active),
+                approval_mode: None,
             });
         }
     }

@@ -87,6 +87,7 @@ test('add a project, meet its manager, use each tab, change settings and remove 
 
     // Settings: the project, then its manager.
     await page.getByTestId('tab-settings').click()
+    await page.locator('[data-section="project"]').click()
     await expect(page.getByTestId('project-path')).toHaveText(repo)
     await page.getByTestId('project-name').fill('Harbor Web')
     await page.getByTestId('project-name').blur()
@@ -113,11 +114,14 @@ test('add a project, meet its manager, use each tab, change settings and remove 
     await page.getByTestId('project-env-files').fill('../secrets')
     await page.getByTestId('project-env-files').blur()
     await expect(page.getByTestId('project-error')).toContainText('inside the project')
-    // The manager's own settings are on the same page; it cannot be deleted on its own.
+    // The manager's own settings are sections of the same page; it cannot be deleted on its own.
+    await page.locator('[data-section="instructions"]').click()
     const manager = page.getByTestId('bot-settings')
     await manager.getByTestId('bot-instructions').fill('Keep STATUS.md true.')
     await manager.getByTestId('bot-instructions').blur()
+    await page.locator('[data-section="approvals"]').click()
     await manager.locator('[data-mode="auto"]').click()
+    await page.locator('[data-section="danger"]').click()
     await expect.poll(() => rpc<{ instructions: string; approval_mode: string }[]>('bot.list').find((b) => b.instructions === 'Keep STATUS.md true.')?.approval_mode).toBe('auto')
     await expect(page.getByTestId('bot-delete')).toHaveCount(0)
 
@@ -125,6 +129,7 @@ test('add a project, meet its manager, use each tab, change settings and remove 
     await page.locator('[data-testid="bot-row"][data-bot="Atlas"]').click()
     await page.getByTestId('open-bot-settings').click()
     await expect(page.getByTestId('bot-settings-page')).toBeVisible()
+    await page.locator('[data-section="danger"]').click()
     await expect(page.getByTestId('bot-delete')).toBeVisible()
     await page.getByTestId('settings-back').click()
     await expect(page.getByTestId('composer')).toBeVisible()
@@ -133,6 +138,7 @@ test('add a project, meet its manager, use each tab, change settings and remove 
     rpc('memory.write', { bot_id: pm.id, text: 'ships on Fridays\n' })
     await page.locator('[data-testid="project-row"]').click()
     await page.getByTestId('tab-settings').click()
+    await page.locator('[data-section="danger"]').click()
     await page.getByTestId('project-delete').click()
     await expect(page.getByTestId('project-delete')).toHaveText('Delete project and manager')
     await page.getByTestId('project-delete').click()

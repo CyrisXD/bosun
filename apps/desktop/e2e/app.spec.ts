@@ -23,11 +23,14 @@ test('create a bot, chat, answer a card, see an item', async () => {
   await shot(page, 'm3-empty.png')
 
   await page.getByTestId('empty-new-bot').click()
+  await page.locator('[data-kind="personal"]').click()
   await page.getByTestId('bot-name').fill('Atlas')
+  await page.locator('[data-template="blank"]').click()
   await page.getByTestId('create-bot-submit').click()
   await expect(page.getByTestId('chat-title')).toHaveText('Atlas')
-  await expect(page.getByTestId('chat-empty')).toBeVisible()
   await expect(page.getByTestId('bot-row')).toHaveCount(1)
+  // A new bot speaks first.
+  await expect(page.locator('[data-role="bot"][data-status="done"]')).toContainText("Hello. I'm ready when you are.")
 
   // A streamed reply with rich blocks.
   await say(page, 'Give me a status report')

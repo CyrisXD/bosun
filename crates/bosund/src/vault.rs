@@ -337,7 +337,18 @@ impl Daemon {
     }
 
     /// May this bot use this entry right now?
+    /// May this bot ask for this entry at all? (The owner can narrow a bot to some entries.)
+    pub fn vault_open_to(&self, bot_id: &str, entry: &VaultEntry) -> bool {
+        match self.db.bot(bot_id).map(|b| b.settings.vault_allow) {
+            Ok(Some(list)) => list.contains(&entry.id),
+            _ => true,
+        }
+    }
+
     pub fn vault_granted(&self, bot_id: &str, entry: &VaultEntry) -> bool {
+        if !self.vault_open_to(bot_id, entry) {
+            return false;
+        }
         if self.db.approval_rule(bot_id, &Self::vault_rule_key(entry)).ok().flatten().as_deref()
             == Some("allow")
         {
@@ -356,6 +367,9 @@ impl Daemon {
     ) -> Result<String, String> {
         let row = self.vault_find(entry)?;
         let e = row.entry;
+        if !self.vault_open_to(&ctx.bot_id, &e) {
+            return Err(format!("The owner has not given you access to {}.", e.name));
+        }
         let how = format!(
             "Call `http_request` with vault=\"{}\"; the value is added for you, only on {}. You never see it.",
             e.name, e.origin

@@ -28,6 +28,8 @@ const rows = computed(() => messages.value.slice(start.value))
 const busy = computed(() => messages.value[messages.value.length - 1]?.status === 'streaming')
 const running = computed(() => (selectedHost.value?.workers ?? []).filter((w) => w.bot_id === bot.value?.id && RUNNING.includes(w.status)))
 const botsById = computed(() => new Map((selectedHost.value?.bots ?? []).map((b) => [b.id, b])))
+/** A group's members, for @ autocomplete. */
+const members = computed(() => (group.value?.bot_ids ?? []).flatMap((id) => botsById.value.get(id) ?? []))
 const statusText = computed(() => {
   switch (bot.value?.status) {
     case 'thinking':
@@ -184,6 +186,6 @@ watch(matches, (m) => m.length && void goTo(m.length - 1))
     </div>
 
     <TerminalDrawer v-if="app.drawerOpen && bot" />
-    <Composer ref="composer" :busy="busy" :placeholder="group ? `Message ${title}: @Name picks who answers` : `Message ${title}`" />
+    <Composer ref="composer" :busy="busy" :placeholder="group ? `Message ${title}: @Name picks who answers` : `Message ${title}`" :mentions="group ? members : undefined" />
   </section>
 </template>

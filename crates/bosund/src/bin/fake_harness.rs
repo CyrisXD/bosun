@@ -5,14 +5,15 @@
 //! - `[[show:TOOL {json}]]`  call a tool and add its result to the reply
 //! - `[[permission:TOOL {json}]]`  ask the permission-prompt tool, reply "allowed"/"denied"
 //! - `[[say:TEXT]]`          reply with exactly TEXT instead of the echo
-//! - `[[sleep:MS]]`, `[[error:MESSAGE]]`, `[[args]]` (reply with the CLI arguments),
+//! - `[[sleep:MS]]`, `[[error:MESSAGE]]`, `[[args]]` (reply with the CLI arguments), `[[mcp]]`
+//!   (reply with the names of the MCP servers it was given),
 //!   `[[context]]` (reply with what Bosun put before the owner's words)
 //!
 //! Started with `--worker [--oneshot] TASK` it plays a worker in a terminal instead: prints
 //! "Working on: TASK", runs `[[write:FILE TEXT]]`, `[[sleep:MS]]`, `[[notify:TEXT]]`,
 //! `[[fail:TEXT]]` and `[[commit:MESSAGE]]`, prints "Done: TASK" and tells the daemon through
 //! `$BOSUN_WORKER_HOOK`. Unless `--oneshot`, it then answers each typed line with "Got: LINE"
-//! until it reads "exit".
+//! until it reads "exit". Started with `--mcp-server` it is a one-tool MCP server on stdin/stdout.
 //!
 //! With `BOSUN_FAKE_SCENES` set a few plain sentences are scripted too, so demos and app tests read like a real chat:
 //! "status report" (table, chart and PR card), "should we ship" (a decision card), "track X" (an
@@ -29,6 +30,8 @@ use serde_json::{Value, json};
 struct Args {
     resume: Option<String>,
     mcp_url: Option<String>,
+    /// Names of every MCP server in the config, in order.
+    mcp_servers: Vec<String>,
     permission_tool: Option<String>,
     all: Vec<String>,
 }
@@ -36,12 +39,22 @@ struct Args {
 fn parse_args() -> Args {
     let all: Vec<String> = std::env::args().skip(1).collect();
     let value = |flag: &str| all.iter().position(|a| a == flag).and_then(|i| all.get(i + 1)).cloned();
-    let mcp_url = value("--mcp-config").and_then(|path| {
+    let config: Option<Value> = value("--mcp-config").and_then(|path| {
         let raw = std::fs::read_to_string(&path).unwrap_or(path);
-        let v: Value = serde_json::from_str(&raw).ok()?;
-        v["mcpServers"]["bosun"]["url"].as_str().map(str::to_string)
+        serde_json::from_str(&raw).ok()
     });
-    Args { resume: value("--resume"), mcp_url, permission_tool: value("--permission-prompt-tool"), all }
+    let mcp_url = config.as_ref().and_then(|v| v["mcpServers"]["bosun"]["url"].as_str().map(str::to_string));
+    let mcp_servers = config
+        .as_ref()
+        .and_then(|v| v["mcpServers"].as_object().map(|o| o.keys().cloned().collect()))
+        .unwrap_or_default();
+    Args {
+        resume: value("--resume"),
+        mcp_url,
+        mcp_servers,
+        permission_tool: value("--permission-prompt-tool"),
+        all,
+    }
 }
 
 fn emit(v: Value) {
@@ -247,6 +260,7 @@ async fn turn(args: &Args, sid: &str, prompt: &str, context: &str) {
                 None
             }
             "args" => Some(args.all.join(" ")),
+            "mcp" => Some(args.mcp_servers.join(" ")),
             "context" => Some(context.to_string()),
             "error" => {
                 emit(
@@ -337,10 +351,36 @@ async fn worker(task: &str, oneshot: bool) -> i32 {
     0
 }
 
+/// A tiny MCP server on stdin/stdout, for testing "test connection": one tool, `ping`.
+fn mcp_server() {
+    for line in std::io::stdin().lock().lines() {
+        let Ok(line) = line else { break };
+        let Ok(v) = serde_json::from_str::<Value>(&line) else { continue };
+        let id = v["id"].clone();
+        if id.is_null() {
+            continue;
+        }
+        let result = match v["method"].as_str() {
+            Some("initialize") => json!({ "protocolVersion": "2025-03-26", "capabilities": { "tools": {} },
+                "serverInfo": { "name": "fake-mcp", "version": "0.0.0" } }),
+            Some("tools/list") => json!({ "tools": [{ "name": "ping", "description": "Answers pong.",
+                "inputSchema": { "type": "object", "properties": {} } }] }),
+            _ => json!({}),
+        };
+        emit(json!({ "jsonrpc": "2.0", "id": id, "result": result }));
+    }
+}
+
 #[tokio::main(flavor = "current_thread")]
 async fn main() {
     let argv: Vec<String> = std::env::args().skip(1).collect();
+    if argv.first().map(String::as_str) == Some("--mcp-server") {
+        return mcp_server();
+    }
     if argv.first().map(String::as_str) == Some("--worker") {
+        if let Some(model) = argv.iter().position(|a| a == "--model").and_then(|i| argv.get(i + 1)) {
+            println!("Model: {model}");
+        }
         let oneshot = argv.iter().any(|a| a == "--oneshot");
         let task = argv.last().cloned().unwrap_or_default();
         std::process::exit(worker(&task, oneshot).await);

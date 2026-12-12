@@ -344,13 +344,12 @@ async fn removing_and_adding_a_project_wait_for_the_owner() {
     reply_with(&c, &chat, "The owner denied it").await;
     assert_eq!(c.call("bot.get", json!({ "id": free["id"] })).await.unwrap()["instructions"], before);
     // The same for a bot in Auto mode, and for one in Ask mode that has an "always allow".
-    let auto = c
-        .call(
-            "bot.create",
-            json!({ "name": "Judge", "colour": "#44e3ff", "kind": "personal", "approval_mode": "auto" }),
-        )
-        .await
-        .unwrap();
+    c.call(
+        "bot.create",
+        json!({ "name": "Judge", "colour": "#44e3ff", "kind": "personal", "approval_mode": "auto" }),
+    )
+    .await
+    .unwrap();
     let trusted = bot_named(&c, "Pal").await.unwrap();
     h.daemon.db.set_approval_rule(trusted["id"].as_str().unwrap(), "Bash", "allow", 0).unwrap();
     for (name, says) in
@@ -365,7 +364,6 @@ async fn removing_and_adding_a_project_wait_for_the_owner() {
         answer(&c, &the_card(&c).await, "deny").await;
         reply_with(&c, &chat, "The owner denied it").await;
     }
-    let _ = auto;
     // Its colour is not what it does: that runs at once.
     let done = ask(&c, &chat, r#"[[show:bot_update {"bot":"Deployer","colour":"teal"}]]"#).await;
     assert!(text_of(&done).contains("The bot Deployer is changed"), "{}", text_of(&done));

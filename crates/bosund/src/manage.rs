@@ -666,15 +666,14 @@ impl Daemon {
                 lines.extend(line("New name", name));
                 lines.extend(line("Colour", colour));
                 lines.extend(line("Agent", harness));
-                lines.extend(line("Model", model));
+                lines.extend(match model.as_deref() {
+                    Some("") => Some("Model: the default".to_string()),
+                    _ => line("Model", model),
+                });
                 lines.extend(match instructions.as_deref() {
                     Some("") => Some("New instructions: none (this clears them)".to_string()),
                     _ => line("New instructions", instructions),
                 });
-                if model.as_deref() == Some("") {
-                    lines.retain(|l| l != "Model: ");
-                    lines.push("Model: the default".into());
-                }
                 (format!("Change the bot {}", shown(&b.name)), lines.join("\n"))
             }
             Op::BotDelete { id } => {
@@ -720,7 +719,11 @@ impl Daemon {
                     lines.push(match t {
                         Trigger::Cron { expr } => format!(
                             "Starts on the schedule \"{expr}\" (minute hour day month weekday, {})",
-                            routine.timezone.as_deref().unwrap_or("your time zone")
+                            routine
+                                .timezone
+                                .clone()
+                                .filter(|t| !t.trim().is_empty())
+                                .unwrap_or_else(crate::routines::host_timezone)
                         ),
                         Trigger::At { at } => format!("Starts once, at {}", when(*at)),
                         Trigger::Deadline { at } => {

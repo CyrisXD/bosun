@@ -290,8 +290,8 @@ const ICON_BUTTON = 'grid size-8 shrink-0 place-items-center rounded-lg text-mut
             <span class="flex items-center gap-2">
               <span class="truncate font-medium">{{ m.bot?.name ?? MAIN_BOT.name }}</span>
               <span v-if="app.hosts.length > 1" class="truncate text-xs text-faint-foreground">{{ m.host.info?.tag ?? m.host.key }}</span>
-              <span v-if="m.bot && mainCount(m)" class="ml-auto shrink-0 rounded-full bg-warning/15 px-1.5 text-xs text-warning tabular-nums" data-testid="needs-badge" :title="`${mainCount(m)} need you`">{{ mainCount(m) }}</span>
-              <i v-else-if="m.bot && needsYou(m.host, m.bot)" class="ml-auto size-2 shrink-0 rounded-full bg-warning" data-testid="needs-dot" title="Needs you" />
+              <span v-if="m.bot && mainCount(m)" class="ml-auto shrink-0 rounded-full bg-warning/15 px-1.5 text-xs text-warning tabular-nums" data-testid="main-needs-badge" :title="`${mainCount(m)} need you`">{{ mainCount(m) }}</span>
+              <i v-else-if="m.bot && needsYou(m.host, m.bot)" class="ml-auto size-2 shrink-0 rounded-full bg-warning" data-testid="main-needs-dot" title="Needs you" />
               <span v-else-if="m.bot" class="ml-auto shrink-0 text-xs text-faint-foreground">{{ shortTime(m.bot.last_message_at) }}</span>
               <span v-else class="ml-auto shrink-0 rounded-md border border-input px-1.5 text-xs leading-5 text-muted-foreground">Start</span>
             </span>

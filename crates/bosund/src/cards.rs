@@ -233,7 +233,7 @@ impl Daemon {
                 if !options.is_empty() && !options.iter().any(|o| o == answer) {
                     return Err(RpcErr::invalid(format!("{answer:?} is not one of the options")));
                 }
-                self.db.close_card(card_id, "answered", answer)?;
+                self.db.answer_card(card_id, answer)?;
                 self.set_card_block(&card, answer)?;
                 self.refresh_waiting(&card.bot_id);
                 // A worker asked and still waits: the answer goes to it, not to the bot.
@@ -265,7 +265,7 @@ impl Daemon {
                 if card.kind == "trust" && matches!(answer, "allow" | "always") {
                     self.apply_trust_card(&card.payload)?;
                 }
-                self.db.close_card(card_id, "answered", answer)?;
+                self.db.answer_card(card_id, answer)?;
                 self.set_card_block(&card, answer)?;
                 // "Always" and "never" grow the bot's allow and block lists.
                 if let (Some(tool), Some(rule)) = (
@@ -316,7 +316,7 @@ impl Daemon {
                 if !matches!(answer, "allow" | "always" | "deny" | "never") {
                     return Err(RpcErr::invalid("answer with allow or deny"));
                 }
-                self.db.close_card(card_id, "answered", answer)?;
+                self.db.answer_card(card_id, answer)?;
                 self.set_card_block(&card, answer)?;
                 self.refresh_waiting(&card.bot_id);
                 self.manage_card_answered(card, matches!(answer, "allow" | "always"));
@@ -330,7 +330,7 @@ impl Daemon {
                 if answer == "raise" {
                     self.apply_budget_card(&card.payload)?;
                 }
-                self.db.close_card(card_id, "answered", answer)?;
+                self.db.answer_card(card_id, answer)?;
                 self.set_card_block(&card, answer)?;
                 self.refresh_waiting(&card.bot_id);
                 if let Some(tx) = lock(&self.turns.waiters).remove(card_id) {

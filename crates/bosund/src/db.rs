@@ -805,6 +805,21 @@ impl Db {
             list(c, &format!("SELECT {CARD_COLS} FROM cards WHERE status = 'pending'"), [], card_row)
         })
     }
+    /// Close a card with the owner's answer, if it still waits. Two answers that arrive together
+    /// cannot both win: the second finds it closed.
+    pub fn answer_card(&self, id: &str, answer: &str) -> RpcResult<()> {
+        let changed = self.with(|c| {
+            c.execute(
+                "UPDATE cards SET status = 'answered', answer = ?2 WHERE id = ?1 AND status = 'pending'",
+                [id, answer],
+            )
+        })?;
+        if changed == 0 {
+            return Err(RpcErr::refused("this card is already answered"));
+        }
+        Ok(())
+    }
+
     pub fn close_card(&self, id: &str, status: &str, answer: &str) -> RpcResult<()> {
         self.with(|c| {
             c.execute("UPDATE cards SET status = ?2, answer = ?3 WHERE id = ?1", [id, status, answer])

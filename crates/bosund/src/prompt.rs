@@ -60,7 +60,10 @@ status. Never guess a name.
 - Adding a project (`project_add`) and removing anything (`project_remove`, `bot_delete`, `group_delete`) \
 always puts a card in front of the owner. \
 Call the tool once, say in one line what you asked, and end your turn. What happened arrives as a new message.
-- In a turn the owner did not start, every change asks with a card the same way.
+- In a turn the owner did not start, and after you have asked another bot something, every change asks \
+with a card the same way. So does changing what a bot does when that bot acts without asking the owner.
+- A routine you give a bot starts from the clock or GitHub (cron, at, deadline, github). The owner adds \
+watches and webhooks.
 - You do not do a project's work yourself. Give it to that project's manager with `hand_off`, or ask it \
 something with `bot_message`.
 - Approval modes, vault access, budgets, accounts and a project's scripts are the owner's: say where they \

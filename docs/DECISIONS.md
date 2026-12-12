@@ -793,11 +793,28 @@ Each entry: date, choice, why, how to change. Newest last.
     In any other turn (a routine) every change waits for a card that expires like other
     unattended cards.
   - Removing anything, and adding a project (it trusts a folder for the agent), always waits for
-    a card, whoever asked. The card says exactly what happens, holds ids resolved when it was
-    asked, and the daemon makes the change itself on Allow. Nothing remembers a yes.
+    a card, whoever asked. So does changing what a bot does (instructions, agent, model, a new
+    routine) when that bot is not in Ask mode: whoever writes those words gets that bot's
+    freedom. The card says exactly what happens, in full, with each target's id and kind; it
+    holds ids resolved when it was asked, and the daemon makes the change itself on Allow. A
+    card is answered once (the database closes it only if it still waits). Nothing remembers a
+    yes.
+  - Once the main bot has asked another bot something (`bot_message`), that bot's words are in
+    the turn, so the rest of the turn asks before any change.
+  - A routine it gives a bot (or itself) starts from the clock or GitHub only. A watch runs a
+    command on the Mac by itself and a webhook lets in whoever has its address: the owner adds
+    those. Names are one line of at most 60 characters, so a card cannot be made to say
+    something else.
   - Out of its reach: approval modes, vault access, budgets, accounts, bot settings, a project's
-    scripts, fence and env files, a routine's approval mode, and itself (the owner changes or
-    deletes it in its Settings tab). Bots it makes start in Ask mode.
+    scripts, fence and env files, a routine's approval mode, and changing or deleting itself
+    (the owner does that in its Settings tab). Bots it makes start in Ask mode.
   What is left: text the main bot reads in the owner's own turn (a web page, a file) could talk
-  it into making a bot or group. It cannot remove anything or add a folder that way, and what it
-  makes shows up in the sidebar at once.
+  it into making a bot or group, or changing a bot that asks before it acts. It cannot remove
+  anything, add a folder, or steer a bot that acts by itself that way, and what it makes shows
+  up in the sidebar at once. And, as before this change, an agent that is allowed a shell on the
+  Mac can read the daemon's own token: these rules hold against bots, not against code the
+  owner let run as them.
+- **No bot gives itself more than the owner gave it through a routine** (found in the main bot's
+  security review; it was true of every bot). `routine_create` drops an `approval_mode` in the
+  call, and a watch trigger, which runs a command or reads a file on the Mac outside any agent,
+  is asked for through the bot's approval mode like any other command.

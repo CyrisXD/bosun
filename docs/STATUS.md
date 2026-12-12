@@ -106,6 +106,11 @@ In the simulator, pair with the link from `bosun pair` (the Mac is `127.0.0.1` t
 The daemon keeps its data in `~/.bosun` (`BOSUN_HOME` to change).
 
 ## Verified
+- M19 (the main bot): `pnpm check` passed. `cargo test -p bosund --test m19_main`: 4 passed
+  (it lists, makes and changes things; removals and adding a project wait for a card; no other
+  bot has the tools or reaches it; a turn the owner did not start asks first).
+  `BOSUN_DOCKER_E2E=1 BOSUN_SHOTS=1 pnpm e2e`: 23 passed, with the new `main.spec.ts`. The phone
+  app's Playwright tests: 2 passed. All with the fake agent: not yet tried with a real model.
 - M18: `pnpm check` passed (fmt, clippy, all Rust tests, typecheck, unit tests, the phone app's
   build). `BOSUN_DOCKER_E2E=1 BOSUN_SHOTS=1 pnpm e2e`: 18 passed in 50 s, with the M13 numbers
   on 10,000 commits at first paint 206 ms and scroll frames a median 8.3 ms. The phone app's

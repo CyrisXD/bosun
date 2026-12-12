@@ -174,6 +174,15 @@ impl Harness for ClaudeHarness {
         std::fs::write(&mcp_file, mcp.to_string())
             .map_err(|e| HarnessError::new(FailKind::Other, e.to_string()))?;
 
+        // The bot's own skills, readable without asking (and only readable: `--add-dir` would let
+        // it write there too). `//` starts an absolute path in a permission rule. A path with
+        // characters the rule list splits on is left to ask.
+        for dir in req.read_dirs.iter().filter(|d| d.is_dir() && !d.starts_with(&req.cwd)) {
+            let dir = dir.display().to_string();
+            if !dir.contains([',', '(', ')', ' ']) {
+                allowed.push_str(&format!(",Read(/{dir}/**)"));
+            }
+        }
         let mut cmd = tokio::process::Command::new(&self.bin);
         cmd.args(["-p", "--output-format", "stream-json", "--input-format", "stream-json", "--verbose"])
             .arg("--include-partial-messages")

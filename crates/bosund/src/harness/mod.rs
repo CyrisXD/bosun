@@ -46,6 +46,8 @@ pub struct TurnRequest {
     /// Tools on the bot's block list. Claude Code is told not to use them at all, so its own
     /// auto mode cannot allow them either.
     pub blocked_tools: Vec<String>,
+    /// Folders outside `cwd` the agent may read (not write) without asking: the bot's own skills.
+    pub read_dirs: Vec<PathBuf>,
     /// Scratch dir for config files the harness needs.
     pub scratch: PathBuf,
     pub cancel: CancellationToken,

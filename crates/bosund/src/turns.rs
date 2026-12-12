@@ -467,6 +467,7 @@ impl Daemon {
                         auto_review: ctx.approval_mode.as_ref().unwrap_or(&bot.approval_mode)
                             == &ApprovalMode::Auto,
                         blocked_tools: self.blocked_tools(&bot.id),
+                        read_dirs: vec![self.skills_dir(&bot)],
                         scratch: scratch.clone(),
                         cancel: cancel.clone(),
                         approver: Some(self.approver(&ctx)),

@@ -4,6 +4,7 @@ import type {
   BotUsage,
   BudgetState,
   KeyBalance,
+  LocalTool,
   PriceInfo,
   UsageRow,
   UsageSummary,
@@ -144,6 +145,11 @@ export interface Methods {
   'account.signin.start': [{ harness: string }, SignIn]
   'account.signin.get': [{ id: string }, SignIn]
   'account.signin.cancel': [{ id: string }, SignIn]
+  'localtool.list': [void, LocalTool[]]
+  'localtool.install': [{ id: string }, null]
+  'localtool.cancel': [{ id: string }, null]
+  'localtool.give': [{ id: string; bot_id: string; on: boolean }, null]
+  'localtool.remove': [{ id: string }, null]
   'account.balance': [{ id: string }, KeyBalance]
   'usage.summary': [UsageRange, UsageSummary]
   'usage.list': [UsageRange & { limit?: number }, UsageRow[]]

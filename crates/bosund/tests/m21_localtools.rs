@@ -1,0 +1,198 @@
+//! Local tools: image generation installed with one click and given to bots as a skill, played by
+//! a fake `uv` and a fake mflux. Nothing is downloaded and nothing of the owner's is touched.
+#![cfg(all(target_os = "macos", target_arch = "aarch64"))]
+
+mod common;
+
+use std::os::unix::fs::PermissionsExt;
+use std::path::{Path, PathBuf};
+
+use bosun_cli::Client;
+use common::*;
+use serde_json::{Value, json};
+
+const REPO: &str = "models--black-forest-labs--FLUX.2-klein-4B";
+
+struct Fakes {
+    dir: tempfile::TempDir,
+}
+
+impl Fakes {
+    fn bin(&self) -> PathBuf {
+        self.dir.path().join("bin")
+    }
+    fn hub(&self) -> PathBuf {
+        self.dir.path().join("hub")
+    }
+    fn log(&self) -> String {
+        std::fs::read_to_string(self.dir.path().join("log")).unwrap_or_default()
+    }
+}
+
+fn script(path: &Path, body: &str) {
+    std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+    std::fs::write(path, format!("#!/bin/sh\n{body}")).unwrap();
+    std::fs::set_permissions(path, std::fs::Permissions::from_mode(0o755)).unwrap();
+}
+
+/// The fake mflux: downloads the "model" into `HF_HUB_CACHE` and writes the image it was asked for.
+fn mflux_body(root: &Path) -> String {
+    let root = root.display();
+    format!(
+        r#"if [ -f "{root}/fail" ]; then echo "Downloading 40%" >&2; echo "Error: out of memory" >&2; exit 1; fi
+snap="$HF_HUB_CACHE/{REPO}/snapshots/abc"
+mkdir -p "$HF_HUB_CACHE/{REPO}/blobs" "$snap/transformer" "$snap/text_encoder" "$snap/vae" "$snap/tokenizer"
+head -c 1000 /dev/zero > "$HF_HUB_CACHE/{REPO}/blobs/b1"
+for f in transformer/diffusion_pytorch_model.safetensors text_encoder/model.safetensors.index.json \
+  text_encoder/model-00001-of-00002.safetensors text_encoder/model-00002-of-00002.safetensors \
+  vae/diffusion_pytorch_model.safetensors tokenizer/tokenizer.json; do echo x > "$snap/$f"; done
+out=""; while [ $# -gt 0 ]; do [ "$1" = "--output" ] && out="$2"; shift; done
+echo png > "$out"
+echo "ran $out" >> "{root}/log"
+"#
+    )
+}
+
+fn fakes() -> Fakes {
+    let f = Fakes { dir: tempfile::tempdir().unwrap() };
+    let root = f.dir.path();
+    let bin = f.bin();
+    let mflux = mflux_body(root).replace('\'', "'\\''");
+    script(
+        &root.join("uv"),
+        &format!(
+            r#"case "$1 $2" in
+  "tool dir") echo "{bin}" ;;
+  "tool list") [ -f "{bin}/mflux-generate-flux2" ] && echo "mflux v0.19.0" ;;
+  "tool install") mkdir -p "{bin}"; printf '%s' '#!/bin/sh
+{mflux}' > "{bin}/mflux-generate-flux2"; chmod +x "{bin}/mflux-generate-flux2"; echo "install $3 $4" >> "{root}/log" ;;
+  "tool uninstall") rm -f "{bin}/mflux-generate-flux2"; echo "uninstall $3" >> "{root}/log" ;;
+esac
+"#,
+            bin = bin.display(),
+            root = root.display(),
+        ),
+    );
+    f
+}
+
+async fn start(home: &Path, f: &Fakes) -> bosund::Handle {
+    let (uv, hub) = (f.dir.path().join("uv"), f.hub());
+    start_with(home, move |c| {
+        c.uv_bin = Some(uv);
+        c.hf_hub = Some(hub);
+    })
+    .await
+}
+
+async fn tool(c: &Client) -> Value {
+    c.call("localtool.list", json!({})).await.unwrap()[0].clone()
+}
+
+/// Wait until the install is no longer running.
+async fn settled(c: &Client) -> Value {
+    eventually(|| async {
+        let t = tool(c).await;
+        (t["job"].is_null() || t["job"]["state"] == "failed").then_some(t)
+    })
+    .await
+}
+
+#[tokio::test]
+async fn image_generation_installs_with_one_click_and_goes_to_bots_as_a_skill() {
+    let home = tempfile::tempdir().unwrap();
+    let f = fakes();
+    let h = start(home.path(), &f).await;
+    let c = client(&h).await;
+    let bot = make_bot(&c, "Concept Artist").await;
+    let bot_id = bot["id"].as_str().unwrap();
+
+    let t = tool(&c).await;
+    assert_eq!(t["id"], "images");
+    assert_eq!(t["state"], "missing");
+    assert_eq!(t["model"], "FLUX.2 Klein 4B");
+    assert_eq!(t["unsupported"], "");
+    assert!(c.call("localtool.give", json!({ "id": "images", "bot_id": bot_id, "on": true })).await.is_err());
+
+    c.call("localtool.install", json!({ "id": "images" })).await.unwrap();
+    let t = settled(&c).await;
+    assert!(t["job"].is_null(), "{t}");
+    assert_eq!(t["state"], "ready");
+    assert_eq!(t["version"], "0.19.0");
+    assert_eq!(t["managed"], true);
+    assert!(f.log().contains("install --upgrade mflux"));
+    assert!(f.log().contains("first-image.png"), "a first image proved it runs");
+    assert!(!home.path().join("tools/images/first-image.png").exists(), "and was cleaned up");
+
+    // A bot gets a skill that calls this machine's program.
+    c.call("localtool.give", json!({ "id": "images", "bot_id": bot_id, "on": true })).await.unwrap();
+    let skill =
+        c.call("skill.read", json!({ "bot_id": bot_id, "name": "local-image-generation.md" })).await.unwrap();
+    let text = skill.as_str().unwrap();
+    assert!(text.contains(&f.bin().join("mflux-generate-flux2").display().to_string()), "{text}");
+    assert!(text.contains("-m flux2-klein-4b"));
+    assert_eq!(tool(&c).await["bots"], json!([bot_id]));
+    c.call("localtool.give", json!({ "id": "images", "bot_id": bot_id, "on": false })).await.unwrap();
+    assert_eq!(tool(&c).await["bots"], json!([]));
+
+    // Removing takes it from bots and uninstalls what Bosun installed.
+    c.call("localtool.give", json!({ "id": "images", "bot_id": bot_id, "on": true })).await.unwrap();
+    c.call("localtool.remove", json!({ "id": "images" })).await.unwrap();
+    let t = tool(&c).await;
+    assert_eq!(t["state"], "missing");
+    assert_eq!(t["bots"], json!([]));
+    assert!(f.log().contains("uninstall mflux"));
+    assert!(!f.hub().join(REPO).exists());
+    h.stop().await;
+}
+
+#[tokio::test]
+async fn removing_leaves_an_mflux_and_a_model_the_owner_had() {
+    let home = tempfile::tempdir().unwrap();
+    let f = fakes();
+    // The owner installed mflux and the model themselves.
+    script(&f.bin().join("mflux-generate-flux2"), &mflux_body(f.dir.path()));
+    let snap = f.hub().join(REPO).join("snapshots/abc");
+    for file in [
+        "transformer/diffusion_pytorch_model.safetensors",
+        "text_encoder/model.safetensors.index.json",
+        "text_encoder/model-00001-of-00002.safetensors",
+        "text_encoder/model-00002-of-00002.safetensors",
+        "vae/diffusion_pytorch_model.safetensors",
+        "tokenizer/tokenizer.json",
+    ] {
+        std::fs::create_dir_all(snap.join(file).parent().unwrap()).unwrap();
+        std::fs::write(snap.join(file), "x").unwrap();
+    }
+    let h = start(home.path(), &f).await;
+    let c = client(&h).await;
+    let t = tool(&c).await;
+    assert_eq!(t["state"], "ready");
+    assert_eq!(t["managed"], false);
+
+    c.call("localtool.remove", json!({ "id": "images" })).await.unwrap();
+    assert!(!f.log().contains("uninstall"));
+    assert!(f.bin().join("mflux-generate-flux2").exists());
+    assert!(snap.exists());
+    h.stop().await;
+}
+
+#[tokio::test]
+async fn a_failed_install_says_why_and_can_be_dismissed() {
+    let home = tempfile::tempdir().unwrap();
+    let f = fakes();
+    std::fs::write(f.dir.path().join("fail"), "").unwrap();
+    let h = start(home.path(), &f).await;
+    let c = client(&h).await;
+
+    c.call("localtool.install", json!({ "id": "images" })).await.unwrap();
+    let t = settled(&c).await;
+    assert_eq!(t["job"]["state"], "failed");
+    assert_eq!(t["job"]["error"], "could not make a first image: Error: out of memory");
+    assert_eq!(t["state"], "installed", "mflux is there, the model is not");
+
+    c.call("localtool.cancel", json!({ "id": "images" })).await.unwrap();
+    assert!(tool(&c).await["job"].is_null());
+    assert!(c.call("localtool.install", json!({ "id": "nope" })).await.is_err());
+    h.stop().await;
+}

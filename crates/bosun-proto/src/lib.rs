@@ -982,6 +982,43 @@ proto! {
         pub plan: String,
     }
 
+    /// A free tool that runs on this machine, which Bosun installs and gives to bots as a skill.
+    pub struct LocalTool {
+        /// "images".
+        pub id: String,
+        pub name: String,
+        /// What it does, in one line.
+        pub summary: String,
+        /// The model it runs, like "FLUX.2 Klein 4B".
+        pub model: String,
+        /// How much it downloads, in bytes, when nothing is there yet.
+        pub download_bytes: i64,
+        /// Why this machine cannot run it. Empty when it can.
+        pub unsupported: String,
+        /// Something to know first, like too little memory. Empty when nothing.
+        pub warning: String,
+        /// "missing", "installed" (the program, not yet its model) or "ready".
+        pub state: String,
+        /// The installed program's version. Empty when missing.
+        pub version: String,
+        /// An install running or failed.
+        pub job: Option<LocalToolJob>,
+        /// Bots that have its skill.
+        pub bots: Vec<String>,
+        /// Bosun installed it: removing it uninstalls what Bosun put there.
+        pub managed: bool,
+    }
+
+    pub struct LocalToolJob {
+        /// "running" or "failed".
+        pub state: String,
+        /// What it is doing, like "Downloading FLUX.2 Klein 4B".
+        pub step: String,
+        pub done_bytes: i64,
+        pub total_bytes: i64,
+        pub error: String,
+    }
+
     /// A sign-in Bosun runs to add a subscription account: the CLI's own login in a folder
     /// Bosun keeps for the account.
     pub struct SignIn {

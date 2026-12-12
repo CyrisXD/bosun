@@ -1,6 +1,6 @@
 import { type Locator, type Page, expect, test } from '@playwright/test'
 import { execFileSync } from 'node:child_process'
-import { mkdtempSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
+import { chmodSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { launch, openSection, shot } from './helpers'
@@ -136,5 +136,61 @@ test('settings: signing in to a second Claude account takes one click', async ()
   } finally {
     await t.close()
     rmSync(own, { recursive: true, force: true })
+  }
+})
+
+test('settings: image generation installs with one click and goes to a bot', async () => {
+  test.setTimeout(60_000)
+  const dir = realpathSync(mkdtempSync(join(tmpdir(), 'bosun-tools-')))
+  const bin = join(dir, 'bin')
+  const repo = '$HF_HUB_CACHE/models--black-forest-labs--FLUX.2-klein-4B'
+  // A fake mflux: the "model" arrives in four sparse pieces, a second apart, then the image.
+  const mflux = `#!/bin/sh
+mkdir -p "${repo}/blobs"
+for i in 1 2 3 4; do dd if=/dev/zero of="${repo}/blobs/b$i" bs=1 count=0 seek=4000000000 2>/dev/null; sleep 1; done
+s="${repo}/snapshots/abc"; mkdir -p "$s/transformer" "$s/text_encoder" "$s/vae" "$s/tokenizer"
+for f in transformer/diffusion_pytorch_model.safetensors text_encoder/model.safetensors.index.json text_encoder/model-00001-of-00002.safetensors text_encoder/model-00002-of-00002.safetensors vae/diffusion_pytorch_model.safetensors tokenizer/tokenizer.json; do echo x > "$s/$f"; done
+out=""; while [ $# -gt 0 ]; do [ "$1" = "--output" ] && out="$2"; shift; done; echo png > "$out"
+`
+  writeFileSync(join(dir, 'mflux'), mflux)
+  writeFileSync(
+    join(dir, 'uv'),
+    `#!/bin/sh
+case "$1 $2" in
+  "tool dir") echo "${bin}" ;;
+  "tool list") [ -f "${bin}/mflux-generate-flux2" ] && echo "mflux v0.19.0" ;;
+  "tool install") mkdir -p "${bin}"; cp "${dir}/mflux" "${bin}/mflux-generate-flux2"; chmod +x "${bin}/mflux-generate-flux2" ;;
+  "tool uninstall") rm -f "${bin}/mflux-generate-flux2" ;;
+esac
+`,
+  )
+  chmodSync(join(dir, 'uv'), 0o755)
+  const t = await launch({ BOSUN_UV: join(dir, 'uv'), HF_HUB_CACHE: join(dir, 'hub') })
+  const { app, page, rpc } = t
+  try {
+    await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0]!.setSize(1360, 860))
+    const bot = rpc<{ id: string }>('bot.create', { name: 'Concept Artist', colour: '#f59e0b', kind: 'personal' })
+    await page.getByTestId('open-settings').click()
+    await page.locator('[data-settings-tab="tools"]').click()
+    const tool = page.locator('[data-testid="local-tool"][data-tool="images"]')
+    await expect(tool).toHaveAttribute('data-state', 'missing')
+    await expect(tool).toContainText('FLUX.2 Klein 4B with mflux · downloads about 16 GB')
+    await themed(page, 'local-tools-missing')
+
+    await page.getByTestId('local-tool-install').click()
+    await expect(page.getByTestId('local-tool-progress')).toContainText('Downloading FLUX.2 Klein 4B')
+    await expect(page.getByTestId('local-tool-progress')).toContainText(/[1-9]\d* GB of 16 GB/)
+    await themed(page, 'local-tools-downloading')
+    await expect(tool).toHaveAttribute('data-state', 'ready', { timeout: 20_000 })
+    await expect(tool).toContainText('Installed · FLUX.2 Klein 4B · mflux 0.19.0')
+
+    const row = page.locator(`[data-testid="local-tool-bot"][data-bot="${bot.id}"]`)
+    await row.locator('input').check()
+    await expect.poll(() => rpc<{ name: string }[]>('skill.list', { bot_id: bot.id }).map((s) => s.name)).toContain('local-image-generation.md')
+    await expect(row.locator('input')).toBeChecked()
+    await themed(page, 'local-tools-ready')
+  } finally {
+    await t.close()
+    rmSync(dir, { recursive: true, force: true })
   }
 })

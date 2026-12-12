@@ -18,6 +18,7 @@ pub mod groups;
 pub mod harness;
 pub mod hub;
 pub mod images;
+pub mod localtools;
 pub mod manage;
 pub mod mcp;
 pub mod mentions;
@@ -90,6 +91,8 @@ pub struct Daemon {
     pub usage: usage::UsageState,
     /// Account sign-ins in progress or just finished.
     pub signins: signin::SignIns,
+    /// Local tool installs running or failed.
+    pub localtools: localtools::LocalTools,
     pub addr: std::sync::OnceLock<SocketAddr>,
     pub shutdown: CancellationToken,
 }
@@ -226,6 +229,7 @@ pub async fn start(config: Config) -> anyhow::Result<Handle> {
         pulls: Mutex::new(HashMap::new()),
         usage: usage::UsageState::new(&config.home),
         signins: signin::SignIns::default(),
+        localtools: localtools::LocalTools::default(),
         addr: std::sync::OnceLock::new(),
         shutdown: CancellationToken::new(),
     });

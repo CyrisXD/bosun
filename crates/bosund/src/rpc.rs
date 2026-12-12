@@ -78,6 +78,11 @@ pub const METHODS: &[&str] = &[
     "account.signin.get",
     "account.signin.cancel",
     "account.balance",
+    "localtool.list",
+    "localtool.install",
+    "localtool.cancel",
+    "localtool.give",
+    "localtool.remove",
     "usage.summary",
     "usage.list",
     "usage.by",
@@ -546,6 +551,20 @@ pub async fn dispatch(
             })?)
         }
         "account.balance" => ok(d.key_balance(&p::<IdP>(params)?.id).await?),
+        "localtool.list" => ok(d.local_tools().await?),
+        "localtool.install" => ok(d.local_tool_install(&p::<IdP>(params)?.id)?),
+        "localtool.cancel" => ok(d.local_tool_cancel(&p::<IdP>(params)?.id)?),
+        "localtool.give" => {
+            #[derive(Deserialize)]
+            struct P {
+                id: String,
+                bot_id: String,
+                on: bool,
+            }
+            let P { id, bot_id, on } = p(params)?;
+            ok(d.local_tool_give(&id, &bot_id, on).await?)
+        }
+        "localtool.remove" => ok(d.local_tool_remove(&p::<IdP>(params)?.id).await?),
         "usage.summary" => ok(d.usage_summary(p(params)?)?),
         "usage.list" => ok(d.usage_list(p(params)?)?),
         "usage.by" => ok(d.usage_by(p(params)?)?),

@@ -383,6 +383,65 @@ export type KeyBalance = { account_id: string, label: string, usage_usd: number,
 error: string, };
 
 /**
+ * A free tool that runs on this machine, which Bosun installs and gives to bots as a skill.
+ */
+export type LocalTool = { 
+/**
+ * "images".
+ */
+id: string, name: string, 
+/**
+ * What it does, in one line.
+ */
+summary: string, 
+/**
+ * The model it runs, like "FLUX.2 Klein 4B".
+ */
+model: string, 
+/**
+ * How much it downloads, in bytes, when nothing is there yet.
+ */
+download_bytes: number, 
+/**
+ * Why this machine cannot run it. Empty when it can.
+ */
+unsupported: string, 
+/**
+ * Something to know first, like too little memory. Empty when nothing.
+ */
+warning: string, 
+/**
+ * "missing", "installed" (the program, not yet its model) or "ready".
+ */
+state: string, 
+/**
+ * The installed program's version. Empty when missing.
+ */
+version: string, 
+/**
+ * An install running or failed.
+ */
+job: LocalToolJob | null, 
+/**
+ * Bots that have its skill.
+ */
+bots: Array<string>, 
+/**
+ * Bosun installed it: removing it uninstalls what Bosun put there.
+ */
+managed: boolean, };
+
+export type LocalToolJob = { 
+/**
+ * "running" or "failed".
+ */
+state: string, 
+/**
+ * What it is doing, like "Downloading FLUX.2 Klein 4B".
+ */
+step: string, done_bytes: number, total_bytes: number, error: string, };
+
+/**
  * One more MCP server a bot's agent is given. Either a command to start or a URL.
  */
 export type McpServer = { name: string, command: string, url: string, enabled: boolean, };

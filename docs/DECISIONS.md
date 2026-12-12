@@ -1171,3 +1171,21 @@ that fails to load as "Picture no longer available", so they read the same.
 - **How:** an owner's message closes that chat's open question cards (status expired, answer
   "skipped", shown as "You replied instead"). Approval cards and questions a worker waits on stay:
   something is blocked on those.
+
+## 2026-12-13 Local tools: Bosun installs free tools and gives them to bots as skills
+
+- **What:** Settings > Local tools. The first is image generation: mflux (Apple MLX) running
+  FLUX.2 Klein 4B. Chosen because it is Apache 2.0, needs no Hugging Face sign-in, is 16 GB and
+  makes a 1024×768 image in about 7 s with about 10 GB of memory (measured on an M5 Max).
+- **How it installs:** fixed commands only. `uv` from `PATH` or the usual folders (the app's
+  daemon has a short `PATH`); if missing, `brew install uv`, else Astral's own installer. Then
+  `uv tool install --upgrade mflux`, then one 256 px image that downloads the model and proves it
+  runs. Progress is the size of the model's blobs folder.
+- **What Bosun owns:** `<home>/tools/images.json` records whether Bosun installed mflux and the
+  exact model folder it downloaded. Remove uninstalls and deletes only those, never an mflux or
+  model the owner had. uv stays.
+- **Bots:** a bot gets the tool as a skill file with this machine's own program path, in single
+  quotes. Bot turns allow reading their skills folder with a `Read(//<dir>/**)` rule rather than
+  `--add-dir`, which would also allow writing there.
+- **Left as is:** mflux and the model are not pinned to a version (the same trust as running the
+  commands by hand). Any paired device may install or remove, as it may change skills.

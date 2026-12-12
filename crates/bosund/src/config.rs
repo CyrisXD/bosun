@@ -78,6 +78,10 @@ pub struct Config {
     pub claude_config_dir: Option<PathBuf>,
     /// Codex's home for the default account (`CODEX_HOME`). `None` = `~/.codex`.
     pub codex_home: Option<PathBuf>,
+    /// The `uv` program local tools install with. `None` = look for it (and install it if missing).
+    pub uv_bin: Option<PathBuf>,
+    /// Hugging Face's model cache. `None` = `HF_HUB_CACHE`, `HF_HOME/hub` or `~/.cache/huggingface/hub`.
+    pub hf_hub: Option<PathBuf>,
     /// What opens a sign-in page in the browser (`open` on macOS). `None` = never open one:
     /// tests, demos, `BOSUN_OPEN=off`.
     pub open_bin: Option<PathBuf>,
@@ -121,6 +125,8 @@ impl Config {
             codex_bin: PathBuf::from("codex"),
             claude_config_dir: None,
             codex_home: None,
+            uv_bin: None,
+            hf_hub: None,
             open_bin: None,
             vault_key: VaultKey::File,
             docker_bin: PathBuf::from("docker"),
@@ -138,7 +144,7 @@ impl Config {
     }
 
     /// Config from the environment: `BOSUN_HOME`, `BOSUN_PORT`, `BOSUN_BIND`, `BOSUN_FAKE_HARNESS`,
-    /// `BOSUN_PRICE_URL` (`off` = never fetch prices), `BOSUN_HOST_NAME`, `BOSUN_GH`, `BOSUN_CLAUDE`, `BOSUN_CODEX`, `BOSUN_DOCKER`, `BOSUN_OPEN` (`off` = never open a browser), `BOSUN_COMPUTER_IDLE_SECS`, `BOSUN_VAULT_KEY` (`keychain` or `file`; the Keychain is the
+    /// `BOSUN_PRICE_URL` (`off` = never fetch prices), `BOSUN_HOST_NAME`, `BOSUN_GH`, `BOSUN_CLAUDE`, `BOSUN_CODEX`, `BOSUN_DOCKER`, `BOSUN_OPEN` (`off` = never open a browser), `BOSUN_UV`, `BOSUN_COMPUTER_IDLE_SECS`, `BOSUN_VAULT_KEY` (`keychain` or `file`; the Keychain is the
     /// default on macOS).
     pub fn from_env() -> Self {
         let home = std::env::var_os("BOSUN_HOME").map(PathBuf::from).unwrap_or_else(default_home);
@@ -183,6 +189,7 @@ impl Config {
         c.claude_config_dir =
             std::env::var_os("CLAUDE_CONFIG_DIR").filter(|d| !d.is_empty()).map(PathBuf::from);
         c.codex_home = std::env::var_os("CODEX_HOME").filter(|d| !d.is_empty()).map(PathBuf::from);
+        c.uv_bin = std::env::var_os("BOSUN_UV").filter(|v| !v.is_empty()).map(PathBuf::from);
         c.open_bin = match std::env::var("BOSUN_OPEN") {
             Ok(v) if v == "off" || v.is_empty() => None,
             Ok(v) => Some(PathBuf::from(v)),
@@ -196,6 +203,9 @@ impl Config {
             c.claude_config_dir = Some(c.home.join("claude"));
             c.codex_home = Some(c.home.join("codex"));
             c.open_bin = None;
+            // Nothing is installed or downloaded from a demo.
+            c.uv_bin = Some(PathBuf::from("false"));
+            c.hf_hub = Some(c.home.join("hf"));
             c.gh_bin = PathBuf::from("false");
             // No computers (Docker) and no cookie import from the owner's browsers.
             c.docker_bin = PathBuf::from("false");

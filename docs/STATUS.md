@@ -28,6 +28,18 @@ The computer work that was not committed when phase 2 started is on `main`: `8ae
 
 ## After phase 2: first real use (2026-12-12)
 Found by using the app with a real project, a real Claude Code worker and a real iPhone:
+- **Free image generation on the Mac, one click.** Settings > Local tools > Image generation
+  installs mflux with `uv` (getting `uv` first if needed), downloads FLUX.2 Klein 4B (16 GB,
+  Apache 2.0, no sign-in) with a progress bar, and checks it with one small image. A switch per
+  bot gives it the `local-image-generation.md` skill (make and edit images; about 7 s for
+  1024×768 on the M5 Max). Remove takes it from bots and uninstalls only what Bosun installed
+  (`crates/bosund/src/localtools.rs`, `localtool.*` RPCs, tests `m21_localtools.rs` with a fake
+  `uv` and mflux, e2e in `settings.spec.ts`, screenshots `local-tools-*.png`). Checked for real:
+  it found this Mac's own mflux and model as ready, and a bot made an image with the skill.
+- **A bot asked to read its own skills.** A bot's skills folder was outside its working folder,
+  so Claude Code asked. Bot turns now allow reading (not writing) that folder.
+- **Cards answered mid-reply kept their buttons, bots echoed "Concise output style", and a
+  reply below a question left its buttons.** All fixed (see DECISIONS 2026-12-12/13).
 - **A busy bot looked dead.** Tool steps are hidden by default, so a turn running only tools
   (minutes of Playwright checks) drew just the face, and the owner's next messages seemed
   ignored (they wait for the turn). A streaming reply now always shows "Working" with a light

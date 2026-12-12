@@ -314,8 +314,12 @@ export function togglePanel(): void {
 
 /** Called with every change signal a daemon sends, for state kept outside this file. */
 const topicListeners: ((hostKey: string, topic: string) => void)[] = []
-export function onChanged(heard: (hostKey: string, topic: string) => void): void {
+export function onChanged(heard: (hostKey: string, topic: string) => void): () => void {
   topicListeners.push(heard)
+  return () => {
+    const i = topicListeners.indexOf(heard)
+    if (i >= 0) topicListeners.splice(i, 1)
+  }
 }
 
 // ---- hosts ----

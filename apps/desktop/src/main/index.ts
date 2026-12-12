@@ -10,6 +10,8 @@ import { installService } from './service'
 const started = Date.now()
 /** The browser pane's own cookie jar and storage, apart from the app's. */
 const PANE_PARTITION = 'persist:bosun-pane'
+/** Under the desktop tests the app stays in the background: no Dock icon, never takes focus. */
+const QUIET = Boolean(process.env.BOSUN_E2E) && !process.env.BOSUN_E2E_FOREGROUND
 
 function createWindow(): void {
   const win = new BrowserWindow({
@@ -21,9 +23,17 @@ function createWindow(): void {
     titleBarStyle: 'hiddenInset',
     trafficLightPosition: { x: 16, y: 16 },
     icon,
+    show: !QUIET,
     // `webviewTag`: the browser pane. What a pane's page may be is fixed in `will-attach-webview` below.
-    webPreferences: { preload: join(import.meta.dirname, '../preload/index.mjs'), sandbox: false, webviewTag: true },
+    webPreferences: {
+      preload: join(import.meta.dirname, '../preload/index.mjs'),
+      sandbox: false,
+      webviewTag: true,
+      // A window that is not in front still animates and runs its timers at full speed in tests.
+      backgroundThrottling: !QUIET,
+    },
   })
+  if (QUIET) win.showInactive()
   win.webContents.setWindowOpenHandler(({ url }) => {
     if (/^https?:/.test(url)) void shell.openExternal(url)
     return { action: 'deny' }
@@ -153,6 +163,8 @@ void app.whenReady().then(() => {
   pane.on('will-download', (event) => event.preventDefault())
   // The app is not packaged, so the Dock would show Electron's own icon.
   if (process.platform === 'darwin') app.dock?.setIcon(icon)
+  // An accessory app has no Dock icon and is not made active when its window opens.
+  if (QUIET && process.platform === 'darwin') app.setActivationPolicy('accessory')
   createWindow()
   app.on('activate', () => {
     if (BrowserWindow.getAllWindows().length === 0) createWindow()

@@ -118,6 +118,7 @@ pnpm install
 pnpm dev        # desktop app
 pnpm check      # all gates
 pnpm e2e        # Playwright for Electron (temp home, fake agent)
+BOSUN_E2E_FOREGROUND=1 pnpm e2e   # same, with windows in front (by default they open behind, with no Dock icon)
 BOSUN_SHOTS=1 pnpm e2e   # same, and rewrite docs/screenshots
 BOSUN_DOCKER_E2E=1 pnpm e2e computer                      # the computer test (needs Docker)
 pnpm e2e:mobile                                           # the phone app at 390×844 (Chromium)

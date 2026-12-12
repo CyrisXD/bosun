@@ -1106,3 +1106,22 @@ that fails to load as "Picture no longer available", so they read the same.
   computer) are not tool calls a harness reviews, so in Auto they are cards, as in Ask.
 - Claude Code's auto mode needs a supported model (Opus 4.6+, Sonnet 4.6+, Haiku 5.5, Fable).
 
+## 2026-12-12 The Bosun bot manages skills, settings, routines and budgets
+- The owner asked for it after the bot said it could not add skills. Earlier the main bot was
+  kept away from approval modes, budgets and accounts; now it may ask for them, and the daemon
+  still decides when the owner must see a card.
+- **Runs at once** (in a turn the owner started): reading anything (skills, routines, usage,
+  budgets, account limits, workers, pending cards, memory, git status); writing a skill or a
+  memory, turning a skill on or off, effort, a block rule, removing an MCP server, changing or
+  pausing or running a routine, stopping a worker.
+- **Always a card:** an approval mode, an account, an "always allow" or clearing a rule (it
+  widens what a bot may do), an MCP server (a command on this computer), a budget, deleting a
+  skill or a routine.
+- **A card when the bot acts without asking:** a skill, turning a skill on, its memory, a
+  routine's prompt or triggers. Those steer the bot like its instructions do.
+- Still the owner's alone: vault access, a project's scripts, watch and webhook triggers (a
+  routine with one keeps its triggers), answering cards, and anything on the main bot itself.
+- Its tools for the whole fleet are named `bot_routines`, `fleet_workers` and
+  `fleet_worker_stop`: every bot already has `routine_list`, `worker_list` and `worker_stop` for
+  its own.
+

@@ -14,8 +14,11 @@
 //! - No other bot can message it or hand it work, and it cannot be in a group.
 //! - What is asked for is resolved to ids before the card is shown, and the card runs exactly
 //!   that: a rename in between cannot point it at something else.
-//! - It cannot touch approval modes, vault access, budgets, accounts or a project's scripts, and
-//!   it cannot change or delete itself.
+//! - What widens what a bot may do, or spends, always asks with a card: an approval mode, an
+//!   account, an "always allow" (or clearing a rule), an MCP server, a budget. So does deleting a
+//!   skill or a routine. Skills, memory and a routine's prompt steer a bot like its instructions do.
+//! - It cannot touch vault access or a project's scripts, and it cannot change or delete itself.
+//!   More tools are in `manage_fleet.rs`.
 
 use std::sync::Arc;
 
@@ -26,6 +29,9 @@ use serde_json::{Value, json};
 use crate::Daemon;
 use crate::db::Card;
 use crate::turns::{TurnCtx, TurnSpec};
+
+#[path = "manage_fleet.rs"]
+mod fleet;
 
 /// The bot colours the apps offer (`BOT_COLORS` in `packages/ui`), by name.
 pub const PALETTE: [(&str, &str); 8] = [
@@ -93,6 +99,14 @@ pub enum Op {
         colour: Option<String>,
         harness: Option<String>,
         model: Option<String>,
+        /// "", "low", "medium" or "high".
+        #[serde(default)]
+        effort: Option<String>,
+        /// An account's name; "" for the default sign-in.
+        #[serde(default)]
+        account: Option<String>,
+        #[serde(default)]
+        approval_mode: Option<ApprovalMode>,
     },
     BotDelete {
         id: String,
@@ -112,16 +126,84 @@ pub enum Op {
     RoutineAdd {
         routine: RoutineCreate,
     },
+    SkillWrite {
+        bot_id: String,
+        name: String,
+        text: String,
+    },
+    SkillSet {
+        bot_id: String,
+        name: String,
+        enabled: bool,
+    },
+    SkillDelete {
+        bot_id: String,
+        name: String,
+    },
+    McpAdd {
+        bot_id: String,
+        server: McpServer,
+    },
+    McpRemove {
+        bot_id: String,
+        name: String,
+    },
+    /// "allow", "block" or "clear".
+    ToolRule {
+        bot_id: String,
+        tool: String,
+        rule: String,
+    },
+    RoutineUpdate {
+        id: String,
+        name: Option<String>,
+        prompt: Option<String>,
+        triggers: Option<Vec<Trigger>>,
+        active: Option<bool>,
+    },
+    RoutineRun {
+        id: String,
+    },
+    RoutineDelete {
+        id: String,
+    },
+    BudgetSet {
+        scope: String,
+        scope_id: String,
+        daily_usd: Option<f64>,
+        monthly_usd: Option<f64>,
+    },
+    WorkerStop {
+        id: String,
+    },
+    MemoryWrite {
+        bot_id: String,
+        file: Option<String>,
+        text: String,
+    },
 }
 
 impl Op {
     /// What always waits for the owner, whoever started the turn: removing (it cannot be undone)
     /// and adding a project (it lets agents work in a folder and trusts it for Claude Code).
+    /// So does what widens what a bot may do or spend: an approval mode, an account, an "always
+    /// allow" or clearing a rule, an MCP server (a command on this computer), a budget.
     fn always_asks(&self) -> bool {
-        matches!(
-            self,
-            Op::ProjectAdd { .. } | Op::ProjectRemove { .. } | Op::BotDelete { .. } | Op::GroupDelete { .. }
-        )
+        match self {
+            Op::BotUpdate { account, approval_mode, .. } => account.is_some() || approval_mode.is_some(),
+            Op::ToolRule { rule, .. } => rule != "block",
+            _ => matches!(
+                self,
+                Op::ProjectAdd { .. }
+                    | Op::ProjectRemove { .. }
+                    | Op::BotDelete { .. }
+                    | Op::GroupDelete { .. }
+                    | Op::SkillDelete { .. }
+                    | Op::McpAdd { .. }
+                    | Op::RoutineDelete { .. }
+                    | Op::BudgetSet { .. }
+            ),
+        }
     }
 }
 
@@ -140,7 +222,7 @@ const TOOLS: [&str; 11] = [
 ];
 
 pub fn is_manage_tool(name: &str) -> bool {
-    TOOLS.contains(&name)
+    TOOLS.contains(&name) || fleet::READ_TOOLS.contains(&name) || fleet::CHANGE_TOOLS.contains(&name)
 }
 
 fn tool(name: &str, description: &str, properties: Value, required: &[&str]) -> Value {
@@ -202,10 +284,15 @@ pub fn tool_defs() -> Vec<Value> {
         ),
         tool(
             "bot_update",
-            "Change a bot's name, instructions, colour, agent or model. Works on project managers too. Not on yourself. \
-             Asks the owner first when it changes what a bot does and that bot acts without asking.",
+            "Change a bot's name, instructions, colour, agent, model, thinking effort, account or approval mode. Works on \
+             project managers too. Not on yourself. Asks the owner first when it changes what a bot does and that bot acts \
+             without asking; a new account or approval mode always asks with a card.",
             json!({ "bot": s("Bot name or id."), "name": s("New name."), "instructions": s("The whole new instructions."),
-                "colour": colour, "harness": s("claude or codex."), "model": s("Model name; empty for the default.") }),
+                "colour": colour, "harness": s("claude or codex."), "model": s("Model name; empty for the default."),
+                "effort": { "type": "string", "enum": ["", "low", "medium", "high"], "description": "Thinking effort; empty for the default." },
+                "account": s("Account name (see account_limits); empty for the default sign-in."),
+                "approval_mode": { "type": "string", "enum": ["ask", "auto", "never"],
+                    "description": "ask: every tool call asks the owner. auto: the agent's own auto mode decides. never: it never asks." } }),
             &["bot"],
         ),
         tool(
@@ -247,6 +334,9 @@ pub fn tool_defs() -> Vec<Value> {
             &["bot", "name", "prompt", "triggers"],
         ),
     ]
+    .into_iter()
+    .chain(fleet::tool_defs())
+    .collect()
 }
 
 fn msg(e: crate::error::RpcErr) -> String {
@@ -396,6 +486,9 @@ impl Daemon {
         if name == "fleet_list" {
             return self.fleet_list();
         }
+        if let Some(read) = self.manage_read(name, args).await {
+            return read;
+        }
         let op = self.manage_op(name, args)?;
         self.check_op(&op)?;
         if op.always_asks() || !ctx.from_owner || self.steers_a_free_bot(&op) {
@@ -428,6 +521,11 @@ impl Daemon {
                 (instructions.is_some() || harness.is_some() || model.is_some()) && free(id)
             }
             Op::RoutineAdd { routine } => free(&routine.bot_id),
+            Op::SkillWrite { bot_id, .. } | Op::MemoryWrite { bot_id, .. } => free(bot_id),
+            Op::SkillSet { bot_id, enabled: true, .. } => free(bot_id),
+            Op::RoutineUpdate { id, prompt, triggers, .. } => {
+                (prompt.is_some() || triggers.is_some()) && self.db.routine(id).is_ok_and(|r| free(&r.bot_id))
+            }
             _ => false,
         }
     }
@@ -488,6 +586,15 @@ impl Daemon {
                 colour: colour_of(args)?,
                 harness: text_opt(args, "harness", false),
                 model: text_opt(args, "model", true),
+                effort: text_opt(args, "effort", true),
+                account: text_opt(args, "account", true),
+                approval_mode: match text_opt(args, "approval_mode", false) {
+                    Some(m) => Some(
+                        serde_json::from_value(json!(m))
+                            .map_err(|_| "approval_mode is ask, auto or never".to_string())?,
+                    ),
+                    None => None,
+                },
             },
             "bot_delete" => Op::BotDelete { id: self.find_bot(&text_arg(args, "bot")?)?.id },
             "group_create" => {
@@ -515,12 +622,15 @@ impl Daemon {
                 routine.name = name_of(routine.name.trim().to_string())?;
                 Op::RoutineAdd { routine }
             }
-            other => return Err(format!("unknown tool {other}")),
+            other => return self.manage_op_more(other, args)?.ok_or_else(|| format!("unknown tool {other}")),
         })
     }
 
     /// What a change may never do, whoever asked. Checked when it is asked for and again when it runs.
     fn check_op(&self, op: &Op) -> Result<(), String> {
+        if self.check_more(op)?.is_some() {
+            return Ok(());
+        }
         let not_main = |id: &str, what: &str| match self.db.bot(id) {
             Ok(b) if b.kind == BotKind::Main => {
                 Err(format!("you cannot {what} yourself; the owner does that in your Settings tab"))
@@ -550,10 +660,20 @@ impl Daemon {
                 }
                 harness_ok(harness)
             }
-            Op::BotUpdate { id, harness, instructions, .. } => {
+            Op::BotUpdate { id, harness, instructions, effort, account, .. } => {
                 not_main(id, "change")?;
                 if instructions.as_ref().is_some_and(|i| i.len() > MAX_INSTRUCTIONS) {
                     return Err("those instructions are too long".into());
+                }
+                if effort.as_deref().is_some_and(|e| !matches!(e, "" | "low" | "medium" | "high")) {
+                    return Err("effort is low, medium or high (or empty for the default)".into());
+                }
+                if let Some(a) = account.as_deref().filter(|a| !a.is_empty()) {
+                    let accounts = self.db.accounts().map_err(msg)?;
+                    if !accounts.iter().any(|x| x.name == a) {
+                        let names: Vec<String> = accounts.into_iter().map(|x| x.name).collect();
+                        return Err(format!("no account called {a:?}; there is: {}", names.join(", ")));
+                    }
                 }
                 harness_ok(harness)
             }
@@ -597,6 +717,7 @@ impl Daemon {
             | Op::GroupCreate { .. }
             | Op::GroupUpdate { .. }
             | Op::GroupDelete { .. } => Ok(()),
+            _ => Ok(()),
         }
     }
 
@@ -616,6 +737,13 @@ impl Daemon {
             _ => "\nThis bot acts without asking you first.".to_string(),
         };
         let who = |b: &Bot| format!("{} ({}, {})", shown(&b.name), kind(b), b.id);
+        let who_id = |id: &str| -> Result<String, String> {
+            let b = bot(id)?;
+            Ok(format!("{}{}", who(&b), mode(&b)))
+        };
+        if let Some(card) = self.describe_more(op, &who_id)? {
+            return Ok(card);
+        }
         let names = |ids: &[String]| -> String {
             ids.iter()
                 .filter_map(|id| self.db.bot(id).ok())
@@ -683,12 +811,38 @@ impl Daemon {
                 let kind = if *kind == BotKind::Automation { "automation" } else { "bot" };
                 (format!("Create the {kind} {name}"), lines.join("\n"))
             }
-            Op::BotUpdate { id, name, instructions, colour, harness, model } => {
+            Op::BotUpdate {
+                id,
+                name,
+                instructions,
+                colour,
+                harness,
+                model,
+                effort,
+                account,
+                approval_mode,
+            } => {
                 let b = bot(id)?;
                 lines.push(format!("{}{}", who(&b), mode(&b)));
                 lines.extend(line("New name", name));
                 lines.extend(line("Colour", colour));
                 lines.extend(line("Agent", harness));
+                lines.extend(match effort.as_deref() {
+                    Some("") => Some("Thinking effort: the default".to_string()),
+                    _ => line("Thinking effort", effort),
+                });
+                lines.extend(match account.as_deref() {
+                    Some("") => Some("Account: the default sign-in".to_string()),
+                    _ => line("Account", account),
+                });
+                lines.extend(approval_mode.as_ref().map(|m| {
+                    match m {
+                        ApprovalMode::Ask => "Approvals: ask you before every tool call",
+                        ApprovalMode::Auto => "Approvals: Auto, the agent's own auto mode decides what runs",
+                        ApprovalMode::Never => "Approvals: never ask, it runs everything not blocked",
+                    }
+                    .to_string()
+                }));
                 lines.extend(match model.as_deref() {
                     Some("") => Some("Model: the default".to_string()),
                     _ => line("Model", model),
@@ -777,12 +931,16 @@ impl Daemon {
                 lines.push(format!("What it is told each time:\n{}", routine.prompt));
                 (format!("Give {} the routine {}", shown(&b.name), routine.name), lines.join("\n"))
             }
+            _ => return Err("this change has no card".into()),
         })
     }
 
     /// Make the change. Returns one line for the bot to pass on.
     pub async fn run_op(self: &Arc<Self>, op: &Op) -> Result<String, String> {
         self.check_op(op)?;
+        if let Some(done) = self.run_more(op).await? {
+            return Ok(done);
+        }
         match op.clone() {
             Op::ProjectAdd { path, name, init_git } => {
                 // The folder the card showed, and no other: a link swapped in since is refused.
@@ -850,7 +1008,25 @@ impl Daemon {
                     .map_err(msg)?;
                 Ok(format!("Created the bot {} ({}).", bot.name, bot.id))
             }
-            Op::BotUpdate { id, name, instructions, colour, harness, model } => {
+            Op::BotUpdate {
+                id,
+                name,
+                instructions,
+                colour,
+                harness,
+                model,
+                effort,
+                account,
+                approval_mode,
+            } => {
+                let settings = match effort {
+                    Some(e) => {
+                        let mut s = self.db.bot(&id).map_err(msg)?.settings;
+                        s.effort = e;
+                        Some(s)
+                    }
+                    None => None,
+                };
                 let bot = self
                     .update_bot(BotUpdate {
                         id,
@@ -859,10 +1035,10 @@ impl Daemon {
                         instructions,
                         harness,
                         model,
-                        account: None,
+                        account,
                         project_id: None,
-                        approval_mode: None,
-                        settings: None,
+                        approval_mode,
+                        settings,
                     })
                     .map_err(msg)?;
                 Ok(format!("The bot {} is changed.", bot.name))
@@ -889,6 +1065,7 @@ impl Daemon {
                 let r = self.create_routine(routine).map_err(msg)?;
                 Ok(format!("Added the routine {} ({}).", r.name, r.id))
             }
+            _ => Err("this change cannot be made here".into()),
         }
     }
 

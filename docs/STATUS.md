@@ -35,6 +35,12 @@ Found by using the app with a real project, a real Claude Code worker and a real
   (`working-line`, e2e in `composer.spec.ts`, `docs/screenshots/working-line.png`).
   A message sent while a reply is still being made says "Queued · after the current reply"
   until its own turn starts (`docs/screenshots/queued.png`).
+- **The Bosun bot could not add skills** (or change most settings). It has 21 more tools now
+  (`crates/bosund/src/manage_fleet.rs`): skills (list, read, write, on/off, delete), bot
+  effort, account, approval mode, MCP servers and tool rules, any bot's routines (list, change,
+  pause, run, delete), usage reports, budgets, account limits, every worker (list, stop), every
+  pending card (read only), other bots' memory, and a project's git status. Test:
+  `m19_main.rs` `the_main_bot_manages_skills_settings_routines_budgets_and_oversees_the_fleet`.
 - **Auto still showed cards for ordinary work.** Bosun had its own Auto judge (haiku, shown only
   the owner's last message), which sent a project manager's routine STATUS.md write to the owner.
   Auto is now the harness's own mode: Claude Code runs with `--permission-mode auto` (bot turns

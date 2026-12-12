@@ -563,3 +563,115 @@ async fn a_turn_the_owner_did_not_start_asks_before_it_changes_anything() {
     reply_with(&c, &chat, "Created the bot Third").await;
     assert!(pending(&c).await.is_empty());
 }
+
+/// Skills, settings, routines, money and oversight: reading runs at once; what widens a bot's
+/// freedom, spends or cannot be undone asks with a card; steering a free bot asks too.
+#[tokio::test]
+async fn the_main_bot_manages_skills_settings_routines_budgets_and_oversees_the_fleet() {
+    let home = tempfile::tempdir().unwrap();
+    let h = start(home.path()).await;
+    let c = client(&h).await;
+    let (_, chat) = main_bot(&c).await;
+    let pal = c
+        .call("bot.create", json!({ "name": "Pal", "colour": "#44e3ff", "kind": "personal" }))
+        .await
+        .unwrap();
+    let pal_id = pal["id"].as_str().unwrap();
+    let show = |tool: &str, args: Value| format!("[[show:{tool} {args}]]");
+    let run = |text: String| {
+        let c = &c;
+        let chat = chat.clone();
+        async move { text_of(&ask(c, &chat, &text).await) }
+    };
+
+    // Skills: written and turned off at once for a bot that asks; deleting waits for a card.
+    let out = run(show(
+        "skill_write",
+        json!({ "bot": "Pal", "skill": "deploy", "text": "# Deploy\nRun make deploy." }),
+    ))
+    .await;
+    assert!(out.contains("Wrote the skill deploy.md"), "{out}");
+    let out = run(show("bot_skills", json!({ "bot": "Pal" }))).await;
+    assert!(out.contains("deploy.md: Run make deploy."), "{out}");
+    run(show("skill_set", json!({ "bot": "Pal", "skill": "deploy.md", "enabled": false }))).await;
+    let skills = c.call("skill.list", json!({ "bot_id": pal_id })).await.unwrap();
+    assert_eq!(skills[0]["enabled"], false, "{skills}");
+    let out = run(show("skill_delete", json!({ "bot": "Pal", "skill": "deploy" }))).await;
+    assert!(out.contains("Asked the owner"), "{out}");
+    answer(&c, &the_card(&c).await, "allow").await;
+    reply_with(&c, &chat, "Deleted the skill deploy.md").await;
+    assert!(c.call("skill.list", json!({ "bot_id": pal_id })).await.unwrap().as_array().unwrap().is_empty());
+
+    // Settings: effort at once; an approval mode always with a card.
+    run(show("bot_update", json!({ "bot": "Pal", "effort": "high" }))).await;
+    let got = c.call("bot.get", json!({ "id": pal_id })).await.unwrap();
+    assert_eq!(got["settings"]["effort"], "high");
+    let out = run(show("bot_update", json!({ "bot": "Pal", "approval_mode": "auto" }))).await;
+    assert!(out.contains("Asked the owner"), "{out}");
+    let card = the_card(&c).await;
+    assert!(card["block"]["preview"].as_str().unwrap().contains("Approvals: Auto"), "{card}");
+    answer(&c, &card, "allow").await;
+    reply_with(&c, &chat, "The bot Pal is changed").await;
+    assert_eq!(c.call("bot.get", json!({ "id": pal_id })).await.unwrap()["approval_mode"], "auto");
+    // Pal acts without asking now: a skill for it steers it, so the owner sees it first.
+    let out = run(show("skill_write", json!({ "bot": "Pal", "skill": "x", "text": "Do x." }))).await;
+    assert!(out.contains("Asked the owner"), "{out}");
+    answer(&c, &the_card(&c).await, "deny").await;
+    reply_with(&c, &chat, "The owner denied it").await;
+    // A block runs at once; an "always allow" and an MCP server wait for a card.
+    run(show("bot_tool_rule", json!({ "bot": "Pal", "tool": "Bash", "rule": "block" }))).await;
+    let rules = c.call("approval.rules", json!({ "bot_id": pal_id })).await.unwrap();
+    assert_eq!(rules[0], json!({ "tool": "Bash", "rule": "block" }));
+    for (tool, args) in [
+        ("bot_tool_rule", json!({ "bot": "Pal", "tool": "Read", "rule": "allow" })),
+        ("bot_mcp_add", json!({ "bot": "Pal", "name": "notes", "command": "notes-mcp --stdio" })),
+    ] {
+        let out = run(show(tool, args)).await;
+        assert!(out.contains("Asked the owner"), "{tool}: {out}");
+        answer(&c, &the_card(&c).await, "deny").await;
+        reply_with(&c, &chat, "The owner denied it").await;
+    }
+    // Not on itself.
+    let out = run(show("skill_write", json!({ "bot": "Bosun", "skill": "x", "text": "y" }))).await;
+    assert!(out.contains("not on yourself"), "{out}");
+
+    // Routines of another bot (one that asks): list, pause at once; no webhook; delete with a card.
+    c.call("bot.create", json!({ "name": "Ada", "colour": "#ff7ab6", "kind": "automation" })).await.unwrap();
+    run(show(
+        "bot_routine_add",
+        json!({ "bot": "Ada", "name": "Daily", "prompt": "Sum up the day.",
+        "triggers": [{ "type": "cron", "expr": "0 9 * * *" }] }),
+    ))
+    .await;
+    let out = run(show("bot_routines", json!({}))).await;
+    assert!(out.contains("Daily (") && out.contains("of Ada") && out.contains("cron \"0 9 * * *\""), "{out}");
+    let routine = c.call("routine.list", json!({})).await.unwrap()[0].clone();
+    run(show("routine_update", json!({ "routine": routine["id"], "active": false }))).await;
+    assert_eq!(c.call("routine.list", json!({})).await.unwrap()[0]["active"], false);
+    let out = run(show(
+        "routine_update",
+        json!({ "routine": "Daily", "triggers": [{ "type": "webhook", "secret": "s3cret-fake" }] }),
+    ))
+    .await;
+    assert!(out.contains("cron, at, deadline and github"), "{out}");
+    let out = run(show("routine_delete", json!({ "routine": "Daily" }))).await;
+    assert!(out.contains("Asked the owner"), "{out}");
+    answer(&c, &the_card(&c).await, "allow").await;
+    reply_with(&c, &chat, "Deleted the routine Daily").await;
+
+    // Money: a report and limits at once; a budget with a card.
+    assert!(run(show("usage_report", json!({ "days": 30 }))).await.contains("Last 30 days"));
+    assert!(run(show("account_limits", json!({}))).await.contains("Limits last seen"));
+    let out = run(show("budget_set", json!({ "bot": "Ada", "daily_usd": 5 }))).await;
+    assert!(out.contains("Asked the owner"), "{out}");
+    answer(&c, &the_card(&c).await, "allow").await;
+    reply_with(&c, &chat, "Budget set").await;
+    assert!(run(show("budget_get", json!({ "bot": "Ada" }))).await.contains("of $5.00"));
+
+    // Oversight: cards, workers, memory and a bot's memory written for a bot that asks.
+    assert!(run(show("cards_pending", json!({}))).await.contains("Nothing is waiting"));
+    assert!(run(show("fleet_workers", json!({}))).await.contains("No workers running"));
+    run(show("bot_memory_write", json!({ "bot": "Ada", "text": "Reports go out at 9." }))).await;
+    assert!(run(show("bot_memory_read", json!({ "bot": "Ada" }))).await.contains("Reports go out at 9."));
+    h.stop().await;
+}

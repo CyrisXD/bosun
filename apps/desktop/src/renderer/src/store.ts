@@ -2,7 +2,7 @@
 // daemon signals a change. Several hosts can be connected at once.
 import {
   type Account, type Attachment, type Bot, BosunClient, type ChatEvent, type ChatState, chatEvents, type ConnState, type Device, type Group, type HostInfo, isOldPairLink,
-  type Item, type Loose, type BotCreate, type Methods, parsePairLink, type PendingCard, type Project, type ProjectStatus, type Routine, RpcError, type Run, type Sandbox, UNAUTHORIZED, upsertMessage, type VaultEntry, type Worker,
+  type Item, type Loose, type BotCreate, type MentionRef, type Methods, parsePairLink, type PendingCard, type Project, type ProjectStatus, type Routine, RpcError, type Run, type Sandbox, UNAUTHORIZED, upsertMessage, type VaultEntry, type Worker,
 } from '@bosun/client'
 import { cardFailed, cardText, pictureUrl } from '@bosun/ui'
 import { type Raw, computed, markRaw, reactive, watch } from 'vue'
@@ -511,11 +511,11 @@ export async function createGroup(hostKey: string, name: string, botIds: string[
   await selectGroup(hostKey, group.id)
 }
 
-export async function send(text: string, attachments: Attachment[] = []): Promise<void> {
+export async function send(text: string, attachments: Attachment[] = [], mentions: MentionRef[] = []): Promise<void> {
   const host = selectedHost.value
   const chatId = selectedChatId.value
   if (!host || !chatId) return
-  const m = await host.client.call('chat.send', { chat_id: chatId, text, attachments })
+  const m = await host.client.call('chat.send', { chat_id: chatId, text, attachments, mentions })
   upsertMessage(chatState(host, chatId), m)
 }
 

@@ -669,6 +669,15 @@ proto! {
         pub created_at: i64,
     }
 
+    /// A tag the owner picked in the composer, sent with `chat.send`. `label` is the text after
+    /// the `@` in the message.
+    pub struct MentionRef {
+        /// "bot" or "project".
+        pub kind: String,
+        pub id: String,
+        pub label: String,
+    }
+
     pub struct ToolStep {
         pub name: String,
         pub summary: String,
@@ -774,6 +783,10 @@ proto! {
         BotMessage { direction: String, peer_bot_id: String, peer_name: String, text: String },
         RoutineEvent { routine_id: String, name: String, trigger: String },
         Attachment { name: String, path: String },
+        /// A bot or project the owner tagged in this message. The text holds `@label` where the
+        /// app draws it as a chip; the bot answering gets the id and name in its turn's context.
+        /// `kind` is "bot" or "project".
+        Mention { kind: String, id: String, name: String, label: String },
         Error { message: String },
     }
 

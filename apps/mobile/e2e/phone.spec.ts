@@ -166,12 +166,33 @@ test('the phone pairs, shows what needs the owner, chats, answers cards, follows
     // ---- a group: "@" offers its members ----
     await home.locator('[data-testid="group-row"][data-group="Launch"]').tap()
     await page.getByTestId('composer').pressSequentially('Ready? @')
-    await expect(page.getByTestId('mention')).toHaveText([/Ada/, /Juno/, /Everyone/])
+    // Members first, then everyone, then the host's other bots and projects.
+    await expect(page.getByTestId('mention')).toHaveText([/Ada/, /Juno/, /Everyone/, /Nightwatch/, /Harbor/])
     await page.getByTestId('mention').filter({ hasText: 'Juno' }).tap()
     await expect(page.getByTestId('composer')).toHaveValue('Ready? @Juno ')
     await page.getByTestId('send').tap()
     await expect(page.locator('[data-role="bot"]').last()).toContainText('Ready?')
     await expect(page.locator('[data-role="bot"]').last()).toContainText('Juno')
+    await page.getByTestId('back').tap()
+
+    // ---- a bot's own chat: "@" tags another bot or a project, sent as a chip ----
+    await home.locator('[data-testid="bot-row"][data-bot="Ada"]').tap()
+    await page.getByTestId('composer').pressSequentially('Ask @har')
+    await expect(page.getByTestId('mention')).toHaveText([/Harbor\s*Project/])
+    for (const theme of ['light', 'dark']) {
+      await page.evaluate((th) => document.documentElement.setAttribute('data-theme', th), theme)
+      await shot(page, `mention-picker-phone-${theme}.png`)
+    }
+    await page.getByTestId('mention').tap()
+    await expect(page.getByTestId('composer')).toHaveValue('Ask @Harbor ')
+    await page.getByTestId('composer').pressSequentially('for the release date')
+    await page.getByTestId('send').tap()
+    await expect(page.locator('[data-role="user"]').last().getByTestId('mention-chip')).toHaveText(['@Harbor'])
+    for (const theme of ['light', 'dark']) {
+      await page.evaluate((th) => document.documentElement.setAttribute('data-theme', th), theme)
+      await shot(page, `mention-chips-phone-${theme}.png`)
+    }
+    await page.evaluate(() => document.documentElement.removeAttribute('data-theme'))
     await page.getByTestId('back').tap()
 
     // ---- a project: its worker, the worker's changes and its terminal ----

@@ -1,7 +1,7 @@
 <script setup lang="ts">
 // One message. The owner's is a bubble on the right; a bot's is its face, plain text and blocks.
 import type { Bot, Message } from '@bosun/client'
-import { BlockView, BotFace, MarkdownText, ToolSteps, cardsLast, faceForStatus } from '@bosun/ui'
+import { BlockView, BotFace, MarkdownText, type MentionBlock, MentionText, ToolSteps, cardsLast, faceForStatus } from '@bosun/ui'
 import { computed } from 'vue'
 import { type Host, answerCard, app, imageUrl, push } from '../store'
 
@@ -16,6 +16,8 @@ const face = computed(() => {
 const blocks = computed(() =>
   cardsLast(props.message.blocks).map(({ block: b, index }) => ({ index, block: b.type === 'image' ? { ...b, url: imageUrl(props.host, b.url) } : b })),
 )
+/** A tag's chip wears the bot's or project's colour. */
+const tagColour = (m: MentionBlock): string | undefined => (m.kind === 'project' ? props.host.projects : props.host.bots).find((x) => x.id === m.id)?.colour
 const openUrl = (url: string): void => void window.open(url, '_blank')
 function openWorker(id: string, what: 'terminal' | 'diff'): void {
   const worker = props.host.workers.find((w) => w.id === id)
@@ -29,7 +31,7 @@ function openWorker(id: string, what: 'terminal' | 'diff'): void {
   <div v-if="message.role === 'user'" :data-mid="message.id" data-role="user" class="flex justify-end py-1.5">
     <div class="flex max-w-[84%] flex-col items-end gap-1.5">
       <template v-for="(b, i) in message.blocks" :key="i">
-        <div v-if="b.type === 'text'" class="selectable rounded-bubble bg-chat-user px-3.5 py-2 whitespace-pre-wrap text-chat-user-foreground" style="overflow-wrap: anywhere">{{ b.text }}</div>
+        <div v-if="b.type === 'text'" class="selectable rounded-bubble bg-chat-user px-3.5 py-2 whitespace-pre-wrap text-chat-user-foreground" style="overflow-wrap: anywhere"><MentionText :text="b.text" :blocks="message.blocks" :colour-of="tagColour" /></div>
         <BlockView v-else :block="b" />
       </template>
     </div>

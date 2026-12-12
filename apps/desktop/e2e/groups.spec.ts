@@ -38,14 +38,15 @@ test('a group chat routes by mention and shares a memory', async () => {
     expect(rpc<{ name: string; bot_ids: string[] }[]>('group.list')[0]).toMatchObject({ name: 'Launch crew' })
     expect(rpc<{ bot_ids: string[] }[]>('group.list')[0].bot_ids).toHaveLength(2)
 
-    // Typing @ offers the members; Enter writes the name.
+    // Typing @ offers the members first, then the host's other bots; Enter writes the name.
     const composer = page.getByTestId('composer')
     await composer.pressSequentially('@ju')
-    await expect(page.getByTestId('mention-option')).toHaveText(['Juno@Juno'])
+    await expect(page.getByTestId('mention-name')).toHaveText(['Juno'])
     await composer.press('Enter')
     await expect(composer).toHaveValue('@Juno ')
     await composer.pressSequentially('and @')
-    await expect(page.getByTestId('mention-option')).toHaveCount(3)
+    await expect(page.getByTestId('mention-name')).toHaveText(['Atlas', 'Juno', 'Everyone', 'Vega'])
+    await expect(page.getByTestId('mention-detail')).toHaveText(['In this group', 'In this group', 'Every member', 'Bot'])
     await composer.press('ArrowDown')
     await composer.press('Tab')
     await expect(composer).toHaveValue('@Juno and @Juno ')

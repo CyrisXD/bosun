@@ -1,11 +1,14 @@
 <script setup lang="ts">
-import type { Attachment } from '@bosun/client'
-import { ArrowUp, Paperclip, Square, X } from 'lucide-vue-next'
+import type { Attachment, Bot } from '@bosun/client'
+import { BotFace, filterMentions, mentionAt, mentionOptions, mentionsIn } from '@bosun/ui'
+import { ArrowUp, Paperclip, Square, UsersRound, X } from 'lucide-vue-next'
+import { projectIcon } from '../lib/icons'
 import { computed, nextTick, ref } from 'vue'
 import { selectedBot, selectedGroup, selectedHost, send, stopTurn } from '../store'
 import ComposerControls from './ComposerControls.vue'
 
-const props = defineProps<{ busy: boolean; placeholder: string; mentions?: { name: string; colour: string }[] }>()
+/** `mentions`: a group's members, offered first. */
+const props = defineProps<{ busy: boolean; placeholder: string; mentions?: Bot[] }>()
 // Typing only touches this component: the message list never re-renders for a keystroke.
 const text = ref('')
 const files = ref<Attachment[]>([])
@@ -24,35 +27,27 @@ async function submit(): Promise<void> {
   const body = text.value.trim()
   if (!body && !files.value.length) return
   const sending = files.value
+  const tags = mentionsIn(body, all.value)
   text.value = ''
   files.value = []
+  at.value = null
   await nextTick()
   grow()
-  await send(body, sending)
+  await send(body, sending, tags)
 }
 
-// ---- @ autocomplete (groups) ----
+// ---- @: tag a bot or project (in a group, members first: they pick who answers) ----
 /** The `@word` being typed at the caret: where it starts and what is typed so far. */
 const at = ref<{ start: number; query: string } | null>(null)
 const picked = ref(0)
-/** What to write for a member: the first name, or the whole name without spaces when two share it. */
-function handle(name: string): string {
-  const first = name.split(' ')[0]
-  const shared = (props.mentions ?? []).filter((m) => m.name.split(' ')[0].toLowerCase() === first.toLowerCase()).length > 1
-  return shared ? name.replaceAll(' ', '') : first
-}
-const options = computed(() => {
-  if (!at.value || !props.mentions?.length) return []
-  const q = at.value.query.toLowerCase()
-  const all = [...props.mentions.map((m) => ({ ...m, handle: handle(m.name) })), { name: 'Everyone', colour: '', handle: 'everyone' }]
-  return all.filter((m) => m.handle.toLowerCase().startsWith(q) || m.name.toLowerCase().startsWith(q))
-})
+const all = computed(() =>
+  selectedHost.value ? mentionOptions({ bots: selectedHost.value.bots, projects: selectedHost.value.projects, members: props.mentions, self: bot.value }) : [],
+)
+const options = computed(() => (at.value ? filterMentions(all.value, at.value.query) : []))
 function track(): void {
   const el = area.value
-  if (!el || !props.mentions?.length) return
-  const before = text.value.slice(0, el.selectionStart)
-  const m = /(^|\s)@([\p{L}\p{N}_-]*)$/u.exec(before)
-  at.value = m ? { start: before.length - m[2].length - 1, query: m[2] } : null
+  if (!el) return
+  at.value = mentionAt(text.value.slice(0, el.selectionStart))
   picked.value = 0
 }
 async function insert(h: string): Promise<void> {
@@ -78,7 +73,7 @@ function onKey(e: KeyboardEvent): void {
     }
     if ((e.key === 'Enter' || e.key === 'Tab') && !e.isComposing) {
       e.preventDefault()
-      void insert(options.value[picked.value].handle)
+      void insert(options.value[picked.value]!.label)
       return
     }
     if (e.key === 'Escape') {
@@ -102,13 +97,17 @@ defineExpose({ focus: () => area.value?.focus() })
 
 <template>
   <div class="relative mx-auto w-full max-w-3xl px-6 pb-5">
-    <ul v-if="options.length" class="absolute bottom-full left-6 z-10 mb-1 w-[240px] overflow-hidden rounded-xl border border-border bg-popover p-1" role="listbox" aria-label="Mention" data-testid="mention-list">
+    <ul v-if="options.length" class="absolute bottom-full left-6 z-10 mb-1 w-[280px] overflow-hidden rounded-xl border border-border bg-popover p-1 shadow-lg" role="listbox" aria-label="Tag a bot or project" data-testid="mention-list">
       <li
-        v-for="(o, i) in options" :key="o.handle" role="option" :aria-selected="i === picked" data-testid="mention-option" :data-handle="o.handle"
-        class="flex h-8 cursor-default items-center gap-2 rounded-lg px-2" :class="i === picked && 'bg-accent'" @mousedown.prevent="insert(o.handle)" @mousemove="picked = i">
-        <i class="size-2.5 shrink-0 rounded-full" :class="!o.colour && 'border border-muted-foreground'" :style="o.colour ? { background: o.colour } : undefined" />
-        <span class="min-w-0 flex-1 truncate">{{ o.name }}</span>
-        <span class="text-xs text-faint-foreground">@{{ o.handle }}</span>
+        v-for="(o, i) in options" :key="o.kind + o.id" role="option" :aria-selected="i === picked" data-testid="mention-option" :data-label="o.label" :data-kind="o.kind"
+        class="flex h-9 cursor-default items-center gap-2.5 rounded-lg px-2" :class="i === picked && 'bg-accent'" @mousedown.prevent="insert(o.label)" @mousemove="picked = i">
+        <BotFace v-if="o.kind === 'bot'" :color="o.colour" :size="20" still class="shrink-0" />
+        <span v-else-if="o.kind === 'project'" class="grid size-5 shrink-0 place-items-center rounded-md" :style="{ background: `color-mix(in srgb, ${o.colour} 22%, transparent)`, color: o.colour }">
+          <component :is="projectIcon(o.icon)" :size="12" :stroke-width="2" />
+        </span>
+        <span v-else class="grid size-5 shrink-0 place-items-center rounded-md bg-secondary text-muted-foreground"><UsersRound :size="12" :stroke-width="2" /></span>
+        <span class="min-w-0 flex-1 truncate" data-testid="mention-name">{{ o.name }}</span>
+        <span class="shrink-0 text-xs text-faint-foreground" data-testid="mention-detail">{{ o.detail }}</span>
       </li>
     </ul>
     <div class="rounded-composer border border-border bg-card px-2 py-1.5 focus-within:border-input">

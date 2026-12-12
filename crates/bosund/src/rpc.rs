@@ -680,18 +680,20 @@ pub async fn dispatch(
                 text: String,
                 #[serde(default)]
                 attachments: Vec<Attachment>,
+                #[serde(default)]
+                mentions: Vec<MentionRef>,
             }
             #[derive(Deserialize)]
             struct Attachment {
                 name: String,
                 path: String,
             }
-            let P { chat_id, text, attachments } = p(params)?;
+            let P { chat_id, text, attachments, mentions } = p(params)?;
             if text.trim().is_empty() && attachments.is_empty() {
                 return Err(RpcErr::invalid("empty message"));
             }
             let files = attachments.into_iter().map(|a| (a.name, a.path)).collect();
-            ok(d.user_message(&chat_id, &text, files)?)
+            ok(d.user_message(&chat_id, &text, files, &mentions)?)
         }
         "chat.subscribe" => {
             let chat_id = p::<ChatP>(params)?.chat_id;

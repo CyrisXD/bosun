@@ -2,7 +2,7 @@
 // re-read when a daemon signals a change. Logic stays thin: connections, the protocol and the way
 // a reply streams come from @bosun/client.
 import {
-  type Attachment, BosunClient, type Bot, type ChatEvent, type ChatState, type ConnState, type Group, type HostInfo, type Item, type PendingCard, type Project,
+  type Attachment, BosunClient, type Bot, type ChatEvent, type ChatState, type ConnState, type Group, type HostInfo, type Item, type MentionRef, type PendingCard, type Project,
   type Routine, RpcError, UNAUTHORIZED, type Worker, chatEvents, isOldPairLink, parsePairLink, upsertMessage,
 } from '@bosun/client'
 import { cardFailed, cardText, pictureUrl } from '@bosun/ui'
@@ -282,8 +282,8 @@ export async function loadOlder(host: Host, chatId: string, all = false): Promis
   return added
 }
 
-export async function send(host: Host, chatId: string, text: string, attachments: Attachment[] = []): Promise<void> {
-  const m = await host.client.call('chat.send', { chat_id: chatId, text, attachments })
+export async function send(host: Host, chatId: string, text: string, attachments: Attachment[] = [], mentions: MentionRef[] = []): Promise<void> {
+  const m = await host.client.call('chat.send', { chat_id: chatId, text, attachments, mentions })
   const chat = app.chats[chatKey(host.key, chatId)]
   if (chat) upsertMessage(chat, m)
 }

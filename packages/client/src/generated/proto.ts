@@ -77,7 +77,7 @@ raise_to_usd: number,
 /**
  * "once", "raise", "stop" or "expired" once decided.
  */
-decision: string | null, expires_at: number | null, } | { "type": "vault", card_id: string, entry: string, origin: string, decision: string | null, } | { "type": "code", card_id: string, entry: string, origin: string, page: string, answer: string | null, expires_at: number | null, } | { "type": "item", item_id: string, title: string, status: ItemStatus, } | { "type": "bot_message", direction: string, peer_bot_id: string, peer_name: string, text: string, } | { "type": "routine_event", routine_id: string, name: string, trigger: string, } | { "type": "attachment", name: string, path: string, } | { "type": "error", message: string, };
+decision: string | null, expires_at: number | null, } | { "type": "vault", card_id: string, entry: string, origin: string, decision: string | null, } | { "type": "code", card_id: string, entry: string, origin: string, page: string, answer: string | null, expires_at: number | null, } | { "type": "item", item_id: string, title: string, status: ItemStatus, } | { "type": "bot_message", direction: string, peer_bot_id: string, peer_name: string, text: string, } | { "type": "routine_event", routine_id: string, name: string, trigger: string, } | { "type": "attachment", name: string, path: string, } | { "type": "mention", kind: string, id: string, name: string, label: string, } | { "type": "error", message: string, };
 
 export type Bot = { id: string, kind: BotKind, name: string, colour: string, instructions: string, harness: string, model: string | null, account: string | null, project_id: string | null, approval_mode: ApprovalMode, settings: BotSettings, 
 /**
@@ -392,6 +392,16 @@ export type MemoryFile = { name: string,
  * The file the bot's `memory_write` rewrites and every turn reads.
  */
 main: boolean, size: number, updated_at: number, };
+
+/**
+ * A tag the owner picked in the composer, sent with `chat.send`. `label` is the text after
+ * the `@` in the message.
+ */
+export type MentionRef = { 
+/**
+ * "bot" or "project".
+ */
+kind: string, id: string, label: string, };
 
 export type Message = { id: string, chat_id: string, seq: number, role: Role, bot_id: string | null, blocks: Array<Block>, status: MessageStatus, created_at: number, };
 

@@ -747,10 +747,7 @@ impl Daemon {
             .ok()
             .filter(|b| b.starts_with(b"\x89PNG") && b.len() <= 24 * 1024 * 1024)
             .ok_or("the app sent no picture")?;
-        let id = new_id("shot");
-        let dir = self.config.home.join("shots");
-        std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
-        std::fs::write(dir.join(format!("{id}.png")), &png).map_err(|e| e.to_string())?;
+        let id = self.keep_shot(&png)?;
         self.push_block(
             &ctx.chat_id,
             &ctx.message_id,

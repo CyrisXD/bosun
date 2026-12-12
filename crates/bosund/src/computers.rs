@@ -666,11 +666,7 @@ impl Daemon {
         self.may_act(bot_id)?;
         let mut page = self.browser(bot_id).await?;
         let png = page.screenshot().await?;
-        let id = new_id("shot");
-        let dir = self.config.home.join("shots");
-        std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
-        std::fs::write(dir.join(format!("{id}.png")), png).map_err(|e| e.to_string())?;
-        Ok(id)
+        self.keep_shot(&png)
     }
 
     /// A stored screenshot as base64 PNG.

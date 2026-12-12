@@ -21,3 +21,4 @@ export const BOT_COLORS = [
   { name: 'Indigo', hex: '#6f74ff' },
   { name: 'Coral', hex: '#ff7a6e' },
 ] as const
+export { pictureUrl } from './lib/picture'

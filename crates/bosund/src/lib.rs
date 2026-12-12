@@ -19,6 +19,7 @@ pub mod hub;
 pub mod manage;
 pub mod mcp;
 pub mod ops;
+pub mod pane;
 pub mod prompt;
 pub mod proxy;
 pub mod routines;
@@ -75,6 +76,8 @@ pub struct Daemon {
     pub screens: screens::Screens,
     /// Run commands' latest runs, by project and name.
     pub commands: Mutex<HashMap<String, control::CommandRun>>,
+    /// Project bots' browser panes.
+    pub panes: pane::Panes,
     /// Each project's open pull requests as last read from `gh`.
     pub pulls: Mutex<HashMap<String, bosun_proto::ProjectPulls>>,
     /// One folder watcher per project, by project id.
@@ -208,6 +211,7 @@ pub async fn start(config: Config) -> anyhow::Result<Handle> {
         screens: screens::Screens::default(),
         watchers: Mutex::new(HashMap::new()),
         commands: Mutex::new(HashMap::new()),
+        panes: pane::Panes::default(),
         pulls: Mutex::new(HashMap::new()),
         usage: usage::UsageState::new(&config.home),
         addr: std::sync::OnceLock::new(),
@@ -217,12 +221,15 @@ pub async fn start(config: Config) -> anyhow::Result<Handle> {
     daemon.settle_projects().context("settle projects")?;
     daemon.watch_projects();
     daemon.trust_projects();
-    daemon.close_stale_worker_cards();
 
     let listener = tokio::net::TcpListener::bind((config.bind, config.port))
         .await
         .with_context(|| format!("bind {}:{}", config.bind, config.port))?;
     let addr = listener.local_addr()?;
+    // Only the daemon that got the port closes cards: a second one started by mistake against
+    // the same home must not close the cards of the one that is running.
+    daemon.close_stale_worker_cards();
+    daemon.close_stale_waiting_cards();
     let _ = daemon.addr.set(addr);
     let info = serde_json::json!({ "port": addr.port(), "pid": std::process::id(), "version": VERSION });
     std::fs::write(config.daemon_json(), info.to_string())?;

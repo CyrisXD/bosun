@@ -11,7 +11,7 @@ import { shortTime, untilTime } from '@bosun/ui/lib/time'
 import { type MenuEntry, SEP, copyText, folderMenu, openSection, sortMenu, workerMenu } from '../lib/menu'
 import { SORTS, type SideFolder, type Sortable, rowKey, sortFolders, sortRows } from '../lib/side'
 import {
-  type HostConn, RUNNING, MAIN_BOT, SIDEBAR_MAX, SIDEBAR_MIN, app, moveSideRow, needsYou, openWorker, orderSideFolder, orderSideRow, selectBot, selectGroup, setSideSort, setSidebarWidth, setView,
+  type HostConn, RUNNING, MAIN_BOT, SIDEBAR_MAX, SIDEBAR_MIN, app, moveSideRow, needsLine, needsYou, openWorker, orderSideFolder, orderSideRow, selectBot, selectGroup, setSideSort, setSidebarWidth, setView,
   toggleFolded,
   sidebarWidth, startMain,
 } from '../store'
@@ -89,7 +89,7 @@ const hosts = computed(() => {
 const shown = computed(() => hosts.value.reduce((n, h) => n + h.blocks.length + h.chats.length, 0))
 const groupable = computed(() => app.hosts.some((h) => h.bots.filter((b) => b.kind !== 'main').length > 1))
 const selected = (r: Row): boolean => app.sel?.host === r.host.key && app.sel.botId === r.bot.id
-const sub = (r: Row): string => (r.needs ? 'Needs you' : r.bot.last_message || 'No messages yet')
+const sub = (r: Row): string => (r.needs ? needsLine(r.host, r.bot) : r.bot.last_message || 'No messages yet')
 
 // ---- the main bot: one a host, pinned above everything. It is made the first time it is opened. ----
 const mains = computed(() =>
@@ -110,7 +110,7 @@ async function openMain(m: Main): Promise<void> {
 }
 function mainLine(m: Main): string {
   if (!m.bot) return starting.value.includes(m.host.key) ? 'Starting…' : (mainError.value[m.host.key] ?? 'Manages everything for you')
-  return needsYou(m.host, m.bot) ? 'Needs you' : m.bot.last_message || 'Manages everything for you'
+  return needsYou(m.host, m.bot) ? needsLine(m.host, m.bot) : m.bot.last_message || 'Manages everything for you'
 }
 /** Items of the main bot that wait for the owner, as the rows below count theirs. */
 const mainCount = (m: Main): number => (m.bot ? m.host.items.filter((i) => i.bot_id === m.bot!.id && i.status === 'needs_you').length : 0)

@@ -62,6 +62,8 @@ async fn a_codex_turn_streams_resumes_and_carries_the_bots_setup() {
     c.call("bot.update", json!({ "id": bot["id"], "account": "Work" })).await.unwrap();
     let text = text_of(&say(&c, &chat, "[[args]]").await);
     assert!(text.starts_with("args: app-server -c mcp_servers.bosun.url=\"http://127.0.0.1:"), "{text}");
+    // A tool call that waits for the owner is not cut off after Codex's default minute.
+    assert!(text.contains("-c mcp_servers.bosun.tool_timeout_sec=86400"), "{text}");
     assert!(text.contains(&format!("home: {}", account.display())), "{text}");
     // A new thread (new account) gets the bot's instructions as developer instructions.
     let text = text_of(&say(&c, &chat, "[[system]]").await);

@@ -5,7 +5,12 @@ Version 1. The daemon (`bosund`) is the server; the desktop app, the `bosun` CLI
 ## Transport
 - **Control:** JSON-RPC 2.0 over one WebSocket at `ws://<host>:<port>/rpc`. Default port 7717.
 - **Terminals:** binary WebSocket frames per terminal at `/term/<terminal id>` (M4).
-- **Bot tools:** MCP over HTTP at `/mcp`, used by agent harnesses, not by apps (M2).
+- **Bot tools:** MCP over HTTP at `/mcp`, used by agent harnesses, not by apps (M2). An answer
+  ready within a second is plain JSON. A slower one (a tool that waits for the owner) goes back
+  as an event stream (`text/event-stream`) when the caller accepts one: a keep-alive comment
+  every `BOSUN_MCP_KEEPALIVE_MS` (default 15000; 0 turns the stream off), then one `message`
+  event with the JSON-RPC answer. Without it an agent's HTTP client drops a silent call after
+  five minutes.
 - **Webhooks:** `POST /hooks/<routine id>` (M5).
 - `GET /health` answers `ok`.
 
@@ -54,7 +59,10 @@ live message as it stands.
 A message is a list of typed blocks (`Block` in the proto): `text`, `tools`, `pr`, `worker`, `diff`,
 `table`, `chart`, `image`, `decision`, `approval`, `vault`, `item`, `bot_message`, `routine_event`,
 `attachment`, `error`. Cards (`decision`, `approval`, `vault`) carry a `card_id`; answer with
-`card.answer {card_id, answer}`. Cards never block the chat.
+`card.answer {card_id, answer}`. Cards never block the chat. A card that waits for an answer
+(`approval`, `vault`, `budget`) closes as `"gone"` ("No longer waiting") when the bot that
+asked stops waiting (its call was dropped, its turn ended), and when the daemon starts: nothing
+waits for it after that. `card.answer` on a closed card is error -32010.
 
 ## Core methods (M1 to M3)
 The first milestones' methods, which later sections build on. Shapes are in the generated proto.
@@ -362,6 +370,52 @@ block (`tool` is empty, so there is no "always"). `card.answer` takes `allow` or
 remembered); on `allow` the daemon makes the change the card describes and tells the bot in a new
 turn. A card is answered once: a second answer is refused. Clients
 need nothing new to show or answer them.
+
+## The browser pane (M20)
+
+Every project bot has one browser pane: a page the app shows beside its chat. The host holds what
+it should show; an app with a real browser draws it.
+
+- `Pane {bot_id, open, url, src, title, rev}`. `url` is the address as the owner reads it
+  (`localhost:5173`, `dist/index.html`); `src` is what a browser loads: a web address, or a path
+  on the host (`/files/<key>/<path>`) for a project file; on another machine's host a client
+  swaps `localhost` for the host's address. `rev` goes up each time the pane is pointed
+  somewhere, so a client knows to load again.
+- `pane.get {bot_id}` → `Pane`. `pane.open {bot_id, url}` → `Pane` (the owner opens an address or
+  a project file; a file that is hidden, missing or outside the project is refused).
+  `pane.close {bot_id}` → `Pane`. `pane.report {bot_id, url, title?}` tells the host where the
+  owner went inside the page (no new `rev`). `changed {topic: "pane:<bot_id>"}` follows each
+  change.
+- Project files: `GET /files/<key>/<path>` on the host's port. `<key>` is a random 64-hex name
+  made per project per daemon run; it is the only credential (a page cannot send a header), so
+  it is never logged and the answer says `Referrer-Policy: no-referrer`. Only files inside the
+  project's folder after resolving links, no dot-files or dot-folders (except
+  `.bosun/worktrees/…`), 64 MB at most, `nosniff`, `no-store`. A folder gives its `index.html`.
+- What a bot's tool needs from the page goes through the app: the host queues a
+  `PaneRequest {id, bot_id, kind: load|where|eval|shot, arg}` and sends
+  `changed {topic: "pane-requests"}`; an app calls `pane.take` (→ the requests, each given to one
+  taker), does it in its browser and answers `pane.done {id, ok, value}`. With no app open the
+  tool fails after a few seconds and says so. `load`'s `arg` is the `rev` to wait for; `where`
+  answers the page's address. `eval` and `shot` carry `arg` as JSON `{at, script?}`: `at` is the
+  address the host just checked, and the app must do the work only if the page is still on that
+  site (same origin), testing it in the page in the same step as the script; if not it answers
+  `ok: false` with `moved:<address>`. An app on another machine than the host names its own
+  `localhost` as `owner-device.invalid` in every address it gives the host, and gives the host's
+  own address as `localhost`.
+- The bot's tools (MCP, project bots only): `browser_open {url}`, `browser_read`,
+  `browser_click {target}`, `browser_type {selector, text}`, `browser_screenshot` (posted in the
+  chat as an image and given to the agent), `browser_close`; `run_list`, `run_start {name?}`,
+  `run_stop {name?}`, `run_log {name?, lines?}`, `run_add {name?, command}`. Pages on the host's
+  own machine and project files open freely. Another site asks the owner once per site per
+  daemon run (an `approval` card with no "always"), also before the bot reads or clicks a page
+  the owner went to. `run_start` asks like any tool (the owner can allow it always); `run_add`
+  always asks with a card, whatever the bot's approval mode, and says "change" with the old
+  command when the name is taken.
+- `command.suggest {project_id}` → `[{name, command}]`, at most two run commands the project
+  most likely wants (package.json scripts `dev`, `start`, `serve`, `preview` with the package
+  manager its lock file names; `cargo run`; `manage.py runserver`), without the ones it has.
+  `changed {topic: "commands:<project_id>"}` is now also sent when a running command prints the
+  port it listens on.
 
 ## Writing a client
 What a new client needs, in the order it needs it. The native iOS spike (`apps/ios-native`) was

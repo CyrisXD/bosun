@@ -1,6 +1,6 @@
 // A project's control state for the Overview tab and the right panel: its run commands, its open
 // pull requests and its latest commits. Read while the project is on screen.
-import type { CommandState, GitCommit, ProjectPulls } from '@bosun/client'
+import type { CommandState, GitCommit, ProjectPulls, RunCommand } from '@bosun/client'
 import { reactive } from 'vue'
 import { type HostConn, onChanged, selectedHost, selectedProject } from '../store'
 
@@ -8,6 +8,8 @@ export const ctl = reactive({
   /** `host:project` of what is loaded. */
   key: '',
   commands: [] as CommandState[],
+  /** Run commands the project most likely wants, for a one-click add. */
+  suggested: [] as RunCommand[],
   pulls: null as ProjectPulls | null,
   pullsLoading: false,
   commits: [] as GitCommit[],
@@ -23,7 +25,7 @@ function ctx(): { host: HostConn; id: string; key: string } | null {
 /** Point the state at the project on screen. A different project starts empty. */
 function enter(): ReturnType<typeof ctx> {
   const c = ctx()
-  if (c && c.key !== ctl.key) Object.assign(ctl, { key: c.key, commands: [], pulls: null, pullsLoading: false, commits: [], error: '' })
+  if (c && c.key !== ctl.key) Object.assign(ctl, { key: c.key, commands: [], suggested: [], pulls: null, pullsLoading: false, commits: [], error: '' })
   return c
 }
 
@@ -32,6 +34,22 @@ export async function loadCommands(): Promise<void> {
   if (!c) return
   const list = await c.host.client.call('command.list', { project_id: c.id }).catch(() => null)
   if (list && ctl.key === c.key) ctl.commands = list
+  // An older host has no suggestions.
+  const suggested = await c.host.client.call('command.suggest', { project_id: c.id }).catch(() => [])
+  if (ctl.key === c.key) ctl.suggested = suggested
+}
+
+/** Keep a suggested run command. */
+export async function addCommand(command: RunCommand): Promise<void> {
+  const c = enter()
+  const project = selectedProject.value
+  if (!c || !project) return
+  ctl.error = ''
+  try {
+    await c.host.client.call('project.update', { id: c.id, run_commands: [...project.run_commands, command] })
+  } catch (e) {
+    ctl.error = e instanceof Error ? e.message : String(e)
+  }
 }
 
 export async function loadPulls(refresh = false): Promise<void> {

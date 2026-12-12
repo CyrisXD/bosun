@@ -203,7 +203,8 @@ impl Harness for ClaudeHarness {
         for var in ["CLAUDECODE", "CLAUDE_CODE_ENTRYPOINT", "CLAUDE_CODE_SSE_PORT"] {
             cmd.env_remove(var);
         }
-        cmd.env("MCP_TOOL_TIMEOUT", "3600000");
+        // A card may wait for the owner overnight.
+        cmd.env("MCP_TOOL_TIMEOUT", "86400000");
         cmd.current_dir(&req.cwd)
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())

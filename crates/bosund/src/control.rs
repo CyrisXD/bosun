@@ -208,10 +208,31 @@ impl Daemon {
         }
         let topic = format!("commands:{}", p.project_id);
         self.hub.changed(topic.clone());
-        // Tell the app when it ends, however it ends.
+        // Tell the app when it says where it listens (so "Open" appears by itself), and when it
+        // ends, however it ends.
         let d = Arc::downgrade(self);
         tokio::spawn(async move {
-            term.wait().await;
+            let ended = term.wait();
+            tokio::pin!(ended);
+            let mut ports: Vec<u16> = vec![];
+            // Looked at often while it starts, then every few seconds for as long as it runs.
+            let mut looks = 0u32;
+            loop {
+                let pause = if looks < 200 { 300 } else { 3000 };
+                looks = looks.saturating_add(1);
+                tokio::select! {
+                    _ = &mut ended => break,
+                    () = tokio::time::sleep(std::time::Duration::from_millis(pause)) => {}
+                }
+                let now = ports_in(&term.text(400));
+                if now != ports {
+                    ports = now;
+                    match d.upgrade() {
+                        Some(d) => d.hub.changed(topic.clone()),
+                        None => return,
+                    }
+                }
+            }
             if let Some(d) = d.upgrade() {
                 d.hub.changed(topic);
             }

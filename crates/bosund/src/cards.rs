@@ -120,6 +120,24 @@ impl Daemon {
     pub async fn wait_card_as(&self, card_id: &str, expires_at: Option<i64>, unanswered: &str) -> String {
         let (tx, rx) = oneshot::channel();
         lock(&self.turns.waiters).insert(card_id.to_string(), tx);
+        // Whoever asked may stop waiting before anyone answers: its agent gave up on the call, or
+        // its turn was stopped. The card then closes as "gone" instead of staying open for good.
+        struct Waiting<'a> {
+            d: &'a Daemon,
+            card_id: &'a str,
+            over: bool,
+        }
+        impl Drop for Waiting<'_> {
+            fn drop(&mut self) {
+                if !self.over {
+                    // Closed first: an answer that arrives right now finds the card closed, not
+                    // a card with nobody waiting (which would start a new turn).
+                    let _ = self.d.retire_card(self.card_id, "gone");
+                    lock(&self.d.turns.waiters).remove(self.card_id);
+                }
+            }
+        }
+        let mut waiting = Waiting { d: self, card_id, over: false };
         let wait_ms = expires_at.map(|at| (at - self.now()).max(0) as u64);
         let answer = match wait_ms {
             Some(ms) => tokio::select! {
@@ -132,12 +150,35 @@ impl Daemon {
                 _ = self.shutdown.cancelled() => None,
             },
         };
+        waiting.over = true;
         match answer {
             Some(a) => a,
             None => {
                 lock(&self.turns.waiters).remove(card_id);
                 let _ = self.retire_card(card_id, unanswered);
                 unanswered.into()
+            }
+        }
+    }
+
+    /// Cards from before a restart that something was waiting on: nothing waits on them now, so
+    /// an answer would do nothing. Cards that start a new turn when answered stay open.
+    pub fn close_stale_waiting_cards(&self) {
+        for card in self.db.pending_cards().unwrap_or_default() {
+            if matches!(card.kind.as_str(), "approval" | "vault" | "budget") {
+                let _ = self.retire_card(&card.id, "gone");
+            }
+        }
+    }
+
+    /// A turn ended. Whatever it still asked the owner ends with it, even if one of its calls is
+    /// still held open somewhere (a program the agent left running).
+    pub fn close_turn_cards(&self, message_id: &str) {
+        for card in self.db.pending_cards().unwrap_or_default() {
+            if card.message_id == message_id && matches!(card.kind.as_str(), "approval" | "vault" | "budget")
+            {
+                let _ = self.retire_card(&card.id, "gone");
+                lock(&self.turns.waiters).remove(&card.id);
             }
         }
     }
@@ -329,15 +370,18 @@ impl Daemon {
                 if !matches!(answer, "once" | "raise" | "stop") {
                     return Err(RpcErr::invalid("answer with once, raise or stop"));
                 }
-                if answer == "raise" {
-                    self.apply_budget_card(&card.payload)?;
-                }
+                // The answer is taken first: only the one answer that wins raises the budget.
                 self.db.answer_card(card_id, answer)?;
-                self.set_card_block(&card, answer)?;
+                // A raise that cannot be made must not leave the turn waiting on a closed card:
+                // whoever waits hears "stop", and the owner hears why.
+                let raised = if answer == "raise" { self.apply_budget_card(&card.payload) } else { Ok(()) };
+                let heard = if raised.is_ok() { answer } else { "stop" };
+                self.set_card_block(&card, heard)?;
                 self.refresh_waiting(&card.bot_id);
                 if let Some(tx) = lock(&self.turns.waiters).remove(card_id) {
-                    let _ = tx.send(answer.to_string());
+                    let _ = tx.send(heard.to_string());
                 }
+                raised?;
             }
             other => return Err(RpcErr::invalid(format!("unknown card kind {other}"))),
         }
@@ -398,6 +442,18 @@ impl Daemon {
         {
             return Ok(verdict);
         }
+        self.ask_card(ctx, intent, preview).await
+    }
+
+    /// Ask about one exact thing with a card, whatever the bot's approval mode: for what only
+    /// the owner should decide.
+    pub async fn ask_card(
+        &self,
+        ctx: &TurnCtx,
+        intent: String,
+        preview: String,
+    ) -> RpcResult<(bool, String)> {
+        let bot = self.db.bot(&ctx.bot_id)?;
         let payload = json!({ "intent": intent });
         let mut expiry = None;
         let card_id = self.post_card(ctx, "approval", payload, |id, expires_at| {

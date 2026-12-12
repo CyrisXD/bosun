@@ -531,6 +531,7 @@ impl Daemon {
         }
         let _ = self.db.save_message(&done);
         lock(&self.turns.mcp).remove(&token);
+        self.close_turn_cards(&done.id);
         lock(&self.usage.proxy).remove(&token);
         lock(&self.usage.allowed).remove(&done.id);
         lock(&self.turns.cancels).remove(&spec.chat_id);

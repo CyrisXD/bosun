@@ -43,6 +43,18 @@ folded. The foot has three icons: Settings, Computers, Usage.
   items is marked "needs you". Its row then shows the confused face in amber, "Needs you" in
   amber as its line, and an amber count (items) or dot. A folded folder shows the dot for its
   rows. The chat header and the panel say "Needs you" too.
+  Wherever it can, "Needs you" says what for: the row's line and the panel's line are the thing
+  itself ("Wants to use Bash", the question asked, "gfx-tune is waiting in its terminal", an
+  item's title), with "(+2 more)" when several wait. In the chat, while the card to answer is out
+  of view, an amber bar sits above the message box: "Needs you · what", how many more, and a Show
+  button that scrolls to the card, rings it once and puts the keyboard on the card (Tab reaches
+  its buttons; Enter alone never allows anything). A card a bot raised in a group chat opens
+  that chat first, and the group chat has the same bar. An item is not in the bar. The
+  header's "Needs you" does the same. The bar is gone while the card is in view.
+- **Cards answer at once.** A pressed card button says "Allowing…" and all the card's buttons stop
+  taking presses until the answer lands. If it could not be given the card says why, in red,
+  and takes presses again; after ten seconds with no word back it says "No word back yet. Try
+  again." A card whose asker stopped waiting closes as "No longer waiting".
 
 **Middle.** The chat of the selected bot, project manager or group, whatever the panel shows. The
 header's right side holds terminals, search and the panel toggle.
@@ -60,6 +72,17 @@ only their icons. A group's message box has no controls: its bots each have thei
 **Right panel** (⌘. or the toggle; drag its edge). It has one width, whatever tab is open: 420 px
 to start, from 300 px up to what leaves the chat 380 px. A tab never moves the panel's edge;
 each tab lays itself out for the width it is given, as a side bar does in an editor.
+
+**Browser tab** (project bots; also the globe in the chat header). A tool row: back, forward,
+reload (a cross while loading), the address, open in my own browser, close. The address reads as
+the owner typed it: `localhost:5173`, or a project file by its path. Under it the page, edge to
+edge. When the bot opens a page and its chat is on screen, the panel switches to this tab.
+Nothing open: one centred block that says so and offers the ways in as buttons, the most useful
+one filled: "Open dev · localhost:5173" for a running command, "Start dev" for a stopped one
+(the page opens when it is up), "Add `npm run dev`" when the project has none. A page that
+did not load gets one line above it with why, "Start dev" if that is the likely cause, and
+"Try again". Info's **Run** section has the same commands as rows: Start or Stop, and Open once
+it prints a port.
 
 Info, the Overview and a group's panel are built from the same section: a hairline across the panel, a title in medium ink
 with its count, an action at the title's right where there is one (All usage, Check again,

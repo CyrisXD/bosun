@@ -70,6 +70,22 @@ Found by using the app with a real project, a real Claude Code worker and a real
   Checked by the desktop tests (`e2e/layout.spec.ts` and the older specs, 22 in all) and by
   looking at their screenshots in dark and light. Not checked: the system Cut/Copy/Paste menu
   on text fields (a native menu the tests cannot see), and dragging with a real mouse.
+- **Allow did nothing, then went through late** (`fix/approvals-wait`). An approval left
+  unanswered for five minutes was dropped by the agent (its HTTP client times out a silent
+  call at 300 s; the database shows two cards dropped at exactly 300 s). The card stayed
+  open, the bot asked again in a new card, and the old card took the click and did nothing.
+  Now a waiting call is kept alive (an event stream with a line every 15 s), a card whose
+  asker is gone closes as "No longer waiting", waiting cards left from before are closed
+  when the daemon starts, and a pressed card button says "Allowing…" at once and shows the
+  error if the answer could not be given. Checked without a model, with the real MCP client
+  library (`@modelcontextprotocol/sdk` 1.30.0) under Bun and Node: with the stream off the
+  call fails at 300 s ("The operation timed out") and the card closes; with it on the call
+  is answered after 320 s and the card shows Allow. Not checked: a real Claude Code turn
+  held for more than five minutes.
+- **"Needs you" did not say what for.** The sidebar row, the panel and the chat header now
+  say the thing itself ("Wants to use Bash", the question, "gfx-tune is waiting in its
+  terminal"), and while the card is out of view an amber bar above the message box names it
+  with a Show button that scrolls to it (`e2e/needs.spec.ts`).
 
 ## Run it
 ```
@@ -106,6 +122,13 @@ In the simulator, pair with the link from `bosun pair` (the Mac is `127.0.0.1` t
 The daemon keeps its data in `~/.bosun` (`BOSUN_HOME` to change).
 
 ## Verified
+- M20 (the browser pane): `pnpm check` passed. `cargo test -p bosund --test pane`: 3 passed
+  (files only from inside the project, a bot asks before another site, run commands added and
+  started with a card). Desktop e2e: 26 passed (one run had `groups.spec.ts` fail on a hover; it passed 3 of 3 alone and the suite passed when run again), with `e2e/browser.spec.ts` in the built app with
+  a real page: the owner opens a project file, the bot reads it, clicks, types, takes a picture
+  and opens another page, a hidden file is refused, another site asks first, Info > Run adds the
+  suggested command, starts it and opens its port. Phone: 2 passed (it has no pane). Fake agent
+  only. Not tried: a real agent using the tools, a remote host, a site that needs a login.
 - Quick controls in the message box (approvals, agent, model, thinking): `pnpm check` passed.
   Desktop e2e: 24 passed, with `e2e/composer.spec.ts` (pick each by mouse and keyboard, the next
   turn runs with `--model` and `--effort` as picked, Settings shows the same values, a narrow

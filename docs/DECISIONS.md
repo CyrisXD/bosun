@@ -817,8 +817,78 @@ Each entry: date, choice, why, how to change. Newest last.
   before this change, an agent that is allowed a shell on the
   Mac can read the daemon's own token: these rules hold against bots, not against code the
   owner let run as them.
+- **A card lives as long as someone waits for it.** A bot's approval is one MCP call held open
+  until the owner answers. Claude Code's HTTP client gives up on a call that sends nothing for
+  300 seconds (seen in real use: two cards, each dropped at exactly 300 s; `MCP_TOOL_TIMEOUT`
+  does not change it). The bot then asked again in a new card and the old one stayed open, so
+  Allow on it did nothing and the bot showed "Needs you" for good. Two fixes, both in the
+  daemon: a held call is answered as an event stream with a keep-alive line every 15 s, so it
+  can wait for hours; and the wait has a drop guard, so a card whose asker is gone closes as
+  "gone" at once (workers already had this). A turn that ends closes its waiting cards too,
+  whatever its connections are doing. The daemon also closes waiting cards when it starts,
+  once it has its port. Codex gives a tool call 60 s by default (`tool_timeout_sec`), so
+  Bosun's server is given a day there as well. Polling (answer "pending" and have the agent call again) was not chosen: it costs
+  model turns and the agent may not call again.
+- **"Needs you" names the thing.** The app holds the host's open cards (`card.pending`, kept
+  fresh on the `cards` topic) and works out a list of needs per bot: its cards oldest first,
+  then a waiting worker, then `needs_you` items. The first one is the line shown everywhere;
+  the chat's bar and header jump to it. No daemon change.
 - **No bot gives itself more than the owner gave it through a routine** (found in the main bot's
   security review; it was true of every bot). `routine_create` drops an `approval_mode` in the
   call, and a watch trigger, which runs a command or reads a file on the Mac outside any agent,
   is asked for through the bot's approval mode, with a card that has no "always": a yes is for
   that one command.
+
+## 2026-12-12 The browser pane (M20)
+- **One pane per project bot, held by the host.** The bot shows what it builds beside its chat:
+  a dev server, a built page, a report, an image. The host keeps where the pane points; the app
+  draws it. So the bot's tools and the owner's clicks change the same thing, and a second app
+  shows the same page. It is in memory only: a restart closes panes.
+- **The page is Electron's `<webview>`.** A WebContentsView sits above everything the app
+  draws, so menus, dialogs and the panel's drag handle would go under it; a `<webview>` is an
+  element, so they stack as usual. An iframe was out: most sites refuse to be framed, and it
+  shares the app's process. All open panes live in one fixed layer so a page is never reloaded
+  when the owner changes tabs; the one in view is placed over the Browser tab, the others stay
+  in the window at 1280×800, see-through and under everything, so they are still painted and
+  their bots can read them and take pictures (moved off screen they are not painted, and a
+  picture never comes).
+- **A pane is a stranger.** No preload, no Node, sandboxed, its own cookie jar
+  (`persist:bosun-pane`), http(s) only, no permissions (camera, location, notifications), no
+  downloads, new windows load in the same pane. The main process enforces this when a webview
+  is attached, whatever the page that asked for it says.
+- **Same tool names as the computer's browser.** Automation bots already had `browser_*` for
+  the Chromium in their computer. Project bots get the same names, pointed at the pane, so an
+  agent has one way to browse. Run commands got tools too (`run_*`), because showing a preview
+  starts with starting the server.
+- **What needs a yes.** Local pages and project files: nothing, that is the bot's own work.
+  Another site: once per site per daemon run. Starting a run command: like any tool. Adding a
+  run command: always, since it is a command line the owner will later start with one click.
+  Project files are served under a random key per project, never dot-files, never outside the
+  folder; the bot could read those files anyway, so the gain for it is nil and the page is kept
+  from the rest of the disk.
+- **Checked and done in one step** (from the security review). A page can move to another site
+  between "where is it" and "read it", so each script the bot's tools run carries the address
+  that was checked, and the app tests the page's site inside the page as the script starts. A
+  page that moved gives the bot nothing and the tool says to call again. Typing is part of that
+  one script. A picture is thrown away unless the page was on that site before and after.
+- **A remote host does not get the app's own localhost** (same review). With the host on
+  another machine, a redirect to `localhost` lands on the owner's laptop, not the host. The app
+  names such a page `owner-device.invalid` to the host, and the host never lets a bot use it.
+  A host reached through a port of the owner's computer (an ssh tunnel) has only that port; a
+  dev server on it needs its own tunnel, which this cut does not make.
+- **A local page shares the pane's cookies.** A page the bot wrote can send the browser to
+  another site with the owner's sign-ins there (it cannot read the answer). Sign in to sites in
+  the pane only when the bot should work with them.
+- **Known and left** (low, same review): the files key is in the page's address, so a page's
+  own scripts and "open in my own browser" see it, and it lasts for the daemon's run; all
+  projects' files share the daemon's origin; the files route resolves a path and then reads it
+  (a link swapped in between could be read) and reads a file whole, up to 64 MB; a picture
+  includes frames from other sites that a local page embeds. All panes share one cookie jar;
+  the empty Browser tab can clear it.
+- **Shortcuts where the owner looks.** Info > Run lists the commands with Start, Stop and
+  Open (once a port is printed). With none set, Bosun reads the project and offers the likely
+  one for one click. The empty Browser tab offers the same, so "start it and show me" is two
+  clicks from either place. The chat header has a globe for the tab.
+- **Not in this cut:** tabs, a real tunnel for a remote host's ports (the app loads the host's
+  address instead of `localhost`, which works when the server listens beyond loopback), and
+  the phone app (it has no pane; a bot's tools say no app is showing the pane).

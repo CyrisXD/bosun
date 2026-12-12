@@ -57,7 +57,7 @@ test('the main bot sits at the top, is made on first open, and manages the rest 
     await expect(card).toContainText('cannot be undone')
     await expect(card.getByRole('button')).toHaveText(['Allow', 'Deny'])
     await expect(row).toHaveAttribute('data-needs', 'true')
-    await expect(page.getByTestId('main-line')).toHaveText('Needs you')
+    await expect(page.getByTestId('main-line')).toHaveText('Delete the bot Pal')
     expect(rpc<BotRow[]>('bot.list')).toHaveLength(3)
     await card.scrollIntoViewIfNeeded()
     if (process.env.BOSUN_SHOTS) await page.waitForTimeout(600)

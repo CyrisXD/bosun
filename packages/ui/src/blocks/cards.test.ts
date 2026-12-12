@@ -1,0 +1,60 @@
+import { mount } from '@vue/test-utils'
+import { afterEach, beforeEach, expect, test, vi } from 'vitest'
+import { nextTick } from 'vue'
+import { ApprovalCard, DecisionCard, cardFailed } from '../index'
+
+beforeEach(() => vi.useFakeTimers())
+afterEach(() => vi.useRealTimers())
+
+const approval = (cardId: string) => mount(ApprovalCard, { props: { cardId, intent: 'Atlas wants to use Bash', preview: 'ls', decision: null, always: true } })
+
+test('a pressed card button says so at once and takes no second press', async () => {
+  const card = approval('card_a')
+  const [allow, always, deny, never] = card.findAll('button')
+  await allow!.trigger('click')
+  expect(card.emitted('answer')).toEqual([['card_a', 'allow']])
+  expect(allow!.text()).toBe('Allowing…')
+  expect(card.attributes('data-sent')).toBe('allow')
+  for (const b of [allow, always, deny, never]) expect(b!.attributes('disabled')).toBeDefined()
+  await deny!.trigger('click')
+  expect(card.emitted('answer')).toHaveLength(1)
+
+  // The answer landed: the card shows it and the buttons are gone.
+  await card.setProps({ decision: 'allow' })
+  expect(card.findAll('button')).toHaveLength(0)
+  expect(card.text()).toContain('Allowed once')
+  // No late "try again" appears on a card that was answered.
+  vi.advanceTimersByTime(20_000)
+  await nextTick()
+  expect(card.find('[data-testid="card-error"]').exists()).toBe(false)
+})
+
+test('an answer that could not be given shows why and the buttons work again', async () => {
+  const card = approval('card_b')
+  await card.findAll('button')[2]!.trigger('click')
+  expect(card.findAll('button')[2]!.text()).toBe('Denying…')
+  cardFailed('card_b', 'this card is already expired')
+  await nextTick()
+  expect(card.get('[data-testid="card-error"]').text()).toBe('this card is already expired')
+  expect(card.findAll('button')[0]!.attributes('disabled')).toBeUndefined()
+
+  // Pressing again clears the old reason and sends again; the same reason can come back.
+  await card.findAll('button')[0]!.trigger('click')
+  expect(card.find('[data-testid="card-error"]').exists()).toBe(false)
+  expect(card.emitted('answer')).toEqual([['card_b', 'deny'], ['card_b', 'allow']])
+  cardFailed('card_b', 'this card is already expired')
+  await nextTick()
+  expect(card.get('[data-testid="card-error"]').text()).toBe('this card is already expired')
+})
+
+test('with no word back the buttons come back after ten seconds', async () => {
+  const card = mount(DecisionCard, { props: { cardId: 'card_c', question: 'Tea or coffee?', options: ['Tea', 'Coffee'], answer: null } })
+  await card.findAll('button')[1]!.trigger('click')
+  expect(card.emitted('answer')).toEqual([['card_c', 'Coffee']])
+  expect(card.text()).toContain('Sending…')
+  expect(card.findAll('button')[0]!.attributes('disabled')).toBeDefined()
+  vi.advanceTimersByTime(10_000)
+  await nextTick()
+  expect(card.get('[data-testid="card-error"]').text()).toBe('No word back yet. Try again.')
+  expect(card.findAll('button')[0]!.attributes('disabled')).toBeUndefined()
+})

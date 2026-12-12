@@ -2,6 +2,7 @@
 // The right panel's frame: its width, the edge you drag to resize it, and which kind of view it
 // belongs to (sections remember being folded per kind).
 import { provide } from 'vue'
+import { slot } from '../../lib/pane'
 import { PANEL_MIN, panelMax, panelWidth, setPanelWidth } from '../../store'
 
 /** `fill`: what is inside scrolls by itself (a diff, a settings page), so the frame does not. */
@@ -13,8 +14,11 @@ function startResize(e: PointerEvent): void {
   const width = panelWidth.value
   const handle = e.currentTarget as HTMLElement
   handle.setPointerCapture(e.pointerId)
+  // A page in the browser pane would swallow the pointer as it passes over.
+  slot.dragging = true
   const move = (m: PointerEvent): void => setPanelWidth(width + from - m.clientX)
   const stop = (): void => {
+    slot.dragging = false
     handle.removeEventListener('pointermove', move)
     handle.removeEventListener('pointerup', stop)
     handle.removeEventListener('pointercancel', stop)

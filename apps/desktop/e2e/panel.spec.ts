@@ -47,7 +47,7 @@ test('the right panel follows what is open, folds, resizes and remembers', async
     await page.locator('[data-testid="bot-row"][data-bot="Atlas"]').click()
     await expect(panel).toHaveAttribute('data-kind', 'personal')
     // It has an item that waits for the owner, so it says so.
-    await expect(page.getByTestId('panel-status')).toHaveText('Needs you')
+    await expect(page.getByTestId('panel-status')).toHaveText('Renew the domain')
     await page.locator('[data-testid="bot-row"][data-bot="Juno"]').click()
     await expect(page.getByTestId('panel-status')).toHaveText('Idle')
     await page.locator('[data-testid="bot-row"][data-bot="Atlas"]').click()

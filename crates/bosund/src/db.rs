@@ -20,6 +20,7 @@ const MIGRATIONS: &[&str] = &[
     include_str!("../migrations/007_worker_task.sql"),
     include_str!("../migrations/008_devices.sql"),
     include_str!("../migrations/009_usage.sql"),
+    include_str!("../migrations/010_main_bot.sql"),
 ];
 
 pub struct Db {
@@ -562,6 +563,8 @@ impl Db {
         self.with(|c| insert_bot_rows(c, b)).map_err(|e| {
             if e.message.contains("bots.project_id") {
                 RpcErr::refused("that project already has its project manager")
+            } else if e.message.contains("bots.kind") {
+                RpcErr::refused("this computer has its main bot already")
             } else {
                 e
             }

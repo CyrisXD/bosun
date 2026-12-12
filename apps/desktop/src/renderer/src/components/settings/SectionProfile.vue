@@ -11,7 +11,7 @@ const props = defineProps<{ host: HostConn; bot: Bot }>()
 const { error, update } = useBotEdit(props)
 const name = ref('')
 watch(() => props.bot.id, () => (name.value = props.bot.name), { immediate: true })
-const KIND = { project: 'Project manager', personal: 'Personal', automation: 'Automation' }
+const KIND = { project: 'Project manager', personal: 'Personal', automation: 'Automation', main: 'Main bot: manages your projects, bots and groups' }
 </script>
 
 <template>

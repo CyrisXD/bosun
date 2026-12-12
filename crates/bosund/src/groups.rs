@@ -87,7 +87,10 @@ impl Daemon {
     fn check_members(&self, bot_ids: &[String]) -> RpcResult<Vec<String>> {
         let mut ids: Vec<String> = vec![];
         for id in bot_ids {
-            self.db.bot(id)?;
+            // The main bot acts for the owner. It stays out of chats where other bots talk.
+            if self.db.bot(id)?.kind == BotKind::Main {
+                return Err(RpcErr::refused("the main bot cannot be in a group"));
+            }
             if !ids.contains(id) {
                 ids.push(id.clone());
             }
@@ -312,6 +315,14 @@ impl Daemon {
         if peer.id == from.id {
             return Err("that is you".into());
         }
+        // The main bot can change Bosun itself, so only the owner talks to it. It may ask and
+        // hand work to the others; they cannot reach it.
+        if peer.kind == BotKind::Main {
+            return Err(format!(
+                "{} takes work from the owner only; tell the owner what you need",
+                peer.name
+            ));
+        }
         Ok((from, peer))
     }
 
@@ -368,6 +379,7 @@ impl Daemon {
                 from.name
             ),
             run_id: ctx.run_id.clone(),
+            from_owner: false,
         });
         match tokio::time::timeout(ASK_TIMEOUT, turn).await {
             Err(_) => Err(format!("{} did not answer in time", peer.name)),
@@ -449,6 +461,7 @@ impl Daemon {
             approval_mode: None,
             extra_system: String::new(),
             run_id: None,
+            from_owner: false,
         });
         Ok(format!("Handed to {}. It has the item \"{}\" and is starting now.", peer.name, it.title))
     }

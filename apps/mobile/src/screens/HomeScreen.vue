@@ -1,5 +1,5 @@
 <script setup lang="ts">
-// Home: what needs the owner first, then every project, bot, automation and group on every host.
+// Home: the main bot, what needs the owner, then every project, bot, automation and group on every host.
 import type { Bot, Group } from '@bosun/client'
 import { BotFace, faceForStatus } from '@bosun/ui'
 import { shortTime } from '@bosun/ui/lib/time'
@@ -22,6 +22,7 @@ const projects = computed(() =>
     }),
   ),
 )
+const mains = computed(() => rows.value.filter((r) => r.bot.kind === 'main'))
 const bots = computed(() => rows.value.filter((r) => r.bot.kind === 'personal' && !r.bot.project_id))
 const automations = computed(() => rows.value.filter((r) => r.bot.kind === 'automation' && !r.bot.project_id))
 const groups = computed(() => app.hosts.flatMap((host) => host.groups.map((group) => ({ host, group }))))
@@ -90,6 +91,16 @@ async function onEnd(): Promise<void> {
         {{ h.info?.name ?? h.url.replace(/^wss?:\/\/|\/rpc$/g, '') }} {{ h.state === 'unauthorized' ? 'no longer accepts this phone. Remove it in Settings and pair again.' : 'is not reachable. Trying again.' }}
       </p>
     </header>
+
+    <!-- The main bot: the one that manages the rest. It is made on the Mac. -->
+    <section v-if="mains.length" class="pt-2" data-testid="home-main">
+      <ListRow
+        v-for="r in mains" :key="`${r.host.key}:${r.bot.id}`" :title="r.bot.name" :line="r.bot.status === 'idle' && !r.bot.last_message ? 'Manages your projects, bots and groups' : line(r.bot)"
+        :tone="r.bot.status === 'waiting' ? 'warn' : 'plain'" :side="side(r.host, r.bot.last_message_at)" data-testid="main-row" :data-bot="r.bot.name" :data-status="r.bot.status"
+        @click="openChat(r.host, { bot: r.bot })">
+        <template #lead><BotFace :state="faceForStatus(r.bot.status)" :color="r.bot.colour" :size="40" :still="r.bot.status === 'idle'" /></template>
+      </ListRow>
+    </section>
 
     <section v-if="needs.length" class="pt-2" data-testid="home-needs">
       <h2 class="px-4 pb-1 text-[13px] font-medium text-warning">Needs you</h2>

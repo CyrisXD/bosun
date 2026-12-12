@@ -734,6 +734,7 @@ impl Daemon {
             approval_mode: mode,
             request,
             run_id: None,
+            from_owner: false,
         };
         if let Some((ok, why)) = self.approval_mode_verdict(&bot, &ctx, &tool, &input).await {
             return Ok(if ok { allow() } else { deny(&why) });
@@ -877,7 +878,7 @@ impl Daemon {
             ),
             unattended: false,
             approval_mode: None,
-            extra_system: String::new(), run_id: None,
+            extra_system: String::new(), run_id: None, from_owner: false,
         });
     }
 

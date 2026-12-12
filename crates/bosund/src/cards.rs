@@ -31,6 +31,12 @@ impl Daemon {
         let id = new_id("card");
         let now = self.now();
         let expires_at = ctx.unattended.then_some(now + UNATTENDED_EXPIRY_MS);
+        // Whether the owner started the turn that asks. The turn that brings the answer back is
+        // the owner's only if this one was (see `TurnCtx::from_owner`).
+        let mut payload = payload;
+        if let Some(o) = payload.as_object_mut() {
+            o.insert("from_owner".into(), json!(ctx.from_owner));
+        }
         self.db.insert_card(&Card {
             id: id.clone(),
             chat_id: ctx.chat_id.clone(),
@@ -247,6 +253,7 @@ impl Daemon {
                     approval_mode: None,
                     extra_system: String::new(),
                     run_id: None,
+                    from_owner: card.payload["from_owner"].as_bool().unwrap_or(false),
                 });
             }
             "approval" | "approve" | "vault" | "trust" => {
@@ -297,9 +304,22 @@ impl Daemon {
                             approval_mode: None,
                             extra_system: String::new(),
                             run_id: None,
+                            from_owner: card.payload["from_owner"].as_bool().unwrap_or(false),
                         });
                     }
                 }
+            }
+            // The main bot asked to change Bosun itself. The change is made here, from what the
+            // card stored, so it is exactly what the owner saw. "Always" is a plain yes: nothing
+            // remembers it.
+            "manage" => {
+                if !matches!(answer, "allow" | "always" | "deny" | "never") {
+                    return Err(RpcErr::invalid("answer with allow or deny"));
+                }
+                self.db.close_card(card_id, "answered", answer)?;
+                self.set_card_block(&card, answer)?;
+                self.refresh_waiting(&card.bot_id);
+                self.manage_card_answered(card, matches!(answer, "allow" | "always"));
             }
             // Over budget: allow this once, raise the budget, or stop. The held turn or worker
             // is waiting on the card; if it is gone, a raise still counts for next time.

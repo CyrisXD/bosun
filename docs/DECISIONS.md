@@ -778,3 +778,26 @@ Each entry: date, choice, why, how to change. Newest last.
 - **App settings became a page.** A dialog with everything in one scroll does not grow. The page
   covers the window, with tabs on the left; it is still a dialog underneath, so Esc and focus
   work as before.
+- **A main bot manages Bosun itself.** One bot per host (kind `main`, a unique index keeps it to
+  one) that the owner talks to first. It has eleven tools no other bot has: `fleet_list`, and
+  add, change and remove for projects, bots, groups, plus `bot_routine_add`. It is made on first
+  open, not at daemon start: no unasked model calls, and the owner chooses to have one. The
+  pattern is the common one (a "front door" agent that owns the fleet); the risk that comes with
+  it is the confused deputy, so the rules are in the daemon (`manage.rs`), not in the prompt:
+  - The tools are listed for the main bot only and refused to every other bot, and they work
+    only in its own chat with the owner.
+  - No bot can message it or hand it work, and it cannot be in a group. Only the owner's words
+    reach its chat. It may still ask other bots and hand them work.
+  - A turn is "the owner's" when their own message started it, or their answer to a card that
+    such a turn asked. In the owner's turn, making and changing bots and groups runs at once.
+    In any other turn (a routine) every change waits for a card that expires like other
+    unattended cards.
+  - Removing anything, and adding a project (it trusts a folder for the agent), always waits for
+    a card, whoever asked. The card says exactly what happens, holds ids resolved when it was
+    asked, and the daemon makes the change itself on Allow. Nothing remembers a yes.
+  - Out of its reach: approval modes, vault access, budgets, accounts, bot settings, a project's
+    scripts, fence and env files, a routine's approval mode, and itself (the owner changes or
+    deletes it in its Settings tab). Bots it makes start in Ask mode.
+  What is left: text the main bot reads in the owner's own turn (a web page, a file) could talk
+  it into making a bot or group. It cannot remove anything or add a folder that way, and what it
+  makes shows up in the sidebar at once.

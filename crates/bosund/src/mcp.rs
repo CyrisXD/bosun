@@ -277,7 +277,15 @@ async fn handle(
             }))
         }
         "ping" => Ok(json!({})),
-        "tools/list" => Ok(json!({ "tools": tool_defs() })),
+        "tools/list" => {
+            // The tools that manage Bosun itself are shown to the main bot only (and refused to
+            // every other bot when called).
+            let mut tools = tool_defs();
+            if d.db.bot(&ctx.bot_id).is_ok_and(|b| b.kind == BotKind::Main) {
+                tools.extend(crate::manage::tool_defs());
+            }
+            Ok(json!({ "tools": tools }))
+        }
         "tools/call" => {
             let name = body["params"]["name"].as_str().unwrap_or("").to_string();
             let args = body["params"].get("arguments").cloned().unwrap_or_else(|| json!({}));
@@ -338,6 +346,7 @@ fn find_item(d: &Daemon, bot_id: &str, key: &str) -> Result<Item, String> {
 /// Run a tool for the bot behind `ctx`. `Err` is a message the agent sees as a tool error.
 pub async fn call_tool(d: &Arc<Daemon>, ctx: &TurnCtx, name: &str, args: Value) -> Result<String, String> {
     match name {
+        name if crate::manage::is_manage_tool(name) => d.manage_tool(ctx, name, &args).await,
         "computer_exec" => {
             let secs = args.get("timeout_secs").and_then(Value::as_u64).unwrap_or(60);
             d.computer_exec(&ctx.bot_id, arg(&args, "command")?, secs).await

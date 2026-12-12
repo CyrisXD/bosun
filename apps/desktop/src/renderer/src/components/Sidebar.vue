@@ -1,6 +1,7 @@
 <script setup lang="ts">
-// The left column: per host, the owner's folders, then projects (each with its manager), bots,
-// automations and groups. Folders, their order and the sort belong to this desktop only.
+// The left column: the main bot pinned at the top, then per host the owner's folders, projects
+// (each with its manager), bots, automations and groups. Folders, their order and the sort belong
+// to this desktop only.
 import type { Bot, Group, Project, Worker } from '@bosun/client'
 import { BotFace, faceForStatus } from '@bosun/ui'
 import { ArrowUpDown, ChartNoAxesColumn, Check, ChevronRight, Folder, FolderOpen, Monitor, Plus, Search, Settings } from 'lucide-vue-next'
@@ -10,9 +11,9 @@ import { shortTime, untilTime } from '@bosun/ui/lib/time'
 import { type MenuEntry, SEP, copyText, folderMenu, openSection, sortMenu, workerMenu } from '../lib/menu'
 import { SORTS, type SideFolder, type Sortable, rowKey, sortFolders, sortRows } from '../lib/side'
 import {
-  type HostConn, RUNNING, SIDEBAR_MAX, SIDEBAR_MIN, app, moveSideRow, needsYou, openWorker, orderSideFolder, orderSideRow, selectBot, selectGroup, setSideSort, setSidebarWidth, setView,
+  type HostConn, RUNNING, MAIN_BOT, SIDEBAR_MAX, SIDEBAR_MIN, app, moveSideRow, needsYou, openWorker, orderSideFolder, orderSideRow, selectBot, selectGroup, setSideSort, setSidebarWidth, setView,
   toggleFolded,
-  sidebarWidth,
+  sidebarWidth, startMain,
 } from '../store'
 import FolderDialog, { type FolderAsk } from './FolderDialog.vue'
 import RowMenu from './RowMenu.vue'
@@ -45,6 +46,8 @@ const hosts = computed(() => {
   const { sort, order, place } = app.side
   return app.hosts.map((host) => {
     const rows: Row[] = host.bots.flatMap((bot) => {
+      // The main bot has its own place at the top.
+      if (bot.kind === 'main') return []
       const project = (bot.project_id && host.projects.find((p) => p.id === bot.project_id)) || null
       if (bot.project_id && !project) return []
       if (!(match(bot.name) || (project && match(project.name)))) return []
@@ -85,9 +88,43 @@ const hosts = computed(() => {
 })
 const total = computed(() => app.hosts.reduce((n, h) => n + h.bots.length + h.groups.length, 0))
 const shown = computed(() => hosts.value.reduce((n, h) => n + h.blocks.length + h.chats.length, 0))
-const groupable = computed(() => app.hosts.some((h) => h.bots.length > 1))
+const groupable = computed(() => app.hosts.some((h) => h.bots.filter((b) => b.kind !== 'main').length > 1))
 const selected = (r: Row): boolean => app.sel?.host === r.host.key && app.sel.botId === r.bot.id
 const sub = (r: Row): string => (r.needs ? 'Needs you' : r.bot.last_message || 'No messages yet')
+
+// ---- the main bot: one a host, pinned above everything. It is made the first time it is opened. ----
+const mains = computed(() =>
+  app.hosts.map((host) => ({ host, bot: host.bots.find((b) => b.kind === 'main') ?? null })).filter((m) => m.bot || m.host.state === 'open'),
+)
+const starting = ref('')
+const mainError = ref<Record<string, string>>({})
+type Main = (typeof mains.value)[number]
+async function openMain(m: Main): Promise<void> {
+  if (m.bot) return selectBot(m.host.key, m.bot.id)
+  if (starting.value) return
+  starting.value = m.host.key
+  delete mainError.value[m.host.key]
+  const wrong = await startMain(m.host.key)
+  if (wrong) mainError.value[m.host.key] = wrong
+  starting.value = ''
+}
+function mainLine(m: Main): string {
+  if (!m.bot) return starting.value === m.host.key ? 'Starting…' : (mainError.value[m.host.key] ?? 'Manages your projects, bots and groups')
+  return needsYou(m.host, m.bot) ? 'Needs you' : m.bot.last_message || 'Manages your projects, bots and groups'
+}
+function mainMenu(m: Main): MenuEntry[] {
+  const bot = m.bot
+  if (!bot) return [{ label: 'Start the main bot', id: 'main-start', run: () => void openMain(m) }]
+  const go = (then?: () => void): void => void selectBot(m.host.key, bot.id).then(then)
+  return [
+    { label: 'Open chat', id: 'open', run: () => go() },
+    { label: 'Settings', id: 'open-settings', run: () => go(() => openSection('profile')) },
+    SEP,
+    { label: 'Copy name', id: 'copy-name', run: () => copyText(bot.name) },
+    SEP,
+    { label: 'Delete bot…', id: 'remove', danger: true, run: () => go(() => openSection('danger')) },
+  ]
+}
 
 // ---- folders ----
 const ask = ref<FolderAsk | null>(null)
@@ -238,6 +275,30 @@ const ICON_BUTTON = 'grid size-8 shrink-0 place-items-center rounded-lg text-mut
       class="no-drag absolute inset-y-0 -right-[3px] z-10 w-[6px] cursor-col-resize hover:bg-border focus-visible:bg-ring" role="separator" aria-orientation="vertical" aria-label="Resize sidebar"
       :aria-valuenow="sidebarWidth" :aria-valuemin="SIDEBAR_MIN" :aria-valuemax="SIDEBAR_MAX" tabindex="0" data-testid="sidebar-resize" @pointerdown.prevent="startResize" @keydown="nudge" />
     <div class="drag h-11 shrink-0" />
+    <!-- The main bot: always here, above the search and the list. -->
+    <div v-if="mains.length" class="px-2 pb-2" data-testid="main-rows">
+      <RowMenu v-for="m in mains" :key="m.host.key" :items="mainMenu(m)">
+        <button
+          type="button" data-testid="main-row" class="w-full" :data-host="m.host.info?.tag" :data-started="!!m.bot" :data-needs="!!m.bot && needsYou(m.host, m.bot)"
+          :class="[ROW, m.bot && app.sel?.host === m.host.key && app.sel.botId === m.bot.id ? 'bg-accent' : 'hover:bg-secondary']" @contextmenu.stop @click="openMain(m)">
+          <BotFace
+            :state="!m.bot ? 'idle' : needsYou(m.host, m.bot) ? 'confused' : faceForStatus(m.bot.status)" :still="!m.bot" :color="m.bot?.colour ?? MAIN_BOT.colour" :size="36"
+            :class="!m.bot && 'opacity-60'" />
+          <span class="min-w-0 flex-1">
+            <span class="flex items-center gap-2">
+              <span class="truncate font-medium">{{ m.bot?.name ?? MAIN_BOT.name }}</span>
+              <span v-if="app.hosts.length > 1" class="truncate text-xs text-faint-foreground">{{ m.host.info?.tag ?? m.host.key }}</span>
+              <i v-if="m.bot && needsYou(m.host, m.bot)" class="ml-auto size-2 shrink-0 rounded-full bg-warning" data-testid="needs-dot" title="Needs you" />
+              <span v-else-if="m.bot" class="ml-auto shrink-0 text-xs text-faint-foreground">{{ shortTime(m.bot.last_message_at) }}</span>
+              <span v-else class="ml-auto shrink-0 rounded-md border border-input px-1.5 text-xs leading-5 text-muted-foreground">Start</span>
+            </span>
+            <span
+              class="block truncate text-[13px] leading-[18px]" :class="(m.bot && needsYou(m.host, m.bot)) || (!m.bot && mainError[m.host.key]) ? 'text-warning' : 'text-muted-foreground'"
+              data-testid="main-line">{{ mainLine(m) }}</span>
+          </span>
+        </button>
+      </RowMenu>
+    </div>
     <div class="flex items-center gap-1 px-3 pb-2">
       <label class="flex h-8 min-w-0 flex-1 items-center gap-2 rounded-lg bg-secondary px-2.5 text-muted-foreground focus-within:text-foreground">
         <Search :size="14" :stroke-width="1.75" class="shrink-0" />

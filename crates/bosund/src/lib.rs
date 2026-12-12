@@ -16,6 +16,7 @@ pub mod gitparse;
 pub mod groups;
 pub mod harness;
 pub mod hub;
+pub mod manage;
 pub mod mcp;
 pub mod ops;
 pub mod prompt;

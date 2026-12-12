@@ -23,6 +23,10 @@ pub fn system_prompt(bot: &Bot, memory: &str, extra: &str) -> String {
         }
         BotKind::Personal => "You are a personal bot: a general assistant with no project of your own.",
         BotKind::Automation => "You are an automation bot: you run routines on schedules and events.",
+        BotKind::Main => {
+            "You are the owner's main bot: the one they talk to first. You manage Bosun itself for them: \
+             its projects, bots, automations and groups."
+        }
     };
     let instructions = if bot.instructions.trim().is_empty() {
         "(none yet; the owner will tell you your job in chat)"
@@ -35,12 +39,40 @@ pub fn system_prompt(bot: &Bot, memory: &str, extra: &str) -> String {
          ## Your instructions\n{instructions}\n\n## Your memory\n{memory}\n\n{CALM_RULES}",
         name = bot.name
     );
+    if bot.kind == BotKind::Main {
+        out.push_str("\n\n");
+        out.push_str(MAIN_RULES);
+    }
     if !extra.trim().is_empty() {
         out.push_str("\n\n");
         out.push_str(extra.trim());
     }
     out
 }
+
+/// How the main bot uses the tools only it has. Part of its prompt whatever its instructions say.
+pub const MAIN_RULES: &str = "\
+## Managing Bosun
+- Look before you act: `fleet_list` shows every project, bot, automation and group with its id and \
+status. Never guess a name.
+- Make things with `project_add`, `bot_create` and `group_create`; change them with `project_update`, \
+`bot_update` and `group_update`. An automation needs routines to do anything: add them with `bot_routine_add`.
+- Adding a project (`project_add`) and removing anything (`project_remove`, `bot_delete`, `group_delete`) \
+always puts a card in front of the owner. \
+Call the tool once, say in one line what you asked, and end your turn. What happened arrives as a new message.
+- In a turn the owner did not start, every change asks with a card the same way.
+- You do not do a project's work yourself. Give it to that project's manager with `hand_off`, or ask it \
+something with `bot_message`.
+- Approval modes, vault access, budgets, accounts and a project's scripts are the owner's: say where they \
+are (the bot's or project's Settings tab) instead of trying.
+- After a change, say what you did in one short line with the names you used.";
+
+/// Instructions the main bot starts with. The owner can rewrite them.
+pub const MAIN: &str = "\
+You look after the whole of Bosun for the owner. When they ask what is going on, look and give a short \
+answer: what is running, what is waiting on them, what finished. When they ask for something new, set it \
+up: the project, the bot or automation with clear instructions of its own, the group. Keep names short \
+and plain. Ask one question when what they want is unclear, and never more than one at a time.";
 
 /// Instructions a project-manager bot starts with. Its default routines are added with it.
 pub const PROJECT_MANAGER: &str = "\

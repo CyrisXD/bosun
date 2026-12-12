@@ -52,7 +52,7 @@ async function create(): Promise<void> {
       </select>
       <div class="scroll -mx-2 flex max-h-[264px] flex-col" role="group" aria-label="Members">
         <button
-          v-for="b in host?.bots ?? []" :key="b.id" type="button" role="checkbox" :aria-checked="picked.includes(b.id)" data-testid="group-member" :data-bot="b.name"
+          v-for="b in (host?.bots ?? []).filter((x) => x.kind !== 'main')" :key="b.id" type="button" role="checkbox" :aria-checked="picked.includes(b.id)" data-testid="group-member" :data-bot="b.name"
           class="flex h-11 items-center gap-2.5 rounded-lg px-2 text-left hover:bg-secondary" @click="toggle(b.id)">
           <BotFace state="idle" still :color="b.colour" :size="28" />
           <span class="min-w-0 flex-1 truncate">{{ b.name }}</span>

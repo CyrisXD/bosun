@@ -9,6 +9,7 @@
 //! - `[[api:MODEL]]`         make one model call to `$ANTHROPIC_BASE_URL/v1/messages` with
 //!   `$ANTHROPIC_AUTH_TOKEN`, the way Claude Code does on an API-key account, and reply with the answer's text
 //! - `[[env:NAME]]`          reply with that environment variable, or "(unset)"
+//! - `[[tools]]`             reply with the names of the tools Bosun lists for this turn
 //! - `[[sleep:MS]]`, `[[error:MESSAGE]]`, `[[args]]` (reply with the CLI arguments), `[[mcp]]`
 //!   (reply with the names of the MCP servers it was given),
 //!   `[[context]]` (reply with what Bosun put before the owner's words)
@@ -65,6 +66,21 @@ fn emit(v: Value) {
     let mut out = std::io::stdout().lock();
     let _ = writeln!(out, "{v}");
     let _ = out.flush();
+}
+
+async fn mcp_tools(url: &str) -> String {
+    let body = json!({ "jsonrpc": "2.0", "id": 1, "method": "tools/list" });
+    let res = reqwest::Client::new()
+        .post(url)
+        .header("accept", "application/json, text/event-stream")
+        .json(&body)
+        .send()
+        .await;
+    let Ok(res) = res else { return "(no answer)".into() };
+    let v: Value = res.json().await.unwrap_or_default();
+    let names: Vec<&str> =
+        v["result"]["tools"].as_array().into_iter().flatten().filter_map(|t| t["name"].as_str()).collect();
+    names.join(" ")
 }
 
 async fn mcp_call(url: &str, tool: &str, args: Value) -> Result<String, String> {
@@ -268,6 +284,11 @@ async fn turn(args: &Args, sid: &str, prompt: &str, context: &str) {
             "api" => Some(api_call(body).await),
             "usage" => None,
             "mcp" => Some(args.mcp_servers.join(" ")),
+            // `[[tools]]`: reply with the names of the tools Bosun lists for this turn.
+            "tools" => Some(match &args.mcp_url {
+                Some(url) => mcp_tools(url).await,
+                None => "(no bosun MCP server)".into(),
+            }),
             "context" => Some(context.to_string()),
             "error" => {
                 emit(

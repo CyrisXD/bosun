@@ -21,6 +21,13 @@ everything else stays out of its way.
 ## Layout (2026-12-12, after first real use)
 Three columns. The middle one is always the chat.
 
+**Main bot.** One row pinned at the very top of the sidebar, above the search: the bot that
+manages the rest (see DECISIONS). It is not in the list below, not in folders and not on offer as
+a group member. Until it exists the row is dimmed, says what it is for and carries a "Start" tag;
+the first click makes it and opens its chat. The first-run screen offers it as a third way in.
+With several hosts there is one row per host, tagged with the host. On the phone it is the first
+row of Home once it exists (it is made on the Mac).
+
 **Sidebar** (left; drag its edge, 220 to 440 px). Search, a sort menu and a `+` menu on top. Then
 the owner's folders, then Projects, Bots, Automations, Groups. A section with nothing in it is not
 drawn. With more than one host, each host gets its own block under its name and an online dot. A

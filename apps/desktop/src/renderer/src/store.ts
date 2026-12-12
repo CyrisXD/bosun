@@ -492,6 +492,21 @@ export async function createBot(hostKey: string, params: Loose<BotCreate>): Prom
   await selectBot(hostKey, bot.id)
 }
 
+/** The main bot's name and colour when the app makes it. The owner can change both. */
+export const MAIN_BOT = { name: 'Bosun', colour: '#44e3ff' }
+
+/** Make a host's main bot (one a host) and open its chat. Returns what went wrong, if anything. */
+export async function startMain(hostKey: string): Promise<string | null> {
+  try {
+    await createBot(hostKey, { ...MAIN_BOT, kind: 'main', hello: true })
+    return null
+  } catch (e) {
+    const said = (e as Error).message
+    // A host that has not been restarted since this was added does not know the kind.
+    return /variant|unknown|invalid/i.test(said) ? 'Restart Bosun on this computer to use it' : said
+  }
+}
+
 /** Add a project. Its project manager comes with it and its chat opens. */
 export async function addProject(hostKey: string, params: Methods['project.add'][0]): Promise<void> {
   const host = app.hosts.find((h) => h.key === hostKey)

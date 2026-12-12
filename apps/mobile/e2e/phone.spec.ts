@@ -263,3 +263,43 @@ test('the phone pairs, shows what needs the owner, chats, answers cards, follows
     rmSync(tmp, { recursive: true, force: true })
   }
 })
+
+test('the main bot is first on Home, and its cards are answered from the phone', async ({ page }) => {
+  const host = await daemon('Studio')
+  const { rpc } = host
+  try {
+    const main = rpc<{ id: string; chat_id: string }>('bot.create', { name: 'Bosun', colour: '#44e3ff', kind: 'main' })
+    rpc('bot.create', { name: 'Ada', colour: '#ff7ab6', kind: 'personal' })
+    rpc('bot.create', { name: 'Old notes', colour: '#2fd9c4', kind: 'personal' })
+    await page.goto('/')
+    await page.getByTestId('pair-link').fill(host.link())
+    await page.getByTestId('pair-add').tap()
+    const home = page.getByTestId('home')
+    await expect(home).toBeVisible()
+
+    // It has its own place above everything else, and is not repeated among the bots.
+    const row = home.getByTestId('home-main').getByTestId('main-row')
+    await expect(row).toContainText('Bosun')
+    await expect(row).toContainText('Manages your projects, bots and groups')
+    await expect(home.getByTestId('home-bots').getByTestId('bot-row')).toHaveText([/Ada/, /Old notes/])
+    const first = await row.boundingBox()
+    const bots = await home.getByTestId('home-bots').boundingBox()
+    expect(first!.y).toBeLessThan(bots!.y)
+
+    // Ask it to delete a bot: the card comes up in its chat, and Allow on the phone does it.
+    await row.tap()
+    await say(page, '[[show:bot_delete {"bot":"Old notes"}]][[say:I have asked you to confirm deleting Old notes.]]')
+    const card = page.locator('[data-block="approval"]').last()
+    await expect(card).toContainText('Delete the bot Old notes')
+    await expect(card.getByRole('button')).toHaveText(['Allow', 'Deny'])
+    await blocksFit(page)
+    await shot(page, 'main-phone-card.png')
+    expect(rpc<unknown[]>('bot.list')).toHaveLength(3)
+    await card.getByRole('button', { name: 'Allow' }).tap()
+    await expect(page.locator('[data-role="bot"]').last()).toContainText('Deleted the bot Old notes')
+    expect(rpc<{ name: string }[]>('bot.list').map((b) => b.name).sort()).toEqual(['Ada', 'Bosun'])
+    expect(main.id).toBeTruthy()
+  } finally {
+    host.stop()
+  }
+})

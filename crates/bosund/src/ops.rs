@@ -93,7 +93,14 @@ impl Daemon {
                 "a project manager is made with its project: add the project instead (project.add)",
             ));
         }
-        let template = crate::prompt::template(p.template.as_deref());
+        // One main bot a host.
+        if p.kind == BotKind::Main && self.main_bot().is_some() {
+            return Err(RpcErr::refused("this computer has its main bot already"));
+        }
+        let template = match p.kind {
+            BotKind::Main => Some((crate::prompt::MAIN, &[][..])),
+            _ => crate::prompt::template(p.template.as_deref()),
+        };
         let bot = Bot {
             id: new_id("bot"),
             kind: p.kind,
@@ -313,6 +320,7 @@ impl Daemon {
             approval_mode: None,
             extra_system: String::new(),
             run_id: None,
+            from_owner: false,
         });
     }
 

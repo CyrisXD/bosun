@@ -33,7 +33,14 @@ function createWindow(): void {
       backgroundThrottling: !QUIET,
     },
   })
-  if (QUIET) win.showInactive()
+  if (QUIET) {
+    // Shown, so it paints and animates as in real use, but fully see-through, click-through and
+    // never focused: the owner keeps working on what is behind it. Tests drive and capture the page over CDP.
+    win.setOpacity(0)
+    win.setIgnoreMouseEvents(true)
+    win.setFocusable(false)
+    win.showInactive()
+  }
   win.webContents.setWindowOpenHandler(({ url }) => {
     if (/^https?:/.test(url)) void shell.openExternal(url)
     return { action: 'deny' }

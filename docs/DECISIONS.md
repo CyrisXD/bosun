@@ -956,7 +956,7 @@ Each entry: date, choice, why, how to change. Newest last.
 
 ## 2026-12-12 Desktop tests run in the background
 
-- Under `BOSUN_E2E` the window opens with `showInactive()`, the app is an accessory app on macOS
+- Under `BOSUN_E2E` the window is see-through (opacity 0), click-through and not focusable, and opens with `showInactive()`, the app is an accessory app on macOS
   (no Dock icon, never made active) and background throttling is off, so a test run never takes
   focus from the owner and animations and timers still run at full speed. Playwright drives the
   page over CDP, which needs no OS focus. `BOSUN_E2E_FOREGROUND=1` brings the old behaviour back

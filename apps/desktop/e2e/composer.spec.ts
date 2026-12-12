@@ -182,3 +182,24 @@ test('a reply being made shows it is working, for how long, and (tools hidden) t
     await t.close()
   }
 })
+
+test('a message sent while the bot is still replying says it is queued until its turn starts', async () => {
+  const t = await launch()
+  const { page, rpc } = t
+  try {
+    rpc('bot.create', { name: 'Atlas', colour: '#44e3ff', kind: 'personal' })
+    await page.locator('[data-testid="bot-row"][data-bot="Atlas"]').click()
+    await say(page, 'first [[sleep:3000]]')
+    await expect(page.locator('[data-role="bot"][data-status="streaming"]')).toHaveCount(1)
+    await expect(page.getByTestId('queued')).toHaveCount(0)
+    await say(page, 'Is everything done?')
+    const second = page.locator('[data-role="user"]').filter({ hasText: 'Is everything done?' })
+    await expect(second.getByTestId('queued')).toBeVisible()
+    await shot(page, 'queued.png')
+    // Its turn starts once the first ends: no longer queued, and both get answers.
+    await expect(page.locator('[data-role="bot"][data-status="done"]')).toHaveCount(2, { timeout: 15_000 })
+    await expect(page.getByTestId('queued')).toHaveCount(0)
+  } finally {
+    await t.close()
+  }
+})

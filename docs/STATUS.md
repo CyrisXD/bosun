@@ -33,6 +33,8 @@ Found by using the app with a real project, a real Claude Code worker and a real
   ignored (they wait for the turn). A streaming reply now always shows "Working" with a light
   sweep (still with reduced motion), the time it has run, and (tools hidden) the current step
   (`working-line`, e2e in `composer.spec.ts`, `docs/screenshots/working-line.png`).
+  A message sent while a reply is still being made says "Queued · after the current reply"
+  until its own turn starts (`docs/screenshots/queued.png`).
 - **Auto still showed cards for ordinary work.** Bosun had its own Auto judge (haiku, shown only
   the owner's last message), which sent a project manager's routine STATUS.md write to the owner.
   Auto is now the harness's own mode: Claude Code runs with `--permission-mode auto` (bot turns

@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import type { Bot, Message, UsageTotal } from '@bosun/client'
 import { BlockView, BotFace, MarkdownText, type MentionBlock, MentionText, ToolSteps, cardsLast, faceForStatus } from '@bosun/ui'
+import { Clock } from 'lucide-vue-next'
 import { computed, onBeforeUnmount, ref, watch } from 'vue'
 import { type MenuEntry, copyText } from '../lib/menu'
 import { reviewWorker } from '../lib/source'
@@ -9,7 +10,7 @@ import { costLine } from '../lib/usage'
 import { answerCard, app, imageUrl, selectedHost } from '../store'
 import RowMenu from './RowMenu.vue'
 
-const props = defineProps<{ message: Message; bot: Bot | null; showName?: boolean; find?: string; current?: boolean; usage?: UsageTotal }>()
+const props = defineProps<{ message: Message; bot: Bot | null; showName?: boolean; find?: string; current?: boolean; usage?: UsageTotal; queued?: boolean }>()
 defineEmits<{ 'open-worker': [workerId: string] }>()
 
 const streaming = computed(() => props.message.status === 'streaming')
@@ -78,6 +79,9 @@ const readSelection = (): void => void (selection.value = window.getSelection()?
         ><MentionText :text="b.text" :blocks="message.blocks" :colour-of="tagColour" /></div>
         <BlockView v-else :block="b" />
       </template>
+      <span v-if="queued" data-testid="queued" class="flex items-center gap-1 text-xs text-muted-foreground">
+        <Clock :size="12" :stroke-width="1.75" aria-hidden="true" />Queued · after the current reply
+      </span>
     </div>
   </div>
   </RowMenu>

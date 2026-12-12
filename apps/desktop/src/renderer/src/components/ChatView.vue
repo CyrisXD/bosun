@@ -28,6 +28,16 @@ const messages = computed<Message[]>(() => selectedChat.value?.messages ?? [])
 const start = computed(() => Math.max(0, messages.value.length - WINDOW - extra.value))
 const rows = computed(() => messages.value.slice(start.value))
 const busy = computed(() => messages.value[messages.value.length - 1]?.status === 'streaming')
+/** Messages sent while a reply was still being made: each waits for the turn before it. */
+const queued = computed(() => {
+  const ids = new Set<string>()
+  let replying = false
+  for (const m of messages.value) {
+    if (m.role === 'bot') replying = m.status === 'streaming'
+    else if (m.role === 'user' && replying) ids.add(m.id)
+  }
+  return ids
+})
 const running = computed(() => (selectedHost.value?.workers ?? []).filter((w) => w.bot_id === bot.value?.id && RUNNING.includes(w.status)))
 const botsById = computed(() => new Map((selectedHost.value?.bots ?? []).map((b) => [b.id, b])))
 /** A group's members, for @ autocomplete. */
@@ -254,7 +264,7 @@ watch(matches, (m) => m.length && void goTo(m.length - 1))
         </p>
         <MessageRow
           v-for="m in rows" :key="m.id" :message="m" :bot="m.bot_id ? (botsById.get(m.bot_id) ?? bot) : bot" :show-name="!!group"
-          :find="query.trim().length >= 2 ? query.trim() : undefined" :current="m.id === currentId" :usage="live.messages[m.id]"
+          :find="query.trim().length >= 2 ? query.trim() : undefined" :current="m.id === currentId" :usage="live.messages[m.id]" :queued="queued.has(m.id)"
           @open-worker="openWorker" />
       </div>
     </div>

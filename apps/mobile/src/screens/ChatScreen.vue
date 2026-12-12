@@ -1,7 +1,7 @@
 <script setup lang="ts">
 // A chat with one bot or a group. Only the tail of a long chat is in the page; scrolling up
 // reveals more, a page at a time.
-import type { Attachment, Message } from '@bosun/client'
+import type { Attachment, MentionRef, Message } from '@bosun/client'
 import { BotFace, faceForStatus } from '@bosun/ui'
 import { FolderGit2, UsersRound } from 'lucide-vue-next'
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
@@ -85,10 +85,10 @@ watch(
   },
 )
 
-async function onSend(text: string, files: Attachment[]): Promise<void> {
+async function onSend(text: string, files: Attachment[], mentions: MentionRef[]): Promise<void> {
   if (!host.value) return
   atBottom = true
-  await send(host.value, props.screen.chatId, text, files).catch(() => {})
+  await send(host.value, props.screen.chatId, text, files, mentions).catch(() => {})
   await nextTick()
   toBottom()
 }
@@ -116,6 +116,6 @@ function stop(): void {
         <MessageRow v-for="m in rows" :key="m.id" :message="m" :bot="m.bot_id ? (botsById.get(m.bot_id) ?? null) : bot" :host="host!" :show-name="!!group" />
       </div>
     </div>
-    <Composer v-if="host" :host="host" :busy="busy" :placeholder="`Message ${group?.name ?? bot?.name ?? ''}`" :mentions="group ? members : undefined" @send="onSend" @stop="stop" />
+    <Composer v-if="host" :host="host" :busy="busy" :placeholder="`Message ${group?.name ?? bot?.name ?? ''}`" :mentions="group ? members : undefined" :self="group ? null : bot" @send="onSend" @stop="stop" />
   </div>
 </template>

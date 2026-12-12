@@ -1036,3 +1036,19 @@ that fails to load as "Picture no longer available", so they read the same.
   password a site leaves visible, and redaction cannot reach images; filled codes stay on the
   redaction list, so a later number equal to an old code is blanked; a code card can still be
   posted in an unattended turn (it expires after 30 minutes like other cards).
+
+## 2026-12-12 Tagging bots and projects in a chat
+- A tag is sent structured (`chat.send mentions: [{kind, id, label}]`), not parsed from text by the
+  daemon: the composer knows exactly what was picked or typed. The text keeps `@label`, and the
+  message keeps one `mention` block per tag, so any client can draw chips without guessing.
+- A tag does not start a turn by itself. It puts the tagged bot or project (id, name, path, its
+  manager) in the turn context of every bot that answers, and the bot decides whether to ask
+  (`bot_message`) or hand over (`hand_off`). One reason: an owner who tags `@Researcher` while
+  talking to another bot usually wants that bot to involve it, not a second reply.
+- A project stands for its manager: managers are not offered on their own (they share the
+  project's name), and a tagged project's context names its manager. In the main bot's chat a
+  tagged project is the owner saying where the work goes; the main bot is told to pass it to the
+  manager (its rules already forbid doing project work itself) rather than the daemon handing
+  over behind its back, so the main bot can still choose between a question and a task.
+- Not offered: the chat's own bot, its own project, and the main bot (no bot can reach it).
+  Group members keep their first-name handles and still route by `@` in the text, as in M6.

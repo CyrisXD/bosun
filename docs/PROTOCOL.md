@@ -459,7 +459,10 @@ in `type`, in snake_case. Colours are `#rrggbb`.
    there are no more.
 3. A message is `{id, chat_id, seq, role, bot_id, blocks, status, created_at}`. `role` is `user`,
    `bot` or `system`; `status` is `streaming`, `done` or `error`. Order by `seq`.
-4. `chat.send {chat_id, text, attachments?}` answers the owner's own message. The bot's reply
+4. `chat.send {chat_id, text, attachments?, mentions?}` answers the owner's own message.
+   `mentions` is `[{kind: "bot"|"project", id, label}]`: the bots and projects tagged as `@label`
+   in the text. Each is checked (unknown ones are refused) and kept as a `mention` block
+   `{kind, id, name, label}` after the text block; draw `@label` in the text as a chip. The bot's reply
    starts with the event `turn_started {message}` (an empty message with status `streaming`).
 5. Apply events to the message they name:
    - `text {message_id, text}`: if the message's last block is a `text` block, append to it;

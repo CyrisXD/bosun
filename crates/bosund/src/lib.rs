@@ -20,6 +20,7 @@ pub mod hub;
 pub mod images;
 pub mod manage;
 pub mod mcp;
+pub mod mentions;
 pub mod ops;
 pub mod pane;
 pub mod prompt;

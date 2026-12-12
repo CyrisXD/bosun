@@ -32,6 +32,7 @@ import type {
   ApprovalMode,
   McpTest,
   MemoryFile,
+  MentionRef,
   Message,
   Project,
   ProjectAdd,
@@ -178,7 +179,7 @@ export interface Methods {
   'chat.list': [void, Chat[]]
   'chat.get': [{ chat_id: string }, Chat]
   'chat.messages': [{ chat_id: string; before_seq?: number; limit?: number }, Message[]]
-  'chat.send': [{ chat_id: string; text: string; attachments?: Attachment[] }, Message]
+  'chat.send': [{ chat_id: string; text: string; attachments?: Attachment[]; mentions?: MentionRef[] }, Message]
   'chat.subscribe': [{ chat_id: string }, null]
   'chat.unsubscribe': [{ chat_id: string }, null]
   'chat.cancel': [{ chat_id: string }, boolean]

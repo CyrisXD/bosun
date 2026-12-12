@@ -622,12 +622,15 @@ impl Daemon {
         chat_id: &str,
         text: &str,
         files: Vec<(String, String)>,
+        mentions: &[MentionRef],
     ) -> RpcResult<Message> {
         let chat = self.db.chat(chat_id)?;
+        let tags = self.resolve_mentions(mentions)?;
         let mut blocks = vec![];
         if !text.trim().is_empty() {
             blocks.push(Block::Text { text: text.to_string() });
         }
+        blocks.extend(tags.iter().map(|t| t.block.clone()));
         let mut prompt = text.to_string();
         if !files.is_empty() {
             prompt.push_str("\n\nAttached files:");
@@ -642,11 +645,15 @@ impl Daemon {
             .into_iter()
             .map(|bot_id| TurnSpec {
                 chat_id: chat_id.to_string(),
+                extra_system: self
+                    .db
+                    .bot(&bot_id)
+                    .map(|me| crate::mentions::mention_context(&me, &tags))
+                    .unwrap_or_default(),
                 bot_id,
                 prompt: prompt.clone(),
                 unattended: false,
                 approval_mode: None,
-                extra_system: String::new(),
                 run_id: None,
                 from_owner: true,
             })

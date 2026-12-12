@@ -1,14 +1,16 @@
 <script setup lang="ts">
 // The message field: grows with the text, sends on the arrow, takes a photo from the library, and
-// offers the members of a group after an "@".
-import type { Attachment } from '@bosun/client'
-import { ArrowUp, ImagePlus, Square, X } from 'lucide-vue-next'
+// offers bots and projects to tag after an "@" (a group's members first).
+import type { Attachment, Bot, MentionRef } from '@bosun/client'
+import { BotFace, filterMentions, mentionAt, mentionOptions, mentionsIn } from '@bosun/ui'
+import { ArrowUp, FolderGit2, ImagePlus, Square, UsersRound, X } from 'lucide-vue-next'
 import { computed, nextTick, ref } from 'vue'
 import { mark } from '../measure'
 import type { Host } from '../store'
 
-const props = defineProps<{ host: Host; busy: boolean; placeholder: string; mentions?: { name: string; colour: string }[] }>()
-const emit = defineEmits<{ send: [text: string, files: Attachment[]]; stop: [] }>()
+/** `mentions`: a group's members, offered first. `self`: the bot whose chat this is. */
+const props = defineProps<{ host: Host; busy: boolean; placeholder: string; mentions?: Bot[]; self?: Bot | null }>()
+const emit = defineEmits<{ send: [text: string, files: Attachment[], mentions: MentionRef[]]; stop: [] }>()
 
 const text = ref('')
 const files = ref<Attachment[]>([])
@@ -27,35 +29,25 @@ async function submit(): Promise<void> {
   const body = text.value.trim()
   if ((!body && !files.value.length) || uploading.value) return
   const sending = files.value
+  const tags = mentionsIn(body, all.value)
   text.value = ''
   files.value = []
   at.value = null
   await nextTick()
   grow()
-  emit('send', body, sending)
+  emit('send', body, sending, tags)
 }
 
-// ---- @ for groups ----
+// ---- @: tag a bot or project ----
 const at = ref<{ start: number; query: string } | null>(null)
-function handle(name: string): string {
-  const first = name.split(' ')[0] ?? name
-  const shared = (props.mentions ?? []).filter((m) => (m.name.split(' ')[0] ?? '').toLowerCase() === first.toLowerCase()).length > 1
-  return shared ? name.replaceAll(' ', '') : first
-}
-const options = computed(() => {
-  if (!at.value || !props.mentions?.length) return []
-  const q = at.value.query.toLowerCase()
-  const all = [...props.mentions.map((m) => ({ ...m, handle: handle(m.name) })), { name: 'Everyone', colour: '', handle: 'everyone' }]
-  return all.filter((m) => m.handle.toLowerCase().startsWith(q) || m.name.toLowerCase().startsWith(q))
-})
+const all = computed(() => mentionOptions({ bots: props.host.bots, projects: props.host.projects, members: props.mentions, self: props.self }))
+const options = computed(() => (at.value ? filterMentions(all.value, at.value.query, 5) : []))
 function onInput(): void {
   mark('typed')
   grow()
   const el = area.value
-  if (!el || !props.mentions?.length) return
-  const before = text.value.slice(0, el.selectionStart)
-  const m = /(^|\s)@([\p{L}\p{N}_-]*)$/u.exec(before)
-  at.value = m ? { start: before.length - (m[2] ?? '').length - 1, query: m[2] ?? '' } : null
+  if (!el) return
+  at.value = mentionAt(text.value.slice(0, el.selectionStart))
 }
 async function insert(h: string): Promise<void> {
   const el = area.value
@@ -110,10 +102,13 @@ async function picked(e: Event): Promise<void> {
 
 <template>
   <div class="safe-bottom shrink-0 border-t border-border bg-background px-3 pt-2" data-testid="composer-box">
-    <div v-if="options.length" class="mb-2 overflow-hidden rounded-xl border border-border bg-popover" data-testid="mention-list">
-      <button v-for="o in options" :key="o.handle" type="button" class="press flex h-11 w-full items-center gap-2.5 px-3 text-left" data-testid="mention" @click="insert(o.handle)">
-        <i class="size-2 rounded-full" :style="{ background: o.colour || 'var(--faint-foreground)' }" />
-        <span>{{ o.name }}</span><span class="text-muted-foreground">@{{ o.handle }}</span>
+    <div v-if="options.length" class="mb-2 overflow-hidden rounded-xl border border-border bg-popover" role="listbox" aria-label="Tag a bot or project" data-testid="mention-list">
+      <button v-for="o in options" :key="o.kind + o.id" type="button" role="option" class="press flex h-11 w-full items-center gap-2.5 px-3 text-left" data-testid="mention" :data-label="o.label" :data-kind="o.kind" @click="insert(o.label)">
+        <BotFace v-if="o.kind === 'bot'" :color="o.colour" :size="24" still class="shrink-0" />
+        <span v-else class="grid size-6 shrink-0 place-items-center rounded-md" :style="o.kind === 'project' ? { background: `color-mix(in srgb, ${o.colour} 22%, transparent)`, color: o.colour } : undefined" :class="o.kind === 'everyone' && 'bg-secondary text-muted-foreground'">
+          <FolderGit2 v-if="o.kind === 'project'" :size="14" :stroke-width="2" /><UsersRound v-else :size="14" :stroke-width="2" />
+        </span>
+        <span class="min-w-0 flex-1 truncate">{{ o.name }}</span><span class="shrink-0 text-[13px] text-muted-foreground">{{ o.detail }}</span>
       </button>
     </div>
     <div v-if="files.length || uploading" class="mb-2 flex flex-wrap gap-1.5">

@@ -1,12 +1,12 @@
 <script setup lang="ts">
 import type { Bot, Message, UsageTotal } from '@bosun/client'
-import { BlockView, BotFace, MarkdownText, ToolSteps, cardsLast, faceForStatus } from '@bosun/ui'
+import { BlockView, BotFace, MarkdownText, type MentionBlock, MentionText, ToolSteps, cardsLast, faceForStatus } from '@bosun/ui'
 import { computed, ref } from 'vue'
 import { type MenuEntry, copyText } from '../lib/menu'
 import { reviewWorker } from '../lib/source'
 import { fullTime } from '@bosun/ui/lib/time'
 import { costLine } from '../lib/usage'
-import { answerCard, app, imageUrl } from '../store'
+import { answerCard, app, imageUrl, selectedHost } from '../store'
 import RowMenu from './RowMenu.vue'
 
 const props = defineProps<{ message: Message; bot: Bot | null; showName?: boolean; find?: string; current?: boolean; usage?: UsageTotal }>()
@@ -25,6 +25,9 @@ const visible = computed(() =>
 )
 // Hovering a reply shows when it was sent and what the turn used and cost.
 const hover = computed(() => [fullTime(props.message.created_at), props.usage && costLine(props.usage)].filter(Boolean).join(' · '))
+/** A tag's chip wears the bot's or project's colour. */
+const tagColour = (m: MentionBlock): string | undefined =>
+  (m.kind === 'project' ? selectedHost.value?.projects : selectedHost.value?.bots)?.find((x) => x.id === m.id)?.colour
 const openUrl = (url: string) => void window.bosunShell.openExternal(url)
 
 // Right-click: copy what is selected, or the whole message.
@@ -48,7 +51,7 @@ const readSelection = (): void => void (selection.value = window.getSelection()?
           class="selectable rounded-bubble bg-chat-user px-3.5 py-2 whitespace-pre-wrap text-chat-user-foreground"
           :class="current && 'ring-2 ring-warning/60'"
           style="overflow-wrap: anywhere"
-        >{{ b.text }}</div>
+        ><MentionText :text="b.text" :blocks="message.blocks" :colour-of="tagColour" /></div>
         <BlockView v-else :block="b" />
       </template>
     </div>

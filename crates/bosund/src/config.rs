@@ -178,8 +178,14 @@ impl Config {
         c.demo = std::env::var("BOSUN_DEMO").is_ok_and(|v| v == "1");
         if c.demo {
             // Nothing in a demo reaches the owner's own agents, accounts or GitHub.
-            c.claude_config_dir = None;
+            // A folder inside the demo home: usage never reads the owner's `~/.claude`.
+            c.claude_config_dir = Some(c.home.join("claude"));
             c.gh_bin = PathBuf::from("false");
+            // No computers (Docker) and no cookie import from the owner's browsers.
+            c.docker_bin = PathBuf::from("false");
+            c.browser_root = c.home.join("no-browsers");
+            c.price_url = None;
+            c.vault_key = VaultKey::File;
             if let Some(fake) = &c.fake_harness {
                 c.claude_bin = fake.clone();
                 c.codex_bin = fake.clone();

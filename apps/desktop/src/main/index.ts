@@ -2,7 +2,7 @@ import { app, BrowserWindow, dialog, ipcMain, Menu, type MenuItemConstructorOpti
 import { mkdirSync, writeFileSync } from 'node:fs'
 import { basename, join } from 'node:path'
 import icon from '../../resources/icon.png?asset'
-import { bosunHome, daemonBinary, ensureLocalDaemon, stopDemoDaemon, stopOwnDaemon } from './daemon'
+import { bosunHome, daemonBinary, ensureLocalDaemon, stopDemoDaemon, demoWasUsed, stopOwnDaemon } from './daemon'
 import { loadHosts, saveHosts } from './hosts'
 import { installService } from './service'
 
@@ -162,9 +162,12 @@ void app.whenReady().then(() => {
 app.on('window-all-closed', () => {
   if (process.platform !== 'darwin' || process.env.BOSUN_E2E) app.quit()
 })
-app.on('will-quit', () => {
-  if (process.env.BOSUN_E2E) {
-    stopOwnDaemon()
-    void stopDemoDaemon()
-  }
+let demoStopped = false
+app.on('will-quit', (e) => {
+  if (process.env.BOSUN_E2E) stopOwnDaemon()
+  // The demo does not outlive the app: the next demo starts with fresh data and times.
+  if (demoStopped || !(process.env.BOSUN_E2E || demoWasUsed())) return
+  e.preventDefault()
+  demoStopped = true
+  void stopDemoDaemon().finally(() => app.quit())
 })

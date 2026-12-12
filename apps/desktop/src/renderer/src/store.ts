@@ -54,6 +54,8 @@ export const SIDEBAR_MAX = 440
 export const app = reactive({
   ready: false,
   demo: DEMO,
+  /** A switch into or out of the demo is under way: the app is about to reload. */
+  demoSwitching: false,
   error: '',
   hosts: [] as HostConn[],
   /** What is open: a bot's chat, or a group (then `botId` is empty). */
@@ -614,6 +616,8 @@ export async function boot(): Promise<void> {
 /** Switch demo mode on or off. The app starts again against the other daemon; nothing is copied
  * between them. Off also stops the demo daemon, so the next demo starts with fresh data. */
 export async function setDemo(on: boolean): Promise<void> {
+  if (app.demoSwitching) return
+  app.demoSwitching = true
   localStorage.setItem('bosun.demo', on ? '1' : '0')
   if (!on) await window.bosunShell.stopDemo()
   location.reload()
@@ -621,6 +625,8 @@ export async function setDemo(on: boolean): Promise<void> {
 
 /** Start the demo over with fresh sample data. */
 export async function restartDemo(): Promise<void> {
+  if (app.demoSwitching) return
+  app.demoSwitching = true
   await window.bosunShell.stopDemo()
   location.reload()
 }

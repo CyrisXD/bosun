@@ -17,10 +17,20 @@ fn main() -> anyhow::Result<()> {
         _ => {}
     }
     let config = bosund::Config::from_env();
-    // A demo home starts empty each time, before the log file is opened in it.
-    if config.demo {
-        bosund::demo::prepare_home(&config.home)?;
-    }
+    // A demo home starts empty each time, before the log file is opened in it. The lock lives
+    // next to the home, outside what is wiped, and is held for the daemon's whole life, so a
+    // second demo daemon cannot wipe the home of one that is still running.
+    let _demo_lock = if config.demo {
+        match bosund::demo::claim_home(&config) {
+            Ok(lock) => Some(lock),
+            Err(e) => {
+                bosund::demo::note_failure(&config.home, &e);
+                return Err(e);
+            }
+        }
+    } else {
+        None
+    };
     std::fs::create_dir_all(config.logs_dir())?;
     let log =
         std::fs::OpenOptions::new().create(true).append(true).open(config.logs_dir().join("bosund.log"))?;

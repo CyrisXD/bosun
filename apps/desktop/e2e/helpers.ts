@@ -44,6 +44,7 @@ export async function launch(extraEnv: Record<string, string> = {}, sameHome?: s
   }
   delete (env as Record<string, string | undefined>).BOSUN_URL
   delete (env as Record<string, string | undefined>).BOSUN_TOKEN
+  delete (env as Record<string, string | undefined>).BOSUN_DEMO
   const app = await electron.launch({
     args: [join(import.meta.dirname, '../out/main/index.js'), `--user-data-dir=${join(home, 'electron')}`],
     env,

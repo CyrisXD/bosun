@@ -49,6 +49,39 @@ pub fn prepare_home(home: &Path) -> anyhow::Result<()> {
     Ok(())
 }
 
+/// Lock the demo home and make it empty, for a daemon about to run on it. The lock file sits
+/// next to the home, so wiping the home does not drop it; keep the returned file open for as
+/// long as the daemon runs. A second demo daemon on the same home is refused instead of
+/// wiping the first one's data. Demo mode also needs the fake agent: without it a turn could
+/// only fail, so the daemon refuses to start.
+pub fn claim_home(config: &crate::Config) -> anyhow::Result<std::fs::File> {
+    if config.fake_harness.is_none() {
+        anyhow::bail!("demo mode needs BOSUN_FAKE_HARNESS (the bosun-fake-harness binary)");
+    }
+    let home = &config.home;
+    let name = home.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_else(|| "demo".into());
+    if let Some(parent) = home.parent() {
+        std::fs::create_dir_all(parent)?;
+    }
+    let lock = std::fs::OpenOptions::new()
+        .create(true)
+        .truncate(false)
+        .write(true)
+        .open(home.with_file_name(format!("{name}.lock")))?;
+    if lock.try_lock().is_err() {
+        anyhow::bail!("another demo daemon is running on {}", home.display());
+    }
+    prepare_home(home)?;
+    Ok(lock)
+}
+
+/// Write why a demo daemon could not start where the app looks for it, since the log file
+/// in the home may not exist yet.
+pub fn note_failure(home: &Path, err: &anyhow::Error) {
+    let name = home.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_else(|| "demo".into());
+    let _ = std::fs::write(home.with_file_name(format!("{name}-error.log")), format!("{err:#}\n"));
+}
+
 /// A demo project's open pull requests, in `gh pr list --json` form.
 pub fn pulls(db: &Db, project_id: &str) -> Value {
     db.kv_get(&format!("demo_pulls:{project_id}"))
@@ -1787,6 +1820,23 @@ fn harbor_pulls() -> Value {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_second_demo_daemon_is_refused() {
+        let tmp = tempfile::tempdir().unwrap();
+        let fake = tmp.path().join("fake");
+        let mut config = crate::Config::for_home(tmp.path().join("demo"));
+        config.fake_harness = Some(fake);
+        let first = claim_home(&config).unwrap();
+        std::fs::write(config.home.join("bosun.db"), "seeded").unwrap();
+        assert!(claim_home(&config).is_err());
+        assert!(config.home.join("bosun.db").exists(), "the running demo's data is kept");
+        drop(first);
+        claim_home(&config).unwrap();
+        assert!(!config.home.join("bosun.db").exists());
+        config.fake_harness = None;
+        assert!(claim_home(&config).is_err());
+    }
 
     #[test]
     fn only_a_demo_home_is_wiped() {

@@ -72,11 +72,11 @@ const ROWS = 'divide-y divide-border rounded-xl border border-border'
                       <div>Demo mode</div>
                       <div class="text-[13px] leading-[18px] text-muted-foreground">Show sample projects, bots and chats instead of yours. Your own data is not touched.</div>
                     </div>
-                    <input type="checkbox" class="ml-auto size-4 shrink-0 accent-[var(--foreground)]" :checked="app.demo" data-testid="demo-mode" @change="setDemo(($event.target as HTMLInputElement).checked)" />
+                    <input type="checkbox" class="ml-auto size-4 shrink-0 accent-[var(--foreground)]" :checked="app.demo" :disabled="app.demoSwitching" data-testid="demo-mode" @change="setDemo(($event.target as HTMLInputElement).checked)" />
                   </label>
                   <div v-if="app.demo" class="flex h-[52px] items-center px-4">
                     <span>Start the demo over</span>
-                    <UiButton class="ml-auto" size="sm" data-testid="demo-restart" @click="restartDemo">Start over</UiButton>
+                    <UiButton class="ml-auto" size="sm" :disabled="app.demoSwitching" data-testid="demo-restart" @click="restartDemo">Start over</UiButton>
                   </div>
                   <div class="flex h-[52px] items-center px-4">
                     <span>Usage and cost</span>

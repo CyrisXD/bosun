@@ -13,7 +13,7 @@ import ComputersOverlay from './components/ComputersOverlay.vue'
 import SettingsDialog from './components/SettingsDialog.vue'
 import Sidebar from './components/Sidebar.vue'
 import UsageView from './components/UsageView.vue'
-import { MAIN_BOT, allBots, app, selectedBot, selectedGroup, startMain, togglePanel } from './store'
+import { MAIN_BOT, allBots, app, selectedBot, selectedGroup, setDemo, startMain, togglePanel } from './store'
 
 // First run: the main bot is one way in. It is made when asked for.
 const mainWrong = ref('')
@@ -48,6 +48,7 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onKey))
         <div>
           <p class="font-medium">Bosun could not start its daemon.</p>
           <p class="selectable mt-1 text-[13px] text-muted-foreground">{{ app.error }}</p>
+          <UiButton v-if="app.demo" class="mt-4" size="sm" data-testid="demo-leave" @click="setDemo(false)">Leave demo mode</UiButton>
         </div>
       </main>
       <template v-else-if="allBots.length">

@@ -931,3 +931,11 @@ Each entry: date, choice, why, how to change. Newest last.
   trust files are not written, the scheduler and pollers are off, the price refresh is off, PR
   lists come from seeded JSON and the OpenRouter balance is canned. Vault values are visibly
   fake (`demo-…-not-a-real-secret`).
+- **One demo daemon per demo home.** It holds a lock on `demo.lock` next to the home (outside
+  what is wiped) for its whole life; a second one is refused and writes why to
+  `demo-error.log`, which the app shows. The app also waits for a start already under way
+  instead of spawning again, and stops the demo daemon when it quits, so each demo is fresh.
+- **Demo forces its own safety**, whatever the environment: price refresh off, vault key in a
+  file, no Docker (`docker_bin=false`), no browser profiles for cookie import, Claude config
+  inside the demo home, and no start without the fake agent. The owner's daemon is always
+  started without `BOSUN_DEMO`.

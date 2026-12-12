@@ -418,13 +418,15 @@ async fn a_bot_reads_its_own_skills_without_asking() {
     let c = client(&h).await;
     let bot = make_bot(&c, "Reader").await;
     let chat = bot["chat_id"].as_str().unwrap();
-    c.call("skill.write", json!({ "bot_id": bot["id"], "name": "draw.md", "text": "# Draw\n" }))
+    c.call("skill.write", json!({ "bot_id": bot["id"], "name": "draw.md", "text": "---\nname: draw\ndescription: Draw pictures on this Mac.\n---\n# Draw\n" }))
         .await
         .unwrap();
     let args = text_of(&say(&c, chat, "[[args]]").await);
     let skills = home.path().join("bots").join(bot["id"].as_str().unwrap()).join("skills");
     assert!(args.contains(&format!("Read(/{}/**)", skills.display())), "{args}");
     assert!(!args.contains("--add-dir"), "read only: {args}");
+    // Each skill is listed with what it is for, so the bot knows to use it.
+    assert!(args.contains("draw.md: Draw pictures on this Mac."), "{args}");
     // The owner's own output style is not the bot's.
     assert!(args.contains(r#"--settings {"outputStyle":"default"}"#), "{args}");
     h.stop().await;

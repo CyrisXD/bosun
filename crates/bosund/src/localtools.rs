@@ -525,7 +525,8 @@ description: Make images on this Mac, free and offline, with FLUX.2 Klein 4B (mf
 # Image generation on this Mac
 
 Runs on this Mac with mflux (Apple MLX) and the FLUX.2 Klein 4B model. No account, no cost, no
-network. Installed by Bosun (Settings → Local tools).
+network. Installed by Bosun (Settings → Local tools). The model is downloaded and ready: no need
+to check it (its files sit behind links, so a size check shows only a few MB).
 
 ## Make an image
 ```

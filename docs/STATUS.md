@@ -28,6 +28,7 @@ The computer work that was not committed when phase 2 started is on `main`: `8ae
 
 ## After phase 2: first real use (2026-12-12)
 Found by using the app with a real project, a real Claude Code worker and a real iPhone:
+- **Bots see what each skill is for.** The skills list in a bot's prompt now carries each skill's `description:` line, so a bot told "you have a new tool" finds it. The list is rebuilt every turn: a skill given mid-chat shows on the next message, no new session needed.
 - **Free image generation on the Mac, one click.** Settings > Local tools > Image generation
   installs mflux with `uv` (getting `uv` first if needed), downloads FLUX.2 Klein 4B (16 GB,
   Apache 2.0, no sign-in) with a progress bar, and checks it with one small image. A switch per

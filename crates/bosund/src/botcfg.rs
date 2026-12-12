@@ -44,6 +44,22 @@ fn md_files(dir: &Path) -> Vec<String> {
     names
 }
 
+/// The `description:` line of a skill's front matter, so a bot knows what each skill is for
+/// without opening it. Cut short so a long one does not crowd the prompt.
+fn skill_description(path: &Path) -> Option<String> {
+    let text = std::fs::read_to_string(path).ok()?;
+    let line = text.lines().take(40).find_map(|l| l.trim().strip_prefix("description:"))?;
+    let full = line.trim().trim_matches('"').trim();
+    if full.is_empty() {
+        return None;
+    }
+    let mut d: String = full.chars().take(300).collect();
+    if full.chars().count() > 300 {
+        d.push('…');
+    }
+    Some(d)
+}
+
 impl Daemon {
     // ---- skills ----
     /// Where a bot's skills live: in its project (`.bosun/skills`), or in its own folder.
@@ -127,12 +143,20 @@ impl Daemon {
         if on.is_empty() {
             return String::new();
         }
-        let mut out = String::from("## Skills\nRead a skill file before doing that kind of work:\n");
+        let mut out = String::from(
+            "## Skills\nThese are your skills: the tools and know-how the owner gave you. \
+             Read a skill file before doing that kind of work. When the owner mentions a tool \
+             they gave you, look here first.\n",
+        );
         for n in on {
-            if bot.project_id.is_some() {
-                out.push_str(&format!("- .bosun/skills/{n}\n"));
+            let path = if bot.project_id.is_some() {
+                format!(".bosun/skills/{n}")
             } else {
-                out.push_str(&format!("- {}\n", dir.join(n).display()));
+                dir.join(&n).display().to_string()
+            };
+            match skill_description(&dir.join(&n)) {
+                Some(d) => out.push_str(&format!("- {path}: {d}\n")),
+                None => out.push_str(&format!("- {path}\n")),
             }
         }
         out

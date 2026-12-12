@@ -75,6 +75,21 @@ test('the owner watches a bot work on its desktop and takes control', async () =
     await expect(large).toHaveAttribute('data-state', 'live', { timeout: 30_000 })
     await expect.poll(() => tint(large), { timeout: 20_000 }).toBe(PAGE_BLUE)
     await shot(page, 'm8-computer-large.png')
+
+    // Control in the large view stays with the owner, across a few seconds and the bot trying
+    // to act, until they give it back.
+    await page.getByTestId('computers-control').click()
+    await expect(large).toHaveAttribute('data-control', '1')
+    await expect(large).toHaveAttribute('data-state', 'live', { timeout: 30_000 })
+    await expect.poll(() => rpc<{ controlled: boolean }[]>('computer.list')[0]!.controlled).toBe(true)
+    await page.waitForTimeout(4000)
+    await expect(page.getByTestId('computers-release')).toBeVisible()
+    await expect(large).toHaveAttribute('data-control', '1')
+    await expect(large).toHaveAttribute('data-state', 'live')
+    expect(rpc<{ controlled: boolean }[]>('computer.list')[0]!.controlled).toBe(true)
+    await page.getByTestId('computers-release').click()
+    await expect(large).toHaveAttribute('data-control', '0')
+    await expect.poll(() => rpc<{ controlled: boolean }[]>('computer.list')[0]!.controlled).toBe(false)
     await page.getByTestId('computers-back').click()
     const tile = page.getByTestId('computers-tile')
     await expect(tile).toHaveCount(1)
@@ -84,6 +99,20 @@ test('the owner watches a bot work on its desktop and takes control', async () =
     await shot(page, 'm8-computers.png')
     await page.keyboard.press('Escape')
 
+    await page.getByTestId('computer-toggle').click()
+    await expect(page.getByTestId('computer-status')).toHaveText('Sleeping')
+    // Asleep, the panel shows a dimmed desktop; clicking it wakes the computer.
+    const wake = page.getByTestId('computer-wake')
+    await expect(wake).toBeVisible()
+    for (const theme of ['dark', 'light']) {
+      await page.evaluate((t) => document.documentElement.setAttribute('data-theme', t), theme)
+      await page.waitForTimeout(500)
+      await shot(page, `m8-computer-sleeping-${theme}.png`)
+    }
+    await page.evaluate(() => document.documentElement.setAttribute('data-theme', 'dark'))
+    await wake.click()
+    await expect(page.getByTestId('computer-status')).toHaveText('Running', { timeout: 60_000 })
+    await expect(page.getByTestId('computer').getByTestId('screen')).toHaveAttribute('data-state', 'live', { timeout: 30_000 })
     await page.getByTestId('computer-toggle').click()
     await expect(page.getByTestId('computer-status')).toHaveText('Sleeping')
     await page.getByTestId('open-computers').click()

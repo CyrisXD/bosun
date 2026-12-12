@@ -5,6 +5,7 @@ import { Maximize2 } from 'lucide-vue-next'
 import { computed, ref, watch } from 'vue'
 import { type HostConn, app } from '../store'
 import ScreenView from './ScreenView.vue'
+import SleepingScreen from './SleepingScreen.vue'
 
 const props = defineProps<{ host: HostConn; botId: string }>()
 const computer = computed(() => props.host.computers.find((c) => c.bot_id === props.botId) ?? null)
@@ -100,7 +101,10 @@ async function setMode(mode: 'private' | 'team'): Promise<void> {
       </div>
     </template>
     <template v-else>
-      <p class="px-2 text-[13px] leading-[18px] text-muted-foreground">Sleeping. It wakes when the bot needs it, or press Start to look at it.</p>
+      <div class="mx-2 mt-1">
+        <SleepingScreen :busy="busy" @wake="call('computer.start')" />
+      </div>
+      <p class="px-2 pt-2 text-[13px] leading-[18px] text-muted-foreground">It wakes when the bot needs it, or click the screen to look at it.</p>
       <button type="button" class="mx-2 mt-1 text-[13px] text-muted-foreground hover:text-foreground" :class="confirmRemove && 'text-destructive hover:text-destructive'" :disabled="busy" data-testid="computer-remove" @click="remove">
         {{ confirmRemove ? 'Remove its files and browser logins for good' : 'Remove this computer' }}
       </button>

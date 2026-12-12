@@ -953,3 +953,16 @@ Each entry: date, choice, why, how to change. Newest last.
   when another bot or project is opened is saved for the one it was picked for.
 - **An empty colour on update means "no change"** (it used to clear the colour); a bot made with
   no colour still gets none, which the face draws as cyan.
+
+## 2026-12-12 Control in the large view is reset by the computer, not by the row
+
+- **Bug**: "Take control" in the large computer view switched straight back. Taking control
+  makes the daemon send `changed computers`; the app re-reads the list, so the view's `focus`
+  (built from that list) is a new object, and the `watch(focus)` meant to reset control when
+  another computer is opened set it back to watching. That closed the control connection, and
+  a closed control connection gives the lease back. The daemon was right all along.
+- **Fix**: the view watches the computer's key (`host:bot`), so only opening a different
+  computer resets control. A daemon test holds control across seconds, re-reads and a bot's
+  refused screen action; the Docker e2e holds it in the large view for four seconds.
+- **A sleeping computer shows a dimmed sketch of a desktop** (inline SVG in `currentColor`, so
+  it follows the theme) that wakes the computer on click; Start stays in the header.

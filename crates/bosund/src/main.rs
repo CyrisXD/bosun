@@ -17,6 +17,10 @@ fn main() -> anyhow::Result<()> {
         _ => {}
     }
     let config = bosund::Config::from_env();
+    // A demo home starts empty each time, before the log file is opened in it.
+    if config.demo {
+        bosund::demo::prepare_home(&config.home)?;
+    }
     std::fs::create_dir_all(config.logs_dir())?;
     let log =
         std::fs::OpenOptions::new().create(true).append(true).open(config.logs_dir().join("bosund.log"))?;

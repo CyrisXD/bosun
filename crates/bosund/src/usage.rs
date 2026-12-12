@@ -886,6 +886,18 @@ impl Daemon {
             return Err(RpcErr::invalid("only OpenRouter accounts report a balance"));
         }
         let now = self.now();
+        if self.config.demo {
+            return Ok(KeyBalance {
+                account_id: a.id.clone(),
+                label: "Studio key".into(),
+                usage_usd: 84.12,
+                limit_usd: Some(150.0),
+                remaining_usd: Some(65.88),
+                is_free_tier: false,
+                checked_at: now,
+                error: String::new(),
+            });
+        }
         if let Some(b) = lock(&self.usage.balances).get(&a.id).filter(|b| now - b.checked_at < BALANCE_TTL_MS)
         {
             return Ok(b.clone());

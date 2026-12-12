@@ -440,3 +440,12 @@ or not proven, by milestone, is in the "Gaps" of the table above. The ones that 
 3. Run the paths this run was not allowed to and close the biggest desktop gaps: the vault key in
    the Keychain, a cookie import from a real browser profile, the start-at-login installer, a
    second real machine paired over Tailscale; then pull and fetch in Source control.
+- **Demo mode** (Settings > General): the app switches to a second daemon on `~/.bosun/demo`,
+  seeded with four projects (real git repos with history, branches and tags), personal bots,
+  automations, two groups, folders in the sidebar, chats that use every block kind, pending
+  cards of each kind, live fake workers, usage, budgets, vault entries and devices. Every agent
+  is the fake harness; nothing reaches GitHub, real accounts or `~/.claude`. The demo folder is
+  wiped and seeded again on every start. Turning it off stops the demo daemon and goes back to
+  the owner's own. `e2e/demo.spec.ts` walks it in dark and light (`DEMO_SHOTS=<dir>` keeps the
+  pictures). Gaps: the chart's last x label is clipped (as before); the Harbor panel's Pull
+  requests lists workers' PR links only, so it is empty there.

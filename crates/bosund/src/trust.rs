@@ -127,6 +127,9 @@ impl Daemon {
     /// Nobody is asked: adding the folder as a project was the owner's yes. The file is only
     /// written when the flag is missing.
     pub fn ensure_claude_trust(&self, account_dir: Option<&Path>, folder: &Path) -> RpcResult<()> {
+        if self.config.demo {
+            return Ok(());
+        }
         // A test daemon whose "claude" is the fake agent, with no config dir given, has no
         // Claude Code account of its own: the only file it could write is the owner's real one.
         if account_dir.is_none()

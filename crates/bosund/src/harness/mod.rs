@@ -169,6 +169,8 @@ pub(crate) fn summarize_input(input: &serde_json::Value) -> String {
 impl Daemon {
     /// The harness called `name`: "claude", "codex", or "fake" when a fake binary is configured.
     pub fn harness(&self, name: &str) -> RpcResult<Arc<dyn Harness>> {
+        // A demo's bots say Claude Code or Codex, but every turn is the fake agent.
+        let name = if self.config.demo { "fake" } else { name };
         match name {
             "claude" => Ok(Arc::new(claude::ClaudeHarness::new("claude", self.config.claude_bin.clone()))),
             "codex" => Ok(Arc::new(codex::CodexHarness::new(self.config.codex_bin.clone()))),

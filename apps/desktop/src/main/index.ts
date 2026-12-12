@@ -2,7 +2,7 @@ import { app, BrowserWindow, dialog, ipcMain, Menu, type MenuItemConstructorOpti
 import { mkdirSync, writeFileSync } from 'node:fs'
 import { basename, join } from 'node:path'
 import icon from '../../resources/icon.png?asset'
-import { bosunHome, daemonBinary, ensureLocalDaemon, stopOwnDaemon } from './daemon'
+import { bosunHome, daemonBinary, ensureLocalDaemon, stopDemoDaemon, stopOwnDaemon } from './daemon'
 import { loadHosts, saveHosts } from './hosts'
 import { installService } from './service'
 
@@ -47,13 +47,14 @@ function createWindow(): void {
   else void win.loadFile(join(import.meta.dirname, '../renderer/index.html'))
 }
 
-ipcMain.handle('bosun:local', async () => {
+ipcMain.handle('bosun:local', async (_e, demo: unknown) => {
   try {
-    return await ensureLocalDaemon(app.getAppPath(), process.resourcesPath)
+    return await ensureLocalDaemon(app.getAppPath(), process.resourcesPath, demo === true)
   } catch (e) {
     return { error: (e as Error).message }
   }
 })
+ipcMain.handle('bosun:stop-demo', () => stopDemoDaemon())
 ipcMain.handle('bosun:started', () => started)
 ipcMain.handle('bosun:hosts', () => loadHosts(app.getPath('userData')))
 ipcMain.handle('bosun:save-hosts', (_e, list: unknown) => saveHosts(app.getPath('userData'), list))
@@ -162,5 +163,8 @@ app.on('window-all-closed', () => {
   if (process.platform !== 'darwin' || process.env.BOSUN_E2E) app.quit()
 })
 app.on('will-quit', () => {
-  if (process.env.BOSUN_E2E) stopOwnDaemon()
+  if (process.env.BOSUN_E2E) {
+    stopOwnDaemon()
+    void stopDemoDaemon()
+  }
 })

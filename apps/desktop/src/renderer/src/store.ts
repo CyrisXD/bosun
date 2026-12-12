@@ -5,7 +5,7 @@ import {
   type Item, type Loose, type BotCreate, type Methods, parsePairLink, type PendingCard, type Project, type ProjectStatus, type Routine, RpcError, type Run, type Sandbox, UNAUTHORIZED, upsertMessage, type VaultEntry, type Worker,
 } from '@bosun/client'
 import { cardFailed, cardText, pictureUrl } from '@bosun/ui'
-import { type Raw, computed, markRaw, reactive } from 'vue'
+import { type Raw, computed, markRaw, reactive, watch } from 'vue'
 import { type SideSort, type SideState, addFolder, moveRow, normalizeSide, placeBefore, placeFolderBefore, removeFolder } from './lib/side'
 
 export type { ChatState }
@@ -44,11 +44,16 @@ export type MainView = 'chat' | 'browser' | 'overview' | 'source' | 'settings'
 const PANEL_DEFAULT = 420
 // The panel once kept a width per tab; that record is no longer read.
 localStorage.removeItem('bosun.panelWidths')
+/** Demo mode: the app shows the demo daemon's sample data instead of the owner's (see `setDemo`). */
+const DEMO = localStorage.getItem('bosun.demo') === '1'
+/** The left column's arrangement is kept apart in a demo, so the owner's folders stay as they were. */
+const SIDE_KEY = DEMO ? 'bosun.side.demo' : 'bosun.side'
 export const SIDEBAR_MIN = 220
 export const SIDEBAR_MAX = 440
 
 export const app = reactive({
   ready: false,
+  demo: DEMO,
   error: '',
   hosts: [] as HostConn[],
   /** What is open: a bot's chat, or a group (then `botId` is empty). */
@@ -64,7 +69,7 @@ export const app = reactive({
   /** The window's width, to keep room for the chat between the two columns. */
   winWidth: window.innerWidth,
   /** Folders and sort of the left column (this desktop only). */
-  side: normalizeSide(readJson<unknown>('bosun.side', null)) as SideState,
+  side: normalizeSide(readJson<unknown>(SIDE_KEY, null)) as SideState,
   /** The app's own settings page: closed, or the tab that is open. */
   settingsTab: 'general',
   /** Panel sections folded away, as `<kind of view>:<section>`. */
@@ -159,7 +164,7 @@ export function setSidebarWidth(px: number): void {
 }
 
 function saveSide(): void {
-  localStorage.setItem('bosun.side', JSON.stringify(app.side))
+  localStorage.setItem(SIDE_KEY, JSON.stringify(app.side))
 }
 export function setSideSort(sort: SideSort): void {
   app.side.sort = sort
@@ -375,6 +380,8 @@ export function removeHost(key: string): void {
 }
 
 function saveHosts(): void {
+  // A demo shows only its own host; saving here would drop the owner's list.
+  if (app.demo) return
   void window.bosunShell.saveHosts(app.hosts.filter((h) => !h.local).map(({ key, url, token }) => ({ key, url, token })))
 }
 
@@ -583,20 +590,63 @@ export async function addProject(hostKey: string, params: Methods['project.add']
   await selectBot(hostKey, added.bot.id)
 }
 
-/** Connect to the local daemon. Called once at start. */
+/** Connect to the local daemon (the demo daemon in demo mode). Called once at start. */
 export async function boot(): Promise<void> {
   setTheme(app.theme)
-  const local = await window.bosunShell.local()
+  const local = await window.bosunShell.local(app.demo)
   if ('error' in local) {
     app.error = local.error
     app.ready = true
     return
   }
-  const host = addHost({ key: 'local', url: local.url, token: local.token, local: true })
-  for (const saved of await window.bosunShell.hosts().catch(() => [])) addHost({ ...saved, local: false })
+  const host = addHost({ key: app.demo ? 'demo' : 'local', url: local.url, token: local.token, local: true })
+  if (app.demo) arrangeDemoSide(host)
+  else for (const saved of await window.bosunShell.hosts().catch(() => [])) addHost({ ...saved, local: false })
   const off = host.client.on('changed', () => {
     off()
     // First read done (or under way): the app is usable.
     setTimeout(() => (app.ready = true), 0)
   })
+}
+
+// ---- demo mode ----
+
+/** Switch demo mode on or off. The app starts again against the other daemon; nothing is copied
+ * between them. Off also stops the demo daemon, so the next demo starts with fresh data. */
+export async function setDemo(on: boolean): Promise<void> {
+  localStorage.setItem('bosun.demo', on ? '1' : '0')
+  if (!on) await window.bosunShell.stopDemo()
+  location.reload()
+}
+
+/** Start the demo over with fresh sample data. */
+export async function restartDemo(): Promise<void> {
+  await window.bosunShell.stopDemo()
+  location.reload()
+}
+
+/** Folders the way an owner might keep them. The demo's bots are new each start, so this is set
+ * again each time, by name. */
+function arrangeDemoSide(host: HostConn): void {
+  const stop = watch(
+    () => host.bots.length,
+    (n) => {
+      if (!n) return
+      stop()
+      const state: SideState = { folders: [], place: {}, order: [], sort: 'recent' }
+      for (const [name, members] of [
+        ['Client work', ['Harbor API', 'Field Notes']],
+        ['Studio', ['Ledger', 'Scout']],
+      ] as const) {
+        const folder = addFolder(state, host.key, name)
+        for (const m of members) {
+          const bot = host.bots.find((b) => b.name === m)
+          if (bot) moveRow(state, `${host.key}/${bot.id}`, folder.id)
+        }
+      }
+      app.side = state
+      saveSide()
+    },
+    { immediate: true },
+  )
 }

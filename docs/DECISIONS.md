@@ -917,3 +917,17 @@ Each entry: date, choice, why, how to change. Newest last.
   `.png`; the apps label each one by its first bytes.
 - **Known and left:** remote `https` pictures still load straight from the site (as before):
   a bot could put data in such a URL. Markdown images in a text block are not copied.
+
+## 2026-12-12 Demo mode is a second daemon, not fake data in the app
+
+- **A separate daemon on `~/.bosun/demo` with `BOSUN_DEMO=1`.** Every screen then shows real
+  daemon state through the real RPC, so the demo is what the app looks like, and the owner's
+  database is never opened. The app keeps a separate sidebar layout key and does not save hosts
+  while in demo.
+- **Wiped on every start**, so it always looks the same and its times are relative to now.
+  `prepare_home` only empties a folder that holds the `demo-home` marker or nothing at all; any
+  other folder is refused, so a wrong `BOSUN_HOME` cannot delete real data.
+- **Nothing real runs in demo.** Every harness maps to the fake one, `gh` is `false`, Claude
+  trust files are not written, the scheduler and pollers are off, the price refresh is off, PR
+  lists come from seeded JSON and the OpenRouter balance is canned. Vault values are visibly
+  fake (`demo-…-not-a-real-secret`).

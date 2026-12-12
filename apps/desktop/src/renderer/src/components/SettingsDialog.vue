@@ -5,7 +5,7 @@ import { UiButton } from '@bosun/ui'
 import { ArrowLeft, KeyRound, Palette, Server, Settings2, WalletCards } from 'lucide-vue-next'
 import { DialogContent, DialogPortal, DialogRoot, DialogTitle } from 'reka-ui'
 import { type Component, computed, ref } from 'vue'
-import { app, setShowTools, setTheme } from '../store'
+import { app, restartDemo, setDemo, setShowTools, setTheme } from '../store'
 import AccountsSettings from './AccountsSettings.vue'
 import HostsSettings from './HostsSettings.vue'
 import VaultSettings from './VaultSettings.vue'
@@ -66,6 +66,17 @@ const ROWS = 'divide-y divide-border rounded-xl border border-border'
                       <div v-if="service" class="text-[13px] leading-[18px] text-muted-foreground">{{ service }}</div>
                     </div>
                     <UiButton class="ml-auto" size="sm" @click="install">Install</UiButton>
+                  </div>
+                  <label class="flex min-h-[52px] items-center gap-3 px-4 py-2">
+                    <div class="min-w-0">
+                      <div>Demo mode</div>
+                      <div class="text-[13px] leading-[18px] text-muted-foreground">Show sample projects, bots and chats instead of yours. Your own data is not touched.</div>
+                    </div>
+                    <input type="checkbox" class="ml-auto size-4 shrink-0 accent-[var(--foreground)]" :checked="app.demo" data-testid="demo-mode" @change="setDemo(($event.target as HTMLInputElement).checked)" />
+                  </label>
+                  <div v-if="app.demo" class="flex h-[52px] items-center px-4">
+                    <span>Start the demo over</span>
+                    <UiButton class="ml-auto" size="sm" data-testid="demo-restart" @click="restartDemo">Start over</UiButton>
                   </div>
                   <div class="flex h-[52px] items-center px-4">
                     <span>Usage and cost</span>

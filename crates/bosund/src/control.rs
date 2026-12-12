@@ -289,6 +289,17 @@ impl Daemon {
         {
             return Ok(kept.clone());
         }
+        if self.config.demo {
+            let workers: Vec<(String, String)> = self
+                .db
+                .workers(None)?
+                .into_iter()
+                .filter(|r| r.w.project_id == project.id)
+                .map(|r| (r.w.branch, r.w.id))
+                .collect();
+            let v = crate::demo::pulls(&self.db, &project.id);
+            return Ok(ProjectPulls { pulls: parse_pulls(&v, &workers), fetched_at: now, error: None });
+        }
         let out = tokio::process::Command::new(&self.config.gh_bin)
             .args([
                 "pr",

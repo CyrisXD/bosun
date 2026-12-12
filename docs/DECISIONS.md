@@ -1052,3 +1052,16 @@ that fails to load as "Picture no longer available", so they read the same.
   over behind its back, so the main bot can still choose between a question and a task.
 - Not offered: the chat's own bot, its own project, and the main bot (no bot can reach it).
   Group members keep their first-name handles and still route by `@` in the text, as in M6.
+
+## 2026-12-12 Launch page
+- Plain HTML, CSS and JS with no build, not Vue: one page, and the face is ported to DOM calls
+  (`apps/landing/public/face.js`) so the page ships no framework. Keep its poses in step with
+  `packages/ui/src/botface.ts` by hand.
+- Sign-ups in SQLite (`node:sqlite`) in a Docker volume: no database service for one table.
+- Security: only a fixed list of files is served; strict CSP with nothing from other origins;
+  POST must be JSON or a form, at most 1 KB, from `ALLOWED_ORIGINS`; 8 tries an hour per client
+  (CF-Connecting-IP) and 600 an hour in all; a hidden field catches simple bots; a known address
+  gets the same answer as a new one, so the form says nothing about who signed up. The container
+  is read-only, non-root, no capabilities, 128 MB. Add Turnstile if bots get through.
+- Deployed like the static IP proxy (compose over SSH plus a Traefik file), because the Dokploy API
+  needs a key we do not hold. Move it into a Dokploy app if it should show in the UI.

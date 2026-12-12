@@ -1,0 +1,23 @@
+# Runs on the Dokploy host. Traefik (dokploy-network) routes bosun.sudolabs.nz here;
+# the Cloudflare tunnel carries the public traffic to Traefik.
+services:
+  landing:
+    build: .
+    image: bosun-landing:latest
+    container_name: bosun-landing
+    restart: unless-stopped
+    environment:
+      ALLOWED_ORIGINS: https://bosun.sudolabs.nz
+    volumes:
+      - signups:/data
+    read_only: true
+    tmpfs: [/tmp]
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+    mem_limit: 128m
+    networks: [dokploy-network]
+volumes:
+  signups:
+networks:
+  dokploy-network:
+    external: true

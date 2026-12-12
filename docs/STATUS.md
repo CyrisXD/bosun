@@ -512,3 +512,13 @@ or not proven, by milestone, is in the "Gaps" of the table above. The ones that 
   `docs/screenshots/chat-wrap-{dark,light}.png`). The main bot's rules now say a project's run
   commands are added by its manager with `run_add`, so it hands them over instead of telling the
   owner to paste them in Settings.
+
+## Launch page (2026-12-12)
+`apps/landing`: the "get an email at launch" page, live at https://bosun.sudolabs.nz. Black page,
+the bot face (a plain-JS port of `BotFace`) as the focus: it follows the pointer, reads along while
+an address is typed, looks confused at a bad one, thinks while sending and celebrates when it lands;
+left alone it shows thinking, coding, done. One email field. A Node server with no dependencies
+keeps addresses in SQLite. Runs on the Dokploy host as plain compose in `/opt/bosun-landing` (not in
+the Dokploy UI), Traefik file `bosun-landing.yml`, public through the Control Droplet tunnel.
+Export: `ssh root@100.95.39.37 docker exec bosun-landing node export.mjs`. Tests: `pnpm --filter landing test`.
+Gaps: no captcha (honeypot and rate limits only); no confirmation email is sent.

@@ -1,0 +1,46 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>Bosun — bots that get the work done</title>
+  <meta name="description" content="Bosun is a calm chat app for AI bots that write code, run browsers and keep schedules on your own Macs and servers. Get an email the day it launches.">
+  <meta name="theme-color" content="#000000">
+  <meta name="color-scheme" content="dark">
+  <meta property="og:title" content="Bosun — bots that get the work done">
+  <meta property="og:description" content="A calm chat app for AI bots that do real work on your own Macs and servers. Get an email the day it launches.">
+  <meta property="og:type" content="website">
+  <meta property="og:url" content="https://bosun.sudolabs.nz/">
+  <meta property="og:image" content="https://bosun.sudolabs.nz/og.png">
+  <meta name="twitter:card" content="summary_large_image">
+  <link rel="icon" href="/favicon.svg" type="image/svg+xml">
+  <link rel="preload" href="/fonts/bricolage.woff2" as="font" type="font/woff2" crossorigin>
+  <link rel="stylesheet" href="/styles.css">
+  <script type="module" src="/app.js"></script>
+</head>
+<body>
+  <header><span class="mark">Bosun</span></header>
+  <main>
+    <div class="face" aria-hidden="true"><svg id="face"></svg></div>
+
+    <h1>Bots that get the work&nbsp;done.</h1>
+    <p class="lede">A calm chat app for AI bots that write code, run browsers and keep schedules on your own Macs and servers. Leave your email and we’ll tell you the day it launches.</p>
+
+    <form id="notify" action="/api/notify" method="post" novalidate>
+      <div class="field">
+        <label for="email" class="sr">Email address</label>
+        <input id="email" name="email" type="email" inputmode="email" autocomplete="email" autocapitalize="off" spellcheck="false" maxlength="254" placeholder="you@example.com" required aria-describedby="note">
+        <button type="submit"><span>Notify me</span></button>
+      </div>
+      <div class="trap" aria-hidden="true"><label>Website <input name="website" tabindex="-1" autocomplete="off"></label></div>
+      <p id="note" class="note" role="status" aria-live="polite">One email when it launches. No spam, never shared.</p>
+    </form>
+
+    <div id="done" class="done" hidden tabindex="-1">
+      <p class="done-head">You’re on the list.</p>
+      <p class="done-body">We’ll write to <strong id="done-email">you</strong> the day Bosun launches.</p>
+    </div>
+  </main>
+  <footer>A Sudolabs project</footer>
+</body>
+</html>

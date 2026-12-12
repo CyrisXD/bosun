@@ -1,0 +1,10 @@
+{
+  "name": "landing",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "start": "node server.mjs",
+    "dev": "DB_PATH=./.data/signups.db PORT=8787 node server.mjs",
+    "test": "node --test --no-warnings"
+  }
+}

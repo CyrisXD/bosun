@@ -7,6 +7,7 @@ export { default as DecisionCard } from './blocks/DecisionCard.vue'
 export { default as ApprovalCard } from './blocks/ApprovalCard.vue'
 export { BOT_STATES, faceForStatus, ticker } from './botface'
 export { cardsLast } from './lib/blocks'
+export { cardFailed, cardText } from './lib/cardSend'
 export type { BotFaceState } from './botface'
 
 /** Bot glow colours. Never amber or green: those mean warning and success. */

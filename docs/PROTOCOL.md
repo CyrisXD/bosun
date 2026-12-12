@@ -5,7 +5,12 @@ Version 1. The daemon (`bosund`) is the server; the desktop app, the `bosun` CLI
 ## Transport
 - **Control:** JSON-RPC 2.0 over one WebSocket at `ws://<host>:<port>/rpc`. Default port 7717.
 - **Terminals:** binary WebSocket frames per terminal at `/term/<terminal id>` (M4).
-- **Bot tools:** MCP over HTTP at `/mcp`, used by agent harnesses, not by apps (M2).
+- **Bot tools:** MCP over HTTP at `/mcp`, used by agent harnesses, not by apps (M2). An answer
+  ready within a second is plain JSON. A slower one (a tool that waits for the owner) goes back
+  as an event stream (`text/event-stream`) when the caller accepts one: a keep-alive comment
+  every `BOSUN_MCP_KEEPALIVE_MS` (default 15000; 0 turns the stream off), then one `message`
+  event with the JSON-RPC answer. Without it an agent's HTTP client drops a silent call after
+  five minutes.
 - **Webhooks:** `POST /hooks/<routine id>` (M5).
 - `GET /health` answers `ok`.
 
@@ -54,7 +59,10 @@ live message as it stands.
 A message is a list of typed blocks (`Block` in the proto): `text`, `tools`, `pr`, `worker`, `diff`,
 `table`, `chart`, `image`, `decision`, `approval`, `vault`, `item`, `bot_message`, `routine_event`,
 `attachment`, `error`. Cards (`decision`, `approval`, `vault`) carry a `card_id`; answer with
-`card.answer {card_id, answer}`. Cards never block the chat.
+`card.answer {card_id, answer}`. Cards never block the chat. A card that waits for an answer
+(`approval`, `vault`, `budget`) closes as `"gone"` ("No longer waiting") when the bot that
+asked stops waiting (its call was dropped, its turn ended), and when the daemon starts: nothing
+waits for it after that. `card.answer` on a closed card is error -32010.
 
 ## Core methods (M1 to M3)
 The first milestones' methods, which later sections build on. Shapes are in the generated proto.

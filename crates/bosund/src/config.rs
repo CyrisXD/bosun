@@ -86,6 +86,9 @@ pub struct Config {
     pub safe_storage_password: Option<String>,
     /// Where newer model prices come from (OpenRouter's public models list). `None` = never ask.
     pub price_url: Option<String>,
+    /// How often a tool call that is still running sends a line to say so (`BOSUN_MCP_KEEPALIVE_MS`).
+    /// 0 turns this off: every answer is plain JSON, and a call no one answers for five minutes is lost.
+    pub mcp_keepalive_ms: u64,
 }
 
 pub const DEFAULT_PORT: u16 = 7717;
@@ -115,6 +118,7 @@ impl Config {
                 .join("Library/Application Support"),
             safe_storage_password: None,
             price_url: None,
+            mcp_keepalive_ms: 15_000,
         }
     }
 
@@ -151,6 +155,9 @@ impl Config {
         }
         if let Some(codex) = std::env::var_os("BOSUN_CODEX") {
             c.codex_bin = PathBuf::from(codex);
+        }
+        if let Some(ms) = std::env::var("BOSUN_MCP_KEEPALIVE_MS").ok().and_then(|v| v.parse().ok()) {
+            c.mcp_keepalive_ms = ms;
         }
         c.price_url = match std::env::var("BOSUN_PRICE_URL") {
             Ok(v) if v == "off" || v.is_empty() => None,

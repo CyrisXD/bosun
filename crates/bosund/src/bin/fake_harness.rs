@@ -4,6 +4,8 @@
 //! - `[[do:TOOL {json}]]`    call a Bosun MCP tool, say nothing about the result
 //! - `[[show:TOOL {json}]]`  call a tool and add its result to the reply
 //! - `[[permission:TOOL {json}]]`  ask the permission-prompt tool, reply "allowed"/"denied"
+//! - `[[permission-how:TOOL {json}]]`  the same, and say how the answer came: "(stream)" or "(json)"
+//! - `[[permission-quit:TOOL {json}]]`  ask, then hang up after 1.5 s without an answer
 //! - `[[say:TEXT]]`          reply with exactly TEXT instead of the echo
 //! - `[[usage:{json}]]`      put these fields in the result event (`total_cost_usd`, `usage`, `modelUsage`)
 //! - `[[api:MODEL]]`         make one model call to `$ANTHROPIC_BASE_URL/v1/messages` with
@@ -83,7 +85,29 @@ async fn mcp_tools(url: &str) -> String {
     names.join(" ")
 }
 
+/// A tool's answer and whether it came as an event stream: plain JSON, or the message at the end
+/// of a stream (a slow call).
+async fn mcp_body(res: reqwest::Response) -> Result<(Value, bool), String> {
+    let streamed = res
+        .headers()
+        .get("content-type")
+        .and_then(|v| v.to_str().ok())
+        .is_some_and(|t| t.starts_with("text/event-stream"));
+    let text = res.text().await.map_err(|e| e.to_string())?;
+    let json = if streamed {
+        text.lines().rev().find_map(|l| l.strip_prefix("data:")).map(str::trim).unwrap_or("").to_string()
+    } else {
+        text
+    };
+    serde_json::from_str(&json).map(|v| (v, streamed)).map_err(|e| e.to_string())
+}
+
 async fn mcp_call(url: &str, tool: &str, args: Value) -> Result<String, String> {
+    mcp_call_how(url, tool, args).await.map(|(text, _)| text)
+}
+
+/// A tool call's text, and whether the answer came as an event stream.
+async fn mcp_call_how(url: &str, tool: &str, args: Value) -> Result<(String, bool), String> {
     let body = json!({ "jsonrpc": "2.0", "id": 1, "method": "tools/call", "params": { "name": tool, "arguments": args } });
     let res = reqwest::Client::new()
         .post(url)
@@ -92,12 +116,12 @@ async fn mcp_call(url: &str, tool: &str, args: Value) -> Result<String, String> 
         .send()
         .await
         .map_err(|e| e.to_string())?;
-    let v: Value = res.json().await.map_err(|e| e.to_string())?;
+    let (v, streamed) = mcp_body(res).await?;
     if let Some(e) = v.get("error") {
         return Err(e["message"].as_str().unwrap_or("error").to_string());
     }
     let text = v["result"]["content"][0]["text"].as_str().unwrap_or("").to_string();
-    if v["result"]["isError"].as_bool() == Some(true) { Err(text) } else { Ok(text) }
+    if v["result"]["isError"].as_bool() == Some(true) { Err(text) } else { Ok((text, streamed)) }
 }
 
 /// Split a prompt into plain text and `[[kind:body]]` directives, in order.
@@ -259,15 +283,36 @@ async fn turn(args: &Args, sid: &str, prompt: &str, context: &str) {
                     "content": [{ "type": "tool_result", "tool_use_id": id, "content": text, "is_error": result.is_err() }] } }));
                 (kind == "show" || result.is_err()).then(|| format!("{tool} → {text}"))
             }
-            "permission" => {
+            "permission" | "permission-how" | "permission-quit" => {
                 let (tool, input) = split_tool(body);
                 let verdict = match (&args.mcp_url, &args.permission_tool) {
                     (Some(url), Some(ptool)) => {
                         let name = ptool.rsplit("__").next().unwrap_or(ptool).to_string();
-                        let res = mcp_call(url, &name, json!({ "tool_name": tool, "input": input, "tool_use_id": format!("toolu_fake_{i}") })).await;
-                        match res.map(|t| serde_json::from_str::<Value>(&t).unwrap_or(Value::Null)) {
-                            Ok(v) if v["behavior"] == "allow" => "allowed".to_string(),
-                            Ok(v) => format!("denied: {}", v["message"].as_str().unwrap_or("no answer")),
+                        let call = mcp_call_how(
+                            url,
+                            &name,
+                            json!({ "tool_name": tool, "input": input, "tool_use_id": format!("toolu_fake_{i}") }),
+                        );
+                        let res = if kind == "permission-quit" {
+                            // Dropping the call closes the connection, as an agent that gave up does.
+                            tokio::time::timeout(std::time::Duration::from_millis(1500), call)
+                                .await
+                                .unwrap_or_else(|_| Err("gave up".into()))
+                        } else {
+                            call.await
+                        };
+                        let how = |streamed: bool| match (kind.as_str(), streamed) {
+                            ("permission-how", true) => " (stream)",
+                            ("permission-how", false) => " (json)",
+                            _ => "",
+                        };
+                        match res.map(|(t, streamed)| {
+                            (serde_json::from_str::<Value>(&t).unwrap_or(Value::Null), streamed)
+                        }) {
+                            Ok((v, streamed)) if v["behavior"] == "allow" => {
+                                format!("allowed{}", how(streamed))
+                            }
+                            Ok((v, _)) => format!("denied: {}", v["message"].as_str().unwrap_or("no answer")),
                             Err(e) => format!("denied: error: {e}"),
                         }
                     }

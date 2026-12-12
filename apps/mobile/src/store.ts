@@ -5,6 +5,7 @@ import {
   type Attachment, BosunClient, type Bot, type ChatEvent, type ChatState, type ConnState, type Group, type HostInfo, type Item, type PendingCard, type Project,
   type Routine, RpcError, UNAUTHORIZED, type Worker, chatEvents, isOldPairLink, parsePairLink, upsertMessage,
 } from '@bosun/client'
+import { cardFailed, cardText } from '@bosun/ui'
 import { type Raw, computed, markRaw, reactive } from 'vue'
 import { mark, measuring } from './measure'
 import { type SavedHost, loadHosts, saveHosts } from './storage'
@@ -90,16 +91,7 @@ export interface Need {
   at: number
 }
 
-export function cardText(card: PendingCard): string {
-  const b = card.block
-  if (!b) return 'Asks for you'
-  // A worker's question carries what each option means on more lines: the first is the question.
-  if (b.type === 'decision') return b.question.split('\n')[0] ?? b.question
-  if (b.type === 'approval') return b.intent
-  if (b.type === 'vault') return `Use ${b.entry} on ${b.origin}`
-  if (b.type === 'budget') return `Over budget: ${b.name} has spent $${b.spent_usd.toFixed(2)} of $${b.limit_usd.toFixed(2)}`
-  return 'Asks for you'
-}
+export { cardText }
 
 export const needs = computed<Need[]>(() => {
   const list: Need[] = []
@@ -297,7 +289,7 @@ export async function send(host: Host, chatId: string, text: string, attachments
 }
 
 export function answerCard(host: Host, cardId: string, answer: string): void {
-  void host.client.call('card.answer', { card_id: cardId, answer }).catch(() => {})
+  void host.client.call('card.answer', { card_id: cardId, answer }).catch((e: Error) => cardFailed(cardId, e.message))
 }
 
 /** A stored screenshot's picture, fetched from its host once. */

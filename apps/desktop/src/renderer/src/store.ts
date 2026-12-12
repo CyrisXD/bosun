@@ -2,8 +2,9 @@
 // daemon signals a change. Several hosts can be connected at once.
 import {
   type Account, type Attachment, type Bot, BosunClient, type ChatEvent, type ChatState, chatEvents, type ConnState, type Device, type Group, type HostInfo, isOldPairLink,
-  type Item, type Loose, type BotCreate, type Methods, parsePairLink, type Project, type ProjectStatus, type Routine, RpcError, type Run, type Sandbox, UNAUTHORIZED, upsertMessage, type VaultEntry, type Worker,
+  type Item, type Loose, type BotCreate, type Methods, parsePairLink, type PendingCard, type Project, type ProjectStatus, type Routine, RpcError, type Run, type Sandbox, UNAUTHORIZED, upsertMessage, type VaultEntry, type Worker,
 } from '@bosun/client'
+import { cardFailed, cardText } from '@bosun/ui'
 import { type Raw, computed, markRaw, reactive } from 'vue'
 import { type SideSort, type SideState, addFolder, moveRow, normalizeSide, placeBefore, placeFolderBefore, removeFolder } from './lib/side'
 
@@ -29,6 +30,8 @@ export interface HostConn {
   computers: Sandbox[]
   accounts: Account[]
   harnesses: string[]
+  /** Cards that wait for an answer, oldest first. */
+  cards: PendingCard[]
   /** Clients paired with this host. */
   devices: Device[]
 }
@@ -198,6 +201,47 @@ export function needsYou(host: HostConn, bot: Bot): boolean {
   )
 }
 
+/** One thing a bot needs the owner for, and where it is. */
+export interface Need {
+  key: string
+  kind: 'card' | 'worker' | 'item'
+  /** What it is, in one line, without the bot's own name in front. */
+  text: string
+  cardId?: string
+  messageId?: string
+  workerId?: string
+}
+
+/** Everything a bot needs the owner for, oldest first: cards to answer, then a worker that waits, then items. */
+export function needsOf(host: HostConn, bot: Bot): Need[] {
+  // "Atlas wants to use Bash" under Atlas's own name reads better as "Wants to use Bash".
+  const own = (text: string): string => {
+    const rest = text.startsWith(`${bot.name} `) ? text.slice(bot.name.length + 1) : text
+    return rest.charAt(0).toUpperCase() + rest.slice(1)
+  }
+  const cards = host.cards
+    .filter((c) => c.bot_id === bot.id)
+    .sort((a, b) => a.created_at - b.created_at)
+    .map((c): Need => ({ key: c.card_id, kind: 'card', text: own(cardText(c)), cardId: c.card_id, messageId: c.message_id }))
+  // A waiting worker's question is a card when it could be made one. With no card, it waits in its terminal.
+  const workers = cards.length
+    ? []
+    : host.workers
+        .filter((w) => w.bot_id === bot.id && w.status === 'waiting')
+        .map((w): Need => ({ key: w.id, kind: 'worker', text: `${w.name} is waiting in its terminal`, workerId: w.id }))
+  const items = host.items
+    .filter((i) => i.bot_id === bot.id && i.status === 'needs_you')
+    .map((i): Need => ({ key: i.id, kind: 'item', text: i.title }))
+  return [...cards, ...workers, ...items]
+}
+
+/** The line under a bot that needs the owner: what for, and how many more. */
+export function needsLine(host: HostConn, bot: Bot): string {
+  const all = needsOf(host, bot)
+  if (!all.length) return 'Needs you'
+  return all.length > 1 ? `${all[0]!.text} (+${all.length - 1} more)` : all[0]!.text
+}
+
 export function toggleFolded(projectId: string): void {
   const i = app.folded.indexOf(projectId)
   if (i >= 0) app.folded.splice(i, 1)
@@ -261,6 +305,7 @@ async function refresh(host: HostConn, topic: string): Promise<void> {
     if (all || topic === 'routines' || topic === 'runs') host.routines = await c.call('routine.list', {})
     if (all || topic === 'runs') host.runs = await c.call('run.list', { limit: 100 })
     if (all || topic === 'workers') host.workers = await c.call('worker.list', {})
+    if (all || topic === 'cards') host.cards = await c.call('card.pending')
     if (all || topic === 'computers') host.computers = await c.call('computer.list')
     if (all || topic === 'vault') host.vault = await c.call('vault.list')
     if (all || topic === 'accounts') host.accounts = await c.call('account.list')
@@ -289,7 +334,7 @@ async function refresh(host: HostConn, topic: string): Promise<void> {
 export function addHost(def: { key: string; url: string; token: string; local: boolean }): HostConn {
   const client = markRaw(new BosunClient({ url: def.url, token: def.token }))
   const host = reactive<HostConn>({
-    ...def, client, state: 'connecting', info: null, bots: [], groups: [], projects: [], items: [], routines: [], runs: [], workers: [], vault: [], computers: [], accounts: [], harnesses: [], devices: [],
+    ...def, client, state: 'connecting', info: null, bots: [], groups: [], projects: [], items: [], routines: [], runs: [], workers: [], vault: [], computers: [], accounts: [], harnesses: [], cards: [], devices: [],
   }) as HostConn
   app.hosts.push(host)
   client.on('state', (s) => (host.state = s))
@@ -481,7 +526,9 @@ export function stopTurn(): void {
 }
 
 export function answerCard(cardId: string, answer: string): void {
-  void selectedHost.value?.client.call('card.answer', { card_id: cardId, answer }).catch(() => {})
+  const host = selectedHost.value
+  if (!host) return cardFailed(cardId, 'This computer is not connected.')
+  void host.client.call('card.answer', { card_id: cardId, answer }).catch((e: Error) => cardFailed(cardId, e.message))
 }
 
 export async function createBot(hostKey: string, params: Loose<BotCreate>): Promise<void> {

@@ -261,7 +261,7 @@ test('folders, sorts and right-click menus in the sidebar; a row that needs the 
     rpc('item.add', { bot_id: atlas.id, title: 'Renew the domain', status: 'needs_you' })
     await expect(atlasRow).toHaveAttribute('data-needs', 'true')
     await expect(atlasRow.locator('svg[data-state]')).toHaveAttribute('data-state', 'confused')
-    await expect(atlasRow.getByTestId('row-line')).toHaveText('Needs you')
+    await expect(atlasRow.getByTestId('row-line')).toHaveText('Renew the domain')
     await expect(atlasRow.getByTestId('needs-badge')).toHaveText('1')
     await expect(page.getByTestId('folder-needs')).toHaveCount(0)
     // The face turns amber over a moment.

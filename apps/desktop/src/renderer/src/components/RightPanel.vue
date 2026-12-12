@@ -9,7 +9,7 @@ import { ctl, loadCommands, startCommand, stopCommand } from '../lib/control'
 import { reviewWorker } from '../lib/source'
 import { budgetBars, budgetWarning, costLine, costShort, live, usd } from '../lib/usage'
 import { workerMenu } from '../lib/menu'
-import { type MainView, RUNNING, app, needsYou, openWorker, refreshGit, selectedBot, selectedGit, selectedHost, selectedProject, setView } from '../store'
+import { type MainView, RUNNING, app, needsLine, needsYou, openWorker, refreshGit, selectedBot, selectedGit, selectedHost, selectedProject, setView } from '../store'
 import ComputerView from './ComputerView.vue'
 import ProjectOverview from './ProjectOverview.vue'
 import RoutineList from './RoutineList.vue'
@@ -62,11 +62,11 @@ const statusLine = computed(() => {
     case 'coding':
       return doing ? `Working on ${doing.title}` : 'Working'
     case 'waiting':
-      return 'Needs you'
+      return host.value ? needsLine(host.value, b) : 'Needs you'
     case 'error':
       return 'Hit an error'
     default: {
-      if (needs.value) return 'Needs you'
+      if (needs.value) return host.value ? needsLine(host.value, b) : 'Needs you'
       const n = running.value.length
       return n ? `${n} ${n === 1 ? 'worker' : 'workers'} running` : 'Idle'
     }

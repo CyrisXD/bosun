@@ -120,6 +120,22 @@ impl Daemon {
     pub async fn wait_card_as(&self, card_id: &str, expires_at: Option<i64>, unanswered: &str) -> String {
         let (tx, rx) = oneshot::channel();
         lock(&self.turns.waiters).insert(card_id.to_string(), tx);
+        // Whoever asked may stop waiting before anyone answers: its agent gave up on the call, or
+        // its turn was stopped. The card then closes as "gone" instead of staying open for good.
+        struct Waiting<'a> {
+            d: &'a Daemon,
+            card_id: &'a str,
+            over: bool,
+        }
+        impl Drop for Waiting<'_> {
+            fn drop(&mut self) {
+                if !self.over {
+                    lock(&self.d.turns.waiters).remove(self.card_id);
+                    let _ = self.d.retire_card(self.card_id, "gone");
+                }
+            }
+        }
+        let mut waiting = Waiting { d: self, card_id, over: false };
         let wait_ms = expires_at.map(|at| (at - self.now()).max(0) as u64);
         let answer = match wait_ms {
             Some(ms) => tokio::select! {
@@ -132,12 +148,23 @@ impl Daemon {
                 _ = self.shutdown.cancelled() => None,
             },
         };
+        waiting.over = true;
         match answer {
             Some(a) => a,
             None => {
                 lock(&self.turns.waiters).remove(card_id);
                 let _ = self.retire_card(card_id, unanswered);
                 unanswered.into()
+            }
+        }
+    }
+
+    /// Cards from before a restart that something was waiting on: nothing waits on them now, so
+    /// an answer would do nothing. Cards that start a new turn when answered stay open.
+    pub fn close_stale_waiting_cards(&self) {
+        for card in self.db.pending_cards().unwrap_or_default() {
+            if matches!(card.kind.as_str(), "approval" | "vault" | "budget") {
+                let _ = self.retire_card(&card.id, "gone");
             }
         }
     }

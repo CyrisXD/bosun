@@ -43,6 +43,16 @@ folded. The foot has three icons: Settings, Computers, Usage.
   items is marked "needs you". Its row then shows the confused face in amber, "Needs you" in
   amber as its line, and an amber count (items) or dot. A folded folder shows the dot for its
   rows. The chat header and the panel say "Needs you" too.
+  Wherever it can, "Needs you" says what for: the row's line and the panel's line are the thing
+  itself ("Wants to use Bash", the question asked, "gfx-tune is waiting in its terminal", an
+  item's title), with "(+2 more)" when several wait. In the chat, while the card to answer is out
+  of view, an amber bar sits above the message box: "Needs you · what", how many more, and a Show
+  button that scrolls to the card, rings it once and puts the keyboard on its first button. The
+  header's "Needs you" does the same. The bar is gone while the card is in view.
+- **Cards answer at once.** A pressed card button says "Allowing…" and all the card's buttons stop
+  taking presses until the answer lands. If it could not be given the card says why, in red,
+  and takes presses again; after ten seconds with no word back it says "No word back yet. Try
+  again." A card whose asker stopped waiting closes as "No longer waiting".
 
 **Middle.** The chat of the selected bot, project manager or group, whatever the panel shows. The
 header's right side holds terminals, search and the panel toggle.

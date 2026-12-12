@@ -70,6 +70,22 @@ Found by using the app with a real project, a real Claude Code worker and a real
   Checked by the desktop tests (`e2e/layout.spec.ts` and the older specs, 22 in all) and by
   looking at their screenshots in dark and light. Not checked: the system Cut/Copy/Paste menu
   on text fields (a native menu the tests cannot see), and dragging with a real mouse.
+- **Allow did nothing, then went through late** (`fix/approvals-wait`). An approval left
+  unanswered for five minutes was dropped by the agent (its HTTP client times out a silent
+  call at 300 s; the database shows two cards dropped at exactly 300 s). The card stayed
+  open, the bot asked again in a new card, and the old card took the click and did nothing.
+  Now a waiting call is kept alive (an event stream with a line every 15 s), a card whose
+  asker is gone closes as "No longer waiting", waiting cards left from before are closed
+  when the daemon starts, and a pressed card button says "Allowing…" at once and shows the
+  error if the answer could not be given. Checked without a model, with the real MCP client
+  library (`@modelcontextprotocol/sdk` 1.30.0) under Bun and Node: with the stream off the
+  call fails at 300 s ("The operation timed out") and the card closes; with it on the call
+  is answered after 320 s and the card shows Allow. Not checked: a real Claude Code turn
+  held for more than five minutes.
+- **"Needs you" did not say what for.** The sidebar row, the panel and the chat header now
+  say the thing itself ("Wants to use Bash", the question, "gfx-tune is waiting in its
+  terminal"), and while the card is out of view an amber bar above the message box names it
+  with a Show button that scrolls to it (`e2e/needs.spec.ts`).
 
 ## Run it
 ```

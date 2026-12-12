@@ -817,6 +817,20 @@ Each entry: date, choice, why, how to change. Newest last.
   before this change, an agent that is allowed a shell on the
   Mac can read the daemon's own token: these rules hold against bots, not against code the
   owner let run as them.
+- **A card lives as long as someone waits for it.** A bot's approval is one MCP call held open
+  until the owner answers. Claude Code's HTTP client gives up on a call that sends nothing for
+  300 seconds (seen in real use: two cards, each dropped at exactly 300 s; `MCP_TOOL_TIMEOUT`
+  does not change it). The bot then asked again in a new card and the old one stayed open, so
+  Allow on it did nothing and the bot showed "Needs you" for good. Two fixes, both in the
+  daemon: a held call is answered as an event stream with a keep-alive line every 15 s, so it
+  can wait for hours; and the wait has a drop guard, so a card whose asker is gone closes as
+  "gone" at once (workers already had this). The daemon also closes waiting cards when it
+  starts. Polling (answer "pending" and have the agent call again) was not chosen: it costs
+  model turns and the agent may not call again.
+- **"Needs you" names the thing.** The app holds the host's open cards (`card.pending`, kept
+  fresh on the `cards` topic) and works out a list of needs per bot: its cards oldest first,
+  then a waiting worker, then `needs_you` items. The first one is the line shown everywhere;
+  the chat's bar and header jump to it. No daemon change.
 - **No bot gives itself more than the owner gave it through a routine** (found in the main bot's
   security review; it was true of every bot). `routine_create` drops an `approval_mode` in the
   call, and a watch trigger, which runs a command or reads a file on the Mac outside any agent,

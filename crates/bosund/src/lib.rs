@@ -218,6 +218,7 @@ pub async fn start(config: Config) -> anyhow::Result<Handle> {
     daemon.watch_projects();
     daemon.trust_projects();
     daemon.close_stale_worker_cards();
+    daemon.close_stale_waiting_cards();
 
     let listener = tokio::net::TcpListener::bind((config.bind, config.port))
         .await

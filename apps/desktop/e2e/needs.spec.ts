@@ -1,0 +1,100 @@
+import { expect, test } from '@playwright/test'
+import { launch, say, shot } from './helpers'
+
+test('a bot that needs you says what for and takes you to it', async () => {
+  const t = await launch()
+  const { page, rpc } = t
+  try {
+    rpc('bot.create', { name: 'Atlas', colour: '#44e3ff', kind: 'personal' })
+    const row = page.locator('[data-testid="bot-row"][data-bot="Atlas"]')
+    const line = row.getByTestId('row-line')
+    await row.click()
+    const bar = page.getByTestId('needs-bar')
+    const status = page.getByTestId('bot-status')
+
+    // A question in view: every "Needs you" names it, and nothing has to point at it.
+    await say(page, '[[do:card_ask {"question":"Ship it today?","options":["Yes","Later"]}]]')
+    const question = page.locator('[data-block="decision"]')
+    await expect(question).toBeVisible()
+    await expect(line).toHaveText('Ship it today?')
+    await expect(status).toHaveText('Needs you')
+    await expect(status).toHaveAttribute('title', 'Ship it today?')
+    await expect(page.getByTestId('panel-status')).toHaveText('Ship it today?')
+    await expect(bar).toHaveCount(0)
+
+    // The chat moves on and the question scrolls away: a bar above the message box says what waits.
+    const long = Array.from({ length: 30 }, (_, i) => `line ${i + 1}`).join('\n')
+    for (const n of [1, 2]) {
+      await say(page, `${long}\nround ${n}`)
+      await expect(page.locator('[data-role="bot"][data-status="done"]').last()).toContainText(`round ${n}`)
+    }
+    await expect(question).not.toBeInViewport()
+    await expect(bar).toBeVisible()
+    await expect(bar).toContainText('Needs you')
+    await expect(bar).toContainText('Ship it today?')
+    const box = await bar.boundingBox()
+    const field = await page.getByTestId('composer').boundingBox()
+    expect(box!.y + box!.height).toBeLessThanOrEqual(field!.y)
+    await shot(page, 'needs-bar.png')
+
+    // "Show" brings the card into view with the keyboard on its first button; the bar steps aside.
+    await page.getByTestId('needs-show').click()
+    await expect(question).toBeInViewport()
+    await expect(bar).toHaveCount(0)
+    await expect(question.getByRole('button', { name: 'Yes' })).toBeFocused()
+    await shot(page, 'needs-shown.png')
+    // Scrolled away again, the header's "Needs you" goes there too.
+    await page.getByTestId('messages').evaluate((el) => (el.scrollTop = el.scrollHeight))
+    await expect(bar).toBeVisible()
+    await status.click()
+    await expect(question).toBeInViewport()
+
+    // Answered: nothing says "Needs you" any more.
+    await question.getByRole('button', { name: 'Later' }).click()
+    await expect(question).toHaveAttribute('data-answered', 'true')
+    await expect(line).not.toHaveText('Ship it today?')
+    await expect(page.locator('[data-testid="side-row"][data-needs="true"]')).toHaveCount(0)
+    await expect(bar).toHaveCount(0)
+
+    // An approval: the line says which tool, and a press is taken at once.
+    await page.getByTestId('composer').fill('[[permission:Bash {"command":"ls"}]]')
+    await page.getByTestId('composer').press('Enter')
+    const approval = page.locator('[data-block="approval"][data-decided="false"]')
+    await expect(approval).toBeVisible()
+    await expect(line).toHaveText('Wants to use Bash')
+    await approval.getByRole('button', { name: 'Allow once' }).click()
+    await expect(page.locator('[data-block="approval"]').last()).toContainText('Allowed once')
+    await expect(page.locator('[data-role="bot"][data-status="done"]').last()).toContainText('Bash allowed')
+
+    // Two things wait: the oldest is named, with how many more.
+    await say(page, '[[do:card_ask {"question":"Tea or coffee?","options":["Tea","Coffee"]}]]')
+    await expect(line).toHaveText('Tea or coffee?')
+    await say(page, '[[do:card_ask {"question":"Red or blue?","options":["Red","Blue"]}]]')
+    await expect(line).toHaveText('Tea or coffee? (+1 more)')
+    await say(page, `${long}\nround 3`)
+    await expect(bar).toContainText('Tea or coffee?')
+    await expect(page.getByTestId('needs-more')).toHaveText('+1 more')
+    await page.evaluate(() => document.documentElement.setAttribute('data-theme', 'light'))
+    await page.waitForTimeout(250)
+    await shot(page, 'needs-bar-light.png')
+    await page.evaluate(() => document.documentElement.setAttribute('data-theme', 'dark'))
+    // The two questions sit close together: showing the first brings the second into view as well.
+    await page.getByTestId('needs-show').click()
+    for (const answer of ['Tea', 'Blue']) {
+      await page.locator('[data-block="decision"][data-answered="false"]').first().getByRole('button', { name: answer }).click()
+      await expect(page.locator(`[data-block="decision"][data-answered="true"]`, { hasText: answer })).toHaveCount(1)
+    }
+    await expect(bar).toHaveCount(0)
+
+    // The agent gives up on an approval nobody answered: the card closes and says so, and the bot
+    // stops asking for you.
+    await page.getByTestId('composer').fill('[[permission-quit:Bash {"command":"rm -rf build"}]]')
+    await page.getByTestId('composer').press('Enter')
+    await expect(page.locator('[data-block="approval"]').last()).toContainText('No longer waiting')
+    await expect(page.locator('[data-block="approval"]').last().getByRole('button')).toHaveCount(0)
+    await expect(page.locator('[data-testid="side-row"][data-needs="true"]')).toHaveCount(0)
+    await expect(status).toHaveCount(0)
+  } finally {
+    await t.close()
+  }
+})

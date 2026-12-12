@@ -1,16 +1,19 @@
 //! The Bosun MCP server: how bots act on Bosun. Each turn gets its own URL (`/mcp/<turn token>`),
 //! so a tool call always knows which bot, chat and message it belongs to.
 //!
-//! This is MCP's Streamable HTTP transport with plain JSON responses: `initialize`, `tools/list`
-//! and `tools/call`. Tool names use `_` (agent CLIs don't accept dots): `memory_read`, not
-//! `memory.read`.
+//! This is MCP's Streamable HTTP transport: `initialize`, `tools/list` and `tools/call`. An answer
+//! that is ready within a second goes back as plain JSON. One that takes longer (a card the owner
+//! has not answered yet) goes back as an event stream that says "still here" every few seconds,
+//! because an agent's HTTP client gives up on a silent request after five minutes. Tool names use
+//! `_` (agent CLIs don't accept dots): `memory_read`, not `memory.read`.
 
 use std::sync::Arc;
 
 use axum::Json;
 use axum::Router;
 use axum::extract::{Path, State};
-use axum::http::StatusCode;
+use axum::http::{HeaderMap, StatusCode, header};
+use axum::response::sse::{Event, KeepAlive, Sse};
 use axum::response::{IntoResponse, Response};
 use axum::routing::post;
 use bosun_proto::*;
@@ -254,9 +257,13 @@ pub fn tool_defs() -> Vec<Value> {
     ]
 }
 
+/// How long an answer may take and still go back as plain JSON.
+const PLAIN_WITHIN: std::time::Duration = std::time::Duration::from_secs(1);
+
 async fn handle(
     State(d): State<Arc<Daemon>>,
     Path(token): Path<String>,
+    headers: HeaderMap,
     Json(body): Json<Value>,
 ) -> Response {
     let ctx = lock(&d.turns.mcp).get(&token).cloned();
@@ -267,6 +274,31 @@ async fn handle(
         // Notifications need no answer.
         return StatusCode::ACCEPTED.into_response();
     };
+    let streams = d.config.mcp_keepalive_ms > 0
+        && headers
+            .get(header::ACCEPT)
+            .and_then(|v| v.to_str().ok())
+            .is_some_and(|a| a.contains("text/event-stream"));
+    let keepalive = std::time::Duration::from_millis(d.config.mcp_keepalive_ms);
+    let mut work = Box::pin(answer(d, ctx, body, id));
+    if !streams {
+        return Json(work.await).into_response();
+    }
+    tokio::select! {
+        v = &mut work => Json(v).into_response(),
+        _ = tokio::time::sleep(PLAIN_WITHIN) => {
+            // Still running, most often a card waiting for the owner. Dropping this stream (the
+            // agent hung up) drops the work with it, which closes a card it was waiting on.
+            let stream = futures_util::stream::once(async move {
+                Ok::<_, std::convert::Infallible>(Event::default().event("message").data(work.await.to_string()))
+            });
+            Sse::new(stream).keep_alive(KeepAlive::new().interval(keepalive)).into_response()
+        }
+    }
+}
+
+/// One request's answer, as the whole JSON-RPC message.
+async fn answer(d: Arc<Daemon>, ctx: TurnCtx, body: Value, id: Value) -> Value {
     let result = match body["method"].as_str().unwrap_or("") {
         "initialize" => {
             let version = body["params"]["protocolVersion"].as_str().unwrap_or("2025-06-18");
@@ -315,11 +347,10 @@ async fn handle(
         }
         other => Err(json!({ "code": -32601, "message": format!("unknown method {other}") })),
     };
-    Json(match result {
+    match result {
         Ok(r) => json!({ "jsonrpc": "2.0", "id": id, "result": r }),
         Err(e) => json!({ "jsonrpc": "2.0", "id": id, "error": e }),
-    })
-    .into_response()
+    }
 }
 
 fn arg<'a>(args: &'a Value, key: &str) -> Result<&'a str, String> {

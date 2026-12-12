@@ -87,7 +87,7 @@ test('a worker that needs the owner asks with cards in the chat, and its manager
     await expect(ask).toContainText('npm run build')
     expect(await page.getByTestId('messages').locator('[data-block]').last().getAttribute('data-block')).toBe('approval')
     // The manager shows it needs the owner: its face, its line in the sidebar, the chat's header.
-    await expect(row).toContainText('Needs you')
+    await expect(row).toContainText('Worker Paint wants to run a command')
     await expect(row.locator('svg[data-state]')).toHaveAttribute('data-state', 'confused')
     await expect(page.getByTestId('bot-status')).toHaveText('Needs you')
     const worker = page.locator('[data-block="worker"]')
@@ -110,6 +110,7 @@ test('a worker that needs the owner asks with cards in the chat, and its manager
     // Nothing waits any more, and the worker heard both answers.
     await expect(worker).toHaveAttribute('data-status', 'working')
     await expect(row).not.toContainText('Needs you')
+    await expect(row).not.toContainText('wants to run')
     await expect(page.getByTestId('bot-status')).toHaveCount(0)
     const paint = rpc<{ id: string }[]>('worker.list', {})[0]
     await expect.poll(() => String(rpc('worker.read', { id: paint.id }))).toContain('Permission Bash: allow')

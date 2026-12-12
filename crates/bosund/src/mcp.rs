@@ -554,10 +554,9 @@ pub async fn call_tool(d: &Arc<Daemon>, ctx: &TurnCtx, name: &str, args: Value) 
                             (Some(c), _) => format!("Run on this computer every {every_secs} s:\n{c}"),
                             (None, f) => format!("Read every {every_secs} s: {}", f.unwrap_or("")),
                         };
-                        let (ok, why) = d
-                            .ask_permission(ctx, "routine_watch", &json!({ "watch": what }))
-                            .await
-                            .map_err(err)?;
+                        let name = d.db.bot(&ctx.bot_id).map(|b| b.name).map_err(err)?;
+                        let intent = format!("{name} wants a routine that watches this computer");
+                        let (ok, why) = d.ask_once(ctx, "routine_watch", intent, what).await.map_err(err)?;
                         if !ok {
                             return Err(format!("The watch was not added. {why}"));
                         }

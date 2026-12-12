@@ -358,8 +358,9 @@ a second one is refused. It is a bot like the others for every other method (`bo
 `bot.delete`, `chat.send`). `group.create` and `group.update` refuse it as a member.
 
 Its changes to Bosun come as cards of kind `manage` in its own chat, drawn with the `approval`
-block (`tool` is empty, so there is no "always"). `card.answer` takes `allow` or `deny`; on
-`allow` the daemon makes the change the card describes and tells the bot in a new turn. Clients
+block (`tool` is empty, so there is no "always"). `card.answer` takes `allow` or `deny` (`always` and `never` are read as those; nothing is
+remembered); on `allow` the daemon makes the change the card describes and tells the bot in a new
+turn. A card is answered once: a second answer is refused. Clients
 need nothing new to show or answer them.
 
 ## Writing a client

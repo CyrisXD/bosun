@@ -503,7 +503,7 @@ export async function startMain(hostKey: string): Promise<string | null> {
   } catch (e) {
     const said = (e as Error).message
     // A host that has not been restarted since this was added does not know the kind.
-    return /variant|unknown|invalid/i.test(said) ? 'Restart Bosun on this computer to use it' : said
+    return /unknown variant/i.test(said) ? 'Restart Bosun on this computer to use it' : said
   }
 }
 

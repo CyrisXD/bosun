@@ -86,7 +86,6 @@ const hosts = computed(() => {
     return { host, blocks, chats: host.groups.filter((c) => match(c.name)), keys: blocks.flatMap((b) => b.rows.map((r) => r.key)) }
   })
 })
-const total = computed(() => app.hosts.reduce((n, h) => n + h.bots.length + h.groups.length, 0))
 const shown = computed(() => hosts.value.reduce((n, h) => n + h.blocks.length + h.chats.length, 0))
 const groupable = computed(() => app.hosts.some((h) => h.bots.filter((b) => b.kind !== 'main').length > 1))
 const selected = (r: Row): boolean => app.sel?.host === r.host.key && app.sel.botId === r.bot.id
@@ -96,22 +95,25 @@ const sub = (r: Row): string => (r.needs ? 'Needs you' : r.bot.last_message || '
 const mains = computed(() =>
   app.hosts.map((host) => ({ host, bot: host.bots.find((b) => b.kind === 'main') ?? null })).filter((m) => m.bot || m.host.state === 'open'),
 )
-const starting = ref('')
+const starting = ref<string[]>([])
 const mainError = ref<Record<string, string>>({})
 type Main = (typeof mains.value)[number]
 async function openMain(m: Main): Promise<void> {
   if (m.bot) return selectBot(m.host.key, m.bot.id)
-  if (starting.value) return
-  starting.value = m.host.key
-  delete mainError.value[m.host.key]
-  const wrong = await startMain(m.host.key)
-  if (wrong) mainError.value[m.host.key] = wrong
-  starting.value = ''
+  const key = m.host.key
+  if (starting.value.includes(key)) return
+  starting.value.push(key)
+  delete mainError.value[key]
+  const wrong = await startMain(key)
+  if (wrong) mainError.value[key] = wrong
+  starting.value = starting.value.filter((k) => k !== key)
 }
 function mainLine(m: Main): string {
-  if (!m.bot) return starting.value === m.host.key ? 'Starting…' : (mainError.value[m.host.key] ?? 'Manages everything for you')
+  if (!m.bot) return starting.value.includes(m.host.key) ? 'Starting…' : (mainError.value[m.host.key] ?? 'Manages everything for you')
   return needsYou(m.host, m.bot) ? 'Needs you' : m.bot.last_message || 'Manages everything for you'
 }
+/** Items of the main bot that wait for the owner, as the rows below count theirs. */
+const mainCount = (m: Main): number => (m.bot ? m.host.items.filter((i) => i.bot_id === m.bot!.id && i.status === 'needs_you').length : 0)
 function mainMenu(m: Main): MenuEntry[] {
   const bot = m.bot
   if (!bot) return [{ label: 'Start the main bot', id: 'main-start', run: () => void openMain(m) }]
@@ -288,7 +290,8 @@ const ICON_BUTTON = 'grid size-8 shrink-0 place-items-center rounded-lg text-mut
             <span class="flex items-center gap-2">
               <span class="truncate font-medium">{{ m.bot?.name ?? MAIN_BOT.name }}</span>
               <span v-if="app.hosts.length > 1" class="truncate text-xs text-faint-foreground">{{ m.host.info?.tag ?? m.host.key }}</span>
-              <i v-if="m.bot && needsYou(m.host, m.bot)" class="ml-auto size-2 shrink-0 rounded-full bg-warning" data-testid="needs-dot" title="Needs you" />
+              <span v-if="m.bot && mainCount(m)" class="ml-auto shrink-0 rounded-full bg-warning/15 px-1.5 text-xs text-warning tabular-nums" data-testid="needs-badge" :title="`${mainCount(m)} need you`">{{ mainCount(m) }}</span>
+              <i v-else-if="m.bot && needsYou(m.host, m.bot)" class="ml-auto size-2 shrink-0 rounded-full bg-warning" data-testid="needs-dot" title="Needs you" />
               <span v-else-if="m.bot" class="ml-auto shrink-0 text-xs text-faint-foreground">{{ shortTime(m.bot.last_message_at) }}</span>
               <span v-else class="ml-auto shrink-0 rounded-md border border-input px-1.5 text-xs leading-5 text-muted-foreground">Start</span>
             </span>
@@ -438,7 +441,7 @@ const ICON_BUTTON = 'grid size-8 shrink-0 place-items-center rounded-lg text-mut
             </RowMenu>
           </template>
         </section>
-        <p v-if="total && !shown" class="px-2 py-3 text-[13px] text-muted-foreground">Nothing matches.</p>
+        <p v-if="filter.trim() && !shown" class="px-2 py-3 text-[13px] text-muted-foreground" data-testid="no-match">Nothing matches.</p>
       </nav>
     </RowMenu>
     <div class="flex h-11 shrink-0 items-center px-3">

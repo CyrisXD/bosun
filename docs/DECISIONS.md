@@ -794,8 +794,8 @@ Each entry: date, choice, why, how to change. Newest last.
     unattended cards.
   - Removing anything, and adding a project (it trusts a folder for the agent), always waits for
     a card, whoever asked. So does changing what a bot does (instructions, agent, model, a new
-    routine) when that bot is not in Ask mode: whoever writes those words gets that bot's
-    freedom. The card says exactly what happens, in full, with each target's id and kind; it
+    routine) when that bot is not in Ask mode or has an "always allow" for some tool: whoever
+    writes those words gets that bot's freedom. The card says exactly what happens, in full, with each target's id and kind; it
     holds ids resolved when it was asked, and the daemon makes the change itself on Allow. A
     card is answered once (the database closes it only if it still waits). Nothing remembers a
     yes.
@@ -811,10 +811,14 @@ Each entry: date, choice, why, how to change. Newest last.
   What is left: text the main bot reads in the owner's own turn (a web page, a file) could talk
   it into making a bot or group, or changing a bot that asks before it acts. It cannot remove
   anything, add a folder, or steer a bot that acts by itself that way, and what it makes shows
-  up in the sidebar at once. And, as before this change, an agent that is allowed a shell on the
+  up in the sidebar at once. Another bot's reply ends "the owner's turn" for that turn only: the
+  agent's own conversation carries on into the next one. Handing work to a bot that acts by
+  itself (`hand_off`, `bot_message`) is not carded, for the main bot as for every bot. And, as
+  before this change, an agent that is allowed a shell on the
   Mac can read the daemon's own token: these rules hold against bots, not against code the
   owner let run as them.
 - **No bot gives itself more than the owner gave it through a routine** (found in the main bot's
   security review; it was true of every bot). `routine_create` drops an `approval_mode` in the
   call, and a watch trigger, which runs a command or reads a file on the Mac outside any agent,
-  is asked for through the bot's approval mode like any other command.
+  is asked for through the bot's approval mode, with a card that has no "always": a yes is for
+  that one command.

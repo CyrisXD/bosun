@@ -66,9 +66,8 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onKey))
             <UiButton variant="primary" size="lg" data-testid="empty-new-project" @click="app.projectOpen = true">New project</UiButton>
             <UiButton size="lg" data-testid="empty-new-bot" @click="app.createOpen = true">New bot</UiButton>
           </div>
-          <button type="button" class="mt-4 rounded-lg px-2 py-1 text-[13px] text-muted-foreground hover:bg-secondary hover:text-foreground" :disabled="mainBusy" data-testid="empty-main" @click="beginWithMain">
-            Or start with {{ MAIN_BOT.name }}, your main bot, and tell it what to set up
-          </button>
+          <p class="mt-6 text-[13px] text-muted-foreground">Or let the main bot set things up for you.</p>
+          <UiButton class="mt-2" variant="outline" :disabled="mainBusy" data-testid="empty-main" @click="beginWithMain">Start with {{ MAIN_BOT.name }}</UiButton>
           <p v-if="mainWrong" class="mt-1 text-[13px] text-warning" data-testid="empty-main-error">{{ mainWrong }}</p>
         </div>
       </main>

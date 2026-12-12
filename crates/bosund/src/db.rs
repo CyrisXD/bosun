@@ -820,11 +820,15 @@ impl Db {
         Ok(())
     }
 
-    pub fn close_card(&self, id: &str, status: &str, answer: &str) -> RpcResult<()> {
-        self.with(|c| {
-            c.execute("UPDATE cards SET status = ?2, answer = ?3 WHERE id = ?1", [id, status, answer])
+    /// Close a card nobody answered, if it still waits. `false`: an answer got there first.
+    pub fn close_card(&self, id: &str, status: &str, answer: &str) -> RpcResult<bool> {
+        let changed = self.with(|c| {
+            c.execute(
+                "UPDATE cards SET status = ?2, answer = ?3 WHERE id = ?1 AND status = 'pending'",
+                [id, status, answer],
+            )
         })?;
-        Ok(())
+        Ok(changed > 0)
     }
 
     pub fn pending_cards_for(&self, bot_id: &str) -> RpcResult<i64> {

@@ -399,7 +399,7 @@ impl Daemon {
     /// a bot that acts without asking the owner? Then whoever writes those words gets that bot's
     /// freedom, so the owner sees them first, in any turn.
     fn steers_a_free_bot(&self, op: &Op) -> bool {
-        let free = |id: &str| self.db.bot(id).is_ok_and(|b| b.approval_mode != ApprovalMode::Ask);
+        let free = |id: &str| self.acts_unasked(id);
         match op {
             Op::BotUpdate { id, instructions, harness, model, .. } => {
                 (instructions.is_some() || harness.is_some() || model.is_some()) && free(id)
@@ -407,6 +407,13 @@ impl Daemon {
             Op::RoutineAdd { routine } => free(&routine.bot_id),
             _ => false,
         }
+    }
+
+    /// A bot that does some things without asking the owner: its mode is not Ask, or the owner
+    /// has answered "always allow" for one of its tools.
+    fn acts_unasked(&self, bot_id: &str) -> bool {
+        self.db.bot(bot_id).is_ok_and(|b| b.approval_mode != ApprovalMode::Ask)
+            || self.db.approval_rules(bot_id).is_ok_and(|rules| rules.iter().any(|(_, rule)| rule == "allow"))
     }
 
     /// Read a tool call into a change, resolving every name to an id.
@@ -580,17 +587,22 @@ impl Daemon {
             BotKind::Personal => "personal bot",
             BotKind::Main => "main bot",
         };
-        let mode = |b: &Bot| match b.approval_mode {
-            ApprovalMode::Ask => String::new(),
+        let mode = |b: &Bot| match (&b.approval_mode, self.acts_unasked(&b.id)) {
+            (ApprovalMode::Ask, false) => String::new(),
+            (ApprovalMode::Ask, true) => "\nThis bot uses some tools without asking you first.".to_string(),
             _ => "\nThis bot acts without asking you first.".to_string(),
         };
         let who = |b: &Bot| format!("{} ({}, {})", shown(&b.name), kind(b), b.id);
         let names = |ids: &[String]| -> String {
             ids.iter()
                 .filter_map(|id| self.db.bot(id).ok())
-                .map(|b| shown(&b.name))
+                .map(|b| format!("- {}", who(&b)))
                 .collect::<Vec<_>>()
-                .join(", ")
+                .join("\n")
+        };
+        let when = |at: i64| match chrono::DateTime::from_timestamp_millis(at) {
+            Some(t) => t.format("%Y-%m-%d %H:%M UTC").to_string(),
+            None => at.to_string(),
         };
         let group = |id: &str| {
             self.list_groups()
@@ -655,7 +667,14 @@ impl Daemon {
                 lines.extend(line("Colour", colour));
                 lines.extend(line("Agent", harness));
                 lines.extend(line("Model", model));
-                lines.extend(line("New instructions", instructions));
+                lines.extend(match instructions.as_deref() {
+                    Some("") => Some("New instructions: none (this clears them)".to_string()),
+                    _ => line("New instructions", instructions),
+                });
+                if model.as_deref() == Some("") {
+                    lines.retain(|l| l != "Model: ");
+                    lines.push("Model: the default".into());
+                }
                 (format!("Change the bot {}", shown(&b.name)), lines.join("\n"))
             }
             Op::BotDelete { id } => {
@@ -670,14 +689,14 @@ impl Daemon {
                 )
             }
             Op::GroupCreate { name, bot_ids } => {
-                (format!("Create the group {name}"), format!("Members: {}", names(bot_ids)))
+                (format!("Create the group {name}"), format!("Members:\n{}", names(bot_ids)))
             }
             Op::GroupUpdate { id, name, bot_ids } => {
                 let g = group(id)?;
                 lines.push(format!("Group {} ({})", shown(&g.name), g.id));
                 lines.extend(line("New name", name));
                 if let Some(ids) = bot_ids {
-                    lines.push(format!("Members: {}", names(ids)));
+                    lines.push(format!("Members from now on:\n{}", names(ids)));
                 }
                 (format!("Change the group {}", shown(&g.name)), lines.join("\n"))
             }
@@ -686,7 +705,7 @@ impl Daemon {
                 (
                     format!("Delete the group {}", shown(&g.name)),
                     format!(
-                        "Group {} ({}): {}\nThe group's chat and its shared memory are deleted. The bots in it \
+                        "Group {} ({}) of:\n{}\nThe group's chat and its shared memory are deleted. The bots in it \
                          stay. This cannot be undone.",
                         shown(&g.name),
                         g.id,
@@ -698,7 +717,27 @@ impl Daemon {
                 let b = bot(&routine.bot_id)?;
                 lines.push(format!("{}{}", who(&b), mode(&b)));
                 for t in &routine.triggers {
-                    lines.push(format!("Starts on: {}", serde_json::to_string(t).unwrap_or_default()));
+                    lines.push(match t {
+                        Trigger::Cron { expr } => format!(
+                            "Starts on the schedule \"{expr}\" (minute hour day month weekday, {})",
+                            routine.timezone.as_deref().unwrap_or("your time zone")
+                        ),
+                        Trigger::At { at } => format!("Starts once, at {}", when(*at)),
+                        Trigger::Deadline { at } => {
+                            format!("Starts once, if it has not run by {}", when(*at))
+                        }
+                        Trigger::Github { repo, events } => {
+                            format!(
+                                "Starts on GitHub events in {}: {}",
+                                one_line(repo),
+                                one_line(&events.join(", "))
+                            )
+                        }
+                        other => format!("Starts on: {}", serde_json::to_string(other).unwrap_or_default()),
+                    });
+                }
+                if routine.remember_items == Some(true) {
+                    lines.push("Never starts twice for the same event.".into());
                 }
                 if !routine.filters.is_empty() {
                     lines.push(format!("Only for events with: {}", routine.filters.join(", ")));

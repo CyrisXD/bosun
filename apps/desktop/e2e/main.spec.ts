@@ -25,6 +25,11 @@ test('the main bot sits at the top, is made on first open, and manages the rest 
     const search = await page.getByLabel('Search projects and bots').boundingBox()
     expect(top!.y + top!.height).toBeLessThanOrEqual(search!.y)
     await expect(page.getByTestId('bot-row')).toHaveCount(0)
+    // With nothing else yet, the list is simply empty: it does not claim a search found nothing.
+    await expect(page.getByTestId('no-match')).toHaveCount(0)
+    await page.getByLabel('Search projects and bots').fill('zzz')
+    await expect(page.getByTestId('no-match')).toBeVisible()
+    await page.getByLabel('Search projects and bots').fill('')
     // Clicking again opens it; there is still one.
     await row.click()
     expect(rpc<BotRow[]>('bot.list')).toHaveLength(1)

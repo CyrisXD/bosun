@@ -166,7 +166,9 @@ impl Daemon {
         if card.status != "pending" {
             return Ok(());
         }
-        self.db.close_card(card_id, "expired", value)?;
+        if !self.db.close_card(card_id, "expired", value)? {
+            return Ok(());
+        }
         self.set_card_block(&card, value)?;
         self.refresh_waiting(&card.bot_id);
         Ok(())
@@ -372,6 +374,42 @@ impl Daemon {
         let card_id = self.post_card(ctx, "approval", payload, |id, expires_at| {
             expiry = expires_at;
             Block::Approval { card_id: id.into(), tool: tool_s, intent, preview, decision: None, expires_at }
+        })?;
+        let answer = self.wait_card(&card_id, expiry).await;
+        self.set_going(&bot.id, BotStatus::Working);
+        Ok(match answer.as_str() {
+            "allow" | "always" => (true, String::new()),
+            "expired" => (false, "Nobody answered in time, so this was not done.".into()),
+            _ => (false, "The owner denied this.".into()),
+        })
+    }
+
+    /// Ask about one exact thing, through the bot's approval mode. Unlike a tool's permission
+    /// there is no "always": a yes covers what the card shows and nothing after it.
+    pub async fn ask_once(
+        &self,
+        ctx: &TurnCtx,
+        what: &str,
+        intent: String,
+        preview: String,
+    ) -> RpcResult<(bool, String)> {
+        let bot = self.db.bot(&ctx.bot_id)?;
+        if let Some(verdict) = self.approval_mode_verdict(&bot, ctx, what, &json!({ "what": preview })).await
+        {
+            return Ok(verdict);
+        }
+        let payload = json!({ "intent": intent });
+        let mut expiry = None;
+        let card_id = self.post_card(ctx, "approval", payload, |id, expires_at| {
+            expiry = expires_at;
+            Block::Approval {
+                card_id: id.into(),
+                tool: String::new(),
+                intent,
+                preview,
+                decision: None,
+                expires_at,
+            }
         })?;
         let answer = self.wait_card(&card_id, expiry).await;
         self.set_going(&bot.id, BotStatus::Working);

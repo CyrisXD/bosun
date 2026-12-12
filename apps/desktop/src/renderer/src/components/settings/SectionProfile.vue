@@ -11,7 +11,7 @@ const props = defineProps<{ host: HostConn; bot: Bot }>()
 const { error, update } = useBotEdit(props)
 const name = ref('')
 watch(() => props.bot.id, () => (name.value = props.bot.name), { immediate: true })
-const KIND = { project: 'Project manager', personal: 'Personal', automation: 'Automation' }
+const KIND = { project: 'Project manager', personal: 'Personal', automation: 'Automation', main: 'Main bot: manages your projects, bots and groups' }
 </script>
 
 <template>
@@ -28,7 +28,7 @@ const KIND = { project: 'Project manager', personal: 'Personal', automation: 'Au
         <input v-model="name" :class="FIELD" aria-label="Bot name" data-testid="bot-settings-name" @change="name.trim() && update({ name })" />
       </SettingsRow>
       <SettingsRow v-if="!bot.project_id" label="Colour">
-        <div class="flex gap-1.5" role="radiogroup" aria-label="Colour">
+        <div class="flex flex-wrap gap-1.5" role="radiogroup" aria-label="Colour">
           <button
             v-for="c in BOT_COLORS" :key="c.hex" type="button" role="radio" :aria-checked="bot.colour === c.hex" :aria-label="c.name" :data-colour="c.name"
             class="grid size-7 place-items-center rounded-full border" :class="bot.colour === c.hex ? 'border-foreground' : 'border-transparent'" @click="update({ colour: c.hex })">

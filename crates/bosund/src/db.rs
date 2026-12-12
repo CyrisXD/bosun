@@ -20,6 +20,7 @@ const MIGRATIONS: &[&str] = &[
     include_str!("../migrations/007_worker_task.sql"),
     include_str!("../migrations/008_devices.sql"),
     include_str!("../migrations/009_usage.sql"),
+    include_str!("../migrations/010_main_bot.sql"),
 ];
 
 pub struct Db {
@@ -562,6 +563,8 @@ impl Db {
         self.with(|c| insert_bot_rows(c, b)).map_err(|e| {
             if e.message.contains("bots.project_id") {
                 RpcErr::refused("that project already has its project manager")
+            } else if e.message.contains("bots.kind") {
+                RpcErr::refused("this computer has its main bot already")
             } else {
                 e
             }
@@ -802,11 +805,30 @@ impl Db {
             list(c, &format!("SELECT {CARD_COLS} FROM cards WHERE status = 'pending'"), [], card_row)
         })
     }
-    pub fn close_card(&self, id: &str, status: &str, answer: &str) -> RpcResult<()> {
-        self.with(|c| {
-            c.execute("UPDATE cards SET status = ?2, answer = ?3 WHERE id = ?1", [id, status, answer])
+    /// Close a card with the owner's answer, if it still waits. Two answers that arrive together
+    /// cannot both win: the second finds it closed.
+    pub fn answer_card(&self, id: &str, answer: &str) -> RpcResult<()> {
+        let changed = self.with(|c| {
+            c.execute(
+                "UPDATE cards SET status = 'answered', answer = ?2 WHERE id = ?1 AND status = 'pending'",
+                [id, answer],
+            )
         })?;
+        if changed == 0 {
+            return Err(RpcErr::refused("this card is already answered"));
+        }
         Ok(())
+    }
+
+    /// Close a card nobody answered, if it still waits. `false`: an answer got there first.
+    pub fn close_card(&self, id: &str, status: &str, answer: &str) -> RpcResult<bool> {
+        let changed = self.with(|c| {
+            c.execute(
+                "UPDATE cards SET status = ?2, answer = ?3 WHERE id = ?1 AND status = 'pending'",
+                [id, status, answer],
+            )
+        })?;
+        Ok(changed > 0)
     }
 
     pub fn pending_cards_for(&self, bot_id: &str) -> RpcResult<i64> {

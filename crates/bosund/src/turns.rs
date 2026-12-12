@@ -29,6 +29,10 @@ pub struct TurnSpec {
     pub extra_system: String,
     /// The routine run this turn belongs to, so its usage is counted for the run.
     pub run_id: Option<String>,
+    /// The owner's own message started this turn, or their answer to a card that such a turn
+    /// asked. A routine, a worker's report or another bot's hand-off did not. The main bot's
+    /// tools ask before they change anything in a turn the owner did not start.
+    pub from_owner: bool,
 }
 
 #[derive(Debug, Clone)]
@@ -50,6 +54,8 @@ pub struct TurnCtx {
     /// What the bot was asked this turn. The Auto approval mode judges tool calls against it.
     pub request: String,
     pub run_id: Option<String>,
+    /// See [`TurnSpec::from_owner`].
+    pub from_owner: bool,
 }
 
 /// One account a turn may run on.
@@ -354,6 +360,7 @@ impl Daemon {
             approval_mode: spec.approval_mode.clone(),
             request: spec.prompt.clone(),
             run_id: spec.run_id.clone(),
+            from_owner: spec.from_owner,
         };
         lock(&self.turns.mcp).insert(token.clone(), ctx.clone());
         let cancel = CancellationToken::new();
@@ -640,6 +647,7 @@ impl Daemon {
                 approval_mode: None,
                 extra_system: String::new(),
                 run_id: None,
+                from_owner: true,
             })
             .collect();
         self.spawn_turns_in_order(specs);

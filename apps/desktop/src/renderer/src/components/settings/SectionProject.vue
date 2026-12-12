@@ -62,7 +62,7 @@ const AREA = 'selectable scroll w-full resize-y rounded-lg border border-input b
         <span class="selectable truncate text-[13px] text-muted-foreground" data-testid="project-path" :title="project.path">{{ project.path }}</span>
       </SettingsRow>
       <SettingsRow label="Colour">
-        <div class="flex gap-1.5" role="radiogroup" aria-label="Colour">
+        <div class="flex flex-wrap gap-1.5" role="radiogroup" aria-label="Colour">
           <button
             v-for="c in BOT_COLORS" :key="c.hex" type="button" role="radio" :aria-checked="project.colour === c.hex" :aria-label="c.name"
             class="grid size-7 place-items-center rounded-full border" :class="project.colour === c.hex ? 'border-foreground' : 'border-transparent'" @click="update({ colour: c.hex })">

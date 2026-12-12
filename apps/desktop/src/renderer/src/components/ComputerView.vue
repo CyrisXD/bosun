@@ -64,10 +64,10 @@ async function setMode(mode: 'private' | 'team'): Promise<void> {
 </script>
 
 <template>
-  <section class="px-3 pb-4" data-testid="computer" :data-status="status" :data-mode="computer?.mode">
-    <div class="flex h-7 items-center px-2">
-      <h2 class="text-xs text-faint-foreground">Computer</h2>
-      <span class="ml-2 flex items-center gap-1.5 text-xs text-muted-foreground" data-testid="computer-status">
+  <section class="border-t border-border px-3 pt-2 pb-4 first:border-t-0" data-testid="computer" :data-status="status" :data-mode="computer?.mode">
+    <div class="flex h-8 items-center px-2">
+      <h3 class="text-[13px] font-medium">Computer</h3>
+      <span class="ml-2 flex items-center gap-1.5 text-[13px] text-muted-foreground" data-testid="computer-status">
         <i v-if="running" class="size-1.5 rounded-full bg-success" />{{ STATUS[status] ?? status }}<template v-if="hasSeat && computer?.mode === 'team'"> · Team</template>
       </span>
       <button v-if="running" type="button" class="ml-auto grid size-7 place-items-center rounded-lg text-muted-foreground hover:bg-accent hover:text-foreground" aria-label="Open the screen large" data-testid="computer-large" @click="app.computers = { focus: { host: host.key, botId } }">

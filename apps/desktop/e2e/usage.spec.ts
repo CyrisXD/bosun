@@ -3,7 +3,7 @@ import { type ChildProcess, execFileSync, spawn } from 'node:child_process'
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { ROOT, launch, say, shot } from './helpers'
+import { launch, openSection, ROOT, say, shot } from './helpers'
 
 const BIN = join(ROOT, 'target/debug')
 const DAY = 86_400_000
@@ -110,7 +110,7 @@ test('usage and cost: the Usage page, a budget bar and the over-budget card', as
     // ---- a budget, set in the bot's settings ----
     await page.locator('[data-testid="bot-row"][data-bot="Penny"]').click()
     await page.getByTestId('open-bot-settings').click()
-    await page.locator('[data-section="budget"]').click()
+    await openSection(page, 'budget')
     await expect(page.getByTestId('budget-section')).toHaveAttribute('data-state', 'ok')
     await page.getByTestId('budget-daily').fill('1')
     await page.getByTestId('budget-daily').blur()

@@ -277,7 +277,15 @@ async fn handle(
             }))
         }
         "ping" => Ok(json!({})),
-        "tools/list" => Ok(json!({ "tools": tool_defs() })),
+        "tools/list" => {
+            // The tools that manage Bosun itself are shown to the main bot only (and refused to
+            // every other bot when called).
+            let mut tools = tool_defs();
+            if d.db.bot(&ctx.bot_id).is_ok_and(|b| b.kind == BotKind::Main) {
+                tools.extend(crate::manage::tool_defs());
+            }
+            Ok(json!({ "tools": tools }))
+        }
         "tools/call" => {
             let name = body["params"]["name"].as_str().unwrap_or("").to_string();
             let args = body["params"].get("arguments").cloned().unwrap_or_else(|| json!({}));
@@ -338,6 +346,7 @@ fn find_item(d: &Daemon, bot_id: &str, key: &str) -> Result<Item, String> {
 /// Run a tool for the bot behind `ctx`. `Err` is a message the agent sees as a tool error.
 pub async fn call_tool(d: &Arc<Daemon>, ctx: &TurnCtx, name: &str, args: Value) -> Result<String, String> {
     match name {
+        name if crate::manage::is_manage_tool(name) => d.manage_tool(ctx, name, &args).await,
         "computer_exec" => {
             let secs = args.get("timeout_secs").and_then(Value::as_u64).unwrap_or(60);
             d.computer_exec(&ctx.bot_id, arg(&args, "command")?, secs).await
@@ -387,7 +396,15 @@ pub async fn call_tool(d: &Arc<Daemon>, ctx: &TurnCtx, name: &str, args: Value) 
         }
         "http_request" => d.vault_http(ctx, &args).await,
         "usage_record" => d.usage_record_tool(ctx, &args),
-        "bot_message" => d.bot_message(ctx, arg(&args, "to")?, arg(&args, "message")?).await,
+        "bot_message" => {
+            let answer = d.bot_message(ctx, arg(&args, "to")?, arg(&args, "message")?).await;
+            // Another bot's words are now in this turn. From here on it is no longer only the
+            // owner speaking: what the main bot changes next asks first.
+            for c in lock(&d.turns.mcp).values_mut().filter(|c| c.message_id == ctx.message_id) {
+                c.from_owner = false;
+            }
+            answer
+        }
         "hand_off" => d.hand_off(ctx, arg(&args, "to")?, arg(&args, "task")?, opt(&args, "item")),
         "group_memory_read" => {
             let group = d.group_for(ctx, opt(&args, "group"))?;
@@ -514,7 +531,39 @@ pub async fn call_tool(d: &Arc<Daemon>, ctx: &TurnCtx, name: &str, args: Value) 
         "routine_create" => {
             let mut p = args.clone();
             p["bot_id"] = json!(ctx.bot_id);
-            let p = serde_json::from_value(p).map_err(|e| format!("not a valid routine: {e}"))?;
+            // A routine's own approval mode is the owner's to set, never the bot's.
+            if let Some(o) = p.as_object_mut() {
+                o.remove("approval_mode");
+            }
+            let p: bosun_proto::RoutineCreate =
+                serde_json::from_value(p).map_err(|e| format!("not a valid routine: {e}"))?;
+            let is_main = d.db.bot(&ctx.bot_id).is_ok_and(|b| b.kind == BotKind::Main);
+            for t in &p.triggers {
+                match t {
+                    // The main bot's routines start from the clock or from GitHub only: a watch
+                    // runs a command on this computer, a webhook lets anyone with its address in.
+                    bosun_proto::Trigger::Watch { .. } | bosun_proto::Trigger::Webhook { .. } if is_main => {
+                        return Err("your routines can use cron, at, deadline and github triggers only; \
+                                    the owner adds any other kind in your Settings tab"
+                            .into());
+                    }
+                    // A watch runs a command (or reads a file) on the owner's computer itself,
+                    // outside any agent: it is asked for like any other command there.
+                    bosun_proto::Trigger::Watch { command, file, every_secs } => {
+                        let what = match (command.as_deref().filter(|c| !c.is_empty()), file.as_deref()) {
+                            (Some(c), _) => format!("Run on this computer every {every_secs} s:\n{c}"),
+                            (None, f) => format!("Read every {every_secs} s: {}", f.unwrap_or("")),
+                        };
+                        let name = d.db.bot(&ctx.bot_id).map(|b| b.name).map_err(err)?;
+                        let intent = format!("{name} wants a routine that watches this computer");
+                        let (ok, why) = d.ask_once(ctx, "routine_watch", intent, what).await.map_err(err)?;
+                        if !ok {
+                            return Err(format!("The watch was not added. {why}"));
+                        }
+                    }
+                    _ => {}
+                }
+            }
             let r = d.create_routine(p).map_err(err)?;
             let has_hook = r.triggers.iter().any(|t| matches!(t, bosun_proto::Trigger::Webhook { .. }));
             let hook = if has_hook {

@@ -79,6 +79,11 @@ test('the right panel follows what is open, folds, resizes and remembers', async
     await expect(worker.getByTestId('worker-diff')).toHaveText('+2 −0', { timeout: 15_000 })
     await expect(page.getByTestId('panel-status')).toHaveText('1 worker running')
     await shot(page, 'm12-panel-project.png')
+    // The same in the light theme.
+    await page.evaluate(() => (document.documentElement.dataset.theme = 'light'))
+    await page.waitForTimeout(400)
+    await shot(page, 'panel-light-info.png')
+    await page.evaluate(() => (document.documentElement.dataset.theme = 'dark'))
     // A worker row opens its terminal.
     await worker.click()
     await expect(page.getByTestId('terminal-drawer')).toBeVisible()
@@ -86,11 +91,11 @@ test('the right panel follows what is open, folds, resizes and remembers', async
     // The Overview tab: worktrees and what happened lately.
     await page.getByTestId('tab-overview').click()
     await expect(panel).toHaveAttribute('data-kind', 'overview')
-    expect(await sections()).toEqual(['activity'])
+    expect(await sections()).toEqual(['workers', 'pulls', 'commands', 'items', 'activity', 'worktrees'])
     await expect(panel.getByTestId('overview-worktree')).toHaveCount(2)
     await expect(panel.locator('[data-testid="overview-worktree"][data-branch="bosun/notes"]').getByTestId('worktree-diff')).toHaveText('+2 −0')
-    await expect(panel.getByTestId('panel-activity').filter({ hasText: 'Worker notes started' })).toHaveCount(1)
-    await expect(panel.getByTestId('panel-activity').filter({ hasText: 'Tracking Cut the release' })).toHaveCount(1)
+    await expect(panel.getByTestId('overview-activity').filter({ hasText: 'Worker notes started' })).toHaveCount(1)
+    await expect(panel.getByTestId('overview-activity').filter({ hasText: 'Tracking Cut the release' })).toHaveCount(1)
     // Source control and Settings are tabs of the panel too; the chat stays beside them.
     await page.getByTestId('tab-source').click()
     await expect(panel).toHaveAttribute('data-kind', 'source')
@@ -118,11 +123,11 @@ test('the right panel follows what is open, folds, resizes and remembers', async
     await page.locator('[data-testid="project-row"][data-project="Harbor"]').click()
     await expect(section('items')).toHaveAttribute('data-collapsed', 'false')
 
-    // Resize by dragging its edge: from 260 px up to what leaves the chat its room.
+    // Resize by dragging its edge: from 300 px up to what leaves the chat its room.
     const width = async (): Promise<number> => Math.round((await panel.boundingBox())?.width ?? 0)
     const widest = Number(await page.getByTestId('panel-resize').getAttribute('aria-valuemax'))
     expect(widest).toBeGreaterThan(500)
-    expect(await width()).toBe(320)
+    expect(await width()).toBe(420)
     const drag = async (dx: number): Promise<void> => {
       const box = await page.getByTestId('panel-resize').boundingBox()
       if (!box) throw new Error('no resize handle')
@@ -134,15 +139,15 @@ test('the right panel follows what is open, folds, resizes and remembers', async
       await page.mouse.up()
     }
     await drag(-60)
-    expect(await width()).toBe(380)
+    expect(await width()).toBe(480)
     await drag(-900)
     expect(await width()).toBe(widest)
     // The chat keeps its room.
     expect(Math.round((await page.getByTestId('chat').boundingBox())?.width ?? 0)).toBeGreaterThanOrEqual(380)
     await drag(900)
-    expect(await width()).toBe(260)
+    expect(await width()).toBe(300)
     await drag(-80)
-    expect(await width()).toBe(340)
+    expect(await width()).toBe(380)
 
     // The header button and Cmd+. hide and show it.
     await page.getByTestId('tab-chat').click()
@@ -162,7 +167,7 @@ test('the right panel follows what is open, folds, resizes and remembers', async
     await page.locator('[data-testid="bot-row"][data-bot="Atlas"]').click()
     await expect(again.locator('[data-testid="panel-section"][data-section="items"]')).toHaveAttribute('data-collapsed', 'true')
     await expect(again.locator('[data-testid="panel-section"][data-section="routines"]')).toHaveAttribute('data-collapsed', 'false')
-    expect(Math.round((await again.boundingBox())?.width ?? 0)).toBe(340)
+    expect(Math.round((await again.boundingBox())?.width ?? 0)).toBe(380)
     await page.locator('[data-testid="project-row"][data-project="Harbor"]').click()
     await expect(again.locator('[data-testid="panel-section"][data-section="items"]')).toHaveAttribute('data-collapsed', 'false')
   } finally {

@@ -744,10 +744,23 @@ Each entry: date, choice, why, how to change. Newest last.
   control and Settings, so reading a diff meant losing the conversation. Now those are tabs of
   the right panel and the chat never leaves. `app.view` kept its name and values; it is the
   panel's tab now (`chat` is the Info tab), so the old test ids still work.
-- **A width per tab.** Info wants 320 px, a diff wants 700. Each tab remembers its own width;
-  the most a panel may take is the window less the sidebar and 380 px for the chat. The panel's
-  body is a CSS container, so Source control and Settings lay themselves out by the panel's
-  width, not the window's.
+- **One kind of section in the panel.** Each tab had grown its own: faint 12 px labels on Info,
+  13 px grey headings over bordered lists on the Overview, panes on Source, a wrap of thirteen
+  pills on Settings. Titles were the quietest text on screen and the gap between two sections
+  was the gap inside one, so nothing read as a block. Now `PanelSection` is the only section:
+  a full-width hairline, a medium-ink title, rows without boxes. The Overview lost its second
+  activity list (item events moved into the one that stays), Info lost its "Settings" and
+  "All usage" rows (a tab and a title action say the same), and the settings pills became one
+  picker while the panel is narrow.
+- **One width for the panel, not one per tab.** The first try gave each tab its own width
+  (Info 320 px, a diff 700). In use the panel's edge and the chat jumped on every tab change,
+  which felt like four panels. Now the panel has one width the owner sets (420 px to start,
+  300 px at least, at most the window less the sidebar and 380 px for the chat), the way a side
+  bar or an inspector works in an editor. The content does the adapting: the panel's body is a
+  CSS container, Source control stacks below 900 px, a diff is unified below 560 px (the split
+  choice comes back with the room), settings rows put the control under its label, the Overview
+  drops secondary text. A test walks every tab and every settings section at 300 px and fails
+  if anything is drawn past the panel's edge.
 - **Folders and sorts live in the desktop, not the daemon** (as in Orca's sidebar folders). They
   only change how one screen lists things, so they are `localStorage` (`bosun.side`), keyed by
   host and bot id. A folder holds rows of one host. The pure logic is in `lib/side.ts` with unit
@@ -765,3 +778,47 @@ Each entry: date, choice, why, how to change. Newest last.
 - **App settings became a page.** A dialog with everything in one scroll does not grow. The page
   covers the window, with tabs on the left; it is still a dialog underneath, so Esc and focus
   work as before.
+- **A main bot manages Bosun itself.** One bot per host (kind `main`, a unique index keeps it to
+  one) that the owner talks to first. It has eleven tools no other bot has: `fleet_list`, and
+  add, change and remove for projects, bots, groups, plus `bot_routine_add`. It is made on first
+  open, not at daemon start: no unasked model calls, and the owner chooses to have one. The
+  pattern is the common one (a "front door" agent that owns the fleet); the risk that comes with
+  it is the confused deputy, so the rules are in the daemon (`manage.rs`), not in the prompt:
+  - The tools are listed for the main bot only and refused to every other bot, and they work
+    only in its own chat with the owner.
+  - No bot can message it or hand it work, and it cannot be in a group. Only the owner's words
+    reach its chat. It may still ask other bots and hand them work.
+  - A turn is "the owner's" when their own message started it, or their answer to a card that
+    such a turn asked. In the owner's turn, making and changing bots and groups runs at once.
+    In any other turn (a routine) every change waits for a card that expires like other
+    unattended cards.
+  - Removing anything, and adding a project (it trusts a folder for the agent), always waits for
+    a card, whoever asked. So does changing what a bot does (instructions, agent, model, a new
+    routine) when that bot is not in Ask mode or has an "always allow" for some tool: whoever
+    writes those words gets that bot's freedom. The card says exactly what happens, in full, with each target's id and kind; it
+    holds ids resolved when it was asked, and the daemon makes the change itself on Allow. A
+    card is answered once (the database closes it only if it still waits). Nothing remembers a
+    yes.
+  - Once the main bot has asked another bot something (`bot_message`), that bot's words are in
+    the turn, so the rest of the turn asks before any change.
+  - A routine it gives a bot (or itself) starts from the clock or GitHub only. A watch runs a
+    command on the Mac by itself and a webhook lets in whoever has its address: the owner adds
+    those. Names are one line of at most 60 characters, so a card cannot be made to say
+    something else.
+  - Out of its reach: approval modes, vault access, budgets, accounts, bot settings, a project's
+    scripts, fence and env files, a routine's approval mode, and changing or deleting itself
+    (the owner does that in its Settings tab). Bots it makes start in Ask mode.
+  What is left: text the main bot reads in the owner's own turn (a web page, a file) could talk
+  it into making a bot or group, or changing a bot that asks before it acts. It cannot remove
+  anything, add a folder, or steer a bot that acts by itself that way, and what it makes shows
+  up in the sidebar at once. Another bot's reply ends "the owner's turn" for that turn only: the
+  agent's own conversation carries on into the next one. Handing work to a bot that acts by
+  itself (`hand_off`, `bot_message`) is not carded, for the main bot as for every bot. And, as
+  before this change, an agent that is allowed a shell on the
+  Mac can read the daemon's own token: these rules hold against bots, not against code the
+  owner let run as them.
+- **No bot gives itself more than the owner gave it through a routine** (found in the main bot's
+  security review; it was true of every bot). `routine_create` drops an `approval_mode` in the
+  call, and a watch trigger, which runs a command or reads a file on the Mac outside any agent,
+  is asked for through the bot's approval mode, with a card that has no "always": a yes is for
+  that one command.

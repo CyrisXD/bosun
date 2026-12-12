@@ -68,8 +68,8 @@ const ROW_ICON = 'grid size-6 shrink-0 place-items-center rounded-md text-muted-
 </script>
 
 <template>
-  <aside class="flex max-h-[44%] w-full shrink-0 flex-col border-b border-border @[640px]:max-h-none @[640px]:w-[300px] @[640px]:border-r @[640px]:border-b-0" data-testid="changes" aria-label="Changes">
-    <div class="flex h-10 shrink-0 items-center gap-1 pr-2 pl-3">
+  <aside class="flex max-h-[44%] w-full shrink-0 flex-col border-b border-border @[900px]:max-h-none @[900px]:w-[300px] @[900px]:border-r @[900px]:border-b-0" data-testid="changes" aria-label="Changes">
+    <div class="flex h-10 shrink-0 items-center gap-1 pr-2 pl-5">
       <GitBranch :size="14" :stroke-width="1.75" class="shrink-0 text-muted-foreground" />
       <span v-if="src.worker" class="min-w-0 flex-1 truncate px-1 text-[13px]" data-testid="branch-name-fixed">{{ status?.branch || 'No branch' }}</span>
       <select
@@ -113,19 +113,19 @@ const ROW_ICON = 'grid size-6 shrink-0 place-items-center rounded-md text-muted-
       </p>
     </div>
 
-    <div class="scroll min-h-0 flex-1 pb-3">
+    <div class="scroll min-h-0 flex-1 border-t border-border pt-2 pb-3">
       <template v-for="area in (['staged', 'unstaged'] as const)" :key="area">
-        <section v-if="area === 'unstaged' || staged.length" :data-testid="`${area}-list`">
-          <div class="flex h-7 items-center gap-1 pr-2 pl-4 text-xs text-faint-foreground">
-            <span>{{ area === 'staged' ? 'Staged' : 'Changes' }}</span>
-            <span class="tabular-nums">{{ (area === 'staged' ? staged : unstaged).length || '' }}</span>
-            <button v-if="area === 'staged'" type="button" class="ml-auto rounded-md px-1.5 py-0.5 hover:bg-accent hover:text-foreground" data-testid="unstage-all" @click="unstage(staged.map((f) => f.path))">Unstage all</button>
-            <button v-else-if="unstaged.length" type="button" class="ml-auto rounded-md px-1.5 py-0.5 hover:bg-accent hover:text-foreground" data-testid="stage-all" @click="stage(unstaged.map((f) => f.path))">Stage all</button>
+        <section v-if="area === 'unstaged' || staged.length" class="pb-2 last:pb-0" :data-testid="`${area}-list`">
+          <div class="flex h-8 items-center gap-1.5 pr-3 pl-5 text-[13px]">
+            <h3 class="font-medium">{{ area === 'staged' ? 'Staged' : 'Changes' }}</h3>
+            <span class="text-muted-foreground tabular-nums">{{ (area === 'staged' ? staged : unstaged).length || '' }}</span>
+            <button v-if="area === 'staged'" type="button" class="ml-auto h-7 rounded-md px-2 text-muted-foreground hover:bg-secondary hover:text-foreground" data-testid="unstage-all" @click="unstage(staged.map((f) => f.path))">Unstage all</button>
+            <button v-else-if="unstaged.length" type="button" class="ml-auto h-7 rounded-md px-2 text-muted-foreground hover:bg-secondary hover:text-foreground" data-testid="stage-all" @click="stage(unstaged.map((f) => f.path))">Stage all</button>
           </div>
-          <p v-if="area === 'unstaged' && status && !unstaged.length" class="px-4 text-[13px] text-muted-foreground" data-testid="changes-clean">{{ staged.length ? 'Everything is staged.' : 'No changes.' }}</p>
+          <p v-if="area === 'unstaged' && status && !unstaged.length" class="px-5 text-[13px] text-muted-foreground" data-testid="changes-clean">{{ staged.length ? 'Everything is staged.' : 'No changes.' }}</p>
           <RowMenu v-for="f in area === 'staged' ? staged : unstaged" :key="f.path" :items="fileMenu(f, area)">
           <div
-            class="group mx-1.5 flex h-7 items-center gap-1 rounded-lg pr-1 pl-2.5 hover:bg-secondary" :class="isOpen(f, area) && 'bg-secondary'"
+            class="group mx-3 flex h-7 items-center gap-1 rounded-lg pr-1 pl-2 hover:bg-secondary" :class="isOpen(f, area) && 'bg-secondary'"
             data-testid="change-row" :data-path="f.path" :data-area="area" :data-letter="letterOf(f, area)">
             <template v-if="asking === f.path && area === 'unstaged'">
               <span class="min-w-0 flex-1 truncate text-[13px]">{{ f.unstaged === '?' ? 'Delete' : 'Discard changes to' }} {{ name(f.path) }}?</span>

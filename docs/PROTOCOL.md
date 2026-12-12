@@ -351,6 +351,18 @@ Every call takes `{project_id, worker_id?}`: the project's folder, or that worke
 - `chat.seed {chat_id, count, rich?}` is a test helper (fake agent only): `rich` puts a table in
   every tenth message and an answered decision in every twentieth.
 
+## The main bot (M19)
+
+`BotKind` has a fourth value, `main`. `bot.create` with `kind: "main"` makes the host's main bot;
+a second one is refused. It is a bot like the others for every other method (`bot.update`,
+`bot.delete`, `chat.send`). `group.create` and `group.update` refuse it as a member.
+
+Its changes to Bosun come as cards of kind `manage` in its own chat, drawn with the `approval`
+block (`tool` is empty, so there is no "always"). `card.answer` takes `allow` or `deny` (`always` and `never` are read as those; nothing is
+remembered); on `allow` the daemon makes the change the card describes and tells the bot in a new
+turn. A card is answered once: a second answer is refused. Clients
+need nothing new to show or answer them.
+
 ## Writing a client
 What a new client needs, in the order it needs it. The native iOS spike (`apps/ios-native`) was
 written from this section and the ones above; what it found missing is now here.

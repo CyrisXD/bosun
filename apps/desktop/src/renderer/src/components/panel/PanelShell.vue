@@ -37,7 +37,7 @@ function nudge(e: KeyboardEvent): void {
     <div class="drag flex h-11 shrink-0 items-center px-3">
       <slot name="tabs" />
     </div>
-    <div class="@container flex min-h-0 flex-1 flex-col" :class="fill ? 'overflow-hidden' : 'scroll'" data-testid="panel-body">
+    <div class="@container/panel flex min-h-0 flex-1 flex-col" :class="fill ? 'overflow-hidden' : 'scroll'" data-testid="panel-body">
       <slot />
     </div>
   </aside>

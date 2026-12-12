@@ -91,12 +91,13 @@ const SEG = 'h-7 rounded-lg px-2.5 text-[13px]'
 
 <template>
   <div class="flex min-h-0 min-w-0 flex-1 flex-col" data-testid="history" :data-count="src.commits.length">
-    <div class="flex h-10 shrink-0 items-center gap-2 px-3">
+    <!-- In a narrow panel the search drops under the two buttons. -->
+    <div class="flex min-h-10 shrink-0 flex-wrap items-center gap-x-2 gap-y-1.5 px-3 py-1.5">
       <div class="flex shrink-0 items-center gap-0.5" role="group" aria-label="Which commits">
         <button type="button" :class="[SEG, src.all ? 'bg-secondary text-foreground' : 'text-muted-foreground hover:text-foreground']" :aria-pressed="src.all" data-testid="history-all" @click="setAll(true)">All branches</button>
         <button type="button" :class="[SEG, !src.all ? 'bg-secondary text-foreground' : 'text-muted-foreground hover:text-foreground']" :aria-pressed="!src.all" data-testid="history-current" @click="setAll(false)">Current branch</button>
       </div>
-      <label class="flex h-7 w-64 min-w-0 items-center gap-1.5 rounded-lg border border-border px-2 focus-within:border-ring">
+      <label class="flex h-7 max-w-64 min-w-0 flex-1 basis-32 items-center gap-1.5 rounded-lg border border-border px-2 focus-within:border-ring">
         <Search :size="13" class="shrink-0 text-faint-foreground" />
         <input :value="src.search" class="selectable min-w-0 flex-1 bg-transparent text-[13px] outline-none placeholder:text-faint-foreground" placeholder="Search message or hash" aria-label="Search commits" data-testid="history-search" @input="onSearch" />
       </label>
@@ -122,7 +123,7 @@ const SEG = 'h-7 rounded-lg px-2.5 text-[13px]'
             <RefPill v-for="r in src.commits[v.index]!.refs" :key="r.kind + r.name" :git-ref="r" />
             <span class="truncate" data-testid="commit-subject">{{ src.commits[v.index]!.subject }}</span>
           </div>
-          <span class="w-32 shrink-0 truncate text-[13px] text-muted-foreground">{{ src.commits[v.index]!.author }}</span>
+          <span class="hidden w-32 shrink-0 truncate text-[13px] text-muted-foreground @[520px]:block">{{ src.commits[v.index]!.author }}</span>
           <span class="w-12 shrink-0 text-right text-xs text-faint-foreground" :title="fullTime(src.commits[v.index]!.time)">{{ shortTime(src.commits[v.index]!.time) }}</span>
         </div>
         </RowMenu>

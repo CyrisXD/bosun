@@ -11,7 +11,7 @@ import PanelShell from './panel/PanelShell.vue'
 const group = selectedGroup
 const host = selectedHost
 const members = computed(() => (group.value?.bot_ids ?? []).flatMap((id) => host.value?.bots.find((b) => b.id === id) ?? []))
-const others = computed(() => (host.value?.bots ?? []).filter((b) => !group.value?.bot_ids.includes(b.id)))
+const others = computed(() => (host.value?.bots ?? []).filter((b) => b.kind !== 'main' && !group.value?.bot_ids.includes(b.id)))
 const memory = ref('')
 const name = ref('')
 const error = ref('')

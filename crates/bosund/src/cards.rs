@@ -31,6 +31,12 @@ impl Daemon {
         let id = new_id("card");
         let now = self.now();
         let expires_at = ctx.unattended.then_some(now + UNATTENDED_EXPIRY_MS);
+        // Whether the owner started the turn that asks. The turn that brings the answer back is
+        // the owner's only if this one was (see `TurnCtx::from_owner`).
+        let mut payload = payload;
+        if let Some(o) = payload.as_object_mut() {
+            o.insert("from_owner".into(), json!(ctx.from_owner));
+        }
         self.db.insert_card(&Card {
             id: id.clone(),
             chat_id: ctx.chat_id.clone(),
@@ -160,7 +166,9 @@ impl Daemon {
         if card.status != "pending" {
             return Ok(());
         }
-        self.db.close_card(card_id, "expired", value)?;
+        if !self.db.close_card(card_id, "expired", value)? {
+            return Ok(());
+        }
         self.set_card_block(&card, value)?;
         self.refresh_waiting(&card.bot_id);
         Ok(())
@@ -227,7 +235,7 @@ impl Daemon {
                 if !options.is_empty() && !options.iter().any(|o| o == answer) {
                     return Err(RpcErr::invalid(format!("{answer:?} is not one of the options")));
                 }
-                self.db.close_card(card_id, "answered", answer)?;
+                self.db.answer_card(card_id, answer)?;
                 self.set_card_block(&card, answer)?;
                 self.refresh_waiting(&card.bot_id);
                 // A worker asked and still waits: the answer goes to it, not to the bot.
@@ -247,6 +255,7 @@ impl Daemon {
                     approval_mode: None,
                     extra_system: String::new(),
                     run_id: None,
+                    from_owner: card.payload["from_owner"].as_bool().unwrap_or(false),
                 });
             }
             "approval" | "approve" | "vault" | "trust" => {
@@ -258,7 +267,7 @@ impl Daemon {
                 if card.kind == "trust" && matches!(answer, "allow" | "always") {
                     self.apply_trust_card(&card.payload)?;
                 }
-                self.db.close_card(card_id, "answered", answer)?;
+                self.db.answer_card(card_id, answer)?;
                 self.set_card_block(&card, answer)?;
                 // "Always" and "never" grow the bot's allow and block lists.
                 if let (Some(tool), Some(rule)) = (
@@ -297,9 +306,22 @@ impl Daemon {
                             approval_mode: None,
                             extra_system: String::new(),
                             run_id: None,
+                            from_owner: card.payload["from_owner"].as_bool().unwrap_or(false),
                         });
                     }
                 }
+            }
+            // The main bot asked to change Bosun itself. The change is made here, from what the
+            // card stored, so it is exactly what the owner saw. "Always" is a plain yes: nothing
+            // remembers it.
+            "manage" => {
+                if !matches!(answer, "allow" | "always" | "deny" | "never") {
+                    return Err(RpcErr::invalid("answer with allow or deny"));
+                }
+                self.db.answer_card(card_id, answer)?;
+                self.set_card_block(&card, answer)?;
+                self.refresh_waiting(&card.bot_id);
+                self.manage_card_answered(card, matches!(answer, "allow" | "always"));
             }
             // Over budget: allow this once, raise the budget, or stop. The held turn or worker
             // is waiting on the card; if it is gone, a raise still counts for next time.
@@ -310,7 +332,7 @@ impl Daemon {
                 if answer == "raise" {
                     self.apply_budget_card(&card.payload)?;
                 }
-                self.db.close_card(card_id, "answered", answer)?;
+                self.db.answer_card(card_id, answer)?;
                 self.set_card_block(&card, answer)?;
                 self.refresh_waiting(&card.bot_id);
                 if let Some(tx) = lock(&self.turns.waiters).remove(card_id) {
@@ -352,6 +374,42 @@ impl Daemon {
         let card_id = self.post_card(ctx, "approval", payload, |id, expires_at| {
             expiry = expires_at;
             Block::Approval { card_id: id.into(), tool: tool_s, intent, preview, decision: None, expires_at }
+        })?;
+        let answer = self.wait_card(&card_id, expiry).await;
+        self.set_going(&bot.id, BotStatus::Working);
+        Ok(match answer.as_str() {
+            "allow" | "always" => (true, String::new()),
+            "expired" => (false, "Nobody answered in time, so this was not done.".into()),
+            _ => (false, "The owner denied this.".into()),
+        })
+    }
+
+    /// Ask about one exact thing, through the bot's approval mode. Unlike a tool's permission
+    /// there is no "always": a yes covers what the card shows and nothing after it.
+    pub async fn ask_once(
+        &self,
+        ctx: &TurnCtx,
+        what: &str,
+        intent: String,
+        preview: String,
+    ) -> RpcResult<(bool, String)> {
+        let bot = self.db.bot(&ctx.bot_id)?;
+        if let Some(verdict) = self.approval_mode_verdict(&bot, ctx, what, &json!({ "what": preview })).await
+        {
+            return Ok(verdict);
+        }
+        let payload = json!({ "intent": intent });
+        let mut expiry = None;
+        let card_id = self.post_card(ctx, "approval", payload, |id, expires_at| {
+            expiry = expires_at;
+            Block::Approval {
+                card_id: id.into(),
+                tool: String::new(),
+                intent,
+                preview,
+                decision: None,
+                expires_at,
+            }
         })?;
         let answer = self.wait_card(&card_id, expiry).await;
         self.set_going(&bot.id, BotStatus::Working);

@@ -1,0 +1,1023 @@
+//! The main bot: one bot per host that looks after Bosun itself for the owner. It has tools no
+//! other bot has: list everything, and add, change and remove projects, bots and groups.
+//!
+//! The rules are kept here, in the daemon, not in the bot's prompt:
+//! - Only the main bot has these tools, and only in its own chat with the owner.
+//! - Making and changing bots and groups runs at once in a turn the owner's own message started
+//!   (or their answer to a card asked in such a turn). A turn anything else started (a routine)
+//!   asks with a card first.
+//! - Removing anything, and adding a project, always asks with a card that says exactly what
+//!   happens. So does changing what a bot does (its instructions, agent, model, a new routine)
+//!   when that bot does not ask before it acts. Nothing remembers a yes.
+//! - A routine it gives a bot starts from the clock or from GitHub only: never from a command
+//!   that runs on this computer, never from a webhook.
+//! - No other bot can message it or hand it work, and it cannot be in a group.
+//! - What is asked for is resolved to ids before the card is shown, and the card runs exactly
+//!   that: a rename in between cannot point it at something else.
+//! - It cannot touch approval modes, vault access, budgets, accounts or a project's scripts, and
+//!   it cannot change or delete itself.
+
+use std::sync::Arc;
+
+use bosun_proto::*;
+use serde::{Deserialize, Serialize};
+use serde_json::{Value, json};
+
+use crate::Daemon;
+use crate::db::Card;
+use crate::turns::{TurnCtx, TurnSpec};
+
+/// The bot colours the apps offer (`BOT_COLORS` in `packages/ui`), by name.
+pub const PALETTE: [(&str, &str); 8] = [
+    ("cyan", "#44e3ff"),
+    ("teal", "#2fd9c4"),
+    ("blue", "#3d8bff"),
+    ("violet", "#9a6bff"),
+    ("lavender", "#c58cff"),
+    ("pink", "#ff7ab6"),
+    ("indigo", "#6f74ff"),
+    ("coral", "#ff7a6e"),
+];
+
+/// Longest instructions the main bot may give a bot.
+const MAX_INSTRUCTIONS: usize = 20_000;
+/// Longest name it may give anything. A name is one line.
+const MAX_NAME: usize = 60;
+
+/// One change, with every target already resolved to its id.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(tag = "op", rename_all = "snake_case")]
+pub enum Op {
+    ProjectAdd {
+        path: String,
+        name: Option<String>,
+        init_git: bool,
+    },
+    ProjectUpdate {
+        id: String,
+        name: Option<String>,
+        colour: Option<String>,
+        default_branch: Option<String>,
+    },
+    ProjectRemove {
+        id: String,
+    },
+    BotCreate {
+        name: String,
+        kind: BotKind,
+        instructions: Option<String>,
+        template: Option<String>,
+        harness: Option<String>,
+        model: Option<String>,
+        colour: Option<String>,
+    },
+    BotUpdate {
+        id: String,
+        name: Option<String>,
+        instructions: Option<String>,
+        colour: Option<String>,
+        harness: Option<String>,
+        model: Option<String>,
+    },
+    BotDelete {
+        id: String,
+    },
+    GroupCreate {
+        name: String,
+        bot_ids: Vec<String>,
+    },
+    GroupUpdate {
+        id: String,
+        name: Option<String>,
+        bot_ids: Option<Vec<String>>,
+    },
+    GroupDelete {
+        id: String,
+    },
+    RoutineAdd {
+        routine: RoutineCreate,
+    },
+}
+
+impl Op {
+    /// What always waits for the owner, whoever started the turn: removing (it cannot be undone)
+    /// and adding a project (it lets agents work in a folder and trusts it for Claude Code).
+    fn always_asks(&self) -> bool {
+        matches!(
+            self,
+            Op::ProjectAdd { .. } | Op::ProjectRemove { .. } | Op::BotDelete { .. } | Op::GroupDelete { .. }
+        )
+    }
+}
+
+const TOOLS: [&str; 11] = [
+    "fleet_list",
+    "project_add",
+    "project_update",
+    "project_remove",
+    "bot_create",
+    "bot_update",
+    "bot_delete",
+    "group_create",
+    "group_update",
+    "group_delete",
+    "bot_routine_add",
+];
+
+pub fn is_manage_tool(name: &str) -> bool {
+    TOOLS.contains(&name)
+}
+
+fn tool(name: &str, description: &str, properties: Value, required: &[&str]) -> Value {
+    json!({
+        "name": name,
+        "description": description,
+        "inputSchema": { "type": "object", "properties": properties, "required": required },
+    })
+}
+
+fn s(desc: &str) -> Value {
+    json!({ "type": "string", "description": desc })
+}
+
+/// The tools only the main bot is given.
+pub fn tool_defs() -> Vec<Value> {
+    let colour = s("cyan, teal, blue, violet, lavender, pink, indigo or coral.");
+    let names = json!({ "type": "array", "items": { "type": "string" }, "description": "Bot names or ids, 2 to 10." });
+    vec![
+        tool(
+            "fleet_list",
+            "List everything in Bosun on this computer: projects with their managers and workers, bots, automations \
+             and groups, with ids, status and what needs the owner. Call it before you change anything; never guess a name.",
+            json!({}),
+            &[],
+        ),
+        tool(
+            "project_add",
+            "Add a folder on this computer as a project. It gets a project manager bot of its own. Always asks the owner \
+             with a card first: call it, then end your turn; what happened arrives as a new message.",
+            json!({ "path": s("The folder's full path (~ is fine)."), "name": s("Project name. Defaults to the folder's name."),
+                "init_git": { "type": "boolean", "description": "Start a git repo there if it is not one yet." } }),
+            &["path"],
+        ),
+        tool(
+            "project_update",
+            "Change a project's name, colour or default branch.",
+            json!({ "project": s("Project name or id."), "name": s("New name."), "colour": colour, "default_branch": s("Branch new work starts from.") }),
+            &["project"],
+        ),
+        tool(
+            "project_remove",
+            "Remove a project and its manager from Bosun. The files stay on disk. Always asks the owner with a card first: \
+             call it, then end your turn; what happened arrives as a new message.",
+            json!({ "project": s("Project name or id.") }),
+            &["project"],
+        ),
+        tool(
+            "bot_create",
+            "Create a bot: `personal` (a general assistant) or `automation` (runs routines on schedules and events, has a \
+             computer of its own). Give an automation its routines with bot_routine_add.",
+            json!({ "name": s("The bot's name."), "kind": { "type": "string", "enum": ["personal", "automation"] },
+                "instructions": s("What the bot is for and how it should work, in full."),
+                "template": s("Instead of instructions: researcher, assistant, watcher or daily-report."),
+                "harness": s("claude or codex. Defaults to the owner's default."), "model": s("Model name. Leave out for the default."),
+                "colour": colour }),
+            &["name", "kind"],
+        ),
+        tool(
+            "bot_update",
+            "Change a bot's name, instructions, colour, agent or model. Works on project managers too. Not on yourself. \
+             Asks the owner first when it changes what a bot does and that bot acts without asking.",
+            json!({ "bot": s("Bot name or id."), "name": s("New name."), "instructions": s("The whole new instructions."),
+                "colour": colour, "harness": s("claude or codex."), "model": s("Model name; empty for the default.") }),
+            &["bot"],
+        ),
+        tool(
+            "bot_delete",
+            "Delete a personal or automation bot with its chat, memory, items and routines. Always asks the owner with a \
+             card first: call it, then end your turn; what happened arrives as a new message.",
+            json!({ "bot": s("Bot name or id.") }),
+            &["bot"],
+        ),
+        tool(
+            "group_create",
+            "Create a group chat of several bots.",
+            json!({ "name": s("The group's name."), "members": names }),
+            &["name", "members"],
+        ),
+        tool(
+            "group_update",
+            "Rename a group or set who is in it.",
+            json!({ "group": s("Group name or id."), "name": s("New name."), "members": names }),
+            &["group"],
+        ),
+        tool(
+            "group_delete",
+            "Delete a group chat and its shared memory. The bots stay. Always asks the owner with a card first: call it, \
+             then end your turn; what happened arrives as a new message.",
+            json!({ "group": s("Group name or id.") }),
+            &["group"],
+        ),
+        tool(
+            "bot_routine_add",
+            "Give another bot a routine: a prompt it gets whenever a trigger fires. Triggers are objects with a `type`: \
+             cron {expr} (five fields), at {at} (ms since 1970), deadline {at}, github {repo, events}. No watch, no webhook: \
+             the owner adds those. Asks the owner first when that bot acts without asking.",
+            json!({ "bot": s("Bot name or id."), "name": s("Short name."), "prompt": s("What the bot should do when it fires."),
+                "triggers": { "type": "array", "items": { "type": "object" } },
+                "filters": { "type": "array", "items": { "type": "string" } },
+                "in_chat": { "type": "boolean" }, "remember_items": { "type": "boolean" },
+                "active": { "type": "boolean", "description": "Start it running (default) or paused." } }),
+            &["bot", "name", "prompt", "triggers"],
+        ),
+    ]
+}
+
+fn msg(e: crate::error::RpcErr) -> String {
+    e.message
+}
+
+fn text_arg(args: &Value, key: &str) -> Result<String, String> {
+    args.get(key)
+        .and_then(Value::as_str)
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .map(str::to_string)
+        .ok_or_else(|| format!("missing `{key}`"))
+}
+
+/// A name: one short line, so a card that shows it cannot be made to say something else.
+fn name_of(text: String) -> Result<String, String> {
+    if text.chars().any(char::is_control) {
+        return Err("a name is one line of plain text".into());
+    }
+    if text.chars().count() > MAX_NAME {
+        return Err(format!("a name is at most {MAX_NAME} characters"));
+    }
+    Ok(text)
+}
+
+fn name_arg(args: &Value, key: &str) -> Result<String, String> {
+    name_of(text_arg(args, key)?)
+}
+
+fn name_opt(args: &Value) -> Result<Option<String>, String> {
+    text_opt(args, "name", false).map(name_of).transpose()
+}
+
+/// Text for a card with nothing in it that breaks the line.
+fn one_line(text: &str) -> String {
+    text.chars().map(|c| if c.is_control() { ' ' } else { c }).collect()
+}
+
+/// A name that was not made here (a folder's, an older bot's), made safe to show on a card.
+fn shown(name: &str) -> String {
+    let name = one_line(name);
+    if name.chars().count() > MAX_NAME {
+        format!("{}…", name.chars().take(MAX_NAME).collect::<String>())
+    } else {
+        name
+    }
+}
+
+/// An optional text field. `keep_empty` lets "" through (it clears a model).
+fn text_opt(args: &Value, key: &str, keep_empty: bool) -> Option<String> {
+    let v = args.get(key)?.as_str()?.trim().to_string();
+    (keep_empty || !v.is_empty()).then_some(v)
+}
+
+fn colour_of(args: &Value) -> Result<Option<String>, String> {
+    let Some(raw) = text_opt(args, "colour", false) else { return Ok(None) };
+    let key = raw.to_lowercase();
+    PALETTE
+        .iter()
+        .find(|(name, hex)| *name == key || *hex == key)
+        .map(|(_, hex)| Some(hex.to_string()))
+        .ok_or_else(|| format!("no colour {raw:?}; pick one of: {}", PALETTE.map(|(n, _)| n).join(", ")))
+}
+
+/// Pick one thing by id or by name, and say so when a name fits several.
+fn pick<T>(
+    what: &str,
+    key: &str,
+    all: Vec<T>,
+    id: impl Fn(&T) -> &str,
+    name: impl Fn(&T) -> &str,
+) -> Result<T, String> {
+    let key = key.trim().trim_start_matches('@');
+    let mut hits: Vec<T> =
+        all.into_iter().filter(|x| id(x) == key || name(x).eq_ignore_ascii_case(key)).collect();
+    match hits.len() {
+        0 => Err(format!("no {what} called {key:?}; call fleet_list to see what there is")),
+        1 => Ok(hits.remove(0)),
+        _ => {
+            if let Some(i) = hits.iter().position(|x| id(x) == key) {
+                return Ok(hits.remove(i));
+            }
+            let ids: Vec<String> = hits.iter().map(|x| id(x).to_string()).collect();
+            Err(format!("several {what}s are called {key:?}; use an id: {}", ids.join(", ")))
+        }
+    }
+}
+
+impl Daemon {
+    /// The main bot of this host, if the owner has made it.
+    pub fn main_bot(&self) -> Option<Bot> {
+        self.db.bots().ok()?.into_iter().find(|b| b.kind == BotKind::Main)
+    }
+
+    fn find_project(&self, key: &str) -> Result<Project, String> {
+        pick("project", key, self.db.projects().map_err(msg)?, |p| &p.id, |p| &p.name)
+    }
+
+    fn find_bot(&self, key: &str) -> Result<Bot, String> {
+        pick("bot", key, self.db.bots().map_err(msg)?, |b| &b.id, |b| &b.name)
+    }
+
+    fn find_group(&self, key: &str) -> Result<Group, String> {
+        pick("group", key, self.list_groups().map_err(msg)?, |g| &g.id, |g| &g.name)
+    }
+
+    fn member_ids(&self, args: &Value) -> Result<Vec<String>, String> {
+        let names: Vec<String> = serde_json::from_value(args.get("members").cloned().unwrap_or(Value::Null))
+            .map_err(|_| "`members` must be a list of bot names".to_string())?;
+        names.iter().map(|n| self.find_bot(n).map(|b| b.id)).collect()
+    }
+
+    /// The colour the fewest bots and projects use, so a new one is easy to tell apart.
+    fn spare_colour(&self) -> String {
+        let mut used: Vec<String> =
+            self.db.bots().unwrap_or_default().into_iter().map(|b| b.colour).collect();
+        used.extend(self.db.projects().unwrap_or_default().into_iter().map(|p| p.colour));
+        PALETTE
+            .iter()
+            .min_by_key(|(_, hex)| used.iter().filter(|c| c.eq_ignore_ascii_case(hex)).count())
+            .map(|(_, hex)| hex.to_string())
+            .unwrap_or_default()
+    }
+
+    /// One of the main bot's tools was called.
+    pub async fn manage_tool(
+        self: &Arc<Self>,
+        ctx: &TurnCtx,
+        name: &str,
+        args: &Value,
+    ) -> Result<String, String> {
+        let me = self.db.bot(&ctx.bot_id).map_err(msg)?;
+        if me.kind != BotKind::Main {
+            return Err("only the owner's main bot has this tool".into());
+        }
+        if ctx.chat_id != me.chat_id {
+            return Err("this works only in your own chat with the owner".into());
+        }
+        if name == "fleet_list" {
+            return self.fleet_list();
+        }
+        let op = self.manage_op(name, args)?;
+        self.check_op(&op)?;
+        if op.always_asks() || !ctx.from_owner || self.steers_a_free_bot(&op) {
+            let (intent, details) = self.describe_op(&op)?;
+            let payload = json!({ "intent": intent, "op": op });
+            self.post_card(ctx, "manage", payload, |id, expires_at| Block::Approval {
+                card_id: id.into(),
+                tool: String::new(),
+                intent: intent.clone(),
+                preview: details,
+                decision: None,
+                expires_at,
+            })
+            .map_err(msg)?;
+            return Ok(format!(
+                "Asked the owner to approve: {intent}. Nothing has changed yet. What happens arrives as a new message; \
+                 end your turn unless you have other work."
+            ));
+        }
+        self.run_op(&op).await
+    }
+
+    /// Does this change what a bot does (its instructions, its agent or model, a new routine) for
+    /// a bot that acts without asking the owner? Then whoever writes those words gets that bot's
+    /// freedom, so the owner sees them first, in any turn.
+    fn steers_a_free_bot(&self, op: &Op) -> bool {
+        let free = |id: &str| self.acts_unasked(id);
+        match op {
+            Op::BotUpdate { id, instructions, harness, model, .. } => {
+                (instructions.is_some() || harness.is_some() || model.is_some()) && free(id)
+            }
+            Op::RoutineAdd { routine } => free(&routine.bot_id),
+            _ => false,
+        }
+    }
+
+    /// A bot that does some things without asking the owner: its mode is not Ask, or the owner
+    /// has answered "always allow" for one of its tools.
+    fn acts_unasked(&self, bot_id: &str) -> bool {
+        self.db.bot(bot_id).is_ok_and(|b| b.approval_mode != ApprovalMode::Ask)
+            || self.db.approval_rules(bot_id).is_ok_and(|rules| rules.iter().any(|(_, rule)| rule == "allow"))
+    }
+
+    /// Read a tool call into a change, resolving every name to an id.
+    fn manage_op(&self, name: &str, args: &Value) -> Result<Op, String> {
+        Ok(match name {
+            "project_add" => Op::ProjectAdd {
+                // The real folder, links followed, so the card shows where it is.
+                path: {
+                    let asked = text_arg(args, "path")?;
+                    std::fs::canonicalize(crate::ops::expand_home(&asked))
+                        .ok()
+                        .filter(|p| p.is_dir())
+                        .ok_or_else(|| format!("no folder at {asked}"))?
+                        .to_str()
+                        .filter(|p| !p.chars().any(char::is_control))
+                        .ok_or("that folder's path has characters a card cannot show; the owner adds it in the app")?
+                        .to_string()
+                },
+                name: name_opt(args)?,
+                init_git: args.get("init_git").and_then(Value::as_bool).unwrap_or(false),
+            },
+            "project_update" => Op::ProjectUpdate {
+                id: self.find_project(&text_arg(args, "project")?)?.id,
+                name: name_opt(args)?,
+                colour: colour_of(args)?,
+                default_branch: text_opt(args, "default_branch", false),
+            },
+            "project_remove" => Op::ProjectRemove { id: self.find_project(&text_arg(args, "project")?)?.id },
+            "bot_create" => Op::BotCreate {
+                name: name_arg(args, "name")?,
+                kind: match text_arg(args, "kind")?.as_str() {
+                    "personal" => BotKind::Personal,
+                    "automation" => BotKind::Automation,
+                    "project" => {
+                        return Err("a project manager is made with its project: use project_add".into());
+                    }
+                    other => return Err(format!("no kind {other:?}; use personal or automation")),
+                },
+                instructions: text_opt(args, "instructions", false),
+                template: text_opt(args, "template", false),
+                harness: text_opt(args, "harness", false),
+                model: text_opt(args, "model", false),
+                colour: colour_of(args)?,
+            },
+            "bot_update" => Op::BotUpdate {
+                id: self.find_bot(&text_arg(args, "bot")?)?.id,
+                name: name_opt(args)?,
+                instructions: text_opt(args, "instructions", true),
+                colour: colour_of(args)?,
+                harness: text_opt(args, "harness", false),
+                model: text_opt(args, "model", true),
+            },
+            "bot_delete" => Op::BotDelete { id: self.find_bot(&text_arg(args, "bot")?)?.id },
+            "group_create" => {
+                Op::GroupCreate { name: name_arg(args, "name")?, bot_ids: self.member_ids(args)? }
+            }
+            "group_update" => Op::GroupUpdate {
+                id: self.find_group(&text_arg(args, "group")?)?.id,
+                name: name_opt(args)?,
+                bot_ids: match args.get("members") {
+                    Some(v) if !v.is_null() => Some(self.member_ids(args)?),
+                    _ => None,
+                },
+            },
+            "group_delete" => Op::GroupDelete { id: self.find_group(&text_arg(args, "group")?)?.id },
+            "bot_routine_add" => {
+                let mut p = args.clone();
+                p["bot_id"] = json!(self.find_bot(&text_arg(args, "bot")?)?.id);
+                // A routine can carry an approval mode of its own. That is the owner's to set.
+                if let Some(o) = p.as_object_mut() {
+                    o.remove("approval_mode");
+                    o.remove("bot");
+                }
+                let mut routine: RoutineCreate =
+                    serde_json::from_value(p).map_err(|e| format!("not a valid routine: {e}"))?;
+                routine.name = name_of(routine.name.trim().to_string())?;
+                Op::RoutineAdd { routine }
+            }
+            other => return Err(format!("unknown tool {other}")),
+        })
+    }
+
+    /// What a change may never do, whoever asked. Checked when it is asked for and again when it runs.
+    fn check_op(&self, op: &Op) -> Result<(), String> {
+        let not_main = |id: &str, what: &str| match self.db.bot(id) {
+            Ok(b) if b.kind == BotKind::Main => {
+                Err(format!("you cannot {what} yourself; the owner does that in your Settings tab"))
+            }
+            Ok(_) => Ok(()),
+            Err(e) => Err(e.message),
+        };
+        let harness_ok = |h: &Option<String>| match h {
+            Some(h) if !self.harness_names().contains(&h.as_str()) => {
+                Err(format!("no agent called {h:?}; use one of: {}", self.harness_names().join(", ")))
+            }
+            _ => Ok(()),
+        };
+        match op {
+            Op::BotCreate { kind, harness, instructions, template, .. } => {
+                if !matches!(kind, BotKind::Personal | BotKind::Automation) {
+                    return Err("you can create personal and automation bots only".into());
+                }
+                if template
+                    .as_ref()
+                    .is_some_and(|t| crate::prompt::template(Some(t)).is_none() || t == "project-manager")
+                {
+                    return Err("no such template; use researcher, assistant, watcher or daily-report".into());
+                }
+                if instructions.as_ref().is_some_and(|i| i.len() > MAX_INSTRUCTIONS) {
+                    return Err("those instructions are too long".into());
+                }
+                harness_ok(harness)
+            }
+            Op::BotUpdate { id, harness, instructions, .. } => {
+                not_main(id, "change")?;
+                if instructions.as_ref().is_some_and(|i| i.len() > MAX_INSTRUCTIONS) {
+                    return Err("those instructions are too long".into());
+                }
+                harness_ok(harness)
+            }
+            Op::BotDelete { id } => {
+                not_main(id, "delete")?;
+                if self.db.bot(id).map_err(msg)?.project_id.is_some() {
+                    return Err(
+                        "that is a project's manager: remove the project to remove it (project_remove)"
+                            .into(),
+                    );
+                }
+                Ok(())
+            }
+            Op::RoutineAdd { routine } => {
+                not_main(&routine.bot_id, "give a routine to")?;
+                if routine.approval_mode.is_some() {
+                    return Err("a routine's approval mode is the owner's to set".into());
+                }
+                // A watch runs a command on this computer by itself; a webhook lets in whoever
+                // has its address. Neither is yours to hand out.
+                if routine.triggers.is_empty() {
+                    return Err("a routine needs at least one trigger".into());
+                }
+                if routine
+                    .triggers
+                    .iter()
+                    .any(|t| matches!(t, Trigger::Watch { .. } | Trigger::Webhook { .. }))
+                {
+                    return Err("you can give cron, at, deadline and github triggers only; the owner adds \
+                                a watch or a webhook in that bot's Settings tab"
+                        .into());
+                }
+                if routine.prompt.len() > MAX_INSTRUCTIONS {
+                    return Err("that prompt is too long".into());
+                }
+                Ok(())
+            }
+            Op::ProjectAdd { .. }
+            | Op::ProjectUpdate { .. }
+            | Op::ProjectRemove { .. }
+            | Op::GroupCreate { .. }
+            | Op::GroupUpdate { .. }
+            | Op::GroupDelete { .. } => Ok(()),
+        }
+    }
+
+    /// The card's one line and what stands under it: exactly what will happen, in full. Long
+    /// text is not cut (the card scrolls), and every target is shown with its id.
+    fn describe_op(&self, op: &Op) -> Result<(String, String), String> {
+        let bot = |id: &str| self.db.bot(id).map_err(msg);
+        let kind = |b: &Bot| match b.kind {
+            BotKind::Project => "project manager",
+            BotKind::Automation => "automation",
+            BotKind::Personal => "personal bot",
+            BotKind::Main => "main bot",
+        };
+        let mode = |b: &Bot| match (&b.approval_mode, self.acts_unasked(&b.id)) {
+            (ApprovalMode::Ask, false) => String::new(),
+            (ApprovalMode::Ask, true) => "\nThis bot uses some tools without asking you first.".to_string(),
+            _ => "\nThis bot acts without asking you first.".to_string(),
+        };
+        let who = |b: &Bot| format!("{} ({}, {})", shown(&b.name), kind(b), b.id);
+        let names = |ids: &[String]| -> String {
+            ids.iter()
+                .filter_map(|id| self.db.bot(id).ok())
+                .map(|b| format!("- {}", who(&b)))
+                .collect::<Vec<_>>()
+                .join("\n")
+        };
+        let when = |at: i64| match chrono::DateTime::from_timestamp_millis(at) {
+            Some(t) => t.format("%Y-%m-%d %H:%M UTC").to_string(),
+            None => at.to_string(),
+        };
+        let group = |id: &str| {
+            self.list_groups()
+                .map_err(msg)?
+                .into_iter()
+                .find(|g| g.id == id)
+                .ok_or("that group is gone".to_string())
+        };
+        let mut lines: Vec<String> = vec![];
+        let line = |label: &str, v: &Option<String>| -> Option<String> {
+            v.as_ref().map(|v| {
+                if v.contains('\n') || v.chars().count() > 60 {
+                    format!("{label}:\n{v}")
+                } else {
+                    format!("{label}: {v}")
+                }
+            })
+        };
+        Ok(match op {
+            Op::ProjectAdd { path, name, init_git } => (
+                format!("Add the folder {} as a project", one_line(path)),
+                format!(
+                    "{}It gets a project manager, and agents may then work in that folder.{}",
+                    name.as_ref().map(|n| format!("Named {n}. ")).unwrap_or_default(),
+                    if *init_git { " A git repo is started there if it has none." } else { "" }
+                ),
+            ),
+            Op::ProjectUpdate { id, name, colour, default_branch } => {
+                let p = self.db.project(id).map_err(msg)?;
+                lines.push(format!("Project {} ({})", shown(&p.name), p.id));
+                lines.extend(line("New name", name));
+                lines.extend(line("Colour", colour));
+                lines.extend(line("Default branch", default_branch));
+                (format!("Change the project {}", shown(&p.name)), lines.join("\n"))
+            }
+            Op::ProjectRemove { id } => {
+                let p = self.db.project(id).map_err(msg)?;
+                let manager = self.db.project_bot(id).map_err(msg)?.map(|b| who(&b)).unwrap_or_default();
+                (
+                    format!("Remove the project {}", shown(&p.name)),
+                    format!(
+                        "Project {} ({})\nIts manager {manager}, the chat with it, its items and its routines are \
+                         deleted, and its running workers stop. The files in {} stay. This cannot be undone.",
+                        shown(&p.name),
+                        p.id,
+                        one_line(&p.path)
+                    ),
+                )
+            }
+            Op::BotCreate { name, kind, instructions, template, harness, model, .. } => {
+                lines.extend(line("Template", template));
+                lines.extend(line("Agent", harness));
+                lines.extend(line("Model", model));
+                lines.extend(line("Instructions", instructions));
+                let kind = if *kind == BotKind::Automation { "automation" } else { "bot" };
+                (format!("Create the {kind} {name}"), lines.join("\n"))
+            }
+            Op::BotUpdate { id, name, instructions, colour, harness, model } => {
+                let b = bot(id)?;
+                lines.push(format!("{}{}", who(&b), mode(&b)));
+                lines.extend(line("New name", name));
+                lines.extend(line("Colour", colour));
+                lines.extend(line("Agent", harness));
+                lines.extend(match model.as_deref() {
+                    Some("") => Some("Model: the default".to_string()),
+                    _ => line("Model", model),
+                });
+                lines.extend(match instructions.as_deref() {
+                    Some("") => Some("New instructions: none (this clears them)".to_string()),
+                    _ => line("New instructions", instructions),
+                });
+                (format!("Change the bot {}", shown(&b.name)), lines.join("\n"))
+            }
+            Op::BotDelete { id } => {
+                let b = bot(id)?;
+                (
+                    format!("Delete the bot {}", shown(&b.name)),
+                    format!(
+                        "{}\nIts chat, memory, items and routines are deleted, and its computer if it has one. \
+                         This cannot be undone.",
+                        who(&b)
+                    ),
+                )
+            }
+            Op::GroupCreate { name, bot_ids } => {
+                (format!("Create the group {name}"), format!("Members:\n{}", names(bot_ids)))
+            }
+            Op::GroupUpdate { id, name, bot_ids } => {
+                let g = group(id)?;
+                lines.push(format!("Group {} ({})", shown(&g.name), g.id));
+                lines.extend(line("New name", name));
+                if let Some(ids) = bot_ids {
+                    lines.push(format!("Members from now on:\n{}", names(ids)));
+                }
+                (format!("Change the group {}", shown(&g.name)), lines.join("\n"))
+            }
+            Op::GroupDelete { id } => {
+                let g = group(id)?;
+                (
+                    format!("Delete the group {}", shown(&g.name)),
+                    format!(
+                        "Group {} ({}) of:\n{}\nThe group's chat and its shared memory are deleted. The bots in it \
+                         stay. This cannot be undone.",
+                        shown(&g.name),
+                        g.id,
+                        names(&g.bot_ids)
+                    ),
+                )
+            }
+            Op::RoutineAdd { routine } => {
+                let b = bot(&routine.bot_id)?;
+                lines.push(format!("{}{}", who(&b), mode(&b)));
+                for t in &routine.triggers {
+                    lines.push(match t {
+                        Trigger::Cron { expr } => format!(
+                            "Starts on the schedule \"{expr}\" (minute hour day month weekday, {})",
+                            routine
+                                .timezone
+                                .clone()
+                                .filter(|t| !t.trim().is_empty())
+                                .unwrap_or_else(crate::routines::host_timezone)
+                        ),
+                        Trigger::At { at } => format!("Starts once, at {}", when(*at)),
+                        Trigger::Deadline { at } => {
+                            format!("Starts once, if it has not run by {}", when(*at))
+                        }
+                        Trigger::Github { repo, events } => {
+                            format!(
+                                "Starts on GitHub events in {}: {}",
+                                one_line(repo),
+                                one_line(&events.join(", "))
+                            )
+                        }
+                        other => format!("Starts on: {}", serde_json::to_string(other).unwrap_or_default()),
+                    });
+                }
+                if routine.remember_items == Some(true) {
+                    lines.push("Never starts twice for the same event.".into());
+                }
+                if !routine.filters.is_empty() {
+                    lines.push(format!("Only for events with: {}", routine.filters.join(", ")));
+                }
+                if routine.active == Some(false) {
+                    lines.push("Starts paused.".into());
+                }
+                if routine.in_chat == Some(false) {
+                    lines.push("Reports in its run history, not in the chat.".into());
+                }
+                lines.push(format!("What it is told each time:\n{}", routine.prompt));
+                (format!("Give {} the routine {}", shown(&b.name), routine.name), lines.join("\n"))
+            }
+        })
+    }
+
+    /// Make the change. Returns one line for the bot to pass on.
+    pub async fn run_op(self: &Arc<Self>, op: &Op) -> Result<String, String> {
+        self.check_op(op)?;
+        match op.clone() {
+            Op::ProjectAdd { path, name, init_git } => {
+                // The folder the card showed, and no other: a link swapped in since is refused.
+                let now = std::fs::canonicalize(&path).map_err(|_| format!("no folder at {path}"))?;
+                if now.to_string_lossy() != path {
+                    return Err(format!("{path} now leads somewhere else, so it was not added"));
+                }
+                let added = self
+                    .add_project(ProjectAdd {
+                        path,
+                        name,
+                        colour: Some(self.spare_colour()),
+                        icon: None,
+                        harness: None,
+                        model: None,
+                        account: None,
+                        approval_mode: None,
+                        init_git,
+                        routines: false,
+                        hello: Some(false),
+                    })
+                    .map_err(msg)?;
+                Ok(format!(
+                    "Added the project {} ({}) at {}. Its manager is the bot {} ({}).",
+                    added.project.name, added.project.id, added.project.path, added.bot.name, added.bot.id
+                ))
+            }
+            Op::ProjectUpdate { id, name, colour, default_branch } => {
+                let p = self
+                    .update_project(ProjectUpdate {
+                        id,
+                        name,
+                        colour,
+                        icon: None,
+                        default_branch,
+                        worktree_root: None,
+                        setup_script: None,
+                        run_commands: None,
+                        env_files: None,
+                        fence: None,
+                    })
+                    .map_err(msg)?;
+                Ok(format!("The project {} is changed.", p.name))
+            }
+            Op::ProjectRemove { id } => {
+                let p = self.db.project(&id).map_err(msg)?;
+                self.remove_project_whole(&id).await.map_err(msg)?;
+                Ok(format!("Removed the project {}. Its files in {} are untouched.", p.name, p.path))
+            }
+            Op::BotCreate { name, kind, instructions, template, harness, model, colour } => {
+                let bot = self
+                    .create_bot(BotCreate {
+                        name,
+                        colour: colour.unwrap_or_else(|| self.spare_colour()),
+                        kind,
+                        instructions,
+                        harness,
+                        model,
+                        account: None,
+                        project_id: None,
+                        template,
+                        approval_mode: None,
+                        hello: Some(false),
+                    })
+                    .map_err(msg)?;
+                Ok(format!("Created the bot {} ({}).", bot.name, bot.id))
+            }
+            Op::BotUpdate { id, name, instructions, colour, harness, model } => {
+                let bot = self
+                    .update_bot(BotUpdate {
+                        id,
+                        name,
+                        colour,
+                        instructions,
+                        harness,
+                        model,
+                        account: None,
+                        project_id: None,
+                        approval_mode: None,
+                        settings: None,
+                    })
+                    .map_err(msg)?;
+                Ok(format!("The bot {} is changed.", bot.name))
+            }
+            Op::BotDelete { id } => {
+                let name = self.db.bot(&id).map_err(msg)?.name;
+                self.delete_bot_whole(&id).await.map_err(msg)?;
+                Ok(format!("Deleted the bot {name}."))
+            }
+            Op::GroupCreate { name, bot_ids } => {
+                let g = self.create_group(&name, &bot_ids).map_err(msg)?;
+                Ok(format!("Created the group {} ({}).", g.name, g.id))
+            }
+            Op::GroupUpdate { id, name, bot_ids } => {
+                let g = self.update_group(&id, name, bot_ids).map_err(msg)?;
+                Ok(format!("The group {} is changed.", g.name))
+            }
+            Op::GroupDelete { id } => {
+                self.delete_group(&id).map_err(msg)?;
+                Ok("Deleted the group.".into())
+            }
+            Op::RoutineAdd { mut routine } => {
+                routine.approval_mode = None;
+                let r = self.create_routine(routine).map_err(msg)?;
+                Ok(format!("Added the routine {} ({}).", r.name, r.id))
+            }
+        }
+    }
+
+    /// Remove a project with its manager's computer, as the app does.
+    pub async fn remove_project_whole(&self, id: &str) -> crate::error::RpcResult<()> {
+        if let Some(bot) = self.db.project_bot(id)?
+            && self.db.sandbox_for(&bot.id)?.is_some()
+        {
+            self.computer_destroy(&bot.id).await.map_err(crate::error::RpcErr::refused)?;
+        }
+        self.remove_project(id)
+    }
+
+    /// Delete a bot with its computer, as the app does.
+    pub async fn delete_bot_whole(&self, id: &str) -> crate::error::RpcResult<()> {
+        if self.db.sandbox_for(id)?.is_some() {
+            self.computer_destroy(id).await.map_err(crate::error::RpcErr::refused)?;
+        }
+        self.delete_bot(id)
+    }
+
+    /// The owner answered one of the main bot's cards: make the change if they said yes, and
+    /// tell the bot what happened in a new turn.
+    pub fn manage_card_answered(self: &Arc<Self>, card: Card, allowed: bool) {
+        let d = self.clone();
+        tokio::spawn(async move {
+            let intent = card.payload["intent"].as_str().unwrap_or("make a change").to_string();
+            let outcome = if !allowed {
+                "The owner denied it. Nothing was changed.".to_string()
+            } else {
+                // The card may only be acted on for the bot that still is the main bot.
+                let still_main = d.db.bot(&card.bot_id).is_ok_and(|b| b.kind == BotKind::Main);
+                match serde_json::from_value::<Op>(card.payload["op"].clone()) {
+                    Ok(op) if still_main => match d.run_op(&op).await {
+                        Ok(done) => format!("The owner approved it. {done}"),
+                        Err(e) => format!("The owner approved it, but it could not be done: {e}"),
+                    },
+                    _ => "The owner approved it, but the request could not be read. Nothing was changed."
+                        .to_string(),
+                }
+            };
+            if d.db.bot(&card.bot_id).is_err() {
+                return;
+            }
+            d.spawn_turn(TurnSpec {
+                chat_id: card.chat_id.clone(),
+                bot_id: card.bot_id.clone(),
+                prompt: format!("[card answer] You asked to: {intent}\n---\n{outcome}"),
+                unattended: false,
+                approval_mode: None,
+                extra_system: String::new(),
+                run_id: None,
+                // The owner's yes covers this one change. What comes next is theirs only if
+                // the turn that asked was.
+                from_owner: card.payload["from_owner"].as_bool().unwrap_or(false),
+            });
+        });
+    }
+
+    /// Everything on this host, for the main bot to read.
+    fn fleet_list(&self) -> Result<String, String> {
+        let bots = self.list_bots().map_err(msg)?;
+        let status = |b: &Bot| {
+            let word = serde_json::to_value(&b.status)
+                .ok()
+                .and_then(|v| v.as_str().map(str::to_string))
+                .unwrap_or_default();
+            if self.needs_owner(&b.id) { format!("{word}, needs the owner") } else { word }
+        };
+        let routines = |b: &Bot| {
+            let all = self.db.routines(Some(&b.id)).unwrap_or_default();
+            match all.len() {
+                0 => String::new(),
+                n => format!(
+                    ", {n} routine{} ({} paused)",
+                    if n == 1 { "" } else { "s" },
+                    all.iter().filter(|r| !r.active).count()
+                ),
+            }
+        };
+        let mut out = String::new();
+        let mut section = |title: &str, lines: Vec<String>| {
+            out.push_str(&format!(
+                "{title}:\n{}\n",
+                if lines.is_empty() { "(none)".to_string() } else { lines.join("\n") }
+            ));
+        };
+        section(
+            "Projects",
+            self.db
+                .projects()
+                .map_err(msg)?
+                .iter()
+                .map(|p| {
+                    let pm = bots.iter().find(|b| b.project_id.as_ref() == Some(&p.id));
+                    let workers = pm
+                        .map(|b| self.db.workers(Some(&b.id)).unwrap_or_default())
+                        .unwrap_or_default()
+                        .iter()
+                        .filter(|w| matches!(w.w.status.as_str(), "working" | "waiting" | "starting"))
+                        .count();
+                    format!(
+                        "- {} ({}) at {}, default branch {}{}{}",
+                        p.name,
+                        p.id,
+                        p.path,
+                        p.default_branch,
+                        pm.map(|b| format!("; manager {} ({}) [{}]{}", b.name, b.id, status(b), routines(b)))
+                            .unwrap_or_default(),
+                        if workers > 0 {
+                            format!("; {workers} worker{} running", if workers == 1 { "" } else { "s" })
+                        } else {
+                            String::new()
+                        }
+                    )
+                })
+                .collect(),
+        );
+        let of_kind = |kind: BotKind| -> Vec<String> {
+            bots.iter()
+                .filter(|b| b.kind == kind)
+                .map(|b| {
+                    format!(
+                        "- {} ({}) [{}], agent {}{}{}",
+                        b.name,
+                        b.id,
+                        status(b),
+                        b.harness,
+                        b.model.as_ref().map(|m| format!(" {m}")).unwrap_or_default(),
+                        routines(b)
+                    )
+                })
+                .collect()
+        };
+        section("Bots", of_kind(BotKind::Personal));
+        section("Automations", of_kind(BotKind::Automation));
+        section(
+            "Groups",
+            self.list_groups()
+                .map_err(msg)?
+                .iter()
+                .map(|g| {
+                    let members: Vec<&str> = g
+                        .bot_ids
+                        .iter()
+                        .filter_map(|id| bots.iter().find(|b| &b.id == id))
+                        .map(|b| b.name.as_str())
+                        .collect();
+                    format!("- {} ({}): {}", g.name, g.id, members.join(", "))
+                })
+                .collect(),
+        );
+        Ok(out.trim_end().to_string())
+    }
+}

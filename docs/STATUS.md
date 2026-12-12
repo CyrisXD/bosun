@@ -61,7 +61,8 @@ Found by using the app with a real project, a real Claude Code worker and a real
   change keeps its old hooks until it is started again.
 - **The desktop layout changed after a day of use** (`feat/desktop-layout`). The chat is always
   the middle column; Overview, Source control and Settings are tabs of the right panel beside
-  it (Info is what the panel showed before). Both side columns resize by their edge. The sidebar
+  it (Info is what the panel showed before). Both side columns resize by their edge; the panel
+  keeps one width across its tabs. The sidebar
   has folders (per desktop), four sorts and right-click menus; a row that needs the owner shows
   an amber confused face and "Needs you". App settings are a full page with tabs on the left.
   Models are picked from a searched list (`model.list`, new on the daemon; an older daemon
@@ -105,6 +106,11 @@ In the simulator, pair with the link from `bosun pair` (the Mac is `127.0.0.1` t
 The daemon keeps its data in `~/.bosun` (`BOSUN_HOME` to change).
 
 ## Verified
+- M19 (the main bot): `pnpm check` passed. `cargo test -p bosund --test m19_main`: 4 passed
+  (it lists, makes and changes things; removals and adding a project wait for a card; no other
+  bot has the tools or reaches it; a turn the owner did not start asks first).
+  `BOSUN_DOCKER_E2E=1 BOSUN_SHOTS=1 pnpm e2e`: 23 passed, with the new `main.spec.ts`. The phone
+  app's Playwright tests: 2 passed. All with the fake agent: not yet tried with a real model.
 - M18: `pnpm check` passed (fmt, clippy, all Rust tests, typecheck, unit tests, the phone app's
   build). `BOSUN_DOCKER_E2E=1 BOSUN_SHOTS=1 pnpm e2e`: 18 passed in 50 s, with the M13 numbers
   on 10,000 commits at first paint 206 ms and scroll frames a median 8.3 ms. The phone app's

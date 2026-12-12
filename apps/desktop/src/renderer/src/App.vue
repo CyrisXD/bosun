@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { BotFace, UiButton } from '@bosun/ui'
-import { onBeforeUnmount, onMounted } from 'vue'
+import { onBeforeUnmount, onMounted, ref } from 'vue'
 import ChatView from './components/ChatView.vue'
 import CommandPalette from './components/CommandPalette.vue'
 import CreateBotDialog from './components/CreateBotDialog.vue'
@@ -12,7 +12,18 @@ import ComputersOverlay from './components/ComputersOverlay.vue'
 import SettingsDialog from './components/SettingsDialog.vue'
 import Sidebar from './components/Sidebar.vue'
 import UsageView from './components/UsageView.vue'
-import { allBots, app, selectedBot, selectedGroup, togglePanel } from './store'
+import { MAIN_BOT, allBots, app, selectedBot, selectedGroup, startMain, togglePanel } from './store'
+
+// First run: the main bot is one way in. It is made when asked for.
+const mainWrong = ref('')
+const mainBusy = ref(false)
+async function beginWithMain(): Promise<void> {
+  const host = app.hosts.find((h) => h.state === 'open')
+  if (!host || mainBusy.value) return
+  mainBusy.value = true
+  mainWrong.value = (await startMain(host.key)) ?? ''
+  mainBusy.value = false
+}
 
 function onKey(e: KeyboardEvent): void {
   if (!e.metaKey && !e.ctrlKey) return
@@ -55,6 +66,9 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onKey))
             <UiButton variant="primary" size="lg" data-testid="empty-new-project" @click="app.projectOpen = true">New project</UiButton>
             <UiButton size="lg" data-testid="empty-new-bot" @click="app.createOpen = true">New bot</UiButton>
           </div>
+          <p class="mt-6 text-[13px] text-muted-foreground">Or let the main bot set things up for you.</p>
+          <UiButton class="mt-2" variant="outline" :disabled="mainBusy" data-testid="empty-main" @click="beginWithMain">Start with {{ MAIN_BOT.name }}</UiButton>
+          <p v-if="mainWrong" class="mt-1 text-[13px] text-warning" data-testid="empty-main-error">{{ mainWrong }}</p>
         </div>
       </main>
     </template>

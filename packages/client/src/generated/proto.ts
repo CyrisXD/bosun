@@ -97,9 +97,10 @@ hello: boolean | null, };
 
 /**
  * `project`: the manager of one project, made with it. `personal`: a general assistant with
- * no project. `automation`: runs routines, has a computer of its own.
+ * no project. `automation`: runs routines, has a computer of its own. `main`: the one bot of
+ * a host that manages Bosun itself for the owner (projects, bots, groups).
  */
-export type BotKind = "project" | "personal" | "automation";
+export type BotKind = "project" | "personal" | "automation" | "main";
 
 /**
  * What a bot is set up with beyond its core fields.

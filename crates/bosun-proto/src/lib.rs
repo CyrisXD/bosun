@@ -378,12 +378,14 @@ proto! {
     }
 
     /// `project`: the manager of one project, made with it. `personal`: a general assistant with
-    /// no project. `automation`: runs routines, has a computer of its own.
+    /// no project. `automation`: runs routines, has a computer of its own. `main`: the one bot of
+    /// a host that manages Bosun itself for the owner (projects, bots, groups).
     #[serde(rename_all = "kebab-case")]
     pub enum BotKind {
         Project,
         Personal,
         Automation,
+        Main,
     }
 
     /// What the bot is doing right now. Drives the face.

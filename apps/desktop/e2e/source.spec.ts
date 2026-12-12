@@ -142,6 +142,16 @@ test('source control: the graph, commit details, diffs, and staging and committi
     await expect.poll(() => page.getByTestId('diff-line').count()).toBeGreaterThan(shown + 20)
     await page.getByTestId('diff-whole').click()
     await expect(page.getByTestId('diff-line')).toHaveCount(shown)
+    // Split needs room: in a narrow panel the diff is unified and the choice is not offered.
+    await expect(view).toHaveAttribute('data-wide', 'false')
+    await expect(page.getByTestId('diff-split')).toHaveCount(0)
+    await shot(page, 'm13-diff-narrow.png')
+    const edge = (await page.getByTestId('panel-resize').boundingBox())!
+    await page.mouse.move(edge.x + edge.width / 2, edge.y + 300)
+    await page.mouse.down()
+    await page.mouse.move(edge.x - 600, edge.y + 300, { steps: 4 })
+    await page.mouse.up()
+    await expect(view).toHaveAttribute('data-wide', 'true')
     // Split: old on the left, new on the right.
     await page.getByTestId('diff-split').click()
     await expect(view).toHaveAttribute('data-mode', 'split')
@@ -149,6 +159,18 @@ test('source control: the graph, commit details, diffs, and staging and committi
     await expect(page.locator('[data-testid="diff-row"] [data-side="new"][data-kind="+"]')).toHaveCount(2)
     await expect(page.locator('[data-testid="diff-row"] span[style*="color"]').first()).toBeVisible()
     await shot(page, 'm13-diff.png')
+    // Narrow again: unified without being asked, and split again when there is room.
+    const wideEdge = (await page.getByTestId('panel-resize').boundingBox())!
+    await page.mouse.move(wideEdge.x + wideEdge.width / 2, wideEdge.y + 300)
+    await page.mouse.down()
+    await page.mouse.move(wideEdge.x + 240, wideEdge.y + 300, { steps: 4 })
+    await page.mouse.up()
+    await expect(view).toHaveAttribute('data-mode', 'unified')
+    await page.mouse.move(wideEdge.x + 240, wideEdge.y + 300)
+    await page.mouse.down()
+    await page.mouse.move(wideEdge.x - 300, wideEdge.y + 300, { steps: 4 })
+    await page.mouse.up()
+    await expect(view).toHaveAttribute('data-mode', 'split')
     await page.getByTestId('diff-unified').click()
     await expect(view).toHaveAttribute('data-mode', 'unified')
     // A new file is shown whole.

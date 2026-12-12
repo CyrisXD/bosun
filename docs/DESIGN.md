@@ -21,6 +21,13 @@ everything else stays out of its way.
 ## Layout (2026-12-12, after first real use)
 Three columns. The middle one is always the chat.
 
+**Main bot.** One row pinned at the very top of the sidebar, above the search: the bot that
+manages the rest (see DECISIONS). It is not in the list below, not in folders and not on offer as
+a group member. Until it exists the row is dimmed, says what it is for and carries a "Start" tag;
+the first click makes it and opens its chat. The first-run screen offers it as a third way in.
+With several hosts there is one row per host, tagged with the host. On the phone it is the first
+row of Home once it exists (it is made on the Mac).
+
 **Sidebar** (left; drag its edge, 220 to 440 px). Search, a sort menu and a `+` menu on top. Then
 the owner's folders, then Projects, Bots, Automations, Groups. A section with nothing in it is not
 drawn. With more than one host, each host gets its own block under its name and an online dot. A
@@ -40,17 +47,28 @@ folded. The foot has three icons: Settings, Computers, Usage.
 **Middle.** The chat of the selected bot, project manager or group, whatever the panel shows. The
 header's right side holds terminals, search and the panel toggle.
 
-**Right panel** (⌘. or the toggle; drag its edge; each tab keeps its own width, from 260 px up to
-what leaves the chat 380 px). Tabs on top:
+**Right panel** (⌘. or the toggle; drag its edge). It has one width, whatever tab is open: 420 px
+to start, from 300 px up to what leaves the chat 380 px. A tab never moves the panel's edge;
+each tab lays itself out for the width it is given, as a side bar does in an editor.
+
+Info, the Overview and a group's panel are built from the same section: a hairline across the panel, a title in medium ink
+with its count, an action at the title's right where there is one (All usage, Check again,
+Prune stale), then rows. Rows have no boxes of their own; text sits 20 px from the panel's edge
+on every tab and a row's hover tint reaches to 12 px. The line and the space above a title are
+what set one section apart from the next, so nothing inside a section draws a border. A title
+folds its section. Source control's lists take the same titles and edge; Settings is a form, so
+its rows stay in one bordered list. Tabs on top:
 - **Info**: the bot's face, state, usage, items and routines; for a project also the branch line,
   workers, pull requests and run commands; for a group its members, shared memory and items.
 - **Overview** (projects): workers (task, branch, +/−, cost, with Terminal, Review, Message,
   Stop), pull requests with their checks, run commands, items, activity, worktrees.
 - **Source** (projects): the branch, the commit box, Staged and Changes; History (the graph) or
-  one diff, unified or split. Side by side when the panel is wide, stacked when it is narrow.
-- **Settings**: a list of sections (Project, then Project manager, then Danger) and one page.
-  A bot that is not a manager has the same without the Project entries. Rows stack in a narrow
-  panel.
+  one diff. Stacked until the panel is 900 px wide, side by side from there. A diff is unified
+  while it has less than 560 px and can be split when it has more.
+- **Settings**: one section at a time. In a panel under 540 px a single picker on top names the
+  section and changes it (Project, then Project manager, then Danger); from 540 px the same list
+  stands beside the page. A bot that is not a manager has the same without the Project entries.
+  Rows stack in a narrow panel.
 Picking another bot keeps the tab when that bot has it. Asking for a tab opens the panel.
 
 **Right-click menus.** Sidebar rows (open, a tab, move to folder, copy, remove), folders, workers,

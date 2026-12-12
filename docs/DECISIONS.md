@@ -711,8 +711,8 @@ Each entry: date, choice, why, how to change. Newest last.
 - **The manager's rules apply to its workers.** A worker is its manager's hands: the manager's
   block list, allow list and approval mode (ask, auto, never) decide before a card is made.
   The mode is the one of the turn that started the worker: a routine that asks keeps asking
-  through its workers, its cards run out when nobody is there, and Auto judges against what
-  that turn was asked, not the task the manager wrote for the worker (review finding).
+  through its workers, and its cards run out when nobody is there. (Auto used to be judged
+  here by Bosun's own model; see "Auto is the harness's own auto mode".)
   A worker's card has Allow and Deny only. "Always allow" was dropped after review: a rule for
   "Bash" made from one worker's request would let every later worker run anything.
   Claude Code's own deny rules still win over an allow from the hook.
@@ -1085,3 +1085,24 @@ that fails to load as "Picture no longer available", so they read the same.
   can't be reached the sign-up is refused (503), not let through. Turnstile tokens are about 2 KB,
   so the body limit is 4 KB. The secret is `TURNSTILE_SECRET` in Dokploy's Environment tab; the
   compose uses `${TURNSTILE_SECRET:?}` so a deploy without it fails instead of running unchecked.
+
+## 2026-12-12 Auto is the harness's own auto mode
+- **Bosun no longer judges tool calls itself.** Auto used to send each permission request to a
+  small model of ours with only the owner's last message, which knew nothing of the session or
+  the bot's standing instructions and so asked about routine work. The owner's rule: rely on the
+  models' and harnesses' own solutions.
+- **Claude Code:** `--permission-mode auto` for bot turns and for workers (in place of
+  `acceptEdits`). Its classifier sees the whole session. A blocked call is told to Claude with a
+  reason and Claude carries on; the host (our permission tool or PermissionRequest hook) is asked
+  only for what auto mode leaves to a person (ask rules, interactive-only tools, after 3 blocks in
+  a row or 20 in all). Those become cards. Checked on Claude Code 2.1.345: plain and explicitly
+  asked-for calls ran with no host prompt; injected commands were refused by the model.
+- **Codex:** `approvalsReviewer: "auto_review"` on the app-server thread; `--approve-for-me` for
+  workers run as the CLI. Requests its reviewer escalates still reach Bosun's approver.
+- **Block list:** passed to Claude Code as `--disallowedTools=A,B` (one `=` argument: the flag
+  takes a list and would swallow the task after it), so auto mode cannot allow a blocked tool.
+  Codex has no such flag; its escalations still meet the block list in Bosun.
+- **Bosun's own asks** (a new site in the browser, starting a run, a routine that watches the
+  computer) are not tool calls a harness reviews, so in Auto they are cards, as in Ask.
+- Claude Code's auto mode needs a supported model (Opus 4.6+, Sonnet 4.6+, Haiku 5.5, Fable).
+

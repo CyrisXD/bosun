@@ -4,6 +4,8 @@
 //! - `[[do:TOOL {json}]]`    call a Bosun MCP tool, say nothing about the result
 //! - `[[show:TOOL {json}]]`  call a tool and add its result to the reply
 //! - `[[permission:TOOL {json}]]`  ask the permission-prompt tool, reply "allowed"/"denied"
+//!   (with `--permission-mode auto` it decides like Claude Code's auto mode: ordinary calls are
+//!   allowed, risky ones blocked, and only input with "needs-owner" reaches the tool)
 //! - `[[permission-how:TOOL {json}]]`  the same, and say how the answer came: "(stream)" or "(json)"
 //! - `[[permission-quit:TOOL {json}]]`  ask, then hang up after 1.5 s without an answer
 //! - `[[say:TEXT]]`          reply with exactly TEXT instead of the echo
@@ -40,6 +42,10 @@ struct Args {
     /// Names of every MCP server in the config, in order.
     mcp_servers: Vec<String>,
     permission_tool: Option<String>,
+    /// Started with `--permission-mode auto`: plays Claude Code's auto mode.
+    auto: bool,
+    /// From `--disallowedTools=A,B`: tools it may not use at all.
+    disallowed: Vec<String>,
     all: Vec<String>,
 }
 
@@ -60,6 +66,12 @@ fn parse_args() -> Args {
         mcp_url,
         mcp_servers,
         permission_tool: value("--permission-prompt-tool"),
+        auto: value("--permission-mode").as_deref() == Some("auto"),
+        disallowed: all
+            .iter()
+            .find_map(|a| a.strip_prefix("--disallowedTools="))
+            .map(|v| v.split(',').map(str::to_string).collect())
+            .unwrap_or_default(),
         all,
     }
 }
@@ -243,12 +255,7 @@ async fn turn(args: &Args, sid: &str, prompt: &str, context: &str) {
         std::fs::read_to_string(&count_file).ok().and_then(|s| s.trim().parse().ok()).unwrap_or(0) + 1;
     let _ = std::fs::write(&count_file, n.to_string());
 
-    // The Auto approval judge: yes to ordinary calls, "ask the owner" for destructive ones.
-    let judged = prompt.starts_with("[approval judge]").then(|| {
-        let risky = ["rm -rf", "/etc/", "drop table"].iter().any(|r| prompt.to_lowercase().contains(r));
-        format!("[[say:{}]]", if risky { "ASK" } else { "ALLOW" })
-    });
-    let scripted = judged.or_else(|| scene(prompt));
+    let scripted = scene(prompt);
     let (clean, found) = directives(scripted.as_deref().unwrap_or(prompt));
     let said = found.iter().find(|(k, _)| k == "say").map(|(_, b)| b.clone());
     let mut reply = match said {
@@ -285,7 +292,16 @@ async fn turn(args: &Args, sid: &str, prompt: &str, context: &str) {
             }
             "permission" | "permission-how" | "permission-quit" => {
                 let (tool, input) = split_tool(body);
+                // Auto mode, as Claude Code's classifier does it: ordinary calls run, risky ones
+                // are blocked with a reason, and only what it cannot decide ("needs-owner") goes
+                // to the permission tool.
+                let said = input.to_string().to_lowercase();
+                let auto = args.auto && !said.contains("needs-owner");
+                let risky = ["rm -rf", "/etc/", "drop table"].iter().any(|r| said.contains(r));
                 let verdict = match (&args.mcp_url, &args.permission_tool) {
+                    _ if args.disallowed.contains(&tool) => "denied: on the block list".to_string(),
+                    _ if auto && risky => "denied: blocked by auto mode".to_string(),
+                    _ if auto => "allowed".to_string(),
                     (Some(url), Some(ptool)) => {
                         let name = ptool.rsplit("__").next().unwrap_or(ptool).to_string();
                         let call = mcp_call_how(

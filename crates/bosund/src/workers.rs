@@ -77,6 +77,13 @@ fn claude_hook_settings() -> String {
     .to_string()
 }
 
+/// How a worker's own agent is told to handle permissions: the harness's auto mode (the bot is in
+/// Auto) and the tools on the bot's block list.
+pub struct WorkerPerms {
+    pub auto: bool,
+    pub blocked: Vec<String>,
+}
+
 /// What the daemon keeps in mind about a running worker's questions (not stored).
 #[derive(Default)]
 pub struct WorkerAsk {
@@ -85,10 +92,9 @@ pub struct WorkerAsk {
     /// The latest "waiting in its terminal" notes posted for it, by message id.
     pub notes: Vec<String>,
     /// From the turn that started it: an approval mode set for that turn (a routine's), whether
-    /// nobody was there (a routine or webhook), and what the bot had been asked.
+    /// nobody was there (a routine or webhook).
     pub approval_mode: Option<bosun_proto::ApprovalMode>,
     pub unattended: bool,
-    pub request: String,
 }
 
 /// Cards one worker may have open at once, and requests it may have in the air. Past that its
@@ -316,9 +322,10 @@ impl Daemon {
         oneshot: bool,
         task: &str,
         isolated: bool,
+        perms: &WorkerPerms,
     ) -> RpcResult<(String, Vec<String>)> {
         let s = |v: &[&str]| v.iter().map(|x| x.to_string()).collect::<Vec<_>>();
-        let (program, mut args) = self.worker_command_plain(harness, oneshot, task, isolated)?;
+        let (program, mut args) = self.worker_command_plain(harness, oneshot, task, isolated, perms)?;
         if !model.is_empty() {
             // The task stays the last argument.
             let flag = if harness == "codex" { "-m" } else { "--model" };
@@ -334,6 +341,7 @@ impl Daemon {
         oneshot: bool,
         task: &str,
         isolated: bool,
+        perms: &WorkerPerms,
     ) -> RpcResult<(String, Vec<String>)> {
         let s = |v: &[&str]| v.iter().map(|x| x.to_string()).collect::<Vec<_>>();
         let harness = if self.config.demo { "fake" } else { harness };
@@ -352,24 +360,38 @@ impl Daemon {
                 Ok((bin.to_string_lossy().into(), args))
             }
             "claude" => {
+                // Auto: Claude Code's own auto mode decides; what it still asks about reaches
+                // the PermissionRequest hook and becomes a card.
+                let mode = if perms.auto { "auto" } else { "acceptEdits" };
                 let mut args = if oneshot {
-                    s(&["-p", task, "--permission-mode", "acceptEdits"])
+                    s(&["-p", task, "--permission-mode", mode])
                 } else {
                     let settings = claude_hook_settings();
-                    s(&["--permission-mode", "acceptEdits", "--settings", &settings, task])
+                    s(&["--permission-mode", mode, "--settings", &settings, task])
                 };
                 if isolated {
                     args.extend(s(&["--strict-mcp-config", "--setting-sources", "project,local"]));
+                }
+                if !perms.blocked.is_empty() {
+                    // One `=` argument: the flag takes a list and would swallow the task.
+                    args.push(format!("--disallowedTools={}", perms.blocked.join(",")));
                 }
                 Ok((self.config.claude_bin.to_string_lossy().into(), args))
             }
             "codex" => Ok((
                 "codex".into(),
                 if oneshot {
-                    s(&["exec", "--full-auto", "--skip-git-repo-check", task])
+                    // Auto: Codex's own auto review answers its approval requests.
+                    let approve = if perms.auto { "--approve-for-me" } else { "--full-auto" };
+                    s(&["exec", approve, "--skip-git-repo-check", task])
                 } else {
                     let notify = "notify=[\"sh\",\"-c\",\"curl -s -m 5 -X POST \\\"$BOSUN_WORKER_HOOK/stop\\\" >/dev/null 2>&1 || true\"]";
-                    s(&["-c", notify, task])
+                    let mut args = s(&["-c", notify]);
+                    if perms.auto {
+                        args.push("--approve-for-me".into());
+                    }
+                    args.push(task.into());
+                    args
                 },
             )),
             other => Err(RpcErr::invalid(format!("no worker support for harness {other}"))),
@@ -492,19 +514,23 @@ impl Daemon {
             let _ = git(&repo, &["branch", "-D", &branch]).await;
             return Err(e);
         }
-        // What its requests are judged by comes from the turn that started it. In place before the
-        // program runs: its first request must not be judged by anything else.
+        let perms = WorkerPerms {
+            auto: ctx.approval_mode.as_ref().unwrap_or(&bot.approval_mode)
+                == &bosun_proto::ApprovalMode::Auto,
+            blocked: self.blocked_tools(&bot.id),
+        };
+        // How its requests are decided comes from the turn that started it. In place before the
+        // program runs: its first request must not be decided by anything else.
         lock(&self.worker_asks).insert(
             id.clone(),
             WorkerAsk {
                 approval_mode: ctx.approval_mode.clone(),
                 unattended: ctx.unattended,
-                request: ctx.request.clone(),
                 ..Default::default()
             },
         );
-        let spawned =
-            self.worker_command(&harness, &model, oneshot, &task, true).and_then(|(program, args)| {
+        let spawned = self.worker_command(&harness, &model, oneshot, &task, true, &perms).and_then(
+            |(program, args)| {
                 let mut env = vec![
                     (
                         "BOSUN_WORKER_HOOK".to_string(),
@@ -528,7 +554,8 @@ impl Daemon {
                     },
                 )
                 .map_err(|e| RpcErr::internal(format!("could not start {harness}: {e}")))
-            });
+            },
+        );
         let term = match spawned {
             Ok(t) => t,
             Err(e) => {
@@ -697,14 +724,14 @@ impl Daemon {
         }
         let input = body["tool_input"].clone();
         let bot = self.db.bot(&r.w.bot_id)?;
-        let (mode, unattended, request, busy) = {
+        let (mode, unattended, busy) = {
             let mut asks = lock(&self.worker_asks);
             let a = asks.entry(r.w.id.clone()).or_default();
             a.deciding += 1;
-            (a.approval_mode.clone(), a.unattended, a.request.clone(), a.deciding)
+            (a.approval_mode.clone(), a.unattended, a.deciding)
         };
         let mut asking = Asking { d: self.clone(), worker_id: r.w.id.clone(), card_id: None };
-        // A flood of requests is not judged or carded: it stays in the terminal.
+        // A flood of requests is not decided or carded: it stays in the terminal.
         if busy > MAX_WORKER_CARDS {
             return Ok(None);
         }
@@ -724,20 +751,18 @@ impl Daemon {
             Some("allow") => return Ok(allow()),
             _ => {}
         }
-        // Judged as the turn that started the worker would be: its approval mode (a routine may
-        // set a stricter one than the bot's) and what the bot had been asked then. The task the
-        // manager wrote for the worker is not the owner's word.
+        // Decided as the turn that started the worker would be: its approval mode (a routine may
+        // set a stricter one than the bot's).
         let ctx = TurnCtx {
             bot_id: bot.id.clone(),
             chat_id: r.chat_id.clone(),
             message_id: r.message_id.clone(),
             unattended,
             approval_mode: mode,
-            request,
             run_id: None,
             from_owner: false,
         };
-        if let Some((ok, why)) = self.approval_mode_verdict(&bot, &ctx, &tool, &input).await {
+        if let Some((ok, why)) = self.approval_mode_verdict(&bot, &ctx) {
             return Ok(if ok { allow() } else { deny(&why) });
         }
         if self.worker_cards(&r.w.id).len() >= MAX_WORKER_CARDS {

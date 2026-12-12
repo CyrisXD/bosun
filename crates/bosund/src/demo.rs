@@ -1339,7 +1339,6 @@ impl Seeder<'_> {
             message_id,
             unattended: false,
             approval_mode: None,
-            request: String::new(),
             run_id: None,
             from_owner: true,
         };

@@ -68,6 +68,12 @@ async fn a_codex_turn_streams_resumes_and_carries_the_bots_setup() {
     // A new thread (new account) gets the bot's instructions as developer instructions.
     let text = text_of(&say(&c, &chat, "[[system]]").await);
     assert!(text.starts_with("system: ") && text.len() > "system: ".len(), "{text}");
+    // Approvals go to the owner, unless the bot is in Auto: then Codex's own auto review decides.
+    assert!(text_of(&say(&c, &chat, "[[reviewer]]").await).starts_with("reviewer: user"));
+    c.call("bot.update", json!({ "id": bot["id"], "approval_mode": "auto" })).await.unwrap();
+    let text = text_of(&say(&c, &chat, "[[reviewer]]").await);
+    assert!(text.starts_with("reviewer: auto_review"), "{text}");
+    c.call("bot.update", json!({ "id": bot["id"], "approval_mode": "ask" })).await.unwrap();
 
     // A failed turn shows the server's words.
     let done = say(&c, &chat, "[[fail:The model is overloaded.]]").await;

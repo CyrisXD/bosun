@@ -242,15 +242,19 @@ async fn approval_modes_auto_block_list_and_unattended_expiry() {
     let chat = bot["chat_id"].as_str().unwrap();
     c.call("bot.update", json!({ "id": bot["id"], "approval_mode": "auto" })).await.unwrap();
 
-    // Auto: an ordinary call is judged fine, with no card.
+    // Auto: Claude Code's own auto mode decides. An ordinary call runs with no card.
     let done = say(&c, chat, r#"[[permission:Bash {"command":"ls src"}]]"#).await;
     assert!(text_of(&done).contains("Bash allowed"), "{}", text_of(&done));
     assert!(block(&done, "approval").is_none());
+    // A risky one is blocked by the harness itself, also with no card.
+    let done = say(&c, chat, r#"[[permission:Bash {"command":"rm -rf build"}]]"#).await;
+    assert!(text_of(&done).contains("blocked by auto mode"), "{}", text_of(&done));
+    assert!(block(&done, "approval").is_none());
 
-    // Auto never says no by itself: a risky call goes to the owner. "Never" blocks the tool.
+    // What the harness still asks about goes to the owner. "Never" blocks the tool.
     c.call(
         "chat.send",
-        json!({ "chat_id": chat, "text": r#"[[permission:Bash {"command":"rm -rf build"}]]"# }),
+        json!({ "chat_id": chat, "text": r#"[[permission:Bash {"command":"needs-owner"}]]"# }),
     )
     .await
     .unwrap();

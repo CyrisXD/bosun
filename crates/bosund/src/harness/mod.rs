@@ -39,6 +39,13 @@ pub struct TurnRequest {
     pub mcp_url: String,
     /// Give the agent only Bosun's and the project's tools, not the user's global ones.
     pub isolated: bool,
+    /// The bot is in Auto approval mode: the harness's own reviewer decides tool calls (Claude
+    /// Code's auto mode, Codex's auto review). What it still asks about reaches `approver` or
+    /// Bosun's permission tool and becomes a card.
+    pub auto_review: bool,
+    /// Tools on the bot's block list. Claude Code is told not to use them at all, so its own
+    /// auto mode cannot allow them either.
+    pub blocked_tools: Vec<String>,
     /// Scratch dir for config files the harness needs.
     pub scratch: PathBuf,
     pub cancel: CancellationToken,

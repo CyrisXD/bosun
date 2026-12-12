@@ -21,7 +21,7 @@ watch(() => props.bot.id, () => (error.value = ''))
 
 const MODES: { value: ApprovalMode; label: string; hint: string }[] = [
   { value: 'ask', label: 'Ask', hint: 'A card for every action that changes something.' },
-  { value: 'auto', label: 'Auto', hint: 'Runs what is plainly part of your request. The rest comes to you.' },
+  { value: 'auto', label: 'Auto', hint: 'The agent’s own auto mode decides. What it still asks about comes to you.' },
   { value: 'never', label: 'Never ask', hint: 'Everything runs, except tools on the block list.' },
 ]
 const EFFORTS = [

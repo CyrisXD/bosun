@@ -28,6 +28,12 @@ The computer work that was not committed when phase 2 started is on `main`: `8ae
 
 ## After phase 2: first real use (2026-12-12)
 Found by using the app with a real project, a real Claude Code worker and a real iPhone:
+- **Auto still showed cards for ordinary work.** Bosun had its own Auto judge (haiku, shown only
+  the owner's last message), which sent a project manager's routine STATUS.md write to the owner.
+  Auto is now the harness's own mode: Claude Code runs with `--permission-mode auto` (bot turns
+  and workers), Codex with `approvalsReviewer: auto_review` (`--approve-for-me` for workers).
+  Bosun's judge is gone. What the harness still asks about becomes a card; a bot's block list
+  reaches Claude Code as `--disallowedTools` so its auto mode cannot allow those tools.
 - **Dialogs took no clicks** when nothing was open behind them: the empty window is a drag
   region, and a drag region takes clicks through anything drawn over it. Dialogs and the new
   menu are cut out of it now (`6baab1f`).
@@ -413,11 +419,11 @@ The daemon keeps its data in `~/.bosun` (`BOSUN_HOME` to change).
   `crates/bosund/tests/m7_vault.rs` (3 tests): without approval nothing is returned or sent; after
   "allow" the key reaches the entry's site only and is `[redacted]` in the chat; another origin and
   another bot get nothing; login as Basic; "always" skips the card; Auto mode allows a plain call
-  and asks for a risky one; "never" blocks the tool; a routine's card expires after 30 minutes;
+  lets the harness decide (the fake plays Claude Code's auto mode); "never" blocks the tool; a routine's card expires after 30 minutes;
   cookies imported from a fixture Chromium database made in the test. App:
   `apps/desktop/e2e/vault.spec.ts`; screenshots `docs/screenshots/m7-vault.png`, `m7-vault-card.png`.
-  Real smoke passed once: `cargo test -p bosund --test smoke_real claude_judges -- --ignored`
-  (Auto judge on Claude Code: harmless call allowed in 1.7 s, destructive call sent to the owner).
+  Real smoke: `cargo test -p bosund --test smoke_real claude_auto_mode -- --ignored`
+  (an Auto bot on real Claude Code runs a plain shell command with no card).
 - M6: `crates/bosund/tests/m6_groups.rs` (3 tests): two mentioned bots reply in mention order, the
   last speaker answers an unaddressed message, `@all`, catch-up text; bot A asks bot B and B's answer
   is in A's turn, no chains, unknown bot refused; group memory written by one member is read by

@@ -613,7 +613,7 @@ impl Daemon {
             return Ok(());
         }
         let intent = format!("{} wants to {doing} {site} in the browser", bot.name);
-        let (yes, why) = self.ask_once(ctx, "browser", intent, t.url).await.map_err(|e| e.message)?;
+        let (yes, why) = self.ask_once(ctx, intent, t.url).await.map_err(|e| e.message)?;
         if !yes {
             return Err(if why.is_empty() { format!("The owner said no to {site}.") } else { why });
         }

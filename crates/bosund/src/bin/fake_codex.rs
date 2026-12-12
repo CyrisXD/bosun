@@ -7,6 +7,7 @@
 //!   [[fail:MESSAGE]]     the turn fails
 //!   [[args]]             reply with the arguments and CODEX_HOME it was started with
 //!   [[system]]           reply with the first line of the developer instructions
+//!   [[reviewer]]         reply with the thread's approvalsReviewer ("user" when none is set)
 //!   [[config]]           reply with `$CODEX_HOME/config.toml` and whether it got a token for the API proxy
 //! Anything else is answered with "pong: <text>".
 
@@ -52,6 +53,7 @@ fn main() {
     let stdin = std::io::stdin();
     let mut lines = stdin.lock().lines().map_while(Result::ok);
     let (mut system, mut resumed, mut asked) = (String::new(), false, 9000u64);
+    let mut reviewer = String::from("user");
     let thread = "thr_fake_1";
     while let Some(line) = lines.next() {
         let Ok(v) = serde_json::from_str::<Value>(&line) else { continue };
@@ -61,11 +63,13 @@ fn main() {
                 "userAgent": "fake-codex", "codexHome": "/nowhere", "platformFamily": "unix", "platformOs": "macos",
             } })),
             "thread/start" => {
+                reviewer = p["approvalsReviewer"].as_str().unwrap_or("user").to_string();
                 system = p["developerInstructions"].as_str().unwrap_or("").to_string();
                 send(json!({ "id": id, "result": { "thread": { "id": thread }, "model": "fake" } }));
             }
             "thread/resume" => {
                 resumed = true;
+                reviewer = p["approvalsReviewer"].as_str().unwrap_or("user").to_string();
                 send(json!({ "id": id, "result": { "thread": { "id": p["threadId"] }, "model": "fake" } }));
             }
             "turn/start" => {
@@ -188,6 +192,9 @@ fn main() {
                         },
                         config.unwrap_or_else(|_| "(no config.toml)".into())
                     ));
+                }
+                if text.contains("[[reviewer]]") {
+                    reply.push_str(&format!("reviewer: {reviewer}"));
                 }
                 if text.contains("[[system]]") {
                     reply.push_str(&format!("system: {}", system.lines().next().unwrap_or("")));

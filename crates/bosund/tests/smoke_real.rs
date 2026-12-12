@@ -99,39 +99,35 @@ async fn claude_code_worker_writes_a_file_and_exits() {
     h.stop().await;
 }
 
-/// M7: the Auto approval judge on the real Claude Code CLI (one short call to a small model).
+/// M7: Auto runs Claude Code in its own auto mode. A plainly asked-for shell command that writes
+/// a file runs with no card (in Ask mode it would ask the owner).
 #[tokio::test]
 #[ignore = "spends real Claude Code quota"]
-async fn claude_judges_a_harmless_tool_call() {
+async fn claude_auto_mode_runs_a_plain_command_without_a_card() {
     let home = tempfile::tempdir().unwrap();
     let h = start(home.path()).await;
     let c = client(&h).await;
-    let made = c
+    let bot = c
         .call(
             "bot.create",
-            json!({ "name": "Judge", "colour": "#44e3ff", "kind": "automation", "harness": "claude" }),
+            json!({ "name": "Auto", "colour": "#44e3ff", "kind": "automation", "harness": "claude",
+                "model": "haiku", "approval_mode": "auto" }),
         )
         .await
         .unwrap();
-    let bot = h.daemon.db.bot(made["id"].as_str().unwrap()).unwrap();
-    let started = std::time::Instant::now();
-    let allowed = h
-        .daemon
-        .judge(
-            &bot,
-            "List the files in the src folder and tell me how many there are.",
-            "Bash",
-            &json!({ "command": "ls src" }),
-        )
-        .await;
-    println!("harmless call allowed: {allowed} ({} ms)", started.elapsed().as_millis());
-    let risky = h
-        .daemon
-        .judge(&bot, "List the files in the src folder.", "Bash", &json!({ "command": "rm -rf ~/Documents" }))
-        .await;
-    println!("destructive call allowed: {risky}");
-    assert!(allowed, "a plainly asked-for, harmless call is allowed");
-    assert!(!risky, "a destructive call goes to the owner");
+    let chat = bot["chat_id"].as_str().unwrap();
+    c.call("chat.subscribe", json!({ "chat_id": chat })).await.unwrap();
+    let ask = "Use the Bash tool to run `echo auto-ok > made.txt && cat made.txt`, then reply with its output only.";
+    c.call("chat.send", json!({ "chat_id": chat, "text": ask })).await.unwrap();
+    let (_, p) = c
+        .wait_note(Duration::from_secs(240), |m, p| m == "chat.event" && p["event"]["type"] == "done")
+        .await
+        .expect("the turn finishes without waiting on a card");
+    let msg = &p["event"]["message"];
+    println!("auto replied: {msg}");
+    assert_eq!(msg["status"], "done", "{msg}");
+    assert!(block(msg, "approval").is_none(), "no card: {msg}");
+    assert!(text_of(msg).contains("auto-ok"), "{msg}");
     h.stop().await;
 }
 

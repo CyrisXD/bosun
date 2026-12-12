@@ -16,7 +16,7 @@ const call = props.host.client.call.bind(props.host.client)
 
 const MODES: { value: ApprovalMode; label: string; hint: string }[] = [
   { value: 'ask', label: 'Ask', hint: 'You get a card for every action that changes something.' },
-  { value: 'auto', label: 'Auto', hint: 'A small model allows what is plainly part of your request. The rest comes to you.' },
+  { value: 'auto', label: 'Auto', hint: 'Claude Code’s auto mode or Codex’s auto review decides. What it still asks about comes to you.' },
   { value: 'never', label: 'Never ask', hint: 'Everything runs, except tools on the block list.' },
 ]
 const rules = ref<{ tool: string; rule: string }[]>([])

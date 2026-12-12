@@ -191,6 +191,13 @@ impl Harness for ClaudeHarness {
         if let Some(effort) = &req.effort {
             cmd.args(["--effort", effort]);
         }
+        if req.auto_review {
+            cmd.args(["--permission-mode", "auto"]);
+        }
+        if !req.blocked_tools.is_empty() {
+            // One `=` argument: the flag takes a list and would swallow what follows it.
+            cmd.arg(format!("--disallowedTools={}", req.blocked_tools.join(",")));
+        }
         if req.isolated {
             // Project-only tools: no user-level MCP servers, settings or skills.
             cmd.arg("--strict-mcp-config").args(["--setting-sources", "project,local"]);

@@ -649,7 +649,7 @@ pub async fn call_tool(d: &Arc<Daemon>, ctx: &TurnCtx, name: &str, args: Value) 
                         };
                         let name = d.db.bot(&ctx.bot_id).map(|b| b.name).map_err(err)?;
                         let intent = format!("{name} wants a routine that watches this computer");
-                        let (ok, why) = d.ask_once(ctx, "routine_watch", intent, what).await.map_err(err)?;
+                        let (ok, why) = d.ask_once(ctx, intent, what).await.map_err(err)?;
                         if !ok {
                             return Err(format!("The watch was not added. {why}"));
                         }

@@ -351,6 +351,11 @@ impl CodexHarness {
         if let Some(model) = &req.model {
             thread["model"] = json!(model);
         }
+        if req.auto_review {
+            // Codex's own reviewer decides what leaves the sandbox; what it escalates still comes
+            // to Bosun as an approval request.
+            thread["approvalsReviewer"] = json!("auto_review");
+        }
         let opened = match &req.session_id {
             Some(id) => {
                 thread["threadId"] = json!(id);

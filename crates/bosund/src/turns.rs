@@ -51,8 +51,6 @@ pub struct TurnCtx {
     pub message_id: String,
     pub unattended: bool,
     pub approval_mode: Option<ApprovalMode>,
-    /// What the bot was asked this turn. The Auto approval mode judges tool calls against it.
-    pub request: String,
     pub run_id: Option<String>,
     /// See [`TurnSpec::from_owner`].
     pub from_owner: bool,
@@ -358,7 +356,6 @@ impl Daemon {
             message_id: msg.id.clone(),
             unattended: spec.unattended,
             approval_mode: spec.approval_mode.clone(),
-            request: spec.prompt.clone(),
             run_id: spec.run_id.clone(),
             from_owner: spec.from_owner,
         };
@@ -450,6 +447,9 @@ impl Daemon {
                         env,
                         mcp_url: self.mcp_url(&token),
                         isolated: self.is_isolated(&bot),
+                        auto_review: ctx.approval_mode.as_ref().unwrap_or(&bot.approval_mode)
+                            == &ApprovalMode::Auto,
+                        blocked_tools: self.blocked_tools(&bot.id),
                         scratch: scratch.clone(),
                         cancel: cancel.clone(),
                         approver: Some(self.approver(&ctx)),

@@ -518,7 +518,7 @@ or not proven, by milestone, is in the "Gaps" of the table above. The ones that 
 the bot face (a plain-JS port of `BotFace`) as the focus: it follows the pointer, reads along while
 an address is typed, looks confused at a bad one, thinks while sending and celebrates when it lands;
 left alone it shows thinking, coding, done. One email field. A Node server with no dependencies
-keeps addresses in SQLite. Runs on the Dokploy host as plain compose in `/opt/bosun-landing` (not in
-the Dokploy UI), Traefik file `bosun-landing.yml`, public through the Control Droplet tunnel.
-Export: `ssh root@100.95.39.37 docker exec bosun-landing node export.mjs`. Tests: `pnpm --filter landing test`.
+keeps addresses in SQLite. Runs as the Dokploy compose app "Launch page" in project Bosun on the control host (domain set in
+Dokploy), public through the Control Droplet tunnel. Ship a change with `apps/landing/deploy.sh`,
+then Deploy in Dokploy. Export: `ssh root@100.95.39.37 'docker exec $(docker ps -qf name=bosun-launch) node export.mjs'`. Tests: `pnpm --filter landing test`.
 Gaps: no captcha (honeypot and rate limits only); no confirmation email is sent.

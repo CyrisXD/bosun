@@ -1063,5 +1063,7 @@ that fails to load as "Picture no longer available", so they read the same.
   (CF-Connecting-IP) and 600 an hour in all; a hidden field catches simple bots; a known address
   gets the same answer as a new one, so the form says nothing about who signed up. The container
   is read-only, non-root, no capabilities, 128 MB. Add Turnstile if bots get through.
-- Deployed like the static IP proxy (compose over SSH plus a Traefik file), because the Dokploy API
-  needs a key we do not hold. Move it into a Dokploy app if it should show in the UI.
+- Deployed as a Dokploy compose app with a raw compose file that runs a locally built image
+  (`deploy.sh` builds it on the host): Dokploy cannot build a raw compose from local files, and
+  the repo has no remote to point it at. Sign-ups live in the external volume
+  `bosun-landing_signups`, so a redeploy keeps them.

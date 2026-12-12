@@ -63,6 +63,9 @@ pub struct Config {
     pub fake_harness: Option<PathBuf>,
     /// Run background loops (scheduler, idle reaper). Tests that drive time by hand turn this off.
     pub background: bool,
+    /// A demo daemon (`BOSUN_DEMO=1`): its home is wiped and seeded with sample data on every
+    /// start, and every agent is the fake harness. See `demo.rs`.
+    pub demo: bool,
     /// Name and tag shown for this host. Defaults to the machine's hostname.
     pub host_name: Option<String>,
     /// The `gh` program. Tests point this at a script that prints recorded JSON.
@@ -106,6 +109,7 @@ impl Config {
             clock: Arc::new(SystemClock),
             fake_harness: None,
             background: true,
+            demo: false,
             host_name: None,
             gh_bin: PathBuf::from("gh"),
             claude_bin: PathBuf::from("claude"),
@@ -171,6 +175,22 @@ impl Config {
         };
         c.claude_config_dir =
             std::env::var_os("CLAUDE_CONFIG_DIR").filter(|d| !d.is_empty()).map(PathBuf::from);
+        c.demo = std::env::var("BOSUN_DEMO").is_ok_and(|v| v == "1");
+        if c.demo {
+            // Nothing in a demo reaches the owner's own agents, accounts or GitHub.
+            // A folder inside the demo home: usage never reads the owner's `~/.claude`.
+            c.claude_config_dir = Some(c.home.join("claude"));
+            c.gh_bin = PathBuf::from("false");
+            // No computers (Docker) and no cookie import from the owner's browsers.
+            c.docker_bin = PathBuf::from("false");
+            c.browser_root = c.home.join("no-browsers");
+            c.price_url = None;
+            c.vault_key = VaultKey::File;
+            if let Some(fake) = &c.fake_harness {
+                c.claude_bin = fake.clone();
+                c.codex_bin = fake.clone();
+            }
+        }
         c
     }
 

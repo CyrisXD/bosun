@@ -336,6 +336,7 @@ impl Daemon {
         isolated: bool,
     ) -> RpcResult<(String, Vec<String>)> {
         let s = |v: &[&str]| v.iter().map(|x| x.to_string()).collect::<Vec<_>>();
+        let harness = if self.config.demo { "fake" } else { harness };
         match harness {
             "fake" => {
                 let bin = self

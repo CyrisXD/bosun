@@ -8,6 +8,7 @@ pub mod config;
 pub mod control;
 pub mod cookies;
 pub mod db;
+pub mod demo;
 pub mod devices;
 pub mod error;
 pub mod git;
@@ -178,6 +179,11 @@ pub(crate) fn machine_name() -> String {
 
 /// Open the home dir and database, bind the port and serve until stopped.
 pub async fn start(config: Config) -> anyhow::Result<Handle> {
+    // `bosund` wipes a demo home before it opens its log there; a demo started another way (a
+    // test) gets an empty one here.
+    if config.demo && !config.home.join(demo::MARKER).is_file() {
+        demo::prepare_home(&config.home)?;
+    }
     std::fs::create_dir_all(&config.home).with_context(|| format!("create {}", config.home.display()))?;
     std::fs::create_dir_all(config.logs_dir())?;
     let db = db::Db::open(&config.db_path()).context("open database")?;
@@ -232,10 +238,13 @@ pub async fn start(config: Config) -> anyhow::Result<Handle> {
     daemon.close_stale_worker_cards();
     daemon.close_stale_waiting_cards();
     let _ = daemon.addr.set(addr);
+    let live_workers =
+        if config.demo { demo::seed(&daemon).map_err(|e| anyhow::anyhow!(e.message))? } else { vec![] };
     let info = serde_json::json!({ "port": addr.port(), "pid": std::process::id(), "version": VERSION });
     std::fs::write(config.daemon_json(), info.to_string())?;
 
-    if config.background {
+    // A demo is a still picture: no routine fires and nothing polls GitHub.
+    if config.background && !config.demo {
         workers::spawn_pr_poller(daemon.clone());
         routines::spawn_scheduler(daemon.clone());
         computers::spawn_idle_reaper(daemon.clone());
@@ -249,6 +258,9 @@ pub async fn start(config: Config) -> anyhow::Result<Handle> {
             tracing::error!("server stopped: {e}");
         }
     });
+    if !live_workers.is_empty() {
+        tokio::spawn(demo::start_workers(daemon.clone(), live_workers));
+    }
     tracing::info!("bosund {VERSION} listening on {addr}");
     Ok(Handle { addr, daemon, task })
 }

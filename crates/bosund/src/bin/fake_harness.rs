@@ -408,6 +408,9 @@ async fn ask_hook(body: Value, give_up_ms: Option<u64>) -> Option<Value> {
 /// Play a worker in a terminal.
 async fn worker(task: &str, oneshot: bool) -> i32 {
     let (clean, found) = directives(task);
+    if found.is_empty() && std::env::var("BOSUN_DEMO").is_ok_and(|v| v == "1") {
+        return demo_worker(&clean).await;
+    }
     println!("Working on: {clean}");
     for (kind, body) in &found {
         match kind.as_str() {
@@ -509,6 +512,74 @@ async fn worker(task: &str, oneshot: bool) -> i32 {
         hook("working", json!({})).await;
         println!("Got: {line}");
         hook("stop", json!({ "last_assistant_message": format!("Got: {line}") })).await;
+    }
+    0
+}
+
+/// A demo daemon's worker: it reads like a coding agent at work, changes a few files in its
+/// worktree and keeps working until it is stopped.
+async fn demo_worker(task: &str) -> i32 {
+    let pause = |ms: u64| tokio::time::sleep(std::time::Duration::from_millis(ms));
+    let slug: String = task
+        .split_whitespace()
+        .take(4)
+        .map(|w| w.chars().filter(|c| c.is_ascii_alphanumeric()).collect::<String>().to_lowercase())
+        .filter(|w| !w.is_empty())
+        .collect::<Vec<_>>()
+        .join("-");
+    let file = format!("src/{}.ts", if slug.is_empty() { "change" } else { &slug });
+    let (dim, bold, green, cyan, off) = ("\x1b[2m", "\x1b[1m", "\x1b[32m", "\x1b[36m", "\x1b[0m");
+    println!("{bold}╭─ Claude Code{off}");
+    println!(
+        "{dim}│ cwd: {}{off}",
+        std::env::current_dir().map(|d| d.display().to_string()).unwrap_or_default()
+    );
+    println!("{bold}╰─ > {off}{task}\n");
+    pause(400).await;
+    for (tool, what) in [
+        ("Read", "README.md"),
+        ("Grep", "\"export function\" in src/"),
+        ("Read", "src/app.ts"),
+        ("Bash", "pnpm test --filter core"),
+    ] {
+        println!("{cyan}●{off} {bold}{tool}{off}({what})");
+        pause(250).await;
+        println!("  {dim}⎿  done{off}");
+    }
+    pause(300).await;
+    println!("\n{cyan}●{off} I'll add this in {file} and wire it into the app.\n");
+    let body: String = (1..=12)
+        .map(|i| {
+            format!(
+                "export function step{i}(input: string): string {{\n  // {task} ({i}/12)\n  return input.trim()\n}}\n\n"
+            )
+        })
+        .collect();
+    let _ = std::fs::create_dir_all("src");
+    let _ = std::fs::write(&file, format!("// {task}\n\n{body}"));
+    println!("{cyan}●{off} {bold}Write{off}({file})");
+    println!("  {dim}⎿  Wrote {} lines{off}", body.lines().count() + 2);
+    pause(300).await;
+    if let Ok(readme) = std::fs::read_to_string("README.md") {
+        let mut lines: Vec<&str> = readme.lines().collect();
+        lines.truncate(lines.len().saturating_sub(2));
+        let note = format!("\n## {task}\n\nSee `{file}`. Covered by the core tests.\n");
+        let _ = std::fs::write("README.md", format!("{}\n{note}", lines.join("\n")));
+        println!("{cyan}●{off} {bold}Update{off}(README.md)");
+        println!("  {dim}⎿  Updated README.md with 4 additions and 2 removals{off}");
+    }
+    pause(300).await;
+    println!("{cyan}●{off} {bold}Bash{off}(pnpm test)");
+    println!("  {dim}⎿  {green}✓{off}{dim} 128 passed (3.4s){off}");
+    println!("\n{dim}✻ Thinking… (esc to interrupt){off}");
+    // Stays at work until the worker is stopped; a typed line gets a short answer.
+    for line in std::io::stdin().lock().lines().map_while(Result::ok) {
+        if line.trim() == "exit" {
+            break;
+        }
+        if !line.trim().is_empty() {
+            println!("{cyan}●{off} Noted: {}", line.trim());
+        }
     }
     0
 }

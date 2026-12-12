@@ -85,7 +85,8 @@ pub fn tool_defs() -> Vec<Value> {
             "Post a rich block in the chat. `block` is an object with a `type`: \
              table {title?, columns[], rows[][]}, chart {title?, kind: line|bar, labels[], series[{name, values[]}]}, \
              diff {files[{path, added, removed}]}, pr {title, url, branch, number, state, checks[{name, status}]}, \
-             image {url, alt}, text {text}.",
+             image {url, alt} (url: https, a file path in your folder, or http on localhost; \
+             the picture is copied into the chat), text {text}.",
             json!({ "block": { "type": "object", "description": "The block." } }),
             &["block"],
         ),
@@ -588,6 +589,7 @@ pub async fn call_tool(d: &Arc<Daemon>, ctx: &TurnCtx, name: &str, args: Value) 
             ) {
                 return Err("use card_ask or card_approve for cards".into());
             }
+            let block = d.settle_image(&ctx.bot_id, block).await?;
             d.push_block(&ctx.chat_id, &ctx.message_id, block).map_err(err)?;
             Ok("Posted.".into())
         }

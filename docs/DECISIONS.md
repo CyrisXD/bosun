@@ -892,3 +892,16 @@ Each entry: date, choice, why, how to change. Newest last.
 - **Not in this cut:** tabs, a real tunnel for a remote host's ports (the app loads the host's
   address instead of `localhost`, which works when the server listens beyond loopback), and
   the phone app (it has no pane; a bot's tools say no app is showing the pane).
+
+## 2026-12-12 A bot's local pictures are copied into the chat
+
+- **Copy, not a looser CSP.** Allowing `http:` in `img-src` would show the picture only while
+  the bot's preview server runs, and never on another host's app (its `127.0.0.1` is not the
+  bot's). The daemon reads the picture once and keeps it as a shot, like browser screenshots.
+- **Only the bot's own folder and loopback.** A file must resolve (symlinks followed) inside
+  the bot's working folder; an `http` URL must name `localhost`, `127.0.0.0/8` or `::1`, and
+  redirects are not followed. The bot can already read these with its own tools, so this adds
+  no reach; a worktree kept outside the project folder has to be copied in first.
+- **Only PNG, JPEG, GIF and WebP**, by their first bytes. Shots are still stored as `.png`
+  and sent as `image/png`; Chromium picks the decoder from the bytes, not the type. SVG is
+  refused so no markup is ever kept.

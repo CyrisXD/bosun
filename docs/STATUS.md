@@ -86,6 +86,13 @@ Found by using the app with a real project, a real Claude Code worker and a real
   say the thing itself ("Wants to use Bash", the question, "gfx-tune is waiting in its
   terminal"), and while the card is out of view an amber bar above the message box names it
   with a Show button that scrolls to it (`e2e/needs.spec.ts`).
+- **A bot's picture showed as a broken image** (`feat/chat-images`). The bot posted
+  `http://127.0.0.1:8080/screenshot.png` from its preview server; the app's CSP only shows
+  `https:`, `data:` and `blob:` pictures. Now `chat_block` copies a picture on the bot's
+  computer into a stored shot (`bosun-shot:`): a file inside the bot's folder, or a loopback
+  `http` URL (no redirects, 10 s, 10 MiB). Only PNG, JPEG, GIF and WebP are kept; other hosts
+  over `http`, paths outside the folder and anything else are refused with a reason. Checked by
+  `crates/bosund/tests/chat_images.rs` and in the app.
 
 ## Run it
 ```

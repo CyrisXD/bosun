@@ -656,6 +656,8 @@ impl Daemon {
             prompt.push_str(&format!("\n- {path}"));
             blocks.push(Block::Attachment { name, path });
         }
+        // Writing below a question answers it in the owner's own words: its buttons go.
+        self.skip_open_questions(chat_id)?;
         let msg = self.post_message(chat_id, Role::User, None, blocks)?;
         let specs = self
             .responders(&chat, text)

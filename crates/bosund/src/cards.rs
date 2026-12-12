@@ -221,6 +221,25 @@ impl Daemon {
         Ok(())
     }
 
+    /// The owner wrote in a chat instead of answering its open questions: those questions close,
+    /// since their options may not have fit. Questions a worker still waits on stay open.
+    pub fn skip_open_questions(&self, chat_id: &str) -> RpcResult<()> {
+        let open: Vec<Card> = self
+            .db
+            .pending_cards()?
+            .into_iter()
+            .filter(|c| c.chat_id == chat_id && c.kind == "decision" && !c.payload["worker_id"].is_string())
+            .filter(|c| !lock(&self.turns.waiters).contains_key(&c.id))
+            .collect();
+        for card in open {
+            if self.db.close_card(&card.id, "expired", "skipped")? {
+                self.set_card_block(&card, "skipped")?;
+                self.refresh_waiting(&card.bot_id);
+            }
+        }
+        Ok(())
+    }
+
     /// Expire every pending card whose time has passed.
     pub fn expire_due_cards(&self) -> RpcResult<usize> {
         let now = self.now();

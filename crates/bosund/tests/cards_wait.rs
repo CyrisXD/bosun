@@ -105,8 +105,11 @@ async fn cards_nothing_waits_on_close_when_the_daemon_starts() {
 
     // A question the owner may answer whenever: answering it starts a new turn, so it stays.
     say(&c, chat, r#"[[do:card_ask {"question":"Tea or coffee?","options":["Tea","Coffee"]}]]"#).await;
-    // An approval a turn waits on. After a crash that turn is gone, and the card with it.
-    let card = ask(&c, chat, r#"[[permission:Bash {"command":"ls"}]]"#).await;
+    // An approval a turn waits on. After a crash that turn is gone, and the card with it. It is
+    // asked in another chat: writing in this one would close the question above.
+    let other = make_bot(&c, "Runner").await;
+    let other_chat = other["chat_id"].as_str().unwrap();
+    let card = ask(&c, other_chat, r#"[[permission:Bash {"command":"ls"}]]"#).await;
     assert_eq!(c.call("card.pending", json!({})).await.unwrap().as_array().unwrap().len(), 2);
 
     // What a start does with the cards it finds.
@@ -114,7 +117,7 @@ async fn cards_nothing_waits_on_close_when_the_daemon_starts() {
     let pending = c.call("card.pending", json!({})).await.unwrap();
     let kinds: Vec<&str> = pending.as_array().unwrap().iter().filter_map(|p| p["kind"].as_str()).collect();
     assert_eq!(kinds, ["decision"]);
-    let messages = c.call("chat.messages", json!({ "chat_id": chat, "limit": 10 })).await.unwrap();
+    let messages = c.call("chat.messages", json!({ "chat_id": other_chat, "limit": 10 })).await.unwrap();
     let shown = messages
         .as_array()
         .unwrap()
@@ -123,7 +126,7 @@ async fn cards_nothing_waits_on_close_when_the_daemon_starts() {
         .find(|b| b["card_id"] == card["card_id"])
         .unwrap();
     assert_eq!(shown["decision"], "gone");
-    c.call("chat.cancel", json!({ "chat_id": chat })).await.unwrap();
+    c.call("chat.cancel", json!({ "chat_id": other_chat })).await.unwrap();
     h.stop().await;
 }
 

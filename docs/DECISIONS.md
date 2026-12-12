@@ -1163,3 +1163,11 @@ that fails to load as "Picture no longer available", so they read the same.
 - **Also:** a block changed in a message that is still streaming (an answered card) goes to apps
   as a block event. Apps keep their own copy of a streaming message and skip re-reads of it, so
   the card kept its buttons after it was answered.
+
+## 2026-12-13 A reply below a question closes it
+
+- **Why:** a bot's options may not fit. When the owner writes their own answer instead of
+  pressing one, the old buttons should not stay around to be pressed later.
+- **How:** an owner's message closes that chat's open question cards (status expired, answer
+  "skipped", shown as "You replied instead"). Approval cards and questions a worker waits on stay:
+  something is blocked on those.

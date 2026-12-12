@@ -193,3 +193,28 @@ async fn usage_limit_falls_back_to_the_next_account() {
     assert_eq!(text_of(&done), "You said: hello again");
     h.stop().await;
 }
+
+#[tokio::test]
+async fn a_reply_below_a_question_closes_it() {
+    let home = tempfile::tempdir().unwrap();
+    let h = start(home.path()).await;
+    let c = client(&h).await;
+    let bot = make_bot(&c, "Asker").await;
+    let chat = bot["chat_id"].as_str().unwrap();
+    let ask = json!({ "question": "Who gets the skills?", "options": ["Game Lead", "Concept Artist"] });
+    let done = say(&c, chat, &format!("[[do:card_ask {ask}]]")).await;
+    let card = block(&done, "decision").unwrap().clone();
+    assert_eq!(c.call("card.pending", json!({})).await.unwrap().as_array().unwrap().len(), 1);
+
+    // The owner writes their own answer instead of pressing a button.
+    let reply = say(&c, chat, "Just our current bots").await;
+    assert!(text_of(&reply).contains("Just our current bots"));
+    let msgs = c.call("chat.messages", json!({ "chat_id": chat })).await.unwrap();
+    let stored = msgs.as_array().unwrap().iter().find(|m| m["id"] == done["id"]).unwrap();
+    assert_eq!(block(stored, "decision").unwrap()["answer"], "skipped");
+    assert!(c.call("card.pending", json!({})).await.unwrap().as_array().unwrap().is_empty());
+    let late = c.call("card.answer", json!({ "card_id": card["card_id"], "answer": "Game Lead" })).await;
+    assert!(late.is_err(), "a skipped question takes no answer");
+    assert_eq!(c.call("bot.list", Value::Null).await.unwrap()[0]["status"], "idle");
+    h.stop().await;
+}

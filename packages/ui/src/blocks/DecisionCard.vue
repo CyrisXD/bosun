@@ -7,8 +7,9 @@ import UiButton from '../UiButton.vue'
 const props = defineProps<{ cardId: string; question: string; options: string[]; answer: string | null }>()
 const emit = defineEmits<{ answer: [cardId: string, answer: string] }>()
 const { sent, error, send } = useCardSend(() => props.cardId, () => props.answer !== null, (a) => emit('answer', props.cardId, a))
-// Closed without an answer here: it ran out of time, or whoever asked no longer waits.
-const closed: Record<string, string> = { expired: 'Expired', gone: 'No longer waiting' }
+// Closed without an answer here: it ran out of time, whoever asked no longer waits, or the owner
+// wrote a reply instead.
+const closed: Record<string, string> = { expired: 'Expired', gone: 'No longer waiting', skipped: 'You replied instead' }
 </script>
 
 <template>

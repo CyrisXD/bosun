@@ -80,3 +80,9 @@ test('a code card sends the typed code once, keeps it nowhere, and can decline',
   await other.findAll('button')[1]!.trigger('click')
   expect(other.emitted('answer')).toEqual([['card_d', '']])
 })
+
+test('a question the owner replied to instead shows that, with no buttons', () => {
+  const card = mount(DecisionCard, { props: { cardId: 'card_q', question: 'Who gets the skills?', options: ['Game Lead', 'Concept Artist'], answer: 'skipped' } })
+  expect(card.findAll('button')).toHaveLength(0)
+  expect(card.text()).toContain('You replied instead')
+})

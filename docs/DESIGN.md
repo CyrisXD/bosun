@@ -52,8 +52,9 @@ controls are four quiet buttons, each an icon and what is set now: approvals (As
 ask; "Never ask" is amber), the agent, the model and thinking. One that is unset shows its own
 name ("Model", "Thinking"). Each opens a small list above it; the model's list has a search field
 and takes a typed name. A pick is saved to the bot at once, the same value its Settings hold, and
-counts from the bot's next turn; the keyboard goes back to the text. Changing the agent puts the
-model back to that agent's default. When the row has under 380 px, the agent and thinking keep
+the keyboard goes back to the text. Approvals count from the bot's next action, even in a turn
+that is running; agent, model and thinking from its next turn. Changing the agent, here or in
+Settings, puts the model back to that agent's default. When the row has under 380 px, the agent and thinking keep
 only their icons. A group's message box has no controls: its bots each have their own.
 
 **Right panel** (⌘. or the toggle; drag its edge). It has one width, whatever tab is open: 420 px

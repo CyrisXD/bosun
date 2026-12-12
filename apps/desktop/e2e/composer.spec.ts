@@ -68,6 +68,15 @@ test('the message box has quick controls for approvals, agent, model and thinkin
     await model.click()
     const models = page.getByTestId('quick-model-menu')
     await expect(models.locator('[data-model=""]')).toContainText('Default')
+    // Arrow keys move the highlight, and the field says which row it is on.
+    const input = page.getByTestId('quick-model-input')
+    await input.fill('opus')
+    await expect(models.locator('[role="option"]').nth(1)).toBeVisible()
+    await page.keyboard.press('ArrowDown')
+    const second = models.locator('[role="option"]').nth(1)
+    await expect(second).toHaveAttribute('data-at', '1')
+    await expect(second).toHaveAttribute('aria-selected', 'true')
+    expect(await input.getAttribute('aria-activedescendant')).toBe(await second.getAttribute('id'))
     await page.getByTestId('quick-model-input').fill('fake-2')
     await expect(models.locator('[data-model="fake-2"]')).toContainText('Use this name')
     await shot(page, 'composer-model.png')
@@ -93,10 +102,11 @@ test('the message box has quick controls for approvals, agent, model and thinkin
     await page.getByTestId('open-bot-settings').click()
     await openSection(page, 'agent')
     await expect(page.getByTestId('bot-model')).toHaveValue('fake-2')
-    await expect(page.locator('[data-testid="settings-nav"] ~ * [data-effort="high"], [data-effort="high"][role="radio"]').first()).toHaveAttribute('aria-checked', 'true')
-    rpc('bot.update', { id: made.id, settings: { ...bot().settings, effort: 'low' } })
-    await page.locator('[data-testid="bot-row"][data-bot="Atlas"]').click()
+    await expect(page.locator('[data-effort="high"][role="radio"]')).toHaveAttribute('aria-checked', 'true')
+    await page.locator('[data-effort="low"][role="radio"]').click()
     await expect(effort).toHaveText('Low')
+    await openSection(page, 'approvals')
+    await expect(page.locator('[data-mode="auto"][role="radio"]')).toHaveAttribute('aria-checked', 'true')
 
     // Agent: the agents this computer has. A new agent starts on its own default model.
     await agent.click()
@@ -108,6 +118,12 @@ test('the message box has quick controls for approvals, agent, model and thinkin
     await expect(agent).toHaveText(other!)
     await expect(model).toHaveText('Model')
     await expect.poll(() => bot()).toMatchObject({ harness: other, model: null })
+    // Settings does the same on an agent change.
+    rpc('bot.update', { id: made.id, model: 'left-over' })
+    await openSection(page, 'agent')
+    await page.getByTestId('bot-harness').selectOption('fake')
+    await expect.poll(() => bot()).toMatchObject({ harness: 'fake', model: null })
+    await expect(agent).toHaveAttribute('data-value', 'fake')
 
     // Another bot has its own values.
     await page.locator('[data-testid="bot-row"][data-bot="Juno"]').click()
@@ -121,11 +137,15 @@ test('the message box has quick controls for approvals, agent, model and thinkin
     await expect.poll(async () => (await box.boundingBox())!.width).toBeLessThan(380)
     await expect(agent.locator('span')).toBeHidden()
     await expect(effort.locator('span')).toBeHidden()
-    await expect(agent).toHaveAttribute('aria-label', `Agent: ${other}`)
+    await expect(agent).toHaveAttribute('aria-label', 'Agent: fake')
+    // A long model name is cut short; it does not push the others out.
+    rpc('bot.update', { id: made.id, model: 'anthropic/claude-opus-4-5-20251101-with-a-very-long-name' })
+    await expect(model).toHaveAttribute('data-value', /very-long-name/)
     await expect(approval).toHaveText('Auto')
     const send = await page.getByTestId('send').boundingBox()
     const last = await effort.boundingBox()
     expect(last!.x + last!.width).toBeLessThanOrEqual(send!.x)
+    expect((await model.boundingBox())!.width).toBeGreaterThan(60)
     await shot(page, 'composer-narrow.png')
 
     // A group has several bots, so its message box has no controls.

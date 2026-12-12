@@ -9,6 +9,7 @@ import SettingsRow from '../SettingsRow.vue'
 
 const props = defineProps<{ host: HostConn; bot: Bot }>()
 const { error, update, set } = useBotEdit(props)
+// A model name belongs to its agent, so a new agent starts on its own default (the message box does the same).
 const model = ref('')
 watch(() => [props.bot.id, props.bot.model], () => (model.value = props.bot.model ?? ''), { immediate: true })
 
@@ -34,7 +35,7 @@ function toggleFallback(name: string, on: boolean): void {
   <div>
     <div :class="LIST">
       <SettingsRow label="Agent">
-        <select :class="FIELD" :value="bot.harness" aria-label="Agent" data-testid="bot-harness" @change="update({ harness: ($event.target as HTMLSelectElement).value })">
+        <select :class="FIELD" :value="bot.harness" aria-label="Agent" data-testid="bot-harness" @change="update({ harness: ($event.target as HTMLSelectElement).value, model: '' })">
           <option v-for="h in host.harnesses" :key="h" :value="h">{{ h }}</option>
         </select>
       </SettingsRow>

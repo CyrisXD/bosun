@@ -1,13 +1,13 @@
 <script setup lang="ts">
 // The quick controls under the message field: how the bot asks, which agent and model run it, and
-// how hard it thinks. Each is the same value its settings page holds; a change takes effect on the
-// bot's next turn.
+// how hard it thinks. Each is the same value its settings page holds. Approvals count from the
+// bot's next action, even in a turn that is running; agent, model and thinking from its next turn.
 import type { ApprovalMode, Bot } from '@bosun/client'
 import { Bot as BotIcon, Box, Brain, Check, ChevronDown, Search, ShieldAlert, ShieldCheck } from 'lucide-vue-next'
 import {
   DropdownMenuContent, DropdownMenuItem, DropdownMenuPortal, DropdownMenuRoot, DropdownMenuTrigger, PopoverContent, PopoverPortal, PopoverRoot, PopoverTrigger,
 } from 'reka-ui'
-import { computed, nextTick, ref, watch } from 'vue'
+import { computed, nextTick, ref, useId, watch } from 'vue'
 import { useBotEdit } from '../lib/botEdit'
 import { filterModels, loadModels, modelsOf } from '../lib/models'
 import type { HostConn } from '../store'
@@ -46,6 +46,8 @@ const modelOpen = ref(false)
 const typed = ref('')
 const at = ref(0)
 const list = ref<HTMLElement | null>(null)
+const listId = useId()
+const rowId = (i: number): string => `${listId}-${i}`
 watch(() => props.host.key, () => loadModels(props.host), { immediate: true })
 const account = computed(() => props.host.accounts.find((a) => a.harness === props.bot.harness && (a.id === props.bot.account || a.name === props.bot.account)))
 const known = computed(() => modelsOf(props.host, props.bot.harness, account.value?.provider ?? ''))
@@ -86,32 +88,36 @@ function onModelKey(e: KeyboardEvent): void {
 }
 
 const CHIP =
-  'flex h-7 min-w-0 shrink-0 cursor-default items-center gap-1.5 rounded-lg px-2 text-[13px] text-muted-foreground outline-none hover:bg-accent hover:text-foreground focus-visible:ring-1 focus-visible:ring-ring disabled:pointer-events-none disabled:opacity-50 data-[state=open]:bg-accent data-[state=open]:text-foreground'
+  'flex h-7 min-w-0 cursor-default items-center gap-1.5 rounded-lg px-2 text-[13px] text-muted-foreground outline-none hover:bg-accent hover:text-foreground focus-visible:ring-1 focus-visible:ring-ring disabled:pointer-events-none disabled:opacity-50 data-[state=open]:bg-accent data-[state=open]:text-foreground'
 // In a narrow message box (under 380px for the controls) the agent and thinking chips keep only their icons.
 const LABEL = 'truncate @max-[380px]:hidden'
 const CARET = 'shrink-0 text-faint-foreground @max-[380px]:hidden'
 const BOX = 'no-drag z-50 rounded-xl border border-border bg-popover p-1 text-[13px] outline-none'
 const HEAD = 'px-2.5 pt-1.5 pb-1 text-xs text-faint-foreground'
 const ITEM = 'flex min-h-8 cursor-default items-center gap-2 rounded-lg px-2.5 py-1 outline-none data-[highlighted]:bg-accent'
+const root = ref<HTMLElement | null>(null)
 function closed(e: Event): void {
   e.preventDefault()
+  // A click on another field closed the list: that field keeps the keyboard.
+  const now = document.activeElement
+  if (now && now !== document.body && !root.value?.contains(now) && !now.closest('[data-quick-menu]')) return
   emit('done')
 }
 </script>
 
 <template>
-  <div class="@container min-w-0 flex-1" data-testid="composer-controls">
+  <div ref="root" class="@container min-w-0 flex-1" data-testid="composer-controls">
     <div class="flex h-8 min-w-0 items-center gap-0.5">
       <DropdownMenuRoot>
         <DropdownMenuTrigger
-          :class="[CHIP, mode.value === 'never' && 'text-warning hover:text-warning data-[state=open]:text-warning']" :disabled="offline" :aria-label="`Approvals: ${mode.label}`" title="Approvals"
+          :class="[CHIP, 'shrink-0', mode.value === 'never' && 'text-warning hover:text-warning data-[state=open]:text-warning']" :disabled="offline" :aria-label="`Approvals: ${mode.label}`" title="Approvals"
           data-testid="quick-approval" :data-value="mode.value">
           <component :is="mode.value === 'never' ? ShieldAlert : ShieldCheck" :size="14" :stroke-width="1.75" class="shrink-0" />
           <span class="truncate">{{ mode.label }}</span>
           <ChevronDown :size="12" :class="CARET" />
         </DropdownMenuTrigger>
         <DropdownMenuPortal>
-          <DropdownMenuContent side="top" align="start" :side-offset="6" :class="[BOX, 'w-72']" data-testid="quick-approval-menu" @close-auto-focus="closed">
+          <DropdownMenuContent side="top" align="start" :side-offset="6" :class="[BOX, 'w-72']" data-testid="quick-approval-menu" data-quick-menu @close-auto-focus="closed">
             <div :class="HEAD">Approvals</div>
             <DropdownMenuItem v-for="m in MODES" :key="m.value" :class="[ITEM, 'items-start']" :data-mode="m.value" @select="m.value !== bot.approval_mode && update({ approval_mode: m.value })">
               <span class="min-w-0 flex-1">
@@ -125,13 +131,13 @@ function closed(e: Event): void {
       </DropdownMenuRoot>
 
       <DropdownMenuRoot>
-        <DropdownMenuTrigger :class="CHIP" :disabled="offline" :aria-label="`Agent: ${bot.harness}`" title="Agent" data-testid="quick-agent" :data-value="bot.harness">
+        <DropdownMenuTrigger :class="[CHIP, 'shrink-0']" :disabled="offline" :aria-label="`Agent: ${bot.harness}`" title="Agent" data-testid="quick-agent" :data-value="bot.harness">
           <BotIcon :size="14" :stroke-width="1.75" class="shrink-0" />
           <span :class="LABEL">{{ bot.harness }}</span>
           <ChevronDown :size="12" :class="CARET" />
         </DropdownMenuTrigger>
         <DropdownMenuPortal>
-          <DropdownMenuContent side="top" align="start" :side-offset="6" :class="[BOX, 'min-w-44']" data-testid="quick-agent-menu" @close-auto-focus="closed">
+          <DropdownMenuContent side="top" align="start" :side-offset="6" :class="[BOX, 'min-w-44']" data-testid="quick-agent-menu" data-quick-menu @close-auto-focus="closed">
             <div :class="HEAD">Agent</div>
             <DropdownMenuItem v-for="h in agents" :key="h" :class="ITEM" :data-agent="h" @select="setAgent(h)">
               <span class="min-w-0 flex-1 truncate">{{ h }}</span>
@@ -142,22 +148,22 @@ function closed(e: Event): void {
       </DropdownMenuRoot>
 
       <PopoverRoot v-model:open="modelOpen">
-        <PopoverTrigger :class="[CHIP, 'shrink']" :disabled="offline" :aria-label="`Model: ${bot.model || 'default'}`" title="Model" data-testid="quick-model" :data-value="bot.model ?? ''">
+        <PopoverTrigger :class="CHIP" :disabled="offline" :aria-label="`Model: ${bot.model || 'default'}`" title="Model" data-testid="quick-model" :data-value="bot.model ?? ''">
           <Box :size="14" :stroke-width="1.75" class="shrink-0" />
-          <span class="max-w-44 truncate">{{ bot.model || 'Model' }}</span>
+          <span class="max-w-44 min-w-0 truncate">{{ bot.model || 'Model' }}</span>
           <ChevronDown :size="12" :class="CARET" />
         </PopoverTrigger>
         <PopoverPortal>
-          <PopoverContent side="top" align="start" :side-offset="6" :class="[BOX, 'w-72']" data-testid="quick-model-menu" @close-auto-focus="closed">
+          <PopoverContent side="top" align="start" :side-offset="6" :class="[BOX, 'w-72']" data-testid="quick-model-menu" data-quick-menu @close-auto-focus="closed">
             <label class="mb-1 flex h-8 items-center gap-2 rounded-lg bg-secondary px-2.5 text-muted-foreground focus-within:text-foreground">
               <Search :size="14" :stroke-width="1.75" class="shrink-0" />
               <input
-                v-model="typed" placeholder="Find a model, or type a name" aria-label="Model" role="combobox" aria-expanded="true" aria-autocomplete="list" autocomplete="off" spellcheck="false"
+                v-model="typed" placeholder="Find a model, or type a name" aria-label="Model" role="combobox" aria-expanded="true" aria-autocomplete="list" :aria-controls="listId" :aria-activedescendant="rows[at] ? rowId(at) : undefined" autocomplete="off" spellcheck="false"
                 class="selectable min-w-0 flex-1 bg-transparent outline-none placeholder:text-faint-foreground" data-testid="quick-model-input" @keydown="onModelKey" />
             </label>
-            <div ref="list" class="scroll max-h-64 overflow-y-auto" role="listbox" aria-label="Models">
+            <div :id="listId" ref="list" class="scroll max-h-64 overflow-y-auto" role="listbox" aria-label="Models">
               <button
-                v-for="(r, i) in rows" :key="`${r.id}:${r.note}`" type="button" role="option" tabindex="-1" :aria-selected="r.id === (bot.model ?? '')" :data-at="i === at ? 1 : undefined" :data-model="r.id"
+                v-for="(r, i) in rows" :key="`${r.id}:${r.note}`" :id="rowId(i)" type="button" role="option" tabindex="-1" :aria-selected="i === at" :aria-current="r.id === (bot.model ?? '') || undefined" :data-at="i === at ? 1 : undefined" :data-model="r.id"
                 class="flex min-h-8 w-full cursor-default items-center gap-2 rounded-lg px-2.5 py-1 text-left" :class="i === at && 'bg-accent'" @mousemove="at = i" @click="pickModel(r.id)">
                 <span class="min-w-0 flex-1 truncate">{{ r.label }}</span>
                 <span v-if="r.note" class="shrink-0 text-xs text-faint-foreground">{{ r.note }}</span>
@@ -169,13 +175,13 @@ function closed(e: Event): void {
       </PopoverRoot>
 
       <DropdownMenuRoot>
-        <DropdownMenuTrigger :class="CHIP" :disabled="offline" :aria-label="`Thinking: ${effort.label.toLowerCase()}`" title="Thinking" data-testid="quick-effort" :data-value="effort.value || 'default'">
+        <DropdownMenuTrigger :class="[CHIP, 'shrink-0']" :disabled="offline" :aria-label="`Thinking: ${effort.label.toLowerCase()}`" title="Thinking" data-testid="quick-effort" :data-value="effort.value || 'default'">
           <Brain :size="14" :stroke-width="1.75" class="shrink-0" />
           <span :class="LABEL">{{ effort.value ? effort.label : 'Thinking' }}</span>
           <ChevronDown :size="12" :class="CARET" />
         </DropdownMenuTrigger>
         <DropdownMenuPortal>
-          <DropdownMenuContent side="top" align="start" :side-offset="6" :class="[BOX, 'min-w-44']" data-testid="quick-effort-menu" @close-auto-focus="closed">
+          <DropdownMenuContent side="top" align="start" :side-offset="6" :class="[BOX, 'min-w-44']" data-testid="quick-effort-menu" data-quick-menu @close-auto-focus="closed">
             <div :class="HEAD">Thinking</div>
             <DropdownMenuItem v-for="e in EFFORTS" :key="e.value" :class="ITEM" :data-effort="e.value || 'default'" @select="e.value !== bot.settings.effort && set({ effort: e.value })">
               <span class="min-w-0 flex-1 truncate">{{ e.label }}</span>
@@ -186,6 +192,6 @@ function closed(e: Event): void {
         </DropdownMenuPortal>
       </DropdownMenuRoot>
     </div>
-    <p v-if="error" class="truncate px-2 pb-0.5 text-xs text-destructive" role="alert" data-testid="quick-error">{{ error }}</p>
+    <p v-if="error" class="truncate px-2 pb-0.5 text-xs text-destructive" role="alert" :title="error" data-testid="quick-error">{{ error }}</p>
   </div>
 </template>

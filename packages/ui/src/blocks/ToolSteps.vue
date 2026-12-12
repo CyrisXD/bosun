@@ -15,7 +15,7 @@ const shown = computed(() => (props.live && !open.value ? props.steps.slice(-6) 
 </script>
 
 <template>
-  <div data-block="tools" class="text-[13px] leading-[18px] text-muted-foreground">
+  <div data-block="tools" class="max-w-full min-w-0 text-[13px] leading-[18px] text-muted-foreground">
     <button type="button" class="inline-flex items-center gap-1 rounded-md hover:text-foreground" :aria-expanded="open" @click="open = !open">
       <ChevronRight :size="14" :stroke-width="1.75" class="transition-transform duration-150" :class="open && 'rotate-90'" />
       {{ label }}

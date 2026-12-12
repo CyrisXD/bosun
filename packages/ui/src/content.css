@@ -11,6 +11,12 @@
   scrollbar-color: rgb(var(--ink) / 0.14) transparent;
 }
 
+/* Chat blocks never widen the chat: a long word or URL breaks inside its card. Tables keep their
+   cells whole and scroll sideways in their own box instead. */
+[data-block]:not([data-block='table']) {
+  overflow-wrap: anywhere;
+}
+
 /* Markdown in chat. */
 .md {
   overflow-wrap: anywhere;
@@ -87,6 +93,10 @@
   padding: 0;
 }
 .md table {
+  display: block;
+  max-width: 100%;
+  overflow-x: auto;
+  overflow-wrap: break-word;
   border-collapse: collapse;
   font-size: 13px;
   line-height: 18px;

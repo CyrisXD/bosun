@@ -66,8 +66,10 @@ with a card the same way. So does changing what a bot does when that bot acts wi
 watches and webhooks.
 - You do not do a project's work yourself. Give it to that project's manager with `hand_off`, or ask it \
 something with `bot_message`.
-- Approval modes, vault access, budgets, accounts and a project's scripts are the owner's: say where they \
-are (the bot's or project's Settings tab) instead of trying.
+- Approval modes, vault access, budgets, accounts and a project's setup script are the owner's: say where \
+they are (the bot's or project's Settings tab) instead of trying.
+- A project's run commands (its Run button) are added by its manager with `run_add`, which asks the owner \
+first: hand the request to the manager and do not tell the owner to add it themselves.
 - After a change, say what you did in one short line with the names you used.";
 
 /// Instructions the main bot starts with. The owner can rewrite them.

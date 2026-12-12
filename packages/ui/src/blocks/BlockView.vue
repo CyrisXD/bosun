@@ -3,6 +3,7 @@
 // `text` slot; tool steps via the `tools` slot so the app can hide them.
 import type { Block } from '@bosun/client'
 import { ArrowLeftRight, CircleAlert, Clock, Paperclip } from 'lucide-vue-next'
+import { ref } from 'vue'
 import ApprovalCard from './ApprovalCard.vue'
 import BudgetCard from './BudgetCard.vue'
 import ChartBlock from './ChartBlock.vue'
@@ -14,6 +15,7 @@ import WorkerCard from './WorkerCard.vue'
 
 defineProps<{ block: Block; accent?: string }>()
 defineEmits<{ answer: [cardId: string, answer: string]; 'open-url': [url: string]; 'open-worker': [workerId: string]; 'review-worker': [workerId: string] }>()
+const open = ref(false)
 const STATUS: Record<string, string> = { needs_you: 'Needs you', in_progress: 'In progress', waiting: 'Waiting', done: 'Done' }
 </script>
 
@@ -44,18 +46,23 @@ const STATUS: Record<string, string> = { needs_you: 'Needs you', in_progress: 'I
     <i class="size-1.5 rounded-full" :class="block.status === 'needs_you' ? 'bg-warning' : block.status === 'done' ? 'bg-success' : 'bg-faint-foreground'" />
     <span class="truncate">{{ block.title }}</span><span class="shrink-0 text-muted-foreground">{{ STATUS[block.status] }}</span>
   </span>
-  <div v-else-if="block.type === 'bot_message'" data-block="bot_message" class="flex items-center gap-1.5 text-[13px] leading-[18px] text-muted-foreground">
-    <ArrowLeftRight :size="13" :stroke-width="1.75" />
-    <span>{{ block.direction === 'sent' ? 'Messaged' : block.direction === 'handoff' ? 'Handed to' : 'Message from' }} {{ block.peer_name }}</span>
-    <span class="truncate text-faint-foreground">{{ block.text }}</span>
+  <!-- A note between bots. The summary can be a paragraph: it wraps inside the column, two lines until clicked. -->
+  <div v-else-if="block.type === 'bot_message'" data-block="bot_message" class="flex max-w-full min-w-0 items-start gap-1.5 text-[13px] leading-[18px] text-muted-foreground">
+    <ArrowLeftRight :size="13" :stroke-width="1.75" class="mt-[2.5px] shrink-0" />
+    <button
+      type="button" class="min-w-0 text-left [overflow-wrap:anywhere]" :class="!open && 'line-clamp-2'" :aria-expanded="open" :disabled="!block.text"
+      data-testid="bot-message-text" @click="open = !open">
+      {{ block.direction === 'sent' ? 'Messaged' : block.direction === 'handoff' ? 'Handed to' : 'Message from' }} {{ block.peer_name
+      }}<span v-if="block.text" class="ml-1.5 text-faint-foreground">{{ block.text }}</span>
+    </button>
   </div>
-  <div v-else-if="block.type === 'routine_event'" data-block="routine_event" class="flex items-center gap-1.5 text-[13px] leading-[18px] text-muted-foreground">
-    <Clock :size="13" :stroke-width="1.75" />{{ block.name }} <span class="text-faint-foreground">{{ block.trigger }}</span>
+  <div v-else-if="block.type === 'routine_event'" data-block="routine_event" class="flex max-w-full min-w-0 items-start gap-1.5 text-[13px] leading-[18px] text-muted-foreground">
+    <Clock :size="13" :stroke-width="1.75" class="mt-[2.5px] shrink-0" /><span class="min-w-0 [overflow-wrap:anywhere]">{{ block.name }} <span class="text-faint-foreground">{{ block.trigger }}</span></span>
   </div>
   <span v-else-if="block.type === 'attachment'" data-block="attachment" class="inline-flex h-7 max-w-full items-center gap-1.5 rounded-lg border border-border px-2.5 text-[13px]" :title="block.path">
     <Paperclip :size="13" :stroke-width="1.75" class="shrink-0" /><span class="truncate">{{ block.name }}</span>
   </span>
-  <div v-else-if="block.type === 'error'" data-block="error" class="flex items-start gap-2 text-[13px] leading-[18px] text-destructive">
-    <CircleAlert :size="14" :stroke-width="1.75" class="mt-0.5 shrink-0" />{{ block.message }}
+  <div v-else-if="block.type === 'error'" data-block="error" class="flex max-w-full min-w-0 items-start gap-2 text-[13px] leading-[18px] text-destructive">
+    <CircleAlert :size="14" :stroke-width="1.75" class="mt-0.5 shrink-0" /><span class="min-w-0 [overflow-wrap:anywhere]">{{ block.message }}</span>
   </div>
 </template>

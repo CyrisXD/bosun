@@ -962,3 +962,13 @@ Each entry: date, choice, why, how to change. Newest last.
   page over CDP, which needs no OS focus. `BOSUN_E2E_FOREGROUND=1` brings the old behaviour back
   for watching a run.
 
+## 2026-12-12 Chat blocks wrap; tables scroll
+
+- **The bot column lays blocks out `items-start`**, so a block's width is its content's. Text that
+  cannot wrap (a `truncate` line, a long URL) then pushed the column wider than the window. Line
+  blocks now carry `max-w-full`, and `content.css` gives every `[data-block]` `overflow-wrap:
+  anywhere`, so a long word breaks inside its card.
+- **Tables are the exception**: breaking table cells anywhere squeezes columns to one letter.
+  Table blocks and markdown tables keep cells whole and scroll sideways inside their own box.
+- **A hand-off shows two lines of its summary, all of it on click.** One truncated line hid what
+  the bot actually asked; the whole paragraph made a quiet line loud.

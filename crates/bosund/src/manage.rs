@@ -39,6 +39,21 @@ pub const PALETTE: [(&str, &str); 8] = [
     ("coral", "#ff7a6e"),
 ];
 
+/// A colour as `#rrggbb` in lower case, from `#rgb` or `#rrggbb` in any case. None for anything else,
+/// so a colour can only ever be a plain hex value where the apps paint it.
+pub fn hex_colour(raw: &str) -> Option<String> {
+    let digits = raw.trim().strip_prefix('#')?;
+    if !digits.chars().all(|c| c.is_ascii_hexdigit()) {
+        return None;
+    }
+    let full: String = match digits.len() {
+        3 => digits.chars().flat_map(|c| [c, c]).collect(),
+        6 => digits.to_string(),
+        _ => return None,
+    };
+    Some(format!("#{}", full.to_ascii_lowercase()))
+}
+
 /// Longest instructions the main bot may give a bot.
 const MAX_INSTRUCTIONS: usize = 20_000;
 /// Longest name it may give anything. A name is one line.
@@ -142,7 +157,8 @@ fn s(desc: &str) -> Value {
 
 /// The tools only the main bot is given.
 pub fn tool_defs() -> Vec<Value> {
-    let colour = s("cyan, teal, blue, violet, lavender, pink, indigo or coral.");
+    let colour =
+        s("cyan, teal, blue, violet, lavender, pink, indigo or coral, or a hex colour like #ff8800.");
     let names = json!({ "type": "array", "items": { "type": "string" }, "description": "Bot names or ids, 2 to 10." });
     vec![
         tool(
@@ -291,9 +307,16 @@ fn colour_of(args: &Value) -> Result<Option<String>, String> {
     let key = raw.to_lowercase();
     PALETTE
         .iter()
-        .find(|(name, hex)| *name == key || *hex == key)
-        .map(|(_, hex)| Some(hex.to_string()))
-        .ok_or_else(|| format!("no colour {raw:?}; pick one of: {}", PALETTE.map(|(n, _)| n).join(", ")))
+        .find(|(name, _)| *name == key)
+        .map(|(_, hex)| hex.to_string())
+        .or_else(|| hex_colour(&key))
+        .map(Some)
+        .ok_or_else(|| {
+            format!(
+                "no colour {raw:?}; pick one of: {}, or a hex colour like #ff8800",
+                PALETTE.map(|(n, _)| n).join(", ")
+            )
+        })
 }
 
 /// Pick one thing by id or by name, and say so when a name fits several.

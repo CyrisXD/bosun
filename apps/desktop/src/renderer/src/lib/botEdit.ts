@@ -12,14 +12,14 @@ export const LIST = 'divide-y divide-border rounded-xl border border-border'
 
 export function useBotEdit(props: { host: HostConn; bot: Bot }) {
   const error = ref('')
-  async function update(patch: Omit<Loose<BotUpdate>, 'id'>): Promise<void> {
+  /** Save fields of the open bot, or of `id` when the save was asked for before another bot was opened. */
+  async function update(patch: Omit<Loose<BotUpdate>, 'id'>, id = props.bot.id, host = props.host): Promise<void> {
     error.value = ''
-    const id = props.bot.id
     try {
-      const saved = await props.host.client.call('bot.update', { id, ...patch })
+      const saved = await host.client.call('bot.update', { id, ...patch })
       // Show the stored value at once, not after the daemon's change signal.
-      const i = props.host.bots.findIndex((b) => b.id === saved.id)
-      if (i >= 0) props.host.bots[i] = saved
+      const i = host.bots.findIndex((b) => b.id === saved.id)
+      if (i >= 0) host.bots[i] = saved
     } catch (e) {
       // An answer that comes after another bot was opened is not that bot's error.
       if (props.bot.id === id) error.value = (e as Error).message

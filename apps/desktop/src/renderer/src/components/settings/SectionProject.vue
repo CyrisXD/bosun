@@ -1,9 +1,10 @@
 <script setup lang="ts">
 // The project itself: its name, look, branch and how workers' worktrees are set up.
 import type { RunCommand } from '@bosun/client'
-import { BOT_COLORS, UiButton } from '@bosun/ui'
+import { ColourSwatches, UiButton } from '@bosun/ui'
 import { Plus, X } from 'lucide-vue-next'
 import { ref, watch } from 'vue'
+import { useColourDraft } from '../../lib/colourDraft'
 import { PROJECT_ICONS } from '../../lib/icons'
 import { selectedHost, selectedProject } from '../../store'
 import SettingsRow from '../SettingsRow.vue'
@@ -35,11 +36,16 @@ watch(
   { immediate: true },
 )
 
-function update(patch: Record<string, unknown>): void {
-  if (!project.value || !host.value) return
+function update(patch: Record<string, unknown>, id = project.value?.id, to = host.value): void {
+  if (!id || !to) return
   error.value = ''
-  host.value.client.call('project.update', { id: project.value.id, ...patch }).catch((e: Error) => (error.value = e.message))
+  to.client.call('project.update', { id, ...patch }).catch((e: Error) => (error.value = e.message))
 }
+const colour = useColourDraft(() => {
+  const p = project.value
+  const to = host.value
+  return p && { id: p.id, colour: p.colour, save: (c: string) => update({ colour: c }, p.id, to) }
+})
 function saveCommands(): void {
   update({ run_commands: commands.value.filter((c) => c.command.trim()) })
 }
@@ -62,13 +68,7 @@ const AREA = 'selectable scroll w-full resize-y rounded-lg border border-input b
         <span class="selectable truncate text-[13px] text-muted-foreground" data-testid="project-path" :title="project.path">{{ project.path }}</span>
       </SettingsRow>
       <SettingsRow label="Colour">
-        <div class="flex flex-wrap gap-1.5" role="radiogroup" aria-label="Colour">
-          <button
-            v-for="c in BOT_COLORS" :key="c.hex" type="button" role="radio" :aria-checked="project.colour === c.hex" :aria-label="c.name"
-            class="grid size-7 place-items-center rounded-full border" :class="project.colour === c.hex ? 'border-foreground' : 'border-transparent'" @click="update({ colour: c.hex })">
-            <i class="size-4 rounded-full" :style="{ background: c.hex }" />
-          </button>
-        </div>
+        <ColourSwatches :model-value="colour.draft.value" @update:model-value="colour.set" />
       </SettingsRow>
       <SettingsRow label="Icon">
         <div class="flex flex-wrap gap-1 @[500px]:justify-end" role="radiogroup" aria-label="Icon">

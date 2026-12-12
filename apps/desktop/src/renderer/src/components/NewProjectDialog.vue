@@ -1,7 +1,7 @@
 <script setup lang="ts">
 // A new project: a folder with a git repo. Its project manager is made with it.
 import type { ApprovalMode, ProjectCheck } from '@bosun/client'
-import { BOT_COLORS, BotFace, UiButton } from '@bosun/ui'
+import { BOT_COLORS, BotFace, ColourSwatches, UiButton } from '@bosun/ui'
 import { computed, ref, watch } from 'vue'
 import { PROJECT_ICONS } from '../lib/icons'
 import { addProject, app } from '../store'
@@ -107,7 +107,7 @@ const LABEL = 'w-[92px] shrink-0 text-[13px] text-muted-foreground'
   <ModalShell v-model:open="app.projectOpen" title="New project" width="480px" top="9%" max-height="86vh">
     <form class="scroll flex max-h-[86vh] flex-col gap-3 p-6" data-testid="new-project-dialog" @submit.prevent="create">
       <div class="flex items-center gap-3 pb-1">
-        <BotFace :state="ready ? 'listening' : 'idle'" :color="colour" :size="48" />
+        <BotFace :state="ready ? 'listening' : 'idle'" :color="colour" :size="48" data-testid="new-project-face" />
         <div class="min-w-0">
           <h2 class="text-[17px] leading-6 font-medium">New project</h2>
           <p class="text-[13px] leading-[18px] text-muted-foreground">A folder with a git repo. Its project manager and workers can read, edit and run files there.</p>
@@ -132,13 +132,7 @@ const LABEL = 'w-[92px] shrink-0 text-[13px] text-muted-foreground'
       </div>
       <div class="flex items-center gap-2">
         <span :class="LABEL">Colour</span>
-        <div class="flex gap-1.5" role="radiogroup" aria-label="Colour">
-          <button
-            v-for="c in BOT_COLORS" :key="c.hex" type="button" role="radio" :aria-checked="colour === c.hex" :aria-label="c.name"
-            class="grid size-7 place-items-center rounded-full border" :class="colour === c.hex ? 'border-foreground' : 'border-transparent'" @click="colour = c.hex">
-            <i class="size-4 rounded-full" :style="{ background: c.hex }" />
-          </button>
-        </div>
+        <ColourSwatches v-model="colour" />
       </div>
       <div class="flex items-start gap-2">
         <span :class="LABEL" class="pt-1.5">Icon</span>

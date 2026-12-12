@@ -96,6 +96,21 @@ Found by using the app with a real project, a real Claude Code worker and a real
   their computer. Checked by `crates/bosund/tests/chat_images.rs` and
   `apps/desktop/e2e/images.spec.ts` (three pictures show, and still show after the server stops
   and the app restarts). Not checked: the phone app, and a real Claude Code bot posting one.
+- **A custom colour** (`feat/custom-colour`). Every colour row (New bot, New project, a bot's
+  Profile, a project's settings) is one shared `ColourSwatches` in `packages/ui`: the 8 presets,
+  then a circle that opens the system colour picker and wears the picked colour once chosen.
+  The face follows the picker at once; settings save once the picker rests (300 ms). The daemon
+  now takes any hex colour (`#rgb` or `#rrggbb`, stored as lower-case `#rrggbb`) from the apps
+  and from the main bot's tools, and refuses anything else (before, the RPC took any string and
+  the main bot only preset names). Checked by `crates/bosund/tests/m11_bots.rs` (kept across a
+  restart, junk refused), `m19_main.rs` (main bot with a hex) and `apps/desktop/e2e/colours.spec.ts`
+  (picked in all four places, painted on the face and the sidebar, kept after a restart;
+  screenshots `custom-colour-*` in dark and light). Not checked: the native macOS colour panel
+  itself (the test sets the picker's value as the panel does); the phone apps have no colour
+  choice, so nothing changed there.
+- **Every e2e test that quit the app hung** since demo mode: `will-quit` stopped the demo daemon
+  and then called `app.quit()`, which Electron ignores from inside `will-quit`. It calls
+  `app.exit(0)` now (also on a real quit after using the demo).
 
 ## Run it
 ```

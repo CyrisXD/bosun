@@ -27,7 +27,7 @@ async function remove(): Promise<void> {
 
 <template>
   <div>
-    <div class="flex items-center gap-4 rounded-xl border border-border px-4 py-3">
+    <div class="flex flex-wrap items-center gap-x-4 gap-y-3 rounded-xl border border-border px-4 py-3">
       <p v-if="project" class="min-w-0 flex-1 text-[13px] leading-[18px] text-muted-foreground">
         Deletes the project here and its manager with its chat. The folder and everything in it stay. The manager's memory is saved in <span class="font-mono">.bosun/</span> first.
       </p>

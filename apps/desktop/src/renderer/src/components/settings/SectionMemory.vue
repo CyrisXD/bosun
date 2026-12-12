@@ -4,9 +4,10 @@ import type { Bot, MemoryFile } from '@bosun/client'
 import { UiButton } from '@bosun/ui'
 import { X } from 'lucide-vue-next'
 import { computed, ref, watch } from 'vue'
-import { AREA, FIELD } from '../../lib/botEdit'
+import { AREA, FIELD, ICON, LIST } from '../../lib/botEdit'
 import { shortTime } from '@bosun/ui/lib/time'
 import { type HostConn, app } from '../../store'
+import SettingsGroup from './SettingsGroup.vue'
 
 const props = defineProps<{ host: HostConn; bot: Bot }>()
 const files = ref<MemoryFile[]>([])
@@ -74,17 +75,17 @@ watch(
 
 <template>
   <div>
-    <p class="pb-2 text-[13px] leading-[18px] text-muted-foreground">The bot writes these files itself and reads them at the start of every turn.</p>
-    <div class="flex flex-wrap gap-1.5 pb-3" role="tablist" aria-label="Memory files">
+    <SettingsGroup hint="The bot writes these files itself and reads them at the start of every turn.">
+    <div class="flex flex-wrap items-center gap-1 pb-3" role="tablist" aria-label="Memory files">
       <button
         v-for="f in files" :key="f.name" type="button" role="tab" :aria-selected="open === f.name" data-testid="memory-file" :data-name="f.name"
-        class="h-7 rounded-lg px-2.5 text-[13px]" :class="open === f.name ? 'bg-secondary text-foreground' : 'text-muted-foreground hover:text-foreground'"
+        class="h-7 rounded-lg px-2.5 text-[13px]" :class="open === f.name ? 'bg-accent text-foreground' : 'text-muted-foreground hover:bg-secondary hover:text-foreground'"
         @click="((open = f.name), read())">
         {{ f.main ? 'Main memory' : f.name }}
       </button>
       <form class="ml-auto flex items-center gap-1.5" @submit.prevent="add">
         <input v-model="newName" placeholder="New file" aria-label="New memory file" data-testid="memory-new-name" :class="FIELD" class="!h-7 !w-[130px] text-[13px]" />
-        <UiButton size="sm" type="submit" data-testid="memory-add" :disabled="!newName.trim()">Add</UiButton>
+        <UiButton size="sm" type="submit" class="!h-7" data-testid="memory-add" :disabled="!newName.trim()">Add</UiButton>
       </form>
     </div>
     <template v-if="current">
@@ -93,16 +94,16 @@ watch(
         <span>{{ current.name }}<template v-if="current.updated_at"> · changed {{ shortTime(current.updated_at) }}</template></span>
         <UiButton v-if="!current.main" class="ml-auto" size="xs" variant="ghost" data-testid="memory-delete" @click="remove">{{ confirmDelete ? 'Delete this file' : 'Delete file' }}</UiButton>
       </div>
-      <template v-if="lines.length">
-        <h3 class="pt-5 pb-1.5 text-[13px] text-muted-foreground">Forget a line</h3>
-        <ul class="divide-y divide-border rounded-xl border border-border" data-testid="memory-lines">
-          <li v-for="l in lines" :key="l.i" class="flex min-h-9 items-center gap-2 py-1 pr-1.5 pl-3.5 text-[13px]" data-testid="memory-line">
+    </template>
+    </SettingsGroup>
+    <SettingsGroup v-if="current && lines.length" title="Forget a line" hint="Take one thing out without editing the file.">
+        <ul :class="LIST" data-testid="memory-lines">
+          <li v-for="l in lines" :key="l.i" class="flex min-h-10 items-center gap-2 py-1 pr-1.5 pl-4 text-[13px]" data-testid="memory-line">
             <span class="selectable min-w-0 flex-1 truncate">{{ l.line }}</span>
-            <button type="button" class="grid size-7 shrink-0 place-items-center rounded-lg text-muted-foreground hover:bg-accent hover:text-foreground" aria-label="Forget this line" data-testid="memory-forget" @click="forget(l.i)"><X :size="14" /></button>
+            <button type="button" :class="ICON" aria-label="Forget this line" data-testid="memory-forget" @click="forget(l.i)"><X :size="14" /></button>
           </li>
         </ul>
-      </template>
-    </template>
+    </SettingsGroup>
     <p v-if="error" class="mt-2 text-[13px] text-destructive">{{ error }}</p>
   </div>
 </template>

@@ -55,9 +55,8 @@ async function save(): Promise<void> {
       </SettingsRow>
     </div>
     <p v-if="budgetWarning(state, name)" class="mt-2 text-[13px]" :class="state?.state === 'over' ? 'text-destructive' : 'text-warning'" data-testid="budget-warning">{{ budgetWarning(state, name) }}</p>
-    <p class="mt-2 text-[13px] leading-[18px] text-muted-foreground">
-      At 80% of a budget the panel shows a warning. At 100% the next turn, worker or routine run waits for you: allow it once, raise the budget, or stop it.
-      Budgets count money that is charged (reported and estimated costs), not what a subscription covers.
+    <p class="mt-3 text-[13px] leading-[18px] text-muted-foreground">
+      At 80% you get a warning. At 100% the next run waits for you to allow it, raise the budget or stop it. Only charged money counts, not what a subscription covers.
       <button type="button" class="underline decoration-border underline-offset-2 hover:text-foreground" data-testid="budget-open-usage" @click="app.usageOpen = true">Open the Usage page</button>
     </p>
     <p v-if="error" class="mt-2 text-[13px] text-destructive">{{ error }}</p>

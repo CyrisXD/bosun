@@ -8,7 +8,9 @@ import { X } from 'lucide-vue-next'
 import { computed, onBeforeUnmount, ref } from 'vue'
 import { qr } from '../lib/qr'
 import { shortTime } from '@bosun/ui/lib/time'
+import { EMPTY, ICON, LIST, ROW } from '../lib/botEdit'
 import { app, forgetHost, pairHost } from '../store'
+import SettingsGroup from './settings/SettingsGroup.vue'
 
 const link = ref('')
 const error = ref('')
@@ -73,36 +75,34 @@ const field = 'selectable h-8 min-w-0 flex-1 rounded-lg border border-input bg-t
 </script>
 
 <template>
-  <section class="mt-6" data-testid="hosts">
-    <h3 class="font-medium">Hosts</h3>
-    <p class="mt-0.5 mb-3 text-[13px] leading-[18px] text-muted-foreground">Machines that run your bots. Each keeps its own bots, chats and secrets.</p>
-    <div class="mb-3 divide-y divide-border rounded-xl border border-border">
-      <div v-for="h in app.hosts" :key="h.key" class="flex h-11 items-center gap-3 px-4" data-testid="host-row" :data-host="h.info?.name" :data-state="h.state">
+  <div data-testid="hosts">
+  <SettingsGroup hint="Machines that run your bots. Each keeps its own bots, chats and secrets.">
+    <div :class="LIST">
+      <div v-for="h in app.hosts" :key="h.key" :class="ROW" data-testid="host-row" :data-host="h.info?.name" :data-state="h.state">
         <i class="size-1.5 shrink-0 rounded-full" :class="h.state === 'open' ? 'bg-success' : h.state === 'unauthorized' ? 'bg-destructive' : 'bg-faint-foreground'" />
         <span class="min-w-0 flex-1 truncate">{{ h.info?.name ?? h.url.replace(/^wss?:\/\/|\/rpc$/g, '') }}</span>
         <span class="shrink-0 truncate text-[13px] text-muted-foreground">{{ [h.local ? 'This Mac' : h.url.replace(/^wss?:\/\/|\/rpc$/g, ''), STATE[h.state]].join(' · ') }}</span>
-        <button v-if="!h.local" type="button" class="grid size-6 shrink-0 place-items-center rounded-md text-muted-foreground hover:bg-accent hover:text-foreground" :aria-label="`Remove ${h.info?.name ?? 'host'}`" @click="forgetHost(h.key)"><X :size="14" /></button>
+        <button v-if="!h.local" type="button" :class="ICON" :aria-label="`Remove ${h.info?.name ?? 'host'}`" @click="forgetHost(h.key)"><X :size="14" /></button>
       </div>
     </div>
-    <form class="flex gap-2" @submit.prevent="add">
+    <form class="flex gap-2 pt-3" @submit.prevent="add">
       <input v-model="link" type="password" :class="field" placeholder="Paste a pairing link from another machine" aria-label="Pairing link" autocomplete="off" data-testid="host-link" />
       <UiButton variant="primary" type="submit" :disabled="!link.trim() || busy" data-testid="host-add">Add host</UiButton>
     </form>
     <p v-if="error" class="mt-2 text-[13px] text-destructive" data-testid="host-error">{{ error }}</p>
+  </SettingsGroup>
 
-    <template v-if="local">
-      <h3 class="mt-7 font-medium">Devices paired with this Mac</h3>
-      <p class="mt-0.5 mb-3 text-[13px] leading-[18px] text-muted-foreground">Other machines and phones that can use this Mac's bots. Each has its own access; revoking one leaves the others alone.</p>
-      <p v-if="!devices.length" class="mb-3 text-[13px] text-muted-foreground" data-testid="devices-empty">None yet.</p>
-      <div v-else class="mb-3 divide-y divide-border rounded-xl border border-border" data-testid="devices">
-        <div v-for="d in devices" :key="d.id" class="flex h-11 items-center gap-3 px-4" data-testid="device-row" :data-device="d.name" :data-online="d.online">
+    <SettingsGroup v-if="local" title="Devices paired with this Mac" hint="Other machines and phones that can use this Mac's bots. Each has its own access; revoking one leaves the others alone.">
+      <p v-if="!devices.length" :class="EMPTY" data-testid="devices-empty">None yet. Make a pairing link below.</p>
+      <div v-else :class="LIST" data-testid="devices">
+        <div v-for="d in devices" :key="d.id" :class="ROW" data-testid="device-row" :data-device="d.name" :data-online="d.online">
           <i class="size-1.5 shrink-0 rounded-full" :class="d.online ? 'bg-success' : 'bg-faint-foreground'" />
           <span class="min-w-0 flex-1 truncate">{{ d.name }}</span>
           <span class="shrink-0 text-[13px] text-muted-foreground" data-testid="device-seen">{{ d.online ? 'Online' : shortTime(d.last_seen) === 'now' ? 'Seen just now' : `Seen ${shortTime(d.last_seen)} ago` }}</span>
           <UiButton size="xs" :variant="revoking === d.id ? 'destructive' : 'ghost'" data-testid="device-revoke" @click="revoke(d)" @blur="revoking = ''">{{ revoking === d.id ? 'Take its access away?' : 'Revoke' }}</UiButton>
         </div>
       </div>
-      <form class="flex gap-2" @submit.prevent="makeLink">
+      <form class="flex gap-2 pt-3" @submit.prevent="makeLink">
         <input v-model="address" :class="field" placeholder="This Mac&#39;s address for others, like its Tailscale name" aria-label="This Mac&#39;s address" data-testid="host-address" />
         <UiButton type="submit" data-testid="pair-make">{{ made ? 'Make another link' : 'Make a pairing link' }}</UiButton>
       </form>
@@ -119,6 +119,6 @@ const field = 'selectable h-8 min-w-0 flex-1 rounded-lg border border-input bg-t
         </div>
       </div>
       <p v-if="note" class="mt-2 text-[13px] leading-[18px] text-muted-foreground" data-testid="host-note">{{ note }}</p>
-    </template>
-  </section>
+    </SettingsGroup>
+  </div>
 </template>

@@ -136,6 +136,7 @@ pub const METHODS: &[&str] = &[
     "skill.read",
     "skill.write",
     "skill.set",
+    "skill.delete",
     "mcp.test",
     "routine.preview",
     "routine.list",
@@ -892,6 +893,10 @@ pub async fn dispatch(
             }
             let P { bot_id, name, enabled } = p(params)?;
             ok(d.skill_set(&bot_id, &name, enabled)?)
+        }
+        "skill.delete" => {
+            let P { bot_id, name } = p::<NamedP>(params)?;
+            ok(d.skill_delete(&bot_id, &name.unwrap_or_default())?)
         }
         "mcp.test" => {
             #[derive(Deserialize)]

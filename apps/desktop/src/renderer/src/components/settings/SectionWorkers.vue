@@ -37,7 +37,7 @@ watch(
         <input v-model.number="max" type="number" min="1" max="10" :class="FIELD" class="!w-20 text-right tabular-nums" aria-label="Workers at once" data-testid="max-workers" @change="set({ max_workers: Math.min(10, Math.max(1, Math.round(max) || 1)) })" />
       </SettingsRow>
       <SettingsRow label="Workers may open pull requests" hint="Off: workers commit on their branch and the manager reviews first.">
-        <input type="checkbox" class="size-4 accent-[var(--foreground)]" :checked="bot.settings.workers_open_prs" aria-label="Workers may open pull requests" data-testid="workers-open-prs" @change="set({ workers_open_prs: ($event.target as HTMLInputElement).checked })" />
+        <input type="checkbox" class="switch" :checked="bot.settings.workers_open_prs" aria-label="Workers may open pull requests" data-testid="workers-open-prs" @change="set({ workers_open_prs: ($event.target as HTMLInputElement).checked })" />
       </SettingsRow>
     </div>
     <p v-if="error" class="mt-2 text-[13px] text-destructive">{{ error }}</p>

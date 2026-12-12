@@ -71,12 +71,12 @@ export async function launch(extraEnv: Record<string, string> = {}, sameHome?: s
   }
 }
 
-/** Open a section of the panel's Settings tab: by the picker in a narrow panel, by the list in a wide one. */
+/** Open a section of the panel's Settings tab: by the strip of tabs in a narrow panel, by the list in a wide one. */
 export async function openSection(page: Page, id: string): Promise<void> {
-  const picker = page.getByTestId('settings-picker')
-  await picker.waitFor({ state: 'attached' })
-  if (await picker.isVisible()) await picker.selectOption(id)
-  else await page.locator(`[data-testid="settings-nav"] [data-section="${id}"]`).click()
+  const strip = page.getByTestId('settings-picker')
+  await strip.waitFor({ state: 'attached' })
+  const list = (await strip.isVisible()) ? strip : page.getByTestId('settings-nav')
+  await list.locator(`[data-section="${id}"]`).click()
 }
 
 /** Screenshots are only written on request, so a plain test run leaves the repo clean. */

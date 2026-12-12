@@ -6,8 +6,12 @@ import { ArrowLeft, KeyRound, Palette, Server, Settings2, WalletCards } from 'lu
 import { DialogContent, DialogPortal, DialogRoot, DialogTitle } from 'reka-ui'
 import { type Component, computed, ref } from 'vue'
 import { app, restartDemo, setDemo, setShowTools, setTheme } from '../store'
+import { LIST } from '../lib/botEdit'
 import AccountsSettings from './AccountsSettings.vue'
 import HostsSettings from './HostsSettings.vue'
+import SettingsRow from './SettingsRow.vue'
+import Segmented from './settings/Segmented.vue'
+import SettingsGroup from './settings/SettingsGroup.vue'
 import VaultSettings from './VaultSettings.vue'
 
 const TABS: { id: string; label: string; icon: Component }[] = [
@@ -24,7 +28,6 @@ async function install(): Promise<void> {
   const r = await window.bosunShell.installService()
   service.value = 'error' in r ? r.error : 'Installed. Bosun now starts when you log in.'
 }
-const ROWS = 'divide-y divide-border rounded-xl border border-border'
 </script>
 
 <template>
@@ -52,53 +55,36 @@ const ROWS = 'divide-y divide-border rounded-xl border border-border'
         <main class="flex min-w-0 flex-1 flex-col">
           <div class="drag h-11 shrink-0" />
           <div class="scroll min-h-0 flex-1">
-            <div class="mx-auto w-full max-w-2xl px-8 pb-16 [&>section]:mt-0" role="tabpanel" :aria-label="open.label">
-              <template v-if="open.id === 'general'">
-                <h3 class="mb-3 font-medium">General</h3>
-                <div :class="ROWS">
-                  <label class="flex h-[52px] items-center px-4">
-                    <span>Show tool steps in chat</span>
-                    <input type="checkbox" class="ml-auto size-4 accent-[var(--foreground)]" :checked="app.showTools" data-testid="show-tools" @change="setShowTools(($event.target as HTMLInputElement).checked)" />
-                  </label>
-                  <div class="flex min-h-[52px] items-center gap-3 px-4 py-2">
-                    <div class="min-w-0">
-                      <div>Start Bosun at login</div>
-                      <div v-if="service" class="text-[13px] leading-[18px] text-muted-foreground">{{ service }}</div>
-                    </div>
-                    <UiButton class="ml-auto" size="sm" @click="install">Install</UiButton>
-                  </div>
-                  <label class="flex min-h-[52px] items-center gap-3 px-4 py-2">
-                    <div class="min-w-0">
-                      <div>Demo mode</div>
-                      <div class="text-[13px] leading-[18px] text-muted-foreground">Show sample projects, bots and chats instead of yours. Your own data is not touched.</div>
-                    </div>
-                    <input type="checkbox" class="ml-auto size-4 shrink-0 accent-[var(--foreground)]" :checked="app.demo" :disabled="app.demoSwitching" data-testid="demo-mode" @change="setDemo(($event.target as HTMLInputElement).checked)" />
-                  </label>
-                  <div v-if="app.demo" class="flex h-[52px] items-center px-4">
-                    <span>Start the demo over</span>
-                    <UiButton class="ml-auto" size="sm" :disabled="app.demoSwitching" data-testid="demo-restart" @click="restartDemo">Start over</UiButton>
-                  </div>
-                  <div class="flex h-[52px] items-center px-4">
-                    <span>Usage and cost</span>
-                    <UiButton class="ml-auto" size="sm" data-testid="settings-open-usage" @click="((app.settingsOpen = false), (app.usageOpen = true))">Open</UiButton>
-                  </div>
+            <div class="@container mx-auto w-full max-w-2xl px-8 pt-2 pb-16" role="tabpanel" :aria-label="open.label">
+              <h2 class="pb-5 text-[17px] leading-6 font-medium" data-testid="app-settings-title">{{ open.label }}</h2>
+              <SettingsGroup v-if="open.id === 'general'">
+                <div :class="LIST">
+                  <SettingsRow label="Show tool steps in chat" hint="One folded line per reply, like 4 tools · 12s.">
+                    <input type="checkbox" class="switch" :checked="app.showTools" aria-label="Show tool steps in chat" data-testid="show-tools" @change="setShowTools(($event.target as HTMLInputElement).checked)" />
+                  </SettingsRow>
+                  <SettingsRow label="Start Bosun at login" :hint="service || undefined">
+                    <UiButton size="sm" @click="install">Install</UiButton>
+                  </SettingsRow>
+                  <SettingsRow label="Demo mode" hint="Show sample projects, bots and chats instead of yours. Your own data is not touched.">
+                    <input type="checkbox" class="switch" :checked="app.demo" :disabled="app.demoSwitching" aria-label="Demo mode" data-testid="demo-mode" @change="setDemo(($event.target as HTMLInputElement).checked)" />
+                  </SettingsRow>
+                  <SettingsRow v-if="app.demo" label="Start the demo over">
+                    <UiButton size="sm" :disabled="app.demoSwitching" data-testid="demo-restart" @click="restartDemo">Start over</UiButton>
+                  </SettingsRow>
+                  <SettingsRow label="Usage and cost" hint="What every bot and project has spent.">
+                    <UiButton size="sm" data-testid="settings-open-usage" @click="((app.settingsOpen = false), (app.usageOpen = true))">Open</UiButton>
+                  </SettingsRow>
                 </div>
-              </template>
-              <template v-else-if="open.id === 'appearance'">
-                <h3 class="mb-3 font-medium">Appearance</h3>
-                <div :class="ROWS">
-                  <div class="flex h-[52px] items-center px-4">
-                    <span>Theme</span>
-                    <div class="ml-auto flex rounded-lg bg-secondary p-0.5" role="radiogroup" aria-label="Theme">
-                      <button
-                        v-for="t in ['dark', 'light'] as const" :key="t" type="button" role="radio" :aria-checked="app.theme === t" :data-theme-choice="t"
-                        class="h-7 rounded-md px-3 text-[13px] capitalize" :class="app.theme === t ? 'bg-popover text-foreground' : 'text-muted-foreground'" @click="setTheme(t)">
-                        {{ t }}
-                      </button>
-                    </div>
-                  </div>
+              </SettingsGroup>
+              <SettingsGroup v-else-if="open.id === 'appearance'">
+                <div :class="LIST">
+                  <SettingsRow label="Theme">
+                    <Segmented
+                      :model-value="app.theme" label="Theme" :options="(['dark', 'light'] as const).map((t) => ({ value: t, label: t === 'dark' ? 'Dark' : 'Light', attrs: { 'data-theme-choice': t } }))"
+                      @update:model-value="setTheme" />
+                  </SettingsRow>
                 </div>
-              </template>
+              </SettingsGroup>
               <HostsSettings v-else-if="open.id === 'hosts'" />
               <VaultSettings v-else-if="open.id === 'vault'" />
               <AccountsSettings v-else />

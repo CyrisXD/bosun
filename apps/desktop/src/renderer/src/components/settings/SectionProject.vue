@@ -7,6 +7,7 @@ import { ref, watch } from 'vue'
 import { useColourDraft } from '../../lib/colourDraft'
 import { PROJECT_ICONS } from '../../lib/icons'
 import { selectedHost, selectedProject } from '../../store'
+import { AREA as TEXT, FIELD, ICON, LIST } from '../../lib/botEdit'
 import SettingsRow from '../SettingsRow.vue'
 
 const project = selectedProject
@@ -54,13 +55,12 @@ function removeCommand(i: number): void {
   saveCommands()
 }
 
-const FIELD = 'selectable h-8 w-full max-w-[280px] rounded-lg border border-input bg-transparent px-2.5 outline-none placeholder:text-faint-foreground focus:border-ring'
-const AREA = 'selectable scroll w-full resize-y rounded-lg border border-input bg-transparent px-2.5 py-1.5 font-mono text-[13px] outline-none placeholder:text-faint-foreground focus:border-ring'
+const AREA = `${TEXT} font-mono text-[13px]`
 </script>
 
 <template>
   <div v-if="project && host">
-    <div class="divide-y divide-border rounded-xl border border-border">
+    <div :class="LIST">
       <SettingsRow label="Name">
         <input v-model="name" :class="FIELD" aria-label="Project name" data-testid="project-name" @change="name.trim() && update({ name })" />
       </SettingsRow>
@@ -93,14 +93,14 @@ const AREA = 'selectable scroll w-full resize-y rounded-lg border border-input b
       </SettingsRow>
       <SettingsRow label="Run commands" hint="Things you start for this project, like a dev server." stacked>
         <div v-for="(c, i) in commands" :key="i" class="flex items-center gap-2" data-testid="run-command">
-          <input v-model="c.name" placeholder="Name" aria-label="Command name" data-testid="run-command-name" class="selectable h-8 w-[150px] shrink-0 rounded-lg border border-input bg-transparent px-2.5 outline-none placeholder:text-faint-foreground focus:border-ring" @change="saveCommands" />
+          <input v-model="c.name" placeholder="Name" aria-label="Command name" data-testid="run-command-name" :class="FIELD" class="!w-[120px] shrink-0" @change="saveCommands" />
           <input v-model="c.command" placeholder="Command" aria-label="Command" data-testid="run-command-command" class="selectable h-8 min-w-0 flex-1 rounded-lg border border-input bg-transparent px-2.5 font-mono text-[13px] outline-none placeholder:text-faint-foreground focus:border-ring" @change="saveCommands" />
-          <button type="button" class="grid size-7 shrink-0 place-items-center rounded-lg text-muted-foreground hover:bg-accent hover:text-foreground" aria-label="Remove command" @click="removeCommand(i)"><X :size="14" /></button>
+          <button type="button" :class="ICON" aria-label="Remove command" @click="removeCommand(i)"><X :size="14" /></button>
         </div>
         <UiButton size="sm" variant="ghost" class="self-start" data-testid="run-command-add" @click="commands.push({ name: '', command: '' })"><Plus :size="14" />Add command</UiButton>
       </SettingsRow>
       <SettingsRow label="Keep workers inside this project" hint="Off: the manager may start workers in other repos too.">
-        <input type="checkbox" class="size-4 accent-[var(--foreground)]" :checked="project.fence" aria-label="Keep workers inside this project" data-testid="project-fence" @change="update({ fence: ($event.target as HTMLInputElement).checked })" />
+        <input type="checkbox" class="switch" :checked="project.fence" aria-label="Keep workers inside this project" data-testid="project-fence" @change="update({ fence: ($event.target as HTMLInputElement).checked })" />
       </SettingsRow>
     </div>
     <p v-if="error" class="mt-2 text-[13px] text-destructive" data-testid="project-error">{{ error }}</p>

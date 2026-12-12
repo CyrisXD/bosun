@@ -6,6 +6,7 @@ import { FIELD, LIST, useBotEdit } from '../../lib/botEdit'
 import type { HostConn } from '../../store'
 import ModelPicker from '../ModelPicker.vue'
 import SettingsRow from '../SettingsRow.vue'
+import Segmented from './Segmented.vue'
 
 const props = defineProps<{ host: HostConn; bot: Bot }>()
 const { error, update, set } = useBotEdit(props)
@@ -43,13 +44,9 @@ function toggleFallback(name: string, on: boolean): void {
         <div class="flex w-full max-w-[280px]"><ModelPicker v-model="model" :host="host" :harness="bot.harness" :provider="own?.provider" label="Model" testid="bot-model" @change="(m) => update({ model: m })" /></div>
       </SettingsRow>
       <SettingsRow label="Effort" hint="How hard the agent thinks before it answers.">
-        <div class="flex rounded-lg bg-secondary p-0.5" role="radiogroup" aria-label="Effort">
-          <button
-            v-for="e in EFFORTS" :key="e.value" type="button" role="radio" :aria-checked="bot.settings.effort === e.value" :data-effort="e.value || 'default'"
-            class="h-7 rounded-md px-3 text-[13px]" :class="bot.settings.effort === e.value ? 'bg-popover text-foreground' : 'text-muted-foreground'" @click="set({ effort: e.value })">
-            {{ e.label }}
-          </button>
-        </div>
+        <Segmented
+          :model-value="bot.settings.effort" label="Effort" :options="EFFORTS.map((e) => ({ ...e, attrs: { 'data-effort': e.value || 'default' } }))"
+          @update:model-value="(v) => set({ effort: v })" />
       </SettingsRow>
       <SettingsRow label="Account" :hint="accounts.length ? undefined : `No ${bot.harness} accounts added. The agent uses its own sign-in.`">
         <select v-if="accounts.length" :class="FIELD" :value="own?.id ?? ''" aria-label="Account" data-testid="bot-account" @change="update({ account: ($event.target as HTMLSelectElement).value })">

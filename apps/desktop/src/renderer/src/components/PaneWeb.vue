@@ -5,6 +5,7 @@
 import type { PaneRequest } from '@bosun/client'
 import { onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { type LivePane, PARTITION, servePane, toHost, toLoad } from '../lib/pane'
+import { APP_DEVICE } from '../lib/paneUrl'
 import type { HostConn } from '../store'
 
 /** The parts of Electron's <webview> used here. */
@@ -126,7 +127,10 @@ async function carryOut(r: PaneRequest): Promise<unknown> {
     await until(() => e.shownRev >= Number(r.arg) && ready && !e.loading, 30_000)
     // A moment for the page's own scripts to draw, or to fail.
     await sleep(300)
-    const text = e.failed ? '' : await w.executeJavaScript("document.body ? document.body.innerText : ''").catch(() => '')
+    // A page on this computer is not the host's to read (see paneUrl): only where it is, is told.
+    const mine = (): boolean => originOf(toHost(props.host, w.getURL())).includes(APP_DEVICE)
+    const text = e.failed || mine() ? '' : await w.executeJavaScript("document.body ? document.body.innerText : ''").catch(() => '')
+    if (mine()) return { url: toHost(props.host, w.getURL()), title: '', text: '', failed: '', errors: [] }
     return { url: toHost(props.host, w.getURL()), title: w.getTitle(), text, failed: e.failed, errors: [...e.errors] }
   }
   await until(() => ready, 10_000)

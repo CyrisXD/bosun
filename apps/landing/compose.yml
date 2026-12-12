@@ -10,6 +10,8 @@ services:
       # /admin: Cloudflare Access app "Bosun sign-ups (admin)". The AUD tag is public, not a secret.
       ACCESS_TEAM_DOMAIN: sudolabs.cloudflareaccess.com
       ACCESS_AUD: 015656dec331bed76f365770330fc88726418dbf4556c4d6efaebb4210c2e307
+      # Set in Dokploy's Environment tab, never in the repo. Deploy fails if it is missing.
+      TURNSTILE_SECRET: ${TURNSTILE_SECRET:?set TURNSTILE_SECRET in Dokploy Environment}
     volumes:
       - signups:/data
     read_only: true

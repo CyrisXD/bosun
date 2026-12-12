@@ -41,7 +41,7 @@ test('refuses bad input, other sites, wrong types, big bodies', async () => {
   assert.equal((await post(s.base, '{bad json')).status, 400)
   assert.equal((await post(s.base, { email: 'a@x.com' }, { Origin: 'https://evil.example' })).status, 403)
   assert.equal((await post(s.base, { email: 'a@x.com' }, { 'Content-Type': 'text/plain' })).status, 415)
-  assert.equal((await post(s.base, { email: 'a@x.com', pad: 'x'.repeat(2000) })).status, 413)
+  assert.equal((await post(s.base, { email: 'a@x.com', pad: 'x'.repeat(5000) })).status, 413)
   assert.equal((await fetch(`${s.base}/api/notify`)).status, 405)
   assert.deepEqual(s.rows(), [])
   await s.close()
@@ -183,4 +183,34 @@ test('access: made-up key ids refetch the certs at most once a minute', async ()
   t += 61_000
   await v(tok('again'))
   assert.equal(fetches, 2)
+})
+
+test('turnstile: sign-ups need a passing check; failures store nothing', async () => {
+  const { turnstileVerifier } = await import('./turnstile.mjs')
+  const answers = { good: { success: true, hostname: 'bosun.sudolabs.nz' }, other: { success: true, hostname: 'evil.example' }, bad: { success: false } }
+  let sent
+  const human = turnstileVerifier({
+    secret: 's',
+    hostname: 'bosun.sudolabs.nz',
+    fetchImpl: async (_u, init) => {
+      sent = init.body
+      const r = sent.get('response')
+      if (r === 'down-down-down') throw new Error('net')
+      return new Response(JSON.stringify(answers[r.split('-')[0]] ?? { success: false }))
+    },
+  })
+  const s = await start({ human })
+  assert.equal((await post(s.base, { email: 'a@x.com' })).status, 403)
+  assert.equal((await post(s.base, { email: 'a@x.com', 'cf-turnstile-response': 'bad-token-1' })).status, 403)
+  assert.equal((await post(s.base, { email: 'a@x.com', 'cf-turnstile-response': 'other-token-1' })).status, 403)
+  assert.equal((await post(s.base, { email: 'a@x.com', 'cf-turnstile-response': 'down-down-down' })).status, 503)
+  assert.deepEqual(s.rows(), [])
+  const ok = await post(s.base, { email: 'a@x.com', 'cf-turnstile-response': 'good-token-1' }, { 'CF-Connecting-IP': '203.0.113.9' })
+  assert.equal(ok.status, 200)
+  assert.equal(sent.get('remoteip'), '203.0.113.9')
+  assert.equal(sent.get('secret'), 's')
+  assert.deepEqual(s.rows(), ['a@x.com'])
+  const form = await post(s.base, 'email=b%40x.com', { 'Content-Type': 'application/x-www-form-urlencoded' })
+  assert.equal(form.headers.get('location'), '/?check=1')
+  await s.close()
 })

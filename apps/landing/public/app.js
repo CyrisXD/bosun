@@ -58,6 +58,47 @@ function setNote(state, text = NOTE) {
   note.textContent = text
 }
 
+// Cloudflare Turnstile proves the visitor is a browser, not a script. It runs quietly and shows a
+// checkbox only when Cloudflare is unsure. Each token is good for one sign-up.
+let widget = null
+let token = ''
+let waiting = []
+const settle = (t) => {
+  token = t
+  waiting.forEach((w) => w(t))
+  waiting = []
+}
+function renderCheck() {
+  if (widget !== null || !window.turnstile) return
+  widget = window.turnstile.render('#check', {
+    sitekey: form.dataset.sitekey,
+    action: 'signup',
+    theme: 'dark',
+    appearance: 'interaction-only',
+    callback: (t) => settle(t),
+    'expired-callback': () => (token = ''),
+    'error-callback': () => settle(''),
+  })
+}
+const ready = setInterval(() => {
+  if (window.turnstile) {
+    clearInterval(ready)
+    renderCheck()
+  }
+}, 100)
+function getToken() {
+  if (token) return Promise.resolve(token)
+  renderCheck()
+  return new Promise((resolve) => {
+    waiting.push(resolve)
+    setTimeout(() => resolve(''), 20000)
+  })
+}
+function resetCheck() {
+  token = ''
+  if (widget !== null) window.turnstile.reset(widget)
+}
+
 function finish(email) {
   joined = true
   face.lookAt(null)
@@ -87,11 +128,18 @@ form.addEventListener('submit', async (e) => {
   setNote('')
   const started = performance.now()
   try {
+    const check = await getToken()
+    if (!check) {
+      face.set('confused')
+      setNote('error', 'Cloudflare’s quick check didn’t finish. Tick the box if one shows, or reload and try again.')
+      return
+    }
     const res = await fetch('/api/notify', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ email, website: form.elements.website.value }),
+      body: JSON.stringify({ email, website: form.elements.website.value, 'cf-turnstile-response': check }),
     })
+    resetCheck()
     const body = await res.json().catch(() => ({}))
     // Let the bot think for a beat, so the answer doesn't snap in.
     await new Promise((r) => setTimeout(r, Math.max(0, 700 - (performance.now() - started))))
@@ -99,6 +147,7 @@ form.addEventListener('submit', async (e) => {
     face.set(res.status === 422 ? 'confused' : 'error')
     setNote(res.status === 422 ? 'invalid' : 'error', body.error || 'Something went wrong. Try again.')
   } catch {
+    resetCheck()
     face.set('error')
     setNote('error', 'Couldn’t reach the server. Check your connection and try again.')
   } finally {
@@ -112,6 +161,7 @@ form.addEventListener('submit', async (e) => {
 const q = new URLSearchParams(location.search)
 if (q.has('joined')) finish('')
 else if (q.has('invalid')) setNote('invalid', 'That doesn’t look like an email address.')
+else if (q.has('check')) setNote('error', 'Signing up needs JavaScript on, for Cloudflare’s quick check.')
 if (q.size) history.replaceState(null, '', '/')
 
 // Left alone, the bot shows what it does: thinks, works, gets it done.

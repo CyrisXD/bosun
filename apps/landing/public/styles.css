@@ -39,7 +39,7 @@ main {
   flex: 1;
   width: min(100% - 2.5rem, 36rem);
   margin-inline: auto;
-  padding-block: clamp(4rem, 11svh, 6.5rem) clamp(1rem, 3svh, 2rem);
+  padding-block: clamp(4rem, 9svh, 6rem) clamp(1rem, 3svh, 2rem);
   display: grid;
   justify-items: center;
   align-content: center;
@@ -48,7 +48,7 @@ main {
 
 /* The face, and the light it throws on the dark around it. */
 .face {
-  --size: clamp(7.5rem, min(32svh, 60vw), 22rem);
+  --size: clamp(7.5rem, min(29svh, 60vw), 22rem);
   position: relative;
   width: var(--size);
   aspect-ratio: 1;
@@ -180,6 +180,9 @@ footer {
   font-size: 0.8125rem;
   color: #5d6873;
 }
+footer a { color: #8b97a3; text-decoration: underline; text-decoration-color: #3a434c; text-underline-offset: 3px; border-radius: 0.25rem; }
+footer a:hover { color: var(--ink); text-decoration-color: currentColor; }
+footer a:focus-visible { outline: 2px solid var(--cyan); outline-offset: 3px; }
 
 .sr, .trap {
   position: absolute;
@@ -241,7 +244,7 @@ footer {
     align-items: center;
     text-align: left;
   }
-  .face { grid-row: 1 / span 4; --size: clamp(7rem, min(56svh, 30vw), 16rem); margin: 0; }
+  .face { grid-row: 1 / span 5; --size: clamp(7rem, min(56svh, 30vw), 16rem); margin: 0; }
   h1 { font-size: clamp(1.75rem, 1rem + 2.6vw, 2.75rem); }
   .lede { font-size: 0.9375rem; line-height: 1.5; }
   form, .done { margin-top: 1rem; }
@@ -249,7 +252,7 @@ footer {
 }
 
 /* Big screens: a bigger face. */
-@media (min-width: 90rem) and (min-height: 56rem) {
+@media (min-width: 90rem) and (min-height: 66rem) {
   .face { --size: 24rem; }
   main { width: 40rem; }
 }
@@ -316,3 +319,16 @@ dialog video { display: block; width: 100%; height: auto; aspect-ratio: 16 / 9; 
   .close { top: 0; right: -3.5rem; }
 }
 @media (prefers-reduced-motion: reduce) { dialog[open] { animation: none; } }
+
+/* Turnstile: only takes space when Cloudflare asks the visitor to click. */
+.check:not(:empty) { display: flex; justify-content: center; margin-top: 0.75rem; }
+.check:has(iframe[style*="display: none"]) { margin-top: 0; }
+
+/* Coming soon to: the platforms, as the teaser ends. */
+.soon { margin-top: clamp(1.25rem, 3.5svh, 2.5rem); display: flex; flex-direction: column; align-items: center; gap: 0.625rem; }
+.soon h2 { font-size: 0.8125rem; font-weight: 500; color: #6f7a85; letter-spacing: 0.01em; }
+.soon ul { list-style: none; padding: 0; display: flex; flex-wrap: wrap; justify-content: center; gap: 0.5rem 1.25rem; }
+.soon li { display: inline-flex; align-items: center; gap: 0.4rem; font-size: 0.875rem; font-weight: 500; color: #b9c2cb; }
+.soon svg { width: 0.9375rem; height: 0.9375rem; fill: currentColor; flex: none; }
+@media (max-height: 37rem) and (orientation: portrait) { .soon { margin-top: 1rem; } .soon h2 { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; } }
+@media (orientation: landscape) and (max-height: 34rem) { .soon { align-items: flex-start; margin-top: 0.875rem; } .soon h2 { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; } .soon ul { justify-content: flex-start; } }

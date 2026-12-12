@@ -7,6 +7,7 @@ import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { DatabaseSync } from 'node:sqlite'
 import { accessVerifier } from './access.mjs'
+import { turnstileVerifier } from './turnstile.mjs'
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), 'public')
 
@@ -43,7 +44,8 @@ function adminPage(rows, who) {
 
 const HEADERS = {
   'Content-Security-Policy':
-    "default-src 'none'; script-src 'self'; style-src 'self'; font-src 'self'; img-src 'self' https://cdn.sudolabs.nz; media-src https://cdn.sudolabs.nz; connect-src 'self'; " +
+    "default-src 'none'; script-src 'self' https://challenges.cloudflare.com; frame-src https://challenges.cloudflare.com; " +
+    "style-src 'self'; font-src 'self'; img-src 'self' https://cdn.sudolabs.nz; media-src https://cdn.sudolabs.nz; connect-src 'self'; " +
     "manifest-src 'self'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'",
   'X-Content-Type-Options': 'nosniff',
   'Referrer-Policy': 'no-referrer',
@@ -57,7 +59,7 @@ const HEADERS = {
 // Plain enough to reject junk, loose enough to accept real addresses. The local part is ASCII only
 // (RFC 5322 atext), so no lookalike, zero-width or text-direction characters reach the list.
 const EMAIL = /^[a-z0-9.!#$%&'*+/=?^_`{|}~-]{1,64}@(?=.{1,253}$)[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?(?:\.[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?)+$/i
-const MAX_BODY = 1024
+const MAX_BODY = 4096 // a Turnstile token is up to about 2 KB
 
 export function normaliseEmail(raw) {
   if (typeof raw !== 'string') return null
@@ -123,7 +125,7 @@ export function openDb(file) {
   return db
 }
 
-export function createApp({ db, origins = [], limit = limiter(), access = null }) {
+export function createApp({ db, origins = [], limit = limiter(), access = null, human = null }) {
   const insert = db.prepare('INSERT OR IGNORE INTO signups (email) VALUES (?)')
   const all = db.prepare('SELECT email, created_at FROM signups ORDER BY created_at DESC, email')
   const files = Object.fromEntries(
@@ -192,7 +194,7 @@ export function createApp({ db, origins = [], limit = limiter(), access = null }
           req.destroy()
         } else chunks.push(c)
       })
-      req.on('end', () => {
+      req.on('end', async () => {
         if (res.headersSent) return
         let data
         try {
@@ -210,6 +212,16 @@ export function createApp({ db, origins = [], limit = limiter(), access = null }
           return form
             ? send(res, 303, '', 'text/plain', { Location: '/?invalid=1' })
             : json(res, 422, { error: 'That doesn’t look like an email address.' })
+        }
+        // Cloudflare Turnstile: the browser proves it is not a script before anything is stored.
+        if (human) {
+          const verdict = await human(data['cf-turnstile-response'], ip)
+          if (verdict !== 'ok') {
+            if (form) return send(res, 303, '', 'text/plain', { Location: '/?check=1' })
+            return verdict === 'unavailable'
+              ? json(res, 503, { error: 'Couldn’t check the sign-up just now. Try again in a minute.' })
+              : json(res, 403, { error: 'The quick check didn’t pass. Try again.', check: true })
+          }
         }
         try {
           insert.run(email) // An address already on the list gets the same answer: nothing to learn here.
@@ -237,7 +249,10 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
   const team = process.env.ACCESS_TEAM_DOMAIN
   const aud = process.env.ACCESS_AUD
   const access = team && aud ? accessVerifier({ team, aud }) : null
-  const server = createServer(createApp({ db, origins, access }))
+  const secret = process.env.TURNSTILE_SECRET
+  const human = secret ? turnstileVerifier({ secret, hostname: new URL(origins[0] ?? 'https://localhost').hostname }) : null
+  if (!human) console.warn('TURNSTILE_SECRET not set: sign-ups are not checked by Turnstile')
+  const server = createServer(createApp({ db, origins, access, human }))
   server.headersTimeout = 10_000
   server.requestTimeout = 15_000
   server.listen(port, () => console.log(`bosun landing on :${port}`))

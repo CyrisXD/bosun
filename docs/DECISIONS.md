@@ -1080,3 +1080,8 @@ that fails to load as "Picture no longer available", so they read the same.
   on the public IP are closed upstream). Left open: a botnet with many networks can still use up
   the hourly allowance and anyone can sign up someone else's address; Turnstile and a confirmation
   email would close both.
+- Turnstile on sign-up (2026-12-12): the server sends each token to siteverify and stores the
+  address only when Cloudflare says yes for this hostname and the action `signup`; if siteverify
+  can't be reached the sign-up is refused (503), not let through. Turnstile tokens are about 2 KB,
+  so the body limit is 4 KB. The secret is `TURNSTILE_SECRET` in Dokploy's Environment tab; the
+  compose uses `${TURNSTILE_SECRET:?}` so a deploy without it fails instead of running unchecked.

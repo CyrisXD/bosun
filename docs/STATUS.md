@@ -106,6 +106,10 @@ In the simulator, pair with the link from `bosun pair` (the Mac is `127.0.0.1` t
 The daemon keeps its data in `~/.bosun` (`BOSUN_HOME` to change).
 
 ## Verified
+- Quick controls in the message box (approvals, agent, model, thinking): `pnpm check` passed.
+  Desktop e2e: 24 passed, with `e2e/composer.spec.ts` (pick each by mouse and keyboard, the next
+  turn runs with `--model` and `--effort` as picked, Settings shows the same values, a narrow
+  box keeps icons, a group has none). Fake agent only. Desktop only: the phone has no controls yet.
 - M19 (the main bot): `pnpm check` passed. `cargo test -p bosund --test m19_main`: 4 passed
   (it lists, makes and changes things; removals and adding a project wait for a card; no other
   bot has the tools or reaches it; a turn the owner did not start asks first).

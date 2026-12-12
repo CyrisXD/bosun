@@ -47,6 +47,15 @@ folded. The foot has three icons: Settings, Computers, Usage.
 **Middle.** The chat of the selected bot, project manager or group, whatever the panel shows. The
 header's right side holds terminals, search and the panel toggle.
 
+**Message box.** The text on top; under it one row: attach, the bot's quick controls, send. The
+controls are four quiet buttons, each an icon and what is set now: approvals (Ask, Auto, Never
+ask; "Never ask" is amber), the agent, the model and thinking. One that is unset shows its own
+name ("Model", "Thinking"). Each opens a small list above it; the model's list has a search field
+and takes a typed name. A pick is saved to the bot at once, the same value its Settings hold, and
+counts from the bot's next turn; the keyboard goes back to the text. Changing the agent puts the
+model back to that agent's default. When the row has under 380 px, the agent and thinking keep
+only their icons. A group's message box has no controls: its bots each have their own.
+
 **Right panel** (⌘. or the toggle; drag its edge). It has one width, whatever tab is open: 420 px
 to start, from 300 px up to what leaves the chat 380 px. A tab never moves the panel's edge;
 each tab lays itself out for the width it is given, as a side bar does in an editor.

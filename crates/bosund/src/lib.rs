@@ -217,13 +217,15 @@ pub async fn start(config: Config) -> anyhow::Result<Handle> {
     daemon.settle_projects().context("settle projects")?;
     daemon.watch_projects();
     daemon.trust_projects();
-    daemon.close_stale_worker_cards();
-    daemon.close_stale_waiting_cards();
 
     let listener = tokio::net::TcpListener::bind((config.bind, config.port))
         .await
         .with_context(|| format!("bind {}:{}", config.bind, config.port))?;
     let addr = listener.local_addr()?;
+    // Only the daemon that got the port closes cards: a second one started by mistake against
+    // the same home must not close the cards of the one that is running.
+    daemon.close_stale_worker_cards();
+    daemon.close_stale_waiting_cards();
     let _ = daemon.addr.set(addr);
     let info = serde_json::json!({ "port": addr.port(), "pid": std::process::id(), "version": VERSION });
     std::fs::write(config.daemon_json(), info.to_string())?;

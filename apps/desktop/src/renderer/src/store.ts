@@ -209,6 +209,8 @@ export interface Need {
   text: string
   cardId?: string
   messageId?: string
+  /** The chat the card is in: the bot's own, or a group chat it answered in. */
+  chatId?: string
   workerId?: string
 }
 
@@ -222,7 +224,7 @@ export function needsOf(host: HostConn, bot: Bot): Need[] {
   const cards = host.cards
     .filter((c) => c.bot_id === bot.id)
     .sort((a, b) => a.created_at - b.created_at)
-    .map((c): Need => ({ key: c.card_id, kind: 'card', text: own(cardText(c)), cardId: c.card_id, messageId: c.message_id }))
+    .map((c): Need => ({ key: c.card_id, kind: 'card', text: own(cardText(c)), cardId: c.card_id, messageId: c.message_id, chatId: c.chat_id }))
   // A waiting worker's question is a card when it could be made one. With no card, it waits in its terminal.
   const workers = cards.length
     ? []
@@ -233,6 +235,23 @@ export function needsOf(host: HostConn, bot: Bot): Need[] {
     .filter((i) => i.bot_id === bot.id && i.status === 'needs_you')
     .map((i): Need => ({ key: i.id, kind: 'item', text: i.title }))
   return [...cards, ...workers, ...items]
+}
+
+/** The cards to answer in a group chat, oldest first, whichever of its bots asked. */
+export function groupNeeds(host: HostConn, groupId: string): Need[] {
+  return host.cards
+    .filter((c) => c.chat_id === groupId)
+    .sort((a, b) => a.created_at - b.created_at)
+    .map((c): Need => ({ key: c.card_id, kind: 'card', text: cardText(c), cardId: c.card_id, messageId: c.message_id, chatId: c.chat_id }))
+}
+
+/** Open the chat with this id: a group's, or a bot's own. */
+export async function selectChat(hostKey: string, chatId: string): Promise<void> {
+  const host = app.hosts.find((h) => h.key === hostKey)
+  if (!host) return
+  if (host.groups.some((g) => g.id === chatId)) return selectGroup(hostKey, chatId)
+  const bot = host.bots.find((b) => b.chat_id === chatId)
+  if (bot) await selectBot(hostKey, bot.id)
 }
 
 /** The line under a bot that needs the owner: what for, and how many more. */

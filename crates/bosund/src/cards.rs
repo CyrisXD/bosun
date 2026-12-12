@@ -130,8 +130,10 @@ impl Daemon {
         impl Drop for Waiting<'_> {
             fn drop(&mut self) {
                 if !self.over {
-                    lock(&self.d.turns.waiters).remove(self.card_id);
+                    // Closed first: an answer that arrives right now finds the card closed, not
+                    // a card with nobody waiting (which would start a new turn).
                     let _ = self.d.retire_card(self.card_id, "gone");
+                    lock(&self.d.turns.waiters).remove(self.card_id);
                 }
             }
         }
@@ -165,6 +167,18 @@ impl Daemon {
         for card in self.db.pending_cards().unwrap_or_default() {
             if matches!(card.kind.as_str(), "approval" | "vault" | "budget") {
                 let _ = self.retire_card(&card.id, "gone");
+            }
+        }
+    }
+
+    /// A turn ended. Whatever it still asked the owner ends with it, even if one of its calls is
+    /// still held open somewhere (a program the agent left running).
+    pub fn close_turn_cards(&self, message_id: &str) {
+        for card in self.db.pending_cards().unwrap_or_default() {
+            if card.message_id == message_id && matches!(card.kind.as_str(), "approval" | "vault" | "budget")
+            {
+                let _ = self.retire_card(&card.id, "gone");
+                lock(&self.turns.waiters).remove(&card.id);
             }
         }
     }
@@ -356,10 +370,11 @@ impl Daemon {
                 if !matches!(answer, "once" | "raise" | "stop") {
                     return Err(RpcErr::invalid("answer with once, raise or stop"));
                 }
+                // The answer is taken first: only the one answer that wins raises the budget.
+                self.db.answer_card(card_id, answer)?;
                 if answer == "raise" {
                     self.apply_budget_card(&card.payload)?;
                 }
-                self.db.answer_card(card_id, answer)?;
                 self.set_card_block(&card, answer)?;
                 self.refresh_waiting(&card.bot_id);
                 if let Some(tx) = lock(&self.turns.waiters).remove(card_id) {

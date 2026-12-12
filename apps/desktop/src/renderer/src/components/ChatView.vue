@@ -4,7 +4,7 @@ import type { Message } from '@bosun/client'
 import { ChevronDown, ChevronUp, Search, Settings2, SquareTerminal, X } from 'lucide-vue-next'
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { UiButton } from '@bosun/ui'
-import { RUNNING, app, loadOlder, needsOf, needsYou, openWorker, selectedBot, selectedChat, selectedChatId, selectedGroup, selectedHost, selectedProject, setView } from '../store'
+import { RUNNING, app, groupNeeds, loadOlder, needsOf, needsYou, openWorker, selectChat, selectedBot, selectedChat, selectedChatId, selectedGroup, selectedHost, selectedProject, setView } from '../store'
 import Composer from './Composer.vue'
 import { live } from '../lib/usage'
 import MessageRow from './MessageRow.vue'
@@ -48,15 +48,21 @@ const statusText = computed(() => {
 })
 
 // ---- what needs the owner, and where it is ----
-const needsList = computed(() => (bot.value && selectedHost.value ? needsOf(selectedHost.value, bot.value) : []))
+const needsList = computed(() => {
+  const host = selectedHost.value
+  if (!host) return []
+  return group.value ? groupNeeds(host, group.value.id) : bot.value ? needsOf(host, bot.value) : []
+})
 const need = computed(() => needsList.value[0] ?? null)
+/** What the bar points at: something to answer or a worker to see. An item is in the panel, where it stays as long as it likes. */
+const barNeed = computed(() => needsList.value.find((n) => n.kind !== 'item') ?? null)
 /** The card that needs an answer is in view, so nothing has to point at it. */
 const needInView = ref(false)
 function findCard(cardId: string): HTMLElement | null {
   return scroller.value?.querySelector<HTMLElement>(`[data-card="${cardId}"]`) ?? null
 }
 function checkNeed(): void {
-  const el = need.value?.cardId ? findCard(need.value.cardId) : null
+  const el = barNeed.value?.cardId ? findCard(barNeed.value.cardId) : null
   const box = scroller.value?.getBoundingClientRect()
   if (!el || !box) return void (needInView.value = false)
   const r = el.getBoundingClientRect()
@@ -64,15 +70,24 @@ function checkNeed(): void {
   needInView.value = r.bottom <= box.bottom + 4 && r.bottom - 48 >= box.top
 }
 async function showNeed(): Promise<void> {
-  const n = need.value
+  const n = barNeed.value ?? need.value
   if (!n) return
   if (n.kind === 'worker' && n.workerId) return openWorker(n.workerId)
   if (n.kind === 'item') return setView('chat')
   if (!n.cardId) return
-  let index = messages.value.findIndex((m) => m.id === n.messageId)
+  const at = (): number => messages.value.findIndex((m) => m.id === n.messageId)
+  // A bot asked in a group chat: the card is there, not in the bot's own chat.
+  if (n.chatId && n.chatId !== selectedChatId.value) {
+    const host = selectedHost.value
+    if (!host) return
+    await selectChat(host.key, n.chatId)
+    if (selectedChatId.value !== n.chatId) return
+    for (let i = 0; i < 40 && at() < 0; i++) await new Promise((r) => setTimeout(r, 50))
+  }
+  let index = at()
   if (index < 0) {
     await loadOlder(true)
-    index = messages.value.findIndex((m) => m.id === n.messageId)
+    index = at()
   }
   if (index >= 0 && index < start.value) extra.value = messages.value.length - WINDOW - index + 5
   await nextTick()
@@ -82,7 +97,8 @@ async function showNeed(): Promise<void> {
   el.scrollIntoView({ block: 'center' })
   const amber = getComputedStyle(el).getPropertyValue('--warning').trim() || '#e2a03f'
   el.animate([{ boxShadow: `0 0 0 2px ${amber}` }, { boxShadow: `0 0 0 2px ${amber}` }, { boxShadow: '0 0 0 2px transparent' }], { duration: 1600, easing: 'ease-out' })
-  el.querySelector<HTMLElement>('button:not([disabled])')?.focus({ preventScroll: true })
+  // The keyboard goes to the card, not to a button: Enter must never allow something by itself.
+  el.focus({ preventScroll: true })
 }
 
 function toBottom(): void {
@@ -139,7 +155,16 @@ watch(
   },
 )
 
-watch([need, () => messages.value.length, start], () => void nextTick(checkNeed), { immediate: true, flush: 'post' })
+watch([barNeed, () => messages.value.length, start], () => void nextTick(checkNeed), { immediate: true, flush: 'post' })
+// The bar takes room from the list. At the bottom of the chat, the newest message stays whole.
+watch(
+  () => !!barNeed.value && !needInView.value,
+  async () => {
+    await nextTick()
+    if (atBottom) toBottom()
+  },
+  { flush: 'post' },
+)
 
 // ---- find in chat ----
 const query = ref('')
@@ -234,12 +259,12 @@ watch(matches, (m) => m.length && void goTo(m.length - 1))
 
     <TerminalDrawer v-if="app.drawerOpen && bot" />
     <!-- What needs the owner and a way to it, whenever it is not already in view. -->
-    <div v-if="need && !needInView" class="mx-auto w-full max-w-3xl px-6 pb-2" data-testid="needs-bar" :data-kind="need.kind">
+    <div v-if="barNeed && !needInView" class="mx-auto w-full max-w-3xl px-6 pb-2" data-testid="needs-bar" :data-kind="barNeed.kind">
       <div class="flex min-h-10 items-center gap-2.5 rounded-xl border border-warning/35 bg-warning/10 py-1 pr-1.5 pl-3.5 text-[13px]">
         <i class="size-2 shrink-0 rounded-full bg-warning" />
-        <span class="min-w-0 flex-1 truncate" :title="need.text"><span class="font-medium text-warning">Needs you</span><span class="mx-1.5 text-faint-foreground">·</span>{{ need.text }}</span>
+        <span class="min-w-0 flex-1 truncate" :title="barNeed.text"><span class="font-medium text-warning">Needs you</span><span class="mx-1.5 text-faint-foreground">·</span>{{ barNeed.text }}</span>
         <span v-if="needsList.length > 1" class="shrink-0 text-muted-foreground" data-testid="needs-more">+{{ needsList.length - 1 }} more</span>
-        <UiButton size="sm" variant="outline" class="bg-background" data-testid="needs-show" @click="showNeed">{{ need.kind === 'card' ? 'Show' : need.kind === 'worker' ? 'Open terminal' : 'Open items' }}</UiButton>
+        <UiButton size="sm" variant="outline" class="bg-background" data-testid="needs-show" @click="showNeed">{{ barNeed.kind === 'card' ? 'Show' : 'Open terminal' }}</UiButton>
       </div>
     </div>
     <Composer ref="composer" :busy="busy" :placeholder="group ? `Message ${title}: @Name picks who answers` : `Message ${title}`" :mentions="group ? members : undefined" />

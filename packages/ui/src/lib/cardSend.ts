@@ -22,7 +22,7 @@ export function useCardSend(cardId: () => string, answered: () => boolean, emit:
   function send(answer: string): void {
     if (sent.value !== null) return
     error.value = ''
-    failed[cardId()] = ''
+    delete failed[cardId()]
     sent.value = answer
     emit(answer)
     timer = window.setTimeout(() => {
@@ -46,6 +46,12 @@ export function useCardSend(cardId: () => string, answered: () => boolean, emit:
 
 /** One line for what a waiting card asks. */
 export function cardText(card: PendingCard): string {
+  // The words come from a bot. Nothing in them may change how the line reads (text that runs
+  // backwards, control characters).
+  return rawCardText(card).replace(/[\u0000-\u001f\u007f-\u009f\u200e\u200f\u202a-\u202e\u2066-\u2069]/g, ' ').trim() || 'Asks for you'
+}
+
+function rawCardText(card: PendingCard): string {
   const b = card.block
   if (!b) return 'Asks for you'
   // A worker's question carries what each option means on more lines: the first is the question.

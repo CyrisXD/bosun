@@ -25,7 +25,7 @@ const said = computed(
 </script>
 
 <template>
-  <div data-block="budget" :data-card="cardId" :data-decided="decision !== null" :data-sent="sent ?? undefined" class="max-w-[min(28rem,100%)] rounded-xl border border-border bg-card px-4 py-3">
+  <div data-block="budget" :data-card="cardId" tabindex="-1" :data-decided="decision !== null" :data-sent="sent ?? undefined" class="max-w-[min(28rem,100%)] rounded-xl border border-border bg-card px-4 py-3 outline-none">
     <div class="font-medium">Over budget</div>
     <p class="mt-1 text-[13px] leading-[18px] text-muted-foreground" data-testid="budget-card-text">
       {{ scope === 'project' ? `The project ${name}` : name }} has spent {{ usd(spentUsd) }} of its {{ usd(limitUsd) }} budget for {{ period }}.

@@ -271,6 +271,8 @@ impl Harness for CodexHarness {
         let mut cmd = tokio::process::Command::new(&self.bin);
         cmd.arg("app-server");
         cmd.arg("-c").arg(format!("mcp_servers.bosun.url=\"{}\"", req.mcp_url));
+        // Codex gives a tool call a minute by default. One that waits for the owner needs longer.
+        cmd.arg("-c").arg("mcp_servers.bosun.tool_timeout_sec=86400");
         for m in &req.extra_mcp {
             if m.url.is_empty() {
                 cmd.arg("-c").arg(format!("mcp_servers.{}.command=\"sh\"", m.name));

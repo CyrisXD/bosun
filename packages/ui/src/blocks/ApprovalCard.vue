@@ -11,7 +11,7 @@ const said: Record<string, string> = { allow: 'Allowed once', always: 'Always al
 </script>
 
 <template>
-  <div data-block="approval" :data-card="cardId" :data-decided="decision !== null" :data-sent="sent ?? undefined" class="max-w-[min(28rem,100%)] rounded-xl border border-border bg-card px-4 py-3">
+  <div data-block="approval" :data-card="cardId" tabindex="-1" :data-decided="decision !== null" :data-sent="sent ?? undefined" class="max-w-[min(28rem,100%)] rounded-xl border border-border bg-card px-4 py-3 outline-none">
     <div class="font-medium">{{ intent }}</div>
     <pre v-if="preview" class="mt-2 max-h-40 overflow-auto rounded-md bg-background px-3 py-2 font-mono text-xs leading-5 whitespace-pre-wrap text-muted-foreground">{{ preview }}</pre>
     <div v-if="decision === null" class="mt-3 space-y-1.5">

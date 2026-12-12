@@ -156,8 +156,9 @@ impl Config {
         if let Some(codex) = std::env::var_os("BOSUN_CODEX") {
             c.codex_bin = PathBuf::from(codex);
         }
-        if let Some(ms) = std::env::var("BOSUN_MCP_KEEPALIVE_MS").ok().and_then(|v| v.parse().ok()) {
-            c.mcp_keepalive_ms = ms;
+        if let Some(ms) = std::env::var("BOSUN_MCP_KEEPALIVE_MS").ok().and_then(|v| v.parse::<u64>().ok()) {
+            // 0 turns the stream off. Anything else is kept between a second and five minutes.
+            c.mcp_keepalive_ms = if ms == 0 { 0 } else { ms.clamp(1_000, 300_000) };
         }
         c.price_url = match std::env::var("BOSUN_PRICE_URL") {
             Ok(v) if v == "off" || v.is_empty() => None,

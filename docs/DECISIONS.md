@@ -824,8 +824,10 @@ Each entry: date, choice, why, how to change. Newest last.
   Allow on it did nothing and the bot showed "Needs you" for good. Two fixes, both in the
   daemon: a held call is answered as an event stream with a keep-alive line every 15 s, so it
   can wait for hours; and the wait has a drop guard, so a card whose asker is gone closes as
-  "gone" at once (workers already had this). The daemon also closes waiting cards when it
-  starts. Polling (answer "pending" and have the agent call again) was not chosen: it costs
+  "gone" at once (workers already had this). A turn that ends closes its waiting cards too,
+  whatever its connections are doing. The daemon also closes waiting cards when it starts,
+  once it has its port. Codex gives a tool call 60 s by default (`tool_timeout_sec`), so
+  Bosun's server is given a day there as well. Polling (answer "pending" and have the agent call again) was not chosen: it costs
   model turns and the agent may not call again.
 - **"Needs you" names the thing.** The app holds the host's open cards (`card.pending`, kept
   fresh on the `cards` topic) and works out a list of needs per bot: its cards oldest first,

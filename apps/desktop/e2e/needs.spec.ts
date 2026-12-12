@@ -41,7 +41,8 @@ test('a bot that needs you says what for and takes you to it', async () => {
     await page.getByTestId('needs-show').click()
     await expect(question).toBeInViewport()
     await expect(bar).toHaveCount(0)
-    await expect(question.getByRole('button', { name: 'Yes' })).toBeFocused()
+    // The keyboard is on the card, not on a button: Enter alone answers nothing.
+    await expect(question).toBeFocused()
     await shot(page, 'needs-shown.png')
     // Scrolled away again, the header's "Needs you" goes there too.
     await page.getByTestId('messages').evaluate((el) => (el.scrollTop = el.scrollHeight))
@@ -94,6 +95,30 @@ test('a bot that needs you says what for and takes you to it', async () => {
     await expect(page.locator('[data-block="approval"]').last().getByRole('button')).toHaveCount(0)
     await expect(page.locator('[data-testid="side-row"][data-needs="true"]')).toHaveCount(0)
     await expect(status).toHaveCount(0)
+
+    // Asked in a group chat: the bot's own chat points at it, and Show goes to the group chat.
+    const juno = rpc<{ id: string }>('bot.create', { name: 'Juno', colour: '#ffb347', kind: 'personal' })
+    const atlas = rpc<{ id: string; name: string }[]>('bot.list').find((b) => b.name === 'Atlas')!
+    rpc('group.create', { name: 'Crew', bot_ids: [atlas.id, juno.id] })
+    await page.getByTestId('group-row').click()
+    await expect(page.getByTestId('chat-title')).toHaveText('Crew')
+    const crew = page.getByRole('textbox', { name: /Message Crew/ })
+    await crew.fill('@Atlas [[do:card_ask {"question":"Lunch at noon?","options":["Yes","No"]}]]')
+    await crew.press('Enter')
+    const lunch = page.locator('[data-block="decision"]', { hasText: 'Lunch at noon?' })
+    await expect(lunch).toBeVisible()
+    await expect(bar).toHaveCount(0)
+    await row.click()
+    await expect(page.getByTestId('chat-title')).toHaveText('Atlas')
+    await expect(line).toHaveText('Lunch at noon?')
+    await expect(bar).toContainText('Lunch at noon?')
+    await page.getByTestId('needs-show').click()
+    await expect(page.getByTestId('chat-title')).toHaveText('Crew')
+    await expect(lunch).toBeInViewport()
+    await expect(lunch).toBeFocused()
+    await lunch.getByRole('button', { name: 'Yes' }).click()
+    await expect(page.locator('[data-block="decision"][data-answered="true"]', { hasText: 'Lunch at noon?' })).toHaveCount(1)
+    await expect(bar).toHaveCount(0)
   } finally {
     await t.close()
   }

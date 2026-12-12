@@ -12,7 +12,7 @@ const closed: Record<string, string> = { expired: 'Expired', gone: 'No longer wa
 </script>
 
 <template>
-  <div data-block="decision" :data-card="cardId" :data-answered="answer !== null" :data-sent="sent ?? undefined" class="max-w-[min(36rem,100%)] rounded-xl border border-border bg-card px-4 py-3">
+  <div data-block="decision" :data-card="cardId" tabindex="-1" :data-answered="answer !== null" :data-sent="sent ?? undefined" class="max-w-[min(36rem,100%)] rounded-xl border border-border bg-card px-4 py-3 outline-none">
     <div class="font-medium">{{ question.split('\n')[0] }}</div>
     <!-- A worker's question says what each option means on lines of its own. -->
     <div v-if="question.includes('\n')" class="mt-1 text-[13px] leading-[18px] whitespace-pre-line text-muted-foreground">{{ question.split('\n').slice(1).join('\n') }}</div>

@@ -47,7 +47,9 @@ folded. The foot has three icons: Settings, Computers, Usage.
   itself ("Wants to use Bash", the question asked, "gfx-tune is waiting in its terminal", an
   item's title), with "(+2 more)" when several wait. In the chat, while the card to answer is out
   of view, an amber bar sits above the message box: "Needs you · what", how many more, and a Show
-  button that scrolls to the card, rings it once and puts the keyboard on its first button. The
+  button that scrolls to the card, rings it once and puts the keyboard on the card (Tab reaches
+  its buttons; Enter alone never allows anything). A card a bot raised in a group chat opens
+  that chat first, and the group chat has the same bar. An item is not in the bar. The
   header's "Needs you" does the same. The bar is gone while the card is in view.
 - **Cards answer at once.** A pressed card button says "Allowing…" and all the card's buttons stop
   taking presses until the answer lands. If it could not be given the card says why, in red,

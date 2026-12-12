@@ -126,3 +126,28 @@ async fn cards_nothing_waits_on_close_when_the_daemon_starts() {
     c.call("chat.cancel", json!({ "chat_id": chat })).await.unwrap();
     h.stop().await;
 }
+
+#[tokio::test]
+async fn a_turn_that_ends_takes_its_waiting_cards_with_it() {
+    let home = tempfile::tempdir().unwrap();
+    let h = start(home.path()).await;
+    let c = client(&h).await;
+    let bot = make_bot(&c, "Asker").await;
+    let chat = bot["chat_id"].as_str().unwrap();
+    let card = ask(&c, chat, r#"[[permission:Bash {"command":"ls"}]]"#).await;
+    let pending = c.call("card.pending", json!({})).await.unwrap();
+    let message_id = pending[0]["message_id"].as_str().unwrap().to_string();
+
+    // What the end of a turn does, here while its call is still held open.
+    h.daemon.close_turn_cards(&message_id);
+    assert!(c.call("card.pending", json!({})).await.unwrap().as_array().unwrap().is_empty());
+    let late = c.call("card.answer", json!({ "card_id": card["card_id"], "answer": "always" })).await;
+    assert!(late.is_err(), "an answer after the turn ended must be refused");
+    // The held call is told no, and no rule was saved for the tool.
+    let done = wait_done(&c, chat).await;
+    assert!(!text_of(&done).contains("Bash allowed"), "{}", text_of(&done));
+    let rules = c.call("approval.rules", json!({ "bot_id": bot["id"] })).await.unwrap();
+    assert!(rules.as_array().unwrap().is_empty(), "{rules}");
+    assert_ne!(status_of(&c, &bot).await, "waiting");
+    h.stop().await;
+}

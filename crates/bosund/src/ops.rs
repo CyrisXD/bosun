@@ -246,6 +246,8 @@ impl Daemon {
 
     /// Add a project and its project manager in one step.
     pub fn add_project(self: &std::sync::Arc<Self>, p: ProjectAdd) -> RpcResult<ProjectAdded> {
+        // Checked before anything is touched: a refused colour must not leave a `git init` behind.
+        let colour = colour_in(p.colour.clone())?.unwrap_or_else(|| "#44e3ff".into());
         let dir = std::fs::canonicalize(expand_home(&p.path))
             .map_err(|_| RpcErr::invalid(format!("no folder at {}", p.path)))?;
         if !dir.is_dir() {
@@ -268,7 +270,6 @@ impl Daemon {
         }
         let name = p.name.filter(|n| !n.trim().is_empty()).unwrap_or_else(|| folder_name(&dir));
         let name = name.trim().to_string();
-        let colour = colour_in(p.colour)?.unwrap_or_else(|| "#44e3ff".into());
         let now = self.now();
         let project = Project {
             id: new_id("proj"),

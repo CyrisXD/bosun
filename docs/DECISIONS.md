@@ -951,4 +951,5 @@ Each entry: date, choice, why, how to change. Newest last.
 - **Settings save when the picker rests (300 ms)**, not on every move, because the system picker
   sends a value for each step of a drag; the face shows each step at once. A pick still pending
   when another bot or project is opened is saved for the one it was picked for.
-
+- **An empty colour on update means "no change"** (it used to clear the colour); a bot made with
+  no colour still gets none, which the face draws as cyan.

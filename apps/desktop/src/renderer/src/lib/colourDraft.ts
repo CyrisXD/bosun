@@ -4,8 +4,14 @@ import { onBeforeUnmount, ref, watch } from 'vue'
 
 const REST_MS = 300
 
-/** `source` gives the thing's id and stored colour; `save(id, colour)` stores a new one. */
-export function useColourDraft(source: () => { id: string; colour: string } | null | undefined, save: (id: string, colour: string) => void) {
+/** What is being coloured: its id, its stored colour, and how to save a colour for it (bound to its host). */
+export interface Colourable {
+  id: string
+  colour: string
+  save: (colour: string) => void
+}
+
+export function useColourDraft(source: () => Colourable | null | undefined) {
   const draft = ref('')
   let timer: ReturnType<typeof setTimeout> | undefined
   let pending: (() => void) | undefined
@@ -17,8 +23,14 @@ export function useColourDraft(source: () => { id: string; colour: string } | nu
     run?.()
   }
   // Another thing opened: save what was picked for the last one, then show the new one.
-  watch(() => source()?.id, flush, { flush: 'sync' })
-  watch(() => [source()?.id, source()?.colour], () => (draft.value = source()?.colour ?? ''), { immediate: true })
+  watch(() => source()?.id, () => {
+    flush()
+    draft.value = source()?.colour ?? ''
+  }, { flush: 'sync' })
+  // A stored colour that changes while a pick waits must not pull the picker back.
+  watch(() => source()?.colour, (c) => {
+    if (!pending) draft.value = c ?? ''
+  }, { immediate: true })
   onBeforeUnmount(flush)
 
   function set(colour: string): void {
@@ -26,8 +38,7 @@ export function useColourDraft(source: () => { id: string; colour: string } | nu
     if (!s) return
     draft.value = colour
     clearTimeout(timer)
-    const id = s.id
-    pending = colour === s.colour ? undefined : () => save(id, colour)
+    pending = colour === s.colour.toLowerCase() ? undefined : () => s.save(colour)
     timer = setTimeout(flush, REST_MS)
   }
   return { draft, set }

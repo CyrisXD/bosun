@@ -13,7 +13,10 @@ const value = computed(() => props.modelValue.toLowerCase())
 const isPreset = computed(() => BOT_COLORS.some((c) => c.hex === value.value))
 const custom = computed(() => (value.value && !isPreset.value ? value.value : ''))
 // The picker only takes #rrggbb; start it from the current colour.
-const pickerValue = computed(() => (/^#[0-9a-f]{6}$/.test(value.value) ? value.value : BOT_COLORS[0].hex))
+const pickerValue = computed(() => {
+  const v = value.value.replace(/^#([0-9a-f])([0-9a-f])([0-9a-f])$/, '#$1$1$2$2$3$3')
+  return /^#[0-9a-f]{6}$/.test(v) ? v : BOT_COLORS[0].hex
+})
 
 function pick(e: Event) {
   emit('update:modelValue', (e.target as HTMLInputElement).value.toLowerCase())
@@ -28,16 +31,18 @@ function pick(e: Event) {
       @click="emit('update:modelValue', c.hex)">
       <i class="size-4 rounded-full" :style="{ background: c.hex }" />
     </button>
-    <button
-      type="button" role="radio" :aria-checked="!!custom" :aria-label="custom ? `Custom colour ${custom}` : 'Custom colour'" :title="custom || 'Custom colour'"
-      data-colour="Custom" class="relative grid size-7 place-items-center rounded-full border" :class="custom ? 'border-foreground' : 'border-transparent'"
-      @click="picker?.click()">
-      <i
-        class="size-4 rounded-full" data-testid="colour-custom-dot"
-        :style="{ background: custom || 'conic-gradient(#ff7a6e, #ff7ab6, #c58cff, #6f74ff, #3d8bff, #44e3ff, #2fd9c4, #ff7a6e)' }" />
+    <span class="relative size-7">
+      <button
+        type="button" role="radio" :aria-checked="!!custom" :aria-label="custom ? `Custom colour ${custom}` : 'Custom colour'" :title="custom || 'Custom colour'"
+        data-colour="Custom" class="grid size-7 place-items-center rounded-full border" :class="custom ? 'border-foreground' : 'border-transparent'"
+        @click="picker?.click()">
+        <i
+          class="size-4 rounded-full" data-testid="colour-custom-dot"
+          :style="{ background: custom || 'conic-gradient(#ff7a6e, #ff7ab6, #c58cff, #6f74ff, #3d8bff, #44e3ff, #2fd9c4, #ff7a6e)' }" />
+      </button>
       <input
         ref="picker" type="color" tabindex="-1" aria-hidden="true" data-testid="colour-custom-input" :value="pickerValue"
         class="pointer-events-none absolute inset-0 size-full opacity-0" @input="pick" @change="pick" />
-    </button>
+    </span>
   </div>
 </template>

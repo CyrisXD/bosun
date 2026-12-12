@@ -12,7 +12,11 @@ const props = defineProps<{ host: HostConn; bot: Bot }>()
 const { error, update } = useBotEdit(props)
 const name = ref('')
 watch(() => props.bot.id, () => (name.value = props.bot.name), { immediate: true })
-const colour = useColourDraft(() => props.bot, (id, c) => update({ colour: c }, id))
+const colour = useColourDraft(() => {
+  const { id, colour } = props.bot
+  const host = props.host
+  return { id, colour, save: (c: string) => update({ colour: c }, id, host) }
+})
 const KIND = { project: 'Project manager', personal: 'Personal', automation: 'Automation', main: 'Main bot: manages your projects, bots and groups' }
 </script>
 

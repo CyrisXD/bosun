@@ -36,12 +36,16 @@ watch(
   { immediate: true },
 )
 
-function update(patch: Record<string, unknown>, id = project.value?.id): void {
-  if (!id || !host.value) return
+function update(patch: Record<string, unknown>, id = project.value?.id, to = host.value): void {
+  if (!id || !to) return
   error.value = ''
-  host.value.client.call('project.update', { id, ...patch }).catch((e: Error) => (error.value = e.message))
+  to.client.call('project.update', { id, ...patch }).catch((e: Error) => (error.value = e.message))
 }
-const colour = useColourDraft(() => project.value, (id, c) => update({ colour: c }, id))
+const colour = useColourDraft(() => {
+  const p = project.value
+  const to = host.value
+  return p && { id: p.id, colour: p.colour, save: (c: string) => update({ colour: c }, p.id, to) }
+})
 function saveCommands(): void {
   update({ run_commands: commands.value.filter((c) => c.command.trim()) })
 }

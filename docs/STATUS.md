@@ -108,6 +108,9 @@ Found by using the app with a real project, a real Claude Code worker and a real
   screenshots `custom-colour-*` in dark and light). Not checked: the native macOS colour panel
   itself (the test sets the picker's value as the panel does); the phone apps have no colour
   choice, so nothing changed there.
+- **Every e2e test that quit the app hung** since demo mode: `will-quit` stopped the demo daemon
+  and then called `app.quit()`, which Electron ignores from inside `will-quit`. It calls
+  `app.exit(0)` now (also on a real quit after using the demo).
 
 ## Run it
 ```

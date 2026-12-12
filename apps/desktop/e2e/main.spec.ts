@@ -76,7 +76,7 @@ test('the main bot sits at the top, is made on first open, and manages the rest 
     rpc('bot.delete', { id })
     await expect(row).toHaveAttribute('data-started', 'false')
     await expect(row).toContainText('Start')
-    await expect(page.getByTestId('main-line')).toHaveText('Manages your projects, bots and groups')
+    await expect(page.getByTestId('main-line')).toHaveText('Manages everything for you')
     await expect(page.getByTestId('bot-row')).toHaveCount(2)
     await page.getByTestId('bot-row').first().click()
     await shot(page, 'main-start.png')

@@ -109,8 +109,8 @@ async function openMain(m: Main): Promise<void> {
   starting.value = ''
 }
 function mainLine(m: Main): string {
-  if (!m.bot) return starting.value === m.host.key ? 'Starting…' : (mainError.value[m.host.key] ?? 'Manages your projects, bots and groups')
-  return needsYou(m.host, m.bot) ? 'Needs you' : m.bot.last_message || 'Manages your projects, bots and groups'
+  if (!m.bot) return starting.value === m.host.key ? 'Starting…' : (mainError.value[m.host.key] ?? 'Manages everything for you')
+  return needsYou(m.host, m.bot) ? 'Needs you' : m.bot.last_message || 'Manages everything for you'
 }
 function mainMenu(m: Main): MenuEntry[] {
   const bot = m.bot

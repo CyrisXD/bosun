@@ -372,14 +372,16 @@ impl Daemon {
                 }
                 // The answer is taken first: only the one answer that wins raises the budget.
                 self.db.answer_card(card_id, answer)?;
-                if answer == "raise" {
-                    self.apply_budget_card(&card.payload)?;
-                }
-                self.set_card_block(&card, answer)?;
+                // A raise that cannot be made must not leave the turn waiting on a closed card:
+                // whoever waits hears "stop", and the owner hears why.
+                let raised = if answer == "raise" { self.apply_budget_card(&card.payload) } else { Ok(()) };
+                let heard = if raised.is_ok() { answer } else { "stop" };
+                self.set_card_block(&card, heard)?;
                 self.refresh_waiting(&card.bot_id);
                 if let Some(tx) = lock(&self.turns.waiters).remove(card_id) {
-                    let _ = tx.send(answer.to_string());
+                    let _ = tx.send(heard.to_string());
                 }
+                raised?;
             }
             other => return Err(RpcErr::invalid(format!("unknown card kind {other}"))),
         }

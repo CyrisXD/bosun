@@ -81,9 +81,8 @@ async function showNeed(): Promise<void> {
     const host = selectedHost.value
     if (!host) return
     await selectChat(host.key, n.chatId)
-    if (selectedChatId.value !== n.chatId) return
-    for (let i = 0; i < 40 && at() < 0; i++) await new Promise((r) => setTimeout(r, 50))
   }
+  if (selectedChatId.value !== n.chatId && n.chatId) return
   let index = at()
   if (index < 0) {
     await loadOlder(true)

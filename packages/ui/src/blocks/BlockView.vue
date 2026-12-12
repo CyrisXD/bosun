@@ -6,6 +6,7 @@ import { ArrowLeftRight, CircleAlert, Clock, Paperclip } from 'lucide-vue-next'
 import ApprovalCard from './ApprovalCard.vue'
 import BudgetCard from './BudgetCard.vue'
 import ChartBlock from './ChartBlock.vue'
+import CodeCard from './CodeCard.vue'
 import DecisionCard from './DecisionCard.vue'
 import DiffSummary from './DiffSummary.vue'
 import PrCard from './PrCard.vue'
@@ -36,6 +37,9 @@ const STATUS: Record<string, string> = { needs_you: 'Needs you', in_progress: 'I
     :always="block.tool !== ''" @answer="(c, a) => $emit('answer', c, a)" />
   <ApprovalCard
     v-else-if="block.type === 'vault'" :card-id="block.card_id" :intent="`Use ${block.entry} on ${block.origin}`" preview="" :decision="block.decision" always
+    @answer="(c, a) => $emit('answer', c, a)" />
+  <CodeCard
+    v-else-if="block.type === 'code'" :card-id="block.card_id" :entry="block.entry" :origin="block.origin" :page="block.page" :answer="block.answer"
     @answer="(c, a) => $emit('answer', c, a)" />
   <BudgetCard
     v-else-if="block.type === 'budget'" :card-id="block.card_id" :scope="block.scope" :name="block.name" :period="block.period" :spent-usd="block.spent_usd"

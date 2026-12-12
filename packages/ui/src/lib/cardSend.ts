@@ -58,6 +58,7 @@ function rawCardText(card: PendingCard): string {
   if (b.type === 'decision') return b.question.split('\n')[0] ?? b.question
   if (b.type === 'approval') return b.intent
   if (b.type === 'vault') return `Use ${b.entry} on ${b.origin}`
+  if (b.type === 'code') return `Sign-in code for ${b.origin.replace(/^https:\/\//, '')}`
   if (b.type === 'budget') return `Over budget: ${b.name} has spent $${b.spent_usd.toFixed(2)} of $${b.limit_usd.toFixed(2)}`
   return 'Asks for you'
 }

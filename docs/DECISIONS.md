@@ -953,3 +953,28 @@ Each entry: date, choice, why, how to change. Newest last.
   when another bot or project is opened is saved for the one it was picked for.
 - **An empty colour on update means "no change"** (it used to clear the colour); a bot made with
   no colour still gets none, which the face draws as cyan.
+
+## 2026-12-12 Sign-in codes (2FA) for vault logins
+- Choice: a login may hold a one-time code secret, sealed inside the same entry as the password.
+  It is taken as base32 or as the `otpauth://totp/...` link from a QR code; the link's `digits`,
+  `period` and `algorithm` are honoured. Own RFC 6238 code (about 60 lines, the existing `hmac`,
+  `sha1` and `sha2` crates) tested against the RFC's table, instead of another crate.
+- `browser_fill_code` is a separate tool for the page that asks for the code after the password.
+  Same rules as `browser_fill_login`: an approved grant, the page on the login's exact origin, and
+  the origin is checked again after any wait. Code fields are found by `autocomplete=one-time-code`
+  or otp/mfa/2fa/verif/code names, never postcode or coupon fields; a row of one-character boxes
+  gets one character each.
+- Without a secret, the owner gets a `code` card and types the code from the text or email. The
+  code goes from the RPC answer straight to the waiting tool call over its channel: the card
+  stores and shows only "given" or "declined", and a card nobody waits on any more refuses the
+  code. Answers are checked (4 to 12 letters, digits or dashes). Bots cannot post a `code` block
+  through `chat_block`. Every filled code joins the redaction list like a password.
+- Security review fixes: the site check runs inside the same page script that fills (no gap for
+  a navigation between check and fill, for passwords too); `browser_click` and `browser_type`
+  refuse selectors that test `[value` (a yes/no oracle for filled values); setting or changing a
+  code secret clears earlier "allow once" grants for that login; the code card shows the page
+  that asks and warns that a code for a payment or account change would approve that instead.
+- Known limits: screenshots (`computer_observe`, `browser_screenshot`) can show a filled code or
+  password a site leaves visible, and redaction cannot reach images; filled codes stay on the
+  redaction list, so a later number equal to an old code is blanked; a code card can still be
+  posted in an unattended turn (it expires after 30 minutes like other cards).

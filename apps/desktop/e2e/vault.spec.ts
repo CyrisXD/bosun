@@ -41,3 +41,45 @@ test('the owner adds a key in Settings and a bot asks before using it', async ()
     await t.close()
   }
 })
+
+test('a login keeps a 2FA secret, added with it or later', async () => {
+  const t = await launch()
+  const { page, rpc } = t
+  try {
+    rpc('bot.create', { name: 'Courier', colour: '#44e3ff', kind: 'automation' })
+    await page.locator('[data-testid="bot-row"][data-bot="Courier"]').click()
+    // Made-up test values.
+    const password = 'e2e-fixture-password'
+    const seed = 'JBSWY3DPEHPK3PXP'
+    await page.getByTestId('open-settings').click()
+    await page.locator('[data-settings-tab="vault"]').click()
+    await page.getByTestId('vault-add-login').click()
+    await page.getByTestId('vault-name').fill('Mail')
+    await page.getByTestId('vault-origin').fill('mail.example.test')
+    await page.getByRole('textbox', { name: 'Username' }).fill('kit')
+    await page.getByTestId('vault-secret').fill(password)
+    await page.getByTestId('vault-totp').fill(`otpauth://totp/Mail:kit?secret=${seed}&issuer=Mail`)
+    await shot(page, 'vault-2fa-form.png')
+    await page.getByTestId('vault-save').click()
+    const entry = page.getByTestId('vault-entry')
+    await expect(entry).toContainText('Login · with one-time codes · mail.example.test')
+
+    // Removed and added again from the entry's 2FA button. A bad secret says why.
+    await entry.getByTestId('vault-codes').click()
+    await page.getByTestId('vault-codes-remove').click()
+    await expect(entry).toContainText('Login · mail.example.test')
+    await entry.getByTestId('vault-codes').click()
+    await page.getByTestId('vault-codes-seed').fill('not base32!')
+    await page.getByTestId('vault-codes-form').getByRole('button', { name: 'Save' }).click()
+    await expect(page.getByTestId('vault-error')).toContainText('not base32')
+    await page.getByTestId('vault-codes-seed').fill(seed)
+    await page.getByTestId('vault-codes-form').getByRole('button', { name: 'Save' }).click()
+    await expect(entry).toContainText('Login · with one-time codes · mail.example.test')
+    await expect(page.getByTestId('vault-codes-form')).toHaveCount(0)
+    await expect(page.getByTestId('settings')).not.toContainText(seed)
+    await expect(page.getByTestId('settings')).not.toContainText(password)
+    await shot(page, 'vault-2fa.png')
+  } finally {
+    await t.close()
+  }
+})

@@ -74,6 +74,7 @@ export const METHODS = [
   'vault.list',
   'vault.add',
   'vault.delete',
+  'vault.set_totp',
   'cookies.browsers',
   'cookies.import',
   'group.list',

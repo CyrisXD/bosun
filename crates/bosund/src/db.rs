@@ -928,6 +928,19 @@ impl Db {
         })?;
         Ok(())
     }
+    /// Replace an entry's sealed secret and its safe note.
+    pub fn update_vault_secret(&self, id: &str, detail: &str, sealed: &[u8]) -> RpcResult<()> {
+        let n = self.with(|c| {
+            c.execute(
+                "UPDATE vault_entries SET detail = ?2, secret = ?3 WHERE id = ?1",
+                params![id, detail, sealed],
+            )
+        })?;
+        if n == 0 {
+            return Err(RpcErr::not_found("vault entry"));
+        }
+        Ok(())
+    }
     pub fn delete_vault(&self, id: &str) -> RpcResult<()> {
         let n = self.with(|c| c.execute("DELETE FROM vault_entries WHERE id = ?1", [id]))?;
         if n == 0 {

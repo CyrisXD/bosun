@@ -166,6 +166,7 @@ export interface Methods {
   'vault.list': [void, VaultEntry[]]
   'vault.add': [Loose<VaultAdd>, VaultEntry]
   'vault.delete': [{ id: string }, null]
+  'vault.set_totp': [{ id: string; totp_seed: string | null }, VaultEntry]
   'cookies.browsers': [void, BrowserProfiles[]]
   'cookies.import': [{ browser: string; profile: string; domains: string[] }, VaultEntry[]]
   'group.list': [void, Group[]]

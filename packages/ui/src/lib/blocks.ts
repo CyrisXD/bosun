@@ -1,7 +1,7 @@
 // The order a reply's blocks are drawn in.
 
 /** Blocks the owner acts on: a question, an approval, a worker or pull request to open. */
-const CARDS = new Set(['decision', 'approval', 'vault', 'budget', 'worker', 'pr'])
+const CARDS = new Set(['decision', 'approval', 'vault', 'code', 'budget', 'worker', 'pr'])
 
 /**
  * A reply's blocks with its cards moved to the end, each with the index it has in the message.

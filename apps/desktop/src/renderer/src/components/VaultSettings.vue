@@ -12,20 +12,44 @@ const error = ref('')
 
 // ---- add a key or login ----
 const adding = ref<'' | 'api_key' | 'login'>('')
-const form = ref({ name: '', origin: '', username: '', secret: '' })
+const form = ref({ name: '', origin: '', username: '', secret: '', totp: '' })
 function open(kind: 'api_key' | 'login'): void {
   adding.value = adding.value === kind ? '' : kind
   importing.value = false
-  form.value = { name: '', origin: '', username: '', secret: '' }
+  form.value = { name: '', origin: '', username: '', secret: '', totp: '' }
+  codesFor.value = ''
   error.value = ''
 }
 async function add(): Promise<void> {
   if (!host.value || !adding.value) return
   try {
-    const { name, origin, username, secret } = form.value
-    await host.value.client.call('vault.add', { kind: adding.value, name, origin, secret, ...(adding.value === 'login' ? { username } : {}) })
+    const { name, origin, username, secret, totp } = form.value
+    await host.value.client.call('vault.add', { kind: adding.value, name, origin, secret, ...(adding.value === 'login' ? { username, totp_seed: totp.trim() || null } : {}) })
     adding.value = ''
     form.value.secret = ''
+    form.value.totp = ''
+  } catch (e) {
+    error.value = (e as Error).message
+  }
+}
+
+// ---- one-time codes (2FA) for a login that is already saved ----
+const codesFor = ref('')
+const seed = ref('')
+function openCodes(id: string): void {
+  codesFor.value = codesFor.value === id ? '' : id
+  seed.value = ''
+  adding.value = ''
+  importing.value = false
+  error.value = ''
+}
+async function setCodes(totp: string | null): Promise<void> {
+  if (!host.value || !codesFor.value) return
+  try {
+    await host.value.client.call('vault.set_totp', { id: codesFor.value, totp_seed: totp })
+    codesFor.value = ''
+    seed.value = ''
+    error.value = ''
   } catch (e) {
     error.value = (e as Error).message
   }
@@ -39,6 +63,7 @@ const profiles = computed(() => browsers.value.find((b) => b.browser === pick.va
 async function openImport(): Promise<void> {
   importing.value = !importing.value
   adding.value = ''
+  codesFor.value = ''
   error.value = ''
   if (!importing.value || !host.value) return
   browsers.value = await host.value.client.call('cookies.browsers').catch(() => [])
@@ -76,6 +101,7 @@ const field = 'selectable h-8 min-w-0 flex-1 rounded-lg border border-input bg-t
       <div v-for="e in host.vault" :key="e.id" class="flex h-11 items-center gap-3 px-4" data-testid="vault-entry">
         <span class="min-w-0 flex-1 truncate">{{ e.name }}</span>
         <span class="shrink-0 truncate text-[13px] text-muted-foreground">{{ [KIND[e.kind] ?? e.kind, e.detail, e.origin.replace(/^https:\/\//, '')].filter(Boolean).join(' · ') }}</span>
+        <button v-if="e.kind === 'login'" type="button" class="h-6 shrink-0 rounded-md px-1.5 text-[13px] text-muted-foreground hover:bg-accent hover:text-foreground" :aria-label="`One-time codes for ${e.name}`" :aria-expanded="codesFor === e.id" data-testid="vault-codes" @click="openCodes(e.id)">2FA</button>
         <button type="button" class="grid size-6 shrink-0 place-items-center rounded-md text-muted-foreground hover:bg-accent hover:text-foreground" :aria-label="`Delete ${e.name}`" @click="remove(e.id)"><X :size="14" /></button>
       </div>
     </div>
@@ -94,6 +120,15 @@ const field = 'selectable h-8 min-w-0 flex-1 rounded-lg border border-input bg-t
         <input v-model="form.secret" type="password" :class="field" :placeholder="adding === 'login' ? 'Password' : 'Key'" :aria-label="adding === 'login' ? 'Password' : 'Key'" autocomplete="off" data-testid="vault-secret" />
         <UiButton variant="primary" type="submit" data-testid="vault-save" :disabled="!form.name.trim() || !form.origin.trim() || !form.secret">Save</UiButton>
       </div>
+      <div v-if="adding === 'login'" class="flex">
+        <input v-model="form.totp" type="password" :class="field" placeholder="2FA secret or otpauth:// link (optional)" aria-label="2FA secret" autocomplete="off" data-testid="vault-totp" />
+      </div>
+      <p v-if="adding === 'login'" class="text-[13px] leading-[18px] text-muted-foreground">With a 2FA secret, Bosun makes the sign-in codes. Without one, you are asked for codes sent by text or email.</p>
+    </form>
+    <form v-if="codesFor" class="mt-3 flex gap-2" data-testid="vault-codes-form" @submit.prevent="setCodes(seed.trim())">
+      <input v-model="seed" type="password" :class="field" placeholder="2FA secret or otpauth:// link" aria-label="2FA secret" autocomplete="off" data-testid="vault-codes-seed" />
+      <UiButton variant="primary" type="submit" :disabled="!seed.trim()">Save</UiButton>
+      <UiButton v-if="host.vault.find((x) => x.id === codesFor)?.detail" type="button" data-testid="vault-codes-remove" @click="setCodes(null)">Remove</UiButton>
     </form>
     <form v-if="importing" class="mt-3 flex flex-col gap-2" data-testid="vault-import-form" @submit.prevent="importCookies">
       <p v-if="!browsers.length" class="text-[13px] text-muted-foreground">No supported browser found on this host (Chrome, Brave, Arc, Edge, Chromium).</p>

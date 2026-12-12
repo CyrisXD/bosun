@@ -31,6 +31,26 @@ use crate::turns::TurnCtx;
 use crate::vault::Secret;
 use crate::{Daemon, lock};
 
+/// Page helpers for filling sign-in forms. `set` writes a value the way typing would, so the
+/// page's own scripts notice. `codeField` finds a visible one-time code field (or the first of a
+/// row of one-character boxes), never a postcode or coupon field. `fillCode` spreads a code over
+/// such boxes.
+const FILL_JS: &str = r#"
+const set = (el, v) => { if (!el) return false;
+  const d = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value'); d.set.call(el, v);
+  el.dispatchEvent(new Event('input', { bubbles: true })); el.dispatchEvent(new Event('change', { bubbles: true })); return true };
+const shown = (el) => el.type !== 'hidden' && !el.disabled && el.getClientRects().length > 0;
+const codeBoxes = (el) => { if (!el || el.maxLength !== 1) return null;
+  const all = [...(el.form || document).querySelectorAll('input')].filter((x) => x.maxLength === 1 && shown(x));
+  return all.length >= 4 ? all : null };
+const codeField = () => [...document.querySelectorAll(['one-time-code'].map((v) => `input[autocomplete="${v}"]`).concat(['otp', 'mfa', '2fa', 'verif', 'code'].flatMap((v) => [`input[name*="${v}" i]`, `input[id*="${v}" i]`])).join(','))]
+    .find((el) => shown(el) && el.type !== 'password' && !/post|zip|promo|coupon|country|discount|gift/i.test(el.name + ' ' + el.id))
+  || [...document.querySelectorAll('input')].find((el) => shown(el) && codeBoxes(el)) || null;
+const fillCode = (el, v) => { if (!el) return false; const boxes = codeBoxes(el);
+  if (boxes && boxes.length >= v.length) { v.split('').forEach((ch, i) => set(boxes[i], ch)); return true }
+  return set(el, v) };
+"#;
+
 const MAX_OUTPUT_CHARS: usize = 12_000;
 const MAX_PAGE_CHARS: usize = 8_000;
 const BROWSER_START: Duration = Duration::from_secs(30);
@@ -48,6 +68,15 @@ fn cut(text: &str, max: usize) -> String {
     }
     let head: String = text.chars().take(max).collect();
     format!("{head}\n… (cut)")
+}
+
+/// A selector that tests a field's value would let a bot read a filled password or code one
+/// guess at a time ("does `[value^=a]` match?"). Such selectors are refused.
+fn no_value_selector(selector: &str) -> Result<(), String> {
+    if selector.to_ascii_lowercase().replace(char::is_whitespace, "").contains("[value") {
+        return Err("selectors may not test a field's value".into());
+    }
+    Ok(())
 }
 
 fn js_string(text: &str) -> String {
@@ -628,6 +657,7 @@ impl Daemon {
 
     /// Click the first element that matches a CSS selector, or whose text is `target`.
     pub async fn browser_click(&self, bot_id: &str, target: &str) -> Result<String, String> {
+        no_value_selector(target)?;
         self.may_act(bot_id)?;
         let mut page = self.browser(bot_id).await?;
         let script = format!(
@@ -648,6 +678,7 @@ impl Daemon {
 
     /// Focus the element for a CSS selector and type into it.
     pub async fn browser_type(&self, bot_id: &str, selector: &str, text: &str) -> Result<String, String> {
+        no_value_selector(selector)?;
         self.may_act(bot_id)?;
         let mut page = self.browser(bot_id).await?;
         let focus = format!(
@@ -707,8 +738,30 @@ impl Daemon {
         Ok(format!("Loaded {} cookies for {} into your browser.", list.len(), row.entry.origin))
     }
 
+    /// Is the page the bot's browser is on part of the entry's site? Nothing is filled otherwise.
+    async fn on_entry_site(page: &mut Cdp, entry: &VaultEntry) -> Result<(), String> {
+        let here = page.eval("location.href").await?;
+        let on_site = reqwest::Url::parse(here.as_str().unwrap_or(""))
+            .is_ok_and(|u| crate::vault::origin_allows(entry, &u));
+        if on_site {
+            Ok(())
+        } else {
+            Err(format!("{} may only be filled in on {}. Nothing was typed.", entry.name, entry.origin))
+        }
+    }
+
+    /// The start of a fill script: it stops unless the page is still on the entry's site. Checked in
+    /// the same script that fills, so a navigation cannot land between the check and the fill.
+    fn site_guard(entry: &VaultEntry) -> String {
+        format!("if (location.origin !== {}) return 'wrong-site';", js_string(&entry.origin))
+    }
+
+    fn wrong_site(entry: &VaultEntry) -> String {
+        format!("{} may only be filled in on {}. Nothing was typed.", entry.name, entry.origin)
+    }
+
     /// Fill a vault login into the page the bot's browser is on. Only when that page is on the
-    /// login's site.
+    /// login's site. A code field on the same page gets the login's one-time code, if it has one.
     pub async fn browser_fill_login(&self, bot_id: &str, entry: &str) -> Result<String, String> {
         let row = self.vault_find(entry)?;
         if !self.vault_granted(bot_id, &row.entry) {
@@ -719,15 +772,7 @@ impl Daemon {
         };
         self.may_act(bot_id)?;
         let mut page = self.browser(bot_id).await?;
-        let here = page.eval("location.href").await?;
-        let on_site = reqwest::Url::parse(here.as_str().unwrap_or(""))
-            .is_ok_and(|u| crate::vault::origin_allows(&row.entry, &u));
-        if !on_site {
-            return Err(format!(
-                "{} may only be filled in on {}. Nothing was typed.",
-                row.entry.name, row.entry.origin
-            ));
-        }
+        Self::on_entry_site(&mut page, &row.entry).await?;
         let code = match &totp_seed {
             Some(seed) => Some(crate::vault::totp(seed, self.now() / 1000)?),
             None => None,
@@ -735,18 +780,20 @@ impl Daemon {
         self.vault_note_used([password.clone()].into_iter().chain(code.clone()));
         // Set values the way a person's typing would, so the page's own scripts notice.
         let script = format!(
-            "(() => {{ const set = (el, v) => {{ if (!el) return false;
-                 const d = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value'); d.set.call(el, v);
-                 el.dispatchEvent(new Event('input', {{ bubbles: true }})); el.dispatchEvent(new Event('change', {{ bubbles: true }})); return true }};
+            "(() => {{ {guard} {FILL_JS}
                const pass = document.querySelector('input[type=password]');
-               const user = document.querySelector('input[type=email],input[autocomplete=username],input[name*=user i],input[name*=email i],input[name*=login i],input[type=text]');
-               const code = document.querySelector('input[autocomplete=one-time-code],input[name*=otp i],input[name*=code i]');
-               return [set(user, {u}), set(pass, {p}), {c} ? set(code, {c}) : false] }})()",
+               const code = codeField();
+               const user = [...document.querySelectorAll('input[type=email],input[autocomplete=username],input[name*=user i],input[name*=email i],input[name*=login i],input[type=text]')].find((el) => el !== code && !codeBoxes(el)) || null;
+               return [set(user, {u}), set(pass, {p}), {c} ? fillCode(code, {c}) : false] }})()",
+            guard = Self::site_guard(&row.entry),
             u = js_string(row.entry.username.as_deref().unwrap_or("")),
             p = js_string(&password),
             c = code.as_deref().map(js_string).unwrap_or_else(|| "null".into()),
         );
         let filled = page.eval(&script).await?;
+        if filled == "wrong-site" {
+            return Err(Self::wrong_site(&row.entry));
+        }
         let did = |i: usize| filled[i] == Value::Bool(true);
         if !did(1) && !did(2) {
             return Err("there is no password or code field on this page".into());
@@ -758,6 +805,85 @@ impl Daemon {
             }
         }
         Ok(format!("Filled the {}. You never see the values.", parts.join(", ")))
+    }
+
+    /// Fill a sign-in code (2FA) into the page the bot's browser is on, for a vault login. With
+    /// a one-time code secret Bosun makes the code; without one the owner gets a card and types
+    /// the code a site sent them by text or email. The bot never sees the code either way.
+    pub async fn browser_fill_code(&self, ctx: &TurnCtx, entry: &str) -> Result<String, String> {
+        let bot_id = ctx.bot_id.as_str();
+        let row = self.vault_find(entry)?;
+        if !self.vault_granted(bot_id, &row.entry) {
+            return Err(format!("Not approved. Ask with vault_request for {:?} first.", row.entry.name));
+        }
+        let Secret::Login { totp_seed, .. } = self.vault_secret(&row).map_err(|e| e.message)? else {
+            return Err(format!("{} is not a login", row.entry.name));
+        };
+        self.may_act(bot_id)?;
+        let mut page = self.browser(bot_id).await?;
+        Self::on_entry_site(&mut page, &row.entry).await?;
+        // Where the code is asked for, so the owner's card can say it.
+        let probe = format!(
+            "(() => {{ {guard} {FILL_JS} return codeField() ? location.origin + location.pathname : null }})()",
+            guard = Self::site_guard(&row.entry)
+        );
+        let at = page.eval(&probe).await?;
+        if at == "wrong-site" {
+            return Err(Self::wrong_site(&row.entry));
+        }
+        let Some(at) = at.as_str().map(|a| a.chars().take(300).collect::<String>()) else {
+            return Err("there is no one-time code field on this page".into());
+        };
+        let code = match &totp_seed {
+            Some(seed) => crate::vault::totp(seed, self.now() / 1000)?,
+            None => {
+                let e = &row.entry;
+                let bot = self.db.bot(bot_id).map_err(|e| e.message)?;
+                let intent = format!("{} needs the sign-in code {} sent you", bot.name, e.origin);
+                let payload = json!({ "entry_id": e.id, "intent": intent });
+                let (name, origin) = (e.name.clone(), e.origin.clone());
+                let mut expiry = None;
+                let card_id = self
+                    .post_card(ctx, "code", payload, |id, expires_at| {
+                        expiry = expires_at;
+                        Block::Code {
+                            card_id: id.into(),
+                            entry: name,
+                            origin,
+                            page: at,
+                            answer: None,
+                            expires_at,
+                        }
+                    })
+                    .map_err(|e| e.message)?;
+                let answer = self.wait_card(&card_id, expiry).await;
+                self.set_going(bot_id, BotStatus::Working);
+                match answer.strip_prefix(crate::cards::CODE_PREFIX) {
+                    Some(code) => code.to_string(),
+                    None if answer == "declined" => return Err("The owner declined to give the code.".into()),
+                    None if answer == "expired" => {
+                        return Err("Nobody answered in time. Nothing was typed.".into());
+                    }
+                    None => return Err("The code request closed. Nothing was typed.".into()),
+                }
+            }
+        };
+        self.vault_note_used([code.clone()]);
+        // The wait can be long: check again that the bot may act and is still on the site.
+        self.may_act(bot_id)?;
+        let mut page = self.browser(bot_id).await?;
+        Self::on_entry_site(&mut page, &row.entry).await?;
+        let script = format!(
+            "(() => {{ {guard} {FILL_JS} return fillCode(codeField(), {c}) }})()",
+            guard = Self::site_guard(&row.entry),
+            c = js_string(&code)
+        );
+        match page.eval(&script).await? {
+            Value::Bool(true) => {}
+            v if v == "wrong-site" => return Err(Self::wrong_site(&row.entry)),
+            _ => return Err("the code field is gone from the page. Nothing was typed.".into()),
+        }
+        Ok("Filled the one-time code. You never see it. Submit the form next.".into())
     }
 
     /// Post a screenshot of the bot's browser in the chat.

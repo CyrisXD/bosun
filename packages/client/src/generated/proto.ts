@@ -77,7 +77,7 @@ raise_to_usd: number,
 /**
  * "once", "raise", "stop" or "expired" once decided.
  */
-decision: string | null, expires_at: number | null, } | { "type": "vault", card_id: string, entry: string, origin: string, decision: string | null, } | { "type": "item", item_id: string, title: string, status: ItemStatus, } | { "type": "bot_message", direction: string, peer_bot_id: string, peer_name: string, text: string, } | { "type": "routine_event", routine_id: string, name: string, trigger: string, } | { "type": "attachment", name: string, path: string, } | { "type": "error", message: string, };
+decision: string | null, expires_at: number | null, } | { "type": "vault", card_id: string, entry: string, origin: string, decision: string | null, } | { "type": "code", card_id: string, entry: string, origin: string, page: string, answer: string | null, expires_at: number | null, } | { "type": "item", item_id: string, title: string, status: ItemStatus, } | { "type": "bot_message", direction: string, peer_bot_id: string, peer_name: string, text: string, } | { "type": "routine_event", routine_id: string, name: string, trigger: string, } | { "type": "attachment", name: string, path: string, } | { "type": "error", message: string, };
 
 export type Bot = { id: string, kind: BotKind, name: string, colour: string, instructions: string, harness: string, model: string | null, account: string | null, project_id: string | null, approval_mode: ApprovalMode, settings: BotSettings, 
 /**
@@ -687,7 +687,7 @@ header: string | null,
  */
 prefix: string | null, 
 /**
- * For logins: the base32 seed for one-time codes.
+ * For logins: the secret for one-time codes (2FA), as base32 or an `otpauth://` link.
  */
 totp_seed: string | null, };
 
@@ -707,6 +707,11 @@ origin: string, username: string | null,
  * A note that is safe to show, like "12 cookies" or "with one-time codes".
  */
 detail: string, created_at: number, };
+
+/**
+ * Add, change (a secret) or remove (`null` or empty) a login's one-time code secret.
+ */
+export type VaultSetTotp = { id: string, totp_seed: string | null, };
 
 export type Worker = { id: string, bot_id: string, project_id: string, name: string, branch: string, worktree: string, harness: string, 
 /**

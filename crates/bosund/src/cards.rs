@@ -16,6 +16,14 @@ use crate::{Daemon, lock};
 pub const JUDGE_TAG: &str = "[approval judge]";
 const JUDGE_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(60);
 
+/// What a code card's waiter hears before the code itself, so no other answer reads as a code.
+pub const CODE_PREFIX: &str = "code:";
+
+/// Could this be a code a site sent by text or email?
+pub fn is_sign_in_code(code: &str) -> bool {
+    (4..=12).contains(&code.len()) && code.chars().all(|c| c.is_ascii_alphanumeric() || c == '-')
+}
+
 /// Unattended cards (from routines and webhooks) expire after this long.
 pub const UNATTENDED_EXPIRY_MS: i64 = 30 * 60 * 1000;
 
@@ -165,7 +173,7 @@ impl Daemon {
     /// an answer would do nothing. Cards that start a new turn when answered stay open.
     pub fn close_stale_waiting_cards(&self) {
         for card in self.db.pending_cards().unwrap_or_default() {
-            if matches!(card.kind.as_str(), "approval" | "vault" | "budget") {
+            if matches!(card.kind.as_str(), "approval" | "vault" | "budget" | "code") {
                 let _ = self.retire_card(&card.id, "gone");
             }
         }
@@ -175,7 +183,8 @@ impl Daemon {
     /// still held open somewhere (a program the agent left running).
     pub fn close_turn_cards(&self, message_id: &str) {
         for card in self.db.pending_cards().unwrap_or_default() {
-            if card.message_id == message_id && matches!(card.kind.as_str(), "approval" | "vault" | "budget")
+            if card.message_id == message_id
+                && matches!(card.kind.as_str(), "approval" | "vault" | "budget" | "code")
             {
                 let _ = self.retire_card(&card.id, "gone");
                 lock(&self.turns.waiters).remove(&card.id);
@@ -191,6 +200,7 @@ impl Daemon {
             Block::Approval { card_id, decision, .. } if *card_id == id => *decision = Some(value.clone()),
             Block::Vault { card_id, decision, .. } if *card_id == id => *decision = Some(value.clone()),
             Block::Budget { card_id, decision, .. } if *card_id == id => *decision = Some(value.clone()),
+            Block::Code { card_id, answer, .. } if *card_id == id => *answer = Some(value.clone()),
             _ => {}
         })
     }
@@ -382,6 +392,27 @@ impl Daemon {
                     let _ = tx.send(heard.to_string());
                 }
                 raised?;
+            }
+            // A sign-in code from a text or email. The code goes straight to the tool call that
+            // waits and is filled into the page; it is never stored, shown or told to the bot.
+            // An empty answer declines.
+            "code" => {
+                let code: String = answer.chars().filter(|c| !c.is_whitespace()).collect();
+                let declined = code.is_empty();
+                if !declined && !is_sign_in_code(&code) {
+                    return Err(RpcErr::invalid("a code is 4 to 12 letters, digits or dashes"));
+                }
+                let shown = if declined { "declined" } else { "given" };
+                self.db.answer_card(card_id, shown)?;
+                let waiter = lock(&self.turns.waiters).remove(card_id);
+                let Some(tx) = waiter else {
+                    self.set_card_block(&card, "gone")?;
+                    self.refresh_waiting(&card.bot_id);
+                    return Err(RpcErr::refused("the bot no longer waits for this code"));
+                };
+                self.set_card_block(&card, shown)?;
+                self.refresh_waiting(&card.bot_id);
+                let _ = tx.send(if declined { "declined".into() } else { format!("{CODE_PREFIX}{code}") });
             }
             other => return Err(RpcErr::invalid(format!("unknown card kind {other}"))),
         }

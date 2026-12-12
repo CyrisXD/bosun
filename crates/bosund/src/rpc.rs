@@ -101,6 +101,7 @@ pub const METHODS: &[&str] = &[
     "vault.list",
     "vault.add",
     "vault.delete",
+    "vault.set_totp",
     "cookies.browsers",
     "cookies.import",
     "group.list",
@@ -609,6 +610,10 @@ pub async fn dispatch(
         "vault.list" => ok(d.vault_list()?),
         "vault.add" => ok(d.vault_add(p(params)?)?),
         "vault.delete" => ok(d.vault_delete(&p::<IdP>(params)?.id)?),
+        "vault.set_totp" => {
+            let VaultSetTotp { id, totp_seed } = p(params)?;
+            ok(d.vault_set_totp(&id, totp_seed)?)
+        }
         "cookies.browsers" => ok(d.cookie_browsers()),
         "cookies.import" => {
             #[derive(Deserialize)]

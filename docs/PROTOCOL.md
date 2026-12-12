@@ -195,7 +195,9 @@ MCP tools for automation bots: `computer_exec {command, timeout_secs?}`, `comput
 (text plus a PNG of the screen), `computer_act {actions}` (click, move, scroll, type, key, wait),
 `request_takeover {reason}`, `browser_open {url}`, `browser_read`, `browser_click {target}`,
 `browser_type {selector, text}`, `browser_screenshot`, `browser_downloads`,
-`browser_use_cookies {vault}`, `browser_fill_login {vault}`. `computer_exec` runs in the bot's
+`browser_use_cookies {vault}`, `browser_fill_login {vault}`, `browser_fill_code {vault}` (2FA: the
+login's code secret, or a `code` card where the owner types a texted or emailed code).
+RPC `vault.set_totp {id, totp_seed}` adds, changes or (with `null`) removes a login's code secret. `computer_exec` runs in the bot's
 shell, which shares nothing with its desktop.
 
 ## Many hosts (M9)

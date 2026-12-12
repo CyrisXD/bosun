@@ -733,3 +733,144 @@ async fn a_real_desktop_is_watched_driven_and_shared() {
     assert!(!volumes.lines().any(|v| cleanup.0.iter().any(|n| n == v)), "{volumes}");
     h.stop().await;
 }
+
+#[tokio::test]
+#[ignore = "needs Docker and the internet (example.com); builds the computer image on first run"]
+async fn sign_in_codes_are_filled_without_the_bot_seeing_them() {
+    let docker = DockerSandbox::new("docker".into(), "test".into());
+    assert!(docker.available().await, "Docker is not running");
+    docker.ensure_image().await.expect("the computer image builds");
+    let home = tempfile::tempdir().unwrap();
+    let h = start_with(home.path(), |c| c.background = false).await;
+    let c = client(&h).await;
+    let robo = automation_bot(&c, "Robo").await;
+    let chat = robo["chat_id"].as_str().unwrap();
+    let _cleanup = Cleanup(vec![computer(&robo), desk(&robo)]);
+    // Fake credentials for a real, harmless site.
+    const SEED: &str = "JBSWY3DPEHPK3PXP";
+    for (name, seed) in [("Authed", Some(SEED.to_string())), ("Texted", None)] {
+        h.daemon
+            .vault_put(
+                name,
+                "example.com",
+                Some("kit".into()),
+                "",
+                &Secret::Login { password: "fixture-password".into(), totp_seed: seed },
+            )
+            .unwrap();
+    }
+
+    // A sign-in page on the login's site, with a code field and a row of one-character boxes.
+    let done = say(&c, chat, r#"[[show:browser_open {"url":"https://example.com/"}]]"#).await;
+    assert!(text_of(&done).contains("Opened: Example Domain"), "{}", text_of(&done));
+    let seat = h.daemon.seat(id(&robo)).unwrap().expect("a seat");
+    let page = |html: &str| {
+        let (h, desk, seat, html) = (&h, desk(&robo), seat.clone(), html.to_string());
+        async move {
+            let mut cdp = Cdp::connect(h.daemon.sandbox.as_ref(), &desk, seat.cdp_port()).await.unwrap();
+            cdp.eval(&format!("document.body.innerHTML = {}; true", serde_json::to_string(&html).unwrap()))
+                .await
+                .unwrap();
+        }
+    };
+    let value = |js: &str| {
+        let (h, desk, seat, js) = (&h, desk(&robo), seat.clone(), js.to_string());
+        async move {
+            let mut cdp = Cdp::connect(h.daemon.sandbox.as_ref(), &desk, seat.cdp_port()).await.unwrap();
+            cdp.eval(&js).await.unwrap().as_str().unwrap_or("").to_string()
+        }
+    };
+    page("<form><input name=postcode><input name=otp autocomplete=one-time-code></form>").await;
+
+    // Nothing is filled before the owner approves the login.
+    let done = say(&c, chat, r#"[[show:browser_fill_code {"vault":"Authed"}]]"#).await;
+    assert!(text_of(&done).contains("Not approved"), "{}", text_of(&done));
+
+    // With a code secret, Bosun makes the code and fills it. The bot's chat never holds it.
+    c.call("chat.send", json!({ "chat_id": chat, "text": r#"[[do:vault_request {"entry":"Authed"}]] [[show:browser_fill_code {"vault":"Authed"}]]"# })).await.unwrap();
+    let (_, p) =
+        c.wait_note(WAIT, |m, p| m == "chat.event" && p["event"]["block"]["type"] == "vault").await.unwrap();
+    c.call("card.answer", json!({ "card_id": p["event"]["block"]["card_id"], "answer": "allow" }))
+        .await
+        .unwrap();
+    let done = wait_done(&c, chat).await;
+    assert!(text_of(&done).contains("Filled the one-time code"), "{}", text_of(&done));
+    let code = value("document.querySelector('[name=otp]').value").await;
+    let now = h.daemon.now() / 1000;
+    assert!(
+        [now - 30, now].iter().any(|t| bosund::vault::totp(SEED, *t).unwrap() == code),
+        "the current code went in: {code}"
+    );
+    assert_eq!(value("document.querySelector('[name=postcode]').value").await, "", "not the postcode");
+    let history = c.call("chat.messages", json!({ "chat_id": chat })).await.unwrap().to_string();
+    assert!(!history.contains(&code) && !history.contains(SEED), "the code is not in the chat");
+
+    // A row of boxes gets one character each.
+    page(&format!("<form>{}</form>", "<input maxlength=1>".repeat(6))).await;
+    let done = say(&c, chat, r#"[[show:browser_fill_code {"vault":"Authed"}]]"#).await;
+    assert!(text_of(&done).contains("Filled the one-time code"), "{}", text_of(&done));
+    let boxes = value("[...document.querySelectorAll('input')].map((i) => i.value).join('')").await;
+    assert_eq!(boxes.len(), 6, "{boxes}");
+    assert!(boxes.chars().all(|ch| ch.is_ascii_digit()), "{boxes}");
+
+    // Without a secret the owner is asked for the code that came by text. The card takes it
+    // straight to the page: it is stored as "given", never as the code.
+    page("<form><input name=verification_code></form>").await;
+    c.call("chat.send", json!({ "chat_id": chat, "text": r#"[[do:vault_request {"entry":"Texted"}]] [[show:browser_fill_code {"vault":"Texted"}]]"# })).await.unwrap();
+    let (_, p) =
+        c.wait_note(WAIT, |m, p| m == "chat.event" && p["event"]["block"]["type"] == "vault").await.unwrap();
+    c.call("card.answer", json!({ "card_id": p["event"]["block"]["card_id"], "answer": "allow" }))
+        .await
+        .unwrap();
+    let (_, p) =
+        c.wait_note(WAIT, |m, p| m == "chat.event" && p["event"]["block"]["type"] == "code").await.unwrap();
+    let card = p["event"]["block"]["card_id"].clone();
+    assert_eq!(p["event"]["block"]["origin"], "https://example.com");
+    assert_eq!(p["event"]["block"]["page"], "https://example.com/");
+    assert!(
+        c.call("card.answer", json!({ "card_id": card, "answer": "12<script>" })).await.is_err(),
+        "not a code"
+    );
+    c.call("card.answer", json!({ "card_id": card, "answer": " 482 913 " })).await.unwrap();
+    let done = wait_done(&c, chat).await;
+    assert!(text_of(&done).contains("Filled the one-time code"), "{}", text_of(&done));
+    assert_eq!(value("document.querySelector('[name=verification_code]').value").await, "482913");
+    assert_eq!(h.daemon.db.card(card.as_str().unwrap()).unwrap().answer.as_deref(), Some("given"));
+    let history = c.call("chat.messages", json!({ "chat_id": chat })).await.unwrap().to_string();
+    assert!(!history.contains("482913") && !history.contains("482 913"), "the code is not in the chat");
+
+    // The owner can decline.
+    c.call(
+        "chat.send",
+        json!({ "chat_id": chat, "text": r#"[[show:browser_fill_code {"vault":"Texted"}]]"# }),
+    )
+    .await
+    .unwrap();
+    let (_, p) =
+        c.wait_note(WAIT, |m, p| m == "chat.event" && p["event"]["block"]["type"] == "code").await.unwrap();
+    c.call("card.answer", json!({ "card_id": p["event"]["block"]["card_id"], "answer": "" })).await.unwrap();
+    let done = wait_done(&c, chat).await;
+    assert!(text_of(&done).contains("declined"), "{}", text_of(&done));
+
+    // Never on another site, and never where there is no code field.
+    page("<form><input type=password></form>").await;
+    let done = say(&c, chat, r#"[[show:browser_fill_code {"vault":"Authed"}]]"#).await;
+    assert!(text_of(&done).contains("no one-time code field"), "{}", text_of(&done));
+    let done = say(
+        &c,
+        chat,
+        r#"[[do:browser_open {"url":"data:text/html,<input name=otp>"}]] [[show:browser_fill_code {"vault":"Authed"}]]"#,
+    )
+    .await;
+    assert!(text_of(&done).contains("may only be filled in on https://example.com"), "{}", text_of(&done));
+
+    // A bot cannot read a filled value back through a selector that tests it.
+    let done = say(&c, chat, r#"[[show:browser_click {"target":"input[name=otp][value^='1']"}]] [[show:browser_type {"selector":"input[ VALUE='x']","text":"y"}]]"#).await;
+    assert_eq!(
+        text_of(&done).matches("selectors may not test a field's value").count(),
+        2,
+        "{}",
+        text_of(&done)
+    );
+    h.stop().await;
+}

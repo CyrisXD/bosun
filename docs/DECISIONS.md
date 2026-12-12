@@ -972,3 +972,14 @@ Each entry: date, choice, why, how to change. Newest last.
   Table blocks and markdown tables keep cells whole and scroll sideways inside their own box.
 - **A hand-off shows two lines of its summary, all of it on click.** One truncated line hid what
   the bot actually asked; the whole paragraph made a quiet line loud.
+
+## Old chats' pictures are repaired once at start, and a gone one is emptied
+
+Messages saved before `chat_block` copied pictures still hold `http://127.0.0.1:...` or file
+URLs. `repair_pictures` runs in the background when the daemon gets its port: it scans messages
+with image blocks and puts each local picture through `settle_image` (same folder, loopback, type
+and size rules). One that cannot be copied gets an empty URL instead of being retried at every
+start: a dead preview server would cost a fetch (up to 10 s) per picture on every start, and the
+old URL could never be shown anyway. The scan is cheap once nothing local is left. Pictures the
+rules refuse outright (e.g. `http://example.com`) are left as they are; the app shows any picture
+that fails to load as "Picture no longer available", so they read the same.

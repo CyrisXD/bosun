@@ -151,3 +151,27 @@ async fn a_turn_that_ends_takes_its_waiting_cards_with_it() {
     assert_ne!(status_of(&c, &bot).await, "waiting");
     h.stop().await;
 }
+
+#[tokio::test]
+async fn a_card_answered_while_its_reply_streams_shows_the_answer_at_once() {
+    let home = tempfile::tempdir().unwrap();
+    let h = start(home.path()).await;
+    let c = client(&h).await;
+    let bot = make_bot(&c, "Streamer").await;
+    let chat = bot["chat_id"].as_str().unwrap();
+
+    let card = ask(&c, chat, r#"[[permission-how:Bash {"command":"ls"}]]"#).await;
+    c.call("card.answer", json!({ "card_id": card["card_id"], "answer": "allow" })).await.unwrap();
+    // Apps keep their own copy of a streaming message, so the answer comes as a block event.
+    let (_, p) = c
+        .wait_note(WAIT, |m, p| {
+            m == "chat.event"
+                && p["event"]["block"]["card_id"] == card["card_id"]
+                && p["event"]["block"]["decision"] == "allow"
+        })
+        .await
+        .expect("the answered card arrives as a block event");
+    assert_eq!(p["event"]["type"], "block");
+    wait_done(&c, chat).await;
+    h.stop().await;
+}

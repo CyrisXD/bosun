@@ -1152,3 +1152,14 @@ that fails to load as "Picture no longer available", so they read the same.
 - **Left as is:** any paired device may start a sign-in, as it may change everything else; the
   page's callback is on the host's localhost, so only a browser on the host can finish it. The
   owner's `settings.json` is shared, so an API key set there applies to every account.
+
+## 2026-12-12 Bot turns use Claude Code's default output style
+
+- **Why:** a bot's Claude Code reads the owner's own `~/.claude/settings.json`. An output style
+  set there (like "Concise") adds a reminder to every turn, and on a turn with nothing to say
+  (a card answer) the model replied with the reminder itself.
+- **How:** bot turns pass `--settings {"outputStyle":"default"}`. Workers keep the owner's style:
+  they are the owner's own coding sessions.
+- **Also:** a block changed in a message that is still streaming (an answered card) goes to apps
+  as a block event. Apps keep their own copy of a streaming message and skip re-reads of it, so
+  the card kept its buttons after it was answered.

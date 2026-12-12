@@ -181,7 +181,10 @@ impl Harness for ClaudeHarness {
             .arg(&mcp_file)
             .args(["--permission-prompt-tool", PERMISSION_TOOL])
             .args(["--allowedTools", &allowed])
-            .args(["--append-system-prompt", &req.system_prompt]);
+            .args(["--append-system-prompt", &req.system_prompt])
+            // The owner's own output style (like "Concise") is for their sessions, not a bot's:
+            // its reminder each turn was echoed back as a whole reply.
+            .args(["--settings", r#"{"outputStyle":"default"}"#]);
         if let Some(sid) = &req.session_id {
             cmd.args(["--resume", sid]);
         }

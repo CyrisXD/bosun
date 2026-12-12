@@ -249,19 +249,36 @@ impl Daemon {
         let live = {
             let mut live = lock(&self.turns.live);
             live.get_mut(message_id).map(|m| {
+                let before = m.blocks.clone();
                 m.blocks.iter_mut().for_each(&f);
-                m.clone()
+                let changed: Vec<(usize, Block)> = m
+                    .blocks
+                    .iter()
+                    .enumerate()
+                    .filter(|(i, b)| before.get(*i) != Some(*b))
+                    .map(|(i, b)| (i, b.clone()))
+                    .collect();
+                (m.clone(), changed)
             })
         };
-        let m = match live {
-            Some(m) => m,
+        match live {
+            // A streaming message: apps keep their own copy of it and do not take a re-read
+            // over it, so each changed block goes to them as a block event (an answered card).
+            Some((m, changed)) => {
+                self.db.save_message(&m)?;
+                for (index, block) in changed {
+                    self.hub.chat(
+                        chat_id,
+                        ChatEvent::Block { message_id: message_id.to_string(), index: index as u32, block },
+                    );
+                }
+            }
             None => {
                 let mut m = self.db.message(message_id)?;
                 m.blocks.iter_mut().for_each(&f);
-                m
+                self.db.save_message(&m)?;
             }
-        };
-        self.db.save_message(&m)?;
+        }
         self.hub.changed(format!("chat:{chat_id}"));
         Ok(())
     }

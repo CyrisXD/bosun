@@ -386,6 +386,48 @@ async fn the_owner_watches_a_screen_and_only_one_side_drives_it() {
     h.stop().await;
 }
 
+/// Control stays with the owner until they give it back: time passing, the app re-reading the
+/// computers after the change signal, and the bot trying to act all leave it where it is.
+#[tokio::test]
+async fn control_stays_with_the_owner_until_they_give_it_back() {
+    let home = tempfile::tempdir().unwrap();
+    let boxes = Arc::new(MemorySandbox::default());
+    let provider = boxes.clone();
+    let h = start_with(home.path(), move |c| {
+        c.background = false;
+        c.sandbox = Some(provider);
+    })
+    .await;
+    let c = client(&h).await;
+    let robo = automation_bot(&c, "Robo").await;
+    let chat = robo["chat_id"].as_str().unwrap();
+    c.call("computer.start", json!({ "bot_id": robo["id"] })).await.unwrap();
+
+    let screen = c.call("computer.screen", json!({ "bot_id": robo["id"], "control": true })).await.unwrap();
+    let mut control = open_screen(&h, &screen).await.expect("control opens");
+    assert_eq!(next_bytes(&mut control).await.as_deref(), Some(MEMORY_GREETING));
+    for _ in 0..4 {
+        tokio::time::sleep(Duration::from_secs(1)).await;
+        assert_eq!(row(&c, &robo).await["controlled"], true);
+    }
+
+    // The bot tries the screen and is told to wait; that ends nothing.
+    let done = say(&c, chat, r#"[[show:computer_act {"actions":[{"type":"click","x":10,"y":10}]}]]"#).await;
+    assert!(text_of(&done).contains("Your owner is using your screen"), "{}", text_of(&done));
+    assert_eq!(row(&c, &robo).await["controlled"], true);
+    control.send(Message::Binary(b"still mine".to_vec().into())).await.unwrap();
+    assert_eq!(
+        next_bytes(&mut control).await.as_deref(),
+        Some(&b"still mine"[..]),
+        "the connection is still open"
+    );
+
+    c.call("computer.release", json!({ "bot_id": robo["id"] })).await.unwrap();
+    assert_eq!(next_bytes(&mut control).await, None);
+    assert_eq!(row(&c, &robo).await["controlled"], false);
+    h.stop().await;
+}
+
 /// Removes a test's containers, disks and snapshot even when the test fails.
 struct Cleanup(Vec<String>);
 impl Drop for Cleanup {

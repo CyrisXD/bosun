@@ -983,3 +983,16 @@ start: a dead preview server would cost a fetch (up to 10 s) per picture on ever
 old URL could never be shown anyway. The scan is cheap once nothing local is left. Pictures the
 rules refuse outright (e.g. `http://example.com`) are left as they are; the app shows any picture
 that fails to load as "Picture no longer available", so they read the same.
+
+## 2026-12-12 Control in the large view is reset by the computer, not by the row
+
+- **Bug**: "Take control" in the large computer view switched straight back. Taking control
+  makes the daemon send `changed computers`; the app re-reads the list, so the view's `focus`
+  (built from that list) is a new object, and the `watch(focus)` meant to reset control when
+  another computer is opened set it back to watching. That closed the control connection, and
+  a closed control connection gives the lease back. The daemon was right all along.
+- **Fix**: the view watches the computer's key (`host:bot`), so only opening a different
+  computer resets control. A daemon test holds control across seconds, re-reads and a bot's
+  refused screen action; the Docker e2e holds it in the large view for four seconds.
+- **A sleeping computer shows a dimmed sketch of a desktop** (inline SVG in `currentColor`, so
+  it follows the theme) that wakes the computer on click; Start stays in the header.

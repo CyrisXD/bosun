@@ -22,7 +22,10 @@ const focus = computed(() => {
 })
 const controlling = ref(false)
 const error = ref('')
-watch(focus, () => {
+// Only a different computer resets control. `focus` is a new object each time the computers are
+// re-read, and taking control itself makes the daemon signal a change: watching the object
+// dropped control the moment it was taken.
+watch(() => (focus.value ? `${focus.value.host.key}:${focus.value.computer.bot_id}` : ''), () => {
   controlling.value = false
   error.value = ''
 })

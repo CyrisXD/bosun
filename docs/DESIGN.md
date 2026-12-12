@@ -44,12 +44,13 @@ header's right side holds terminals, search and the panel toggle.
 to start, from 300 px up to what leaves the chat 380 px. A tab never moves the panel's edge;
 each tab lays itself out for the width it is given, as a side bar does in an editor.
 
-Every tab is built from the same section: a hairline across the panel, a title in medium ink
+Info, the Overview and a group's panel are built from the same section: a hairline across the panel, a title in medium ink
 with its count, an action at the title's right where there is one (All usage, Check again,
 Prune stale), then rows. Rows have no boxes of their own; text sits 20 px from the panel's edge
 on every tab and a row's hover tint reaches to 12 px. The line and the space above a title are
 what set one section apart from the next, so nothing inside a section draws a border. A title
-folds its section. Tabs on top:
+folds its section. Source control's lists take the same titles and edge; Settings is a form, so
+its rows stay in one bordered list. Tabs on top:
 - **Info**: the bot's face, state, usage, items and routines; for a project also the branch line,
   workers, pull requests and run commands; for a group its members, shared memory and items.
 - **Overview** (projects): workers (task, branch, +/−, cost, with Terminal, Review, Message,

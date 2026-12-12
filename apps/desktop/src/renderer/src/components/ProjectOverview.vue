@@ -228,7 +228,7 @@ const EMPTY = 'px-2 text-[13px] leading-[18px] text-muted-foreground'
       <p v-else-if="!ctl.pulls.pulls.length" :class="EMPTY" data-testid="pulls-empty">No open pull requests.</p>
       <div v-else data-testid="pulls">
         <div v-for="p in ctl.pulls.pulls" :key="p.number" data-testid="pull" :data-number="p.number" :data-checks="p.checks_state">
-          <!-- In a narrow panel the review and checks drop under the title, so the title keeps its room. -->
+          <!-- Unless the panel is wide, the review and checks sit under the title, so the title keeps its room. -->
           <button type="button" class="flex w-full flex-wrap items-center gap-x-3 gap-y-0.5 rounded-lg px-2 py-2 text-left hover:bg-secondary" :aria-expanded="openPull === p.number" data-testid="pull-row" @click="openPull = openPull === p.number ? 0 : p.number">
             <span class="min-w-0 flex-1 basis-[240px]">
               <span class="flex items-center gap-2">

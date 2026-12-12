@@ -111,6 +111,10 @@ test('the chat stays in the middle; the right panel has the tabs; both side colu
     await page.getByTestId('tab-source').click()
     await pull(-140)
     expect(await widths()).toEqual(tabs.flatMap(() => [560, chatWidth - 140]))
+    // Wide enough for the list of sections beside the page: the picker is gone and the page has its title.
+    await expect(page.getByTestId('settings-picker')).toBeHidden()
+    await expect(page.getByTestId('settings-nav')).toBeVisible()
+    await expect(page.getByTestId('settings-title')).toBeVisible()
     await shot(page, 'panel-wide-settings.png')
     await botRow(page, 'Atlas').click()
     expect(await width(panel)).toBe(560)
@@ -138,6 +142,10 @@ test('the chat stays in the middle; the right panel has the tabs; both side colu
         await shot(page, `panel-narrow-${tab}.png`)
         continue
       }
+      // Narrow: one picker names the section, so there is no list and no second title.
+      await expect(page.getByTestId('settings-picker')).toBeVisible()
+      await expect(page.getByTestId('settings-nav')).toBeHidden()
+      await expect(page.getByTestId('settings-title')).toBeHidden()
       // Every settings section fits too.
       const sections = await panel.locator('[data-testid="settings-nav"] [data-section]').evaluateAll((els) => els.map((e) => e.getAttribute('data-section') ?? ''))
       expect(sections.length).toBeGreaterThan(8)

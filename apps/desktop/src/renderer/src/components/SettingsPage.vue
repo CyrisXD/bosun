@@ -33,7 +33,8 @@ const sections = computed<Section[]>(() => {
   const pm = !!project.value
   const list: (Section | false)[] = [
     pm && { id: 'project', label: 'Project', group: 'Project' },
-    pm && { id: 'project-budget', label: 'Usage and budget' },
+    // Its own name: the picker of a narrow panel shows only the label, with no heading above it.
+    pm && { id: 'project-budget', label: 'Project usage and budget' },
     { id: 'profile', label: 'Profile', group: pm ? 'Project manager' : undefined },
     pm && { id: 'workers', label: 'Workers' },
     { id: 'agent', label: 'Agent' },

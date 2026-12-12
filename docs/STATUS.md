@@ -90,9 +90,12 @@ Found by using the app with a real project, a real Claude Code worker and a real
   `http://127.0.0.1:8080/screenshot.png` from its preview server; the app's CSP only shows
   `https:`, `data:` and `blob:` pictures. Now `chat_block` copies a picture on the bot's
   computer into a stored shot (`bosun-shot:`): a file inside the bot's folder, or a loopback
-  `http` URL (no redirects, 10 s, 10 MiB). Only PNG, JPEG, GIF and WebP are kept; other hosts
-  over `http`, paths outside the folder and anything else are refused with a reason. Checked by
-  `crates/bosund/tests/chat_images.rs` and in the app.
+  `http`/`https` URL (no redirects, 10 s, 10 MiB). Only PNG, JPEG, GIF and WebP are kept, and
+  the desktop and phone apps label each by its type. Other hosts over `http`, paths outside the
+  folder and anything else are refused with a reason; automations are told their files are in
+  their computer. Checked by `crates/bosund/tests/chat_images.rs` and
+  `apps/desktop/e2e/images.spec.ts` (three pictures show, and still show after the server stops
+  and the app restarts). Not checked: the phone app, and a real Claude Code bot posting one.
 
 ## Run it
 ```

@@ -12,18 +12,32 @@ use tokio::io::{AsyncReadExt, AsyncWriteExt};
 const PNG: &[u8] = b"\x89PNG\r\n\x1a\nfile picture";
 const SERVED: &[u8] = b"\x89PNG\r\n\x1a\nserved picture";
 
-/// A one-file HTTP server on localhost. Returns its port.
+/// A one-file HTTP server on localhost: `/redirect` answers 302, `/missing` 404, `/big` claims
+/// more than the cap, anything else the picture. Returns its port.
 async fn serve(body: &'static [u8]) -> u16 {
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
     let port = listener.local_addr().unwrap().port();
     tokio::spawn(async move {
         while let Ok((mut s, _)) = listener.accept().await {
             let mut buf = [0u8; 2048];
-            let _ = s.read(&mut buf).await;
-            let head = format!(
-                "HTTP/1.1 200 OK\r\nContent-Type: image/png\r\nContent-Length: {}\r\nConnection: close\r\n\r\n",
-                body.len()
-            );
+            let n = s.read(&mut buf).await.unwrap_or(0);
+            let path =
+                String::from_utf8_lossy(&buf[..n]).split_whitespace().nth(1).unwrap_or("/").to_string();
+            let head = match path.as_str() {
+                "/redirect" => {
+                    "HTTP/1.1 302 Found\r\nLocation: /pic.png\r\nContent-Length: 0\r\n\r\n".to_string()
+                }
+                "/missing" => "HTTP/1.1 404 Not Found\r\nContent-Length: 0\r\n\r\n".to_string(),
+                "/big" => "HTTP/1.1 200 OK\r\nContent-Length: 20000000\r\n\r\n".to_string(),
+                _ => format!(
+                    "HTTP/1.1 200 OK\r\nContent-Type: image/png\r\nContent-Length: {}\r\nConnection: close\r\n\r\n",
+                    body.len()
+                ),
+            };
+            if !head.starts_with("HTTP/1.1 200 OK\r\nContent-Type") {
+                let _ = s.write_all(head.as_bytes()).await;
+                continue;
+            }
             let _ = s.write_all(head.as_bytes()).await;
             let _ = s.write_all(body).await;
         }
@@ -63,6 +77,9 @@ async fn local_pictures_become_stored_shots() {
         json!({ "type": "image", "url": "http://example.com/x.png", "alt": "remote" }),
         json!({ "type": "image", "url": home.path().join("outside.png").display().to_string(), "alt": "outside" }),
         json!({ "type": "image", "url": "page.svg", "alt": "svg" }),
+        json!({ "type": "image", "url": format!("http://127.0.0.1:{port}/redirect"), "alt": "redirect" }),
+        json!({ "type": "image", "url": format!("http://localhost:{port}/missing"), "alt": "missing" }),
+        json!({ "type": "image", "url": format!("http://127.0.0.1:{port}/big"), "alt": "big" }),
     ];
     // The refused ones use `show` so their errors land in the reply.
     let prompt: String = posts
@@ -83,8 +100,36 @@ async fn local_pictures_become_stored_shots() {
     assert_eq!(shot_bytes(&c, got[1]["url"].as_str().unwrap()).await, SERVED);
     assert_eq!(got[2]["url"], "https://example.com/kept.png");
     let text = text_of(&done);
-    for want in ["http on localhost", "outside your folder", "not a PNG"] {
+    for want in [
+        "http on localhost",
+        "no picture at",
+        "not a PNG",
+        &format!("could not load a picture from http://127.0.0.1:{port}/redirect"),
+        &format!("could not load a picture from http://localhost:{port}/missing"),
+        "over 10 MiB",
+    ] {
         assert!(text.contains(want), "{want:?} missing from {text}");
     }
+    h.stop().await;
+}
+
+#[tokio::test]
+async fn an_automation_is_told_its_files_are_in_its_computer() {
+    let home = tempfile::tempdir().unwrap();
+    let h = start(home.path()).await;
+    let c = client(&h).await;
+    let bot = c
+        .call("bot.create", json!({ "name": "Night", "colour": "#44e3ff", "kind": "automation" }))
+        .await
+        .unwrap();
+    let chat = bot["chat_id"].as_str().unwrap();
+    let post = json!({ "block": { "type": "image", "url": "/data/work/x.png", "alt": "x" } });
+    c.call("chat.subscribe", json!({ "chat_id": chat })).await.unwrap();
+    c.call("chat.send", json!({ "chat_id": chat, "text": format!("go [[show:chat_block {post}]]") }))
+        .await
+        .unwrap();
+    let done = wait_done(&c, chat).await;
+    assert!(images(&done).is_empty());
+    assert!(text_of(&done).contains("in your computer"), "{}", text_of(&done));
     h.stop().await;
 }

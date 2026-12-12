@@ -1,5 +1,4 @@
 import { expect, test } from '@playwright/test'
-import { execFileSync } from 'node:child_process'
 import { copyFileSync, mkdirSync, readFileSync } from 'node:fs'
 import { createServer } from 'node:http'
 import type { AddressInfo } from 'node:net'
@@ -7,6 +6,7 @@ import { join } from 'node:path'
 import { ROOT, launch, say, shot } from './helpers'
 
 const PICTURE = join(ROOT, 'docs/screenshots/needs-bar.png')
+const JPEG = join(import.meta.dirname, 'fixtures/picture.jpg')
 
 test("a bot's pictures from its own computer show in the chat, and stay", async () => {
   const t = await launch()
@@ -23,7 +23,7 @@ test("a bot's pictures from its own computer show in the chat, and stay", async 
     const work = join(t.home, 'home/bots', bot.id, 'work')
     mkdirSync(join(work, 'out'), { recursive: true })
     copyFileSync(PICTURE, join(work, 'out/shot.png'))
-    execFileSync('sips', ['-s', 'format', 'jpeg', PICTURE, '--out', join(work, 'out/shot.jpg')], { stdio: 'ignore' })
+    copyFileSync(JPEG, join(work, 'out/shot.jpg'))
     await page.locator('[data-testid="bot-row"][data-bot="Painter"]').click()
 
     const post = (url: string, alt: string) => `[[do:chat_block ${JSON.stringify({ block: { type: 'image', url, alt } })}]]`
@@ -38,9 +38,11 @@ test("a bot's pictures from its own computer show in the chat, and stay", async 
     )
     const images = page.locator('img[data-block="image"]')
     await expect(images).toHaveCount(3)
-    const drawn = () => images.evaluateAll((els) => els.map((e) => (e as HTMLImageElement).naturalWidth))
-    await expect.poll(drawn).toEqual([expect.any(Number), expect.any(Number), expect.any(Number)])
-    await expect.poll(async () => (await drawn()).every((w) => w > 100)).toBe(true)
+    await expect
+      .poll(() => images.evaluateAll((els) => els.every((e) => (e as HTMLImageElement).naturalWidth > 100)))
+      .toBe(true)
+    // The JPEG is sent as a JPEG, not passed off as a PNG.
+    await expect(images.nth(2)).toHaveAttribute('src', /^data:image\/jpeg;base64,/)
     await shot(page, 'chat-images.png')
 
     // The preview server stops; the pictures are the daemon's own now.

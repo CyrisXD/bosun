@@ -5,7 +5,7 @@ import {
   type Attachment, BosunClient, type Bot, type ChatEvent, type ChatState, type ConnState, type Group, type HostInfo, type Item, type PendingCard, type Project,
   type Routine, RpcError, UNAUTHORIZED, type Worker, chatEvents, isOldPairLink, parsePairLink, upsertMessage,
 } from '@bosun/client'
-import { cardFailed, cardText } from '@bosun/ui'
+import { cardFailed, cardText, pictureUrl } from '@bosun/ui'
 import { type Raw, computed, markRaw, reactive } from 'vue'
 import { mark, measuring } from './measure'
 import { type SavedHost, loadHosts, saveHosts } from './storage'
@@ -303,7 +303,7 @@ export function imageUrl(host: Host, url: string): string {
     shots[key] = BLANK
     void host.client
       .call('shot.get', { id })
-      .then((png) => (shots[key] = `data:image/png;base64,${png}`))
+      .then((b64) => (shots[key] = pictureUrl(b64)))
       .catch(() => {})
   }
   return shots[key]!

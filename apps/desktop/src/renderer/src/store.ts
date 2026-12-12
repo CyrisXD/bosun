@@ -4,7 +4,7 @@ import {
   type Account, type Attachment, type Bot, BosunClient, type ChatEvent, type ChatState, chatEvents, type ConnState, type Device, type Group, type HostInfo, isOldPairLink,
   type Item, type Loose, type BotCreate, type Methods, parsePairLink, type PendingCard, type Project, type ProjectStatus, type Routine, RpcError, type Run, type Sandbox, UNAUTHORIZED, upsertMessage, type VaultEntry, type Worker,
 } from '@bosun/client'
-import { cardFailed, cardText } from '@bosun/ui'
+import { cardFailed, cardText, pictureUrl } from '@bosun/ui'
 import { type Raw, computed, markRaw, reactive } from 'vue'
 import { type SideSort, type SideState, addFolder, moveRow, normalizeSide, placeBefore, placeFolderBefore, removeFolder } from './lib/side'
 
@@ -524,7 +524,7 @@ export function imageUrl(url: string): string {
     app.shots[key] = BLANK
     void host.client
       .call('shot.get', { id })
-      .then((png) => (app.shots[key] = `data:image/png;base64,${png}`))
+      .then((b64) => (app.shots[key] = pictureUrl(b64)))
       .catch(() => {})
   }
   return app.shots[key]!

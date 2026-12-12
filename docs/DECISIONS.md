@@ -896,12 +896,24 @@ Each entry: date, choice, why, how to change. Newest last.
 ## 2026-12-12 A bot's local pictures are copied into the chat
 
 - **Copy, not a looser CSP.** Allowing `http:` in `img-src` would show the picture only while
-  the bot's preview server runs, and never on another host's app (its `127.0.0.1` is not the
-  bot's). The daemon reads the picture once and keeps it as a shot, like browser screenshots.
+  the bot's preview server runs, and never on another host's app or the phone (their
+  `127.0.0.1` is not the bot's). The daemon reads the picture once and keeps it as a shot,
+  like browser screenshots.
 - **Only the bot's own folder and loopback.** A file must resolve (symlinks followed) inside
-  the bot's working folder; an `http` URL must name `localhost`, `127.0.0.0/8` or `::1`, and
-  redirects are not followed. The bot can already read these with its own tools, so this adds
-  no reach; a worktree kept outside the project folder has to be copied in first.
-- **Only PNG, JPEG, GIF and WebP**, by their first bytes. Shots are still stored as `.png`
-  and sent as `image/png`; Chromium picks the decoder from the bytes, not the type. SVG is
-  refused so no markup is ever kept.
+  the bot's working folder; an `http` or `https` URL must name `localhost`, `127.0.0.0/8`,
+  `::1` or `0.0.0.0` (read as `127.0.0.1`), with no redirects and a dev server's own
+  certificate accepted. Other `https` URLs are kept as they were. A worktree kept outside the
+  project folder has to be copied in first.
+- **It does add some reach, on purpose.** `chat_block` needs no approval, so a bot in Ask mode
+  can now GET a loopback URL, or read a picture in its folder, without a card. What it gets
+  back is small: the bytes go only to the owner's chat, every failed fetch reads the same
+  ("could not load a picture"), and a missing file reads the same as one outside the folder,
+  so it cannot map ports or the disk. A GET with side effects on a local server is the risk
+  left.
+- **Not for automations.** Their files and servers are in their computer (a container), not on
+  the host, so the daemon refuses and points them to `browser_screenshot`.
+- **Only PNG, JPEG, GIF and WebP**, by their first bytes; SVG is refused so no markup is kept.
+  Shots are named by a hash of their bytes (the same picture is kept once) and still stored as
+  `.png`; the apps label each one by its first bytes.
+- **Known and left:** remote `https` pictures still load straight from the site (as before):
+  a bot could put data in such a URL. Markdown images in a text block are not copied.

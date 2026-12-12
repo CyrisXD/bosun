@@ -1,4 +1,4 @@
-// Draws Bosun's app icon (the bot's face on its dark tile) and writes the PNGs the apps use:
+// Draws Bosun's app icon (the bot's face on its near-black tile, under a glass sheen) and writes the PNGs the apps use:
 //   apps/desktop/resources/icon.png   macOS shape: a rounded tile with room around it
 //   apps/mobile/ios/.../AppIcon-512@2x.png   full square, iOS rounds it itself
 // Run: node scripts/icons.mjs   (uses the Chromium that Playwright installed)
@@ -22,24 +22,33 @@ function svg({ x, y, size, radius, shadow }) {
   const eye = (cx) => `<ellipse cx="${px(cx)}" cy="${py(46)}" rx="${7.6 * u}" ry="${8.8 * u}" fill="${CORE}"/>`
   return `<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 1024 1024">
   <defs>
-    <linearGradient id="tile" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#202b38"/><stop offset="1" stop-color="#0a0e13"/></linearGradient>
-    <radialGradient id="warm" cx=".5" cy=".52" r=".6"><stop offset="0" stop-color="${BLUE}" stop-opacity=".3"/><stop offset="1" stop-color="${BLUE}" stop-opacity="0"/></radialGradient>
+    <linearGradient id="tile" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#16191e"/><stop offset="1" stop-color="#040506"/></linearGradient>
     <filter id="glow" x="-60%" y="-60%" width="220%" height="220%" color-interpolation-filters="sRGB">
       <feGaussianBlur in="SourceAlpha" stdDeviation="${2.4 * u}" result="near"/><feGaussianBlur in="SourceAlpha" stdDeviation="${6.5 * u}" result="far"/>
       <feFlood flood-color="${BLUE}"/><feComposite in2="near" operator="in" result="g"/>
-      <feFlood flood-color="${BLUE}" flood-opacity=".6"/><feComposite in2="far" operator="in" result="h"/>
+      <feFlood flood-color="${BLUE}" flood-opacity=".28"/><feComposite in2="far" operator="in" result="h"/>
       <feMerge><feMergeNode in="h"/><feMergeNode in="g"/><feMergeNode in="g"/><feMergeNode in="SourceGraphic"/></feMerge>
     </filter>
+    <clipPath id="clip"><rect x="${x}" y="${y}" width="${size}" height="${size}" rx="${radius}"/></clipPath>
+    <linearGradient id="sheen" x1="0" y1="0" x2="0" y2="1"><stop offset=".45" stop-color="#fff" stop-opacity=".24"/><stop offset=".8" stop-color="#fff" stop-opacity=".07"/><stop offset="1" stop-color="#fff" stop-opacity=".04"/></linearGradient>
+    <linearGradient id="rim" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#fff" stop-opacity=".5"/><stop offset=".3" stop-color="#fff" stop-opacity=".08"/><stop offset=".8" stop-color="#fff" stop-opacity=".04"/><stop offset="1" stop-color="#fff" stop-opacity=".16"/></linearGradient>
+    <linearGradient id="floor" x1="0" y1="0" x2="0" y2="1"><stop offset=".6" stop-color="#fff" stop-opacity="0"/><stop offset="1" stop-color="#fff" stop-opacity=".06"/></linearGradient>
+    <filter id="grain" x="0" y="0" width="100%" height="100%"><feTurbulence type="fractalNoise" baseFrequency=".9" numOctaves="2" seed="7"/><feColorMatrix values="0 0 0 0 1  0 0 0 0 1  0 0 0 0 1  0 0 0 .05 0"/></filter>
     <filter id="drop" x="-20%" y="-20%" width="140%" height="140%"><feDropShadow dx="0" dy="12" stdDeviation="14" flood-color="#000" flood-opacity=".35"/></filter>
   </defs>
   <g ${shadow ? 'filter="url(#drop)"' : ''}>
     <rect x="${x}" y="${y}" width="${size}" height="${size}" rx="${radius}" fill="url(#tile)"/>
-    <rect x="${x}" y="${y}" width="${size}" height="${size}" rx="${radius}" fill="url(#warm)"/>
   </g>
-  ${radius ? `<rect x="${x + 3}" y="${y + 3}" width="${size - 6}" height="${size - 6}" rx="${radius - 3}" fill="none" stroke="#fff" stroke-opacity=".08" stroke-width="6"/>` : ''}
   <g filter="url(#glow)">
     ${eye(33)}${eye(67)}
     <path d="M${px(43)} ${py(64.5)} Q${px(50)} ${py(70.5)} ${px(57)} ${py(64.5)}" fill="none" stroke="${CORE}" stroke-width="${3.4 * u}" stroke-linecap="round"/>
+  </g>
+  <g clip-path="url(#clip)">
+    <!-- Glass: a curved sheen over the top half, a faint light at the bottom edge, a lit rim. -->
+    <rect x="${x}" y="${y}" width="${size}" height="${size}" filter="url(#grain)"/>
+    <ellipse cx="${x + size / 2}" cy="${y - size * 0.42}" rx="${size * 1.05}" ry="${size * 0.9}" fill="url(#sheen)"/>
+    <rect x="${x}" y="${y}" width="${size}" height="${size}" fill="url(#floor)"/>
+    <rect x="${x + 4}" y="${y + 4}" width="${size - 8}" height="${size - 8}" rx="${Math.max(radius - 4, 0)}" fill="none" stroke="url(#rim)" stroke-width="${radius ? 5 : 4}"/>
   </g>
 </svg>`
 }

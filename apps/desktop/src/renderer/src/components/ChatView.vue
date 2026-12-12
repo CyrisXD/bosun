@@ -1,7 +1,7 @@
 <script setup lang="ts">
 // The chat: header, a windowed message list, find bar and composer.
 import type { Message } from '@bosun/client'
-import { ChevronDown, ChevronUp, Search, Settings2, SquareTerminal, X } from 'lucide-vue-next'
+import { ChevronDown, ChevronUp, Globe, Search, Settings2, SquareTerminal, X } from 'lucide-vue-next'
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { UiButton } from '@bosun/ui'
 import { RUNNING, app, groupNeeds, loadOlder, needsOf, needsYou, openWorker, selectChat, selectedBot, selectedChat, selectedChatId, selectedGroup, selectedHost, selectedProject, setView } from '../store'
@@ -220,6 +220,9 @@ watch(matches, (m) => m.length && void goTo(m.length - 1))
         </button>
         <button v-if="bot" type="button" class="grid size-8 place-items-center rounded-lg text-muted-foreground hover:bg-accent hover:text-foreground" aria-label="Terminals" :aria-pressed="app.drawerOpen" data-testid="toggle-drawer" @click="app.drawerOpen = !app.drawerOpen">
           <SquareTerminal :size="16" :stroke-width="1.75" />
+        </button>
+        <button v-if="bot && selectedProject" type="button" class="grid size-8 place-items-center rounded-lg hover:bg-accent hover:text-foreground" :class="app.panelOpen && app.view === 'browser' ? 'bg-secondary text-foreground' : 'text-muted-foreground'" aria-label="Browser" title="Browser" :aria-pressed="app.panelOpen && app.view === 'browser'" data-testid="open-browser" @click="setView('browser')">
+          <Globe :size="16" :stroke-width="1.75" />
         </button>
         <button type="button" class="grid size-8 place-items-center rounded-lg text-muted-foreground hover:bg-accent hover:text-foreground" aria-label="Find in chat" @click="app.findOpen = !app.findOpen">
           <Search :size="16" :stroke-width="1.75" />

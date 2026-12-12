@@ -7,6 +7,7 @@ import CreateBotDialog from './components/CreateBotDialog.vue'
 import CreateGroupDialog from './components/CreateGroupDialog.vue'
 import GroupPanel from './components/GroupPanel.vue'
 import NewProjectDialog from './components/NewProjectDialog.vue'
+import PaneLayer from './components/PaneLayer.vue'
 import RightPanel from './components/RightPanel.vue'
 import ComputersOverlay from './components/ComputersOverlay.vue'
 import SettingsDialog from './components/SettingsDialog.vue'
@@ -72,6 +73,7 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onKey))
         </div>
       </main>
     </template>
+    <PaneLayer />
     <CreateBotDialog />
     <NewProjectDialog />
     <CreateGroupDialog />

@@ -1,4 +1,4 @@
-import { app, BrowserWindow, dialog, ipcMain, Menu, type MenuItemConstructorOptions, nativeTheme, shell } from 'electron'
+import { app, BrowserWindow, dialog, ipcMain, Menu, type MenuItemConstructorOptions, nativeTheme, session, shell, webContents } from 'electron'
 import { mkdirSync, writeFileSync } from 'node:fs'
 import { basename, join } from 'node:path'
 import icon from '../../resources/icon.png?asset'
@@ -8,6 +8,8 @@ import { installService } from './service'
 
 // The main process stays thin: window, deep links, daemon launch. Everything else is in the daemon.
 const started = Date.now()
+/** The browser pane's own cookie jar and storage, apart from the app's. */
+const PANE_PARTITION = 'persist:bosun-pane'
 
 function createWindow(): void {
   const win = new BrowserWindow({
@@ -19,7 +21,8 @@ function createWindow(): void {
     titleBarStyle: 'hiddenInset',
     trafficLightPosition: { x: 16, y: 16 },
     icon,
-    webPreferences: { preload: join(import.meta.dirname, '../preload/index.mjs'), sandbox: false },
+    // `webviewTag`: the browser pane. What a pane's page may be is fixed in `will-attach-webview` below.
+    webPreferences: { preload: join(import.meta.dirname, '../preload/index.mjs'), sandbox: false, webviewTag: true },
   })
   win.webContents.setWindowOpenHandler(({ url }) => {
     if (/^https?:/.test(url)) void shell.openExternal(url)
@@ -90,7 +93,61 @@ ipcMain.handle('bosun:install-service', async () => {
   }
 })
 
+// The browser pane shows pages from anywhere, so each one is a guest with nothing of the app's:
+// no preload, no Node, its own sandboxed process, the pane's own session, and http(s) only.
+app.on('web-contents-created', (_e, contents) => {
+  contents.on('will-attach-webview', (event, prefs, params) => {
+    delete prefs.preload
+    prefs.nodeIntegration = false
+    prefs.nodeIntegrationInSubFrames = false
+    prefs.contextIsolation = true
+    prefs.sandbox = true
+    prefs.webSecurity = true
+    prefs.allowRunningInsecureContent = false
+    if (params.partition !== PANE_PARTITION || !/^https?:\/\//.test(params.src ?? '')) event.preventDefault()
+  })
+  if (contents.getType() !== 'webview') return
+  // A link that asks for a new window opens in the pane itself.
+  contents.setWindowOpenHandler(({ url }) => {
+    if (/^https?:\/\//.test(url)) void contents.loadURL(url).catch(() => {})
+    return { action: 'deny' }
+  })
+  const httpOnly = (event: Electron.Event, url: string): void => {
+    if (!/^https?:\/\//.test(url)) event.preventDefault()
+  }
+  contents.on('will-navigate', httpOnly)
+  contents.on('will-redirect', httpOnly)
+})
+
+// A picture of a pane's page, as base64 PNG. Only for a pane of the window that asks.
+ipcMain.handle('bosun:pane-shot', async (e, id: unknown) => {
+  const guest = typeof id === 'number' ? webContents.fromId(id) : undefined
+  if (!guest || guest.getType() !== 'webview' || guest.hostWebContents !== e.sender) return null
+  const image = await guest.capturePage().catch(() => null)
+  if (image && !image.isEmpty()) return image.toPNG().toString('base64')
+  // A pane that is not on screen is not painted. The page can still draw itself for a picture.
+  try {
+    guest.debugger.attach('1.3')
+    const shot = (await guest.debugger.sendCommand('Page.captureScreenshot', { format: 'png' })) as { data?: string }
+    return shot.data ?? null
+  } catch {
+    return null
+  } finally {
+    if (guest.debugger.isAttached()) guest.debugger.detach()
+  }
+})
+ipcMain.handle('bosun:pane-clear', async () => {
+  const pane = session.fromPartition(PANE_PARTITION)
+  await pane.clearStorageData()
+  await pane.clearCache()
+})
+
 void app.whenReady().then(() => {
+  // Pages in the pane get no camera, microphone, location or notifications, and save no files.
+  const pane = session.fromPartition(PANE_PARTITION)
+  pane.setPermissionRequestHandler((_contents, _permission, done) => done(false))
+  pane.setPermissionCheckHandler(() => false)
+  pane.on('will-download', (event) => event.preventDefault())
   // The app is not packaged, so the Dock would show Electron's own icon.
   if (process.platform === 'darwin') app.dock?.setIcon(icon)
   createWindow()

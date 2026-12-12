@@ -71,7 +71,7 @@ fn fake_app(h: &Handle, on: Arc<AtomicBool>) -> tokio::task::JoinHandle<()> {
                         json!({ "url": here, "title": "Demo", "text": "Hello from the page", "failed": "",
                         "errors": ["Uncaught ReferenceError: x is not defined"] })
                     }
-                    "eval" if arg == "location.href" => json!(here),
+                    "where" => json!(here),
                     "eval" if arg.starts_with("JSON.stringify") => {
                         json!(
                             json!({ "url": here, "title": "Demo", "text": "Read from the page" }).to_string()

@@ -14,6 +14,10 @@ const shell = {
   /** Save text as a file. Returns where it went, or null if the owner cancelled. */
   saveText: (name: string, text: string) => ipcRenderer.invoke('bosun:save-text', name, text) as Promise<string | null>,
   openExternal: (url: string) => ipcRenderer.invoke('bosun:open-external', url) as Promise<void>,
+  /** A picture of a browser pane's page (base64 PNG), by its web contents id. */
+  paneShot: (id: number) => ipcRenderer.invoke('bosun:pane-shot', id) as Promise<string | null>,
+  /** Forget the browser pane's cookies, storage and cache. */
+  paneClear: () => ipcRenderer.invoke('bosun:pane-clear') as Promise<void>,
   installService: () => ipcRenderer.invoke('bosun:install-service') as Promise<{ path: string } | { error: string }>,
 }
 

@@ -584,7 +584,10 @@ impl Daemon {
         if !self.pane_of(&bot.id).open {
             return Err("Your browser pane is closed. Open a page with browser_open first.".into());
         }
-        let here = self.pane_eval(&bot.id, "location.href".into()).await?;
+        // The app answers with the address as the host knows it (its own `localhost`, not the
+        // address the app reached it by).
+        let here =
+            self.pane_ask(&bot.id, "where", String::new(), DONE_WITHIN).await.map_err(PaneErr::text)?;
         self.pane_gate(ctx, &bot, &project, here.as_str().unwrap_or(""), doing).await?;
         Ok((bot, project))
     }
@@ -809,6 +812,18 @@ impl Daemon {
                     lines: None,
                 })
                 .map_err(|e| e.message)?;
+                // A moment for it to end, so the next look at it does not say "running".
+                for _ in 0..30 {
+                    let gone = !self
+                        .list_commands(&project.id)
+                        .map_err(|e| e.message)?
+                        .iter()
+                        .any(|x| x.name == c.name && x.status == "running");
+                    if gone {
+                        break;
+                    }
+                    tokio::time::sleep(Duration::from_millis(100)).await;
+                }
                 Ok(format!("Stopped {}.", c.name))
             }
             "run_log" => {

@@ -38,7 +38,7 @@ export interface HostConn {
 
 const PAGE = 80
 
-export type MainView = 'chat' | 'overview' | 'source' | 'settings'
+export type MainView = 'chat' | 'browser' | 'overview' | 'source' | 'settings'
 
 // Declared before the state below, which reads them as it is made.
 const PANEL_DEFAULT = 420
@@ -475,7 +475,7 @@ export async function selectBot(hostKey: string, botId: string): Promise<void> {
   if (app.sel?.botId !== botId && app.settingsSection === 'danger') app.settingsSection = ''
   app.sel = { host: hostKey, botId }
   // The panel keeps its tab when the next bot has it too.
-  if (!bot.project_id && (app.view === 'overview' || app.view === 'source')) app.view = 'chat'
+  if (!bot.project_id && (app.view === 'overview' || app.view === 'source' || app.view === 'browser')) app.view = 'chat'
   await openChat(host, bot.chat_id)
 }
 

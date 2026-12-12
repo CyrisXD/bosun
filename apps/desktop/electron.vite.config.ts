@@ -5,5 +5,6 @@ import { defineConfig } from 'electron-vite'
 export default defineConfig({
   main: {},
   preload: {},
-  renderer: { plugins: [vue(), tailwindcss()] },
+  // `<webview>` is Electron's element (the browser pane), not a Vue component.
+  renderer: { plugins: [vue({ template: { compilerOptions: { isCustomElement: (tag) => tag === 'webview' } } }), tailwindcss()] },
 })

@@ -838,3 +838,36 @@ Each entry: date, choice, why, how to change. Newest last.
   call, and a watch trigger, which runs a command or reads a file on the Mac outside any agent,
   is asked for through the bot's approval mode, with a card that has no "always": a yes is for
   that one command.
+
+## 2026-12-12 The browser pane (M20)
+- **One pane per project bot, held by the host.** The bot shows what it builds beside its chat:
+  a dev server, a built page, a report, an image. The host keeps where the pane points; the app
+  draws it. So the bot's tools and the owner's clicks change the same thing, and a second app
+  shows the same page. It is in memory only: a restart closes panes.
+- **The page is Electron's `<webview>`.** A WebContentsView sits above everything the app
+  draws, so menus, dialogs and the panel's drag handle would go under it; a `<webview>` is an
+  element, so they stack as usual. An iframe was out: most sites refuse to be framed, and it
+  shares the app's process. All open panes live in one fixed layer so a page is never reloaded
+  when the owner changes tabs; the one in view is placed over the Browser tab, the others stay
+  off screen at 1280×800 so their bots can still read them and take pictures.
+- **A pane is a stranger.** No preload, no Node, sandboxed, its own cookie jar
+  (`persist:bosun-pane`), http(s) only, no permissions (camera, location, notifications), no
+  downloads, new windows load in the same pane. The main process enforces this when a webview
+  is attached, whatever the page that asked for it says.
+- **Same tool names as the computer's browser.** Automation bots already had `browser_*` for
+  the Chromium in their computer. Project bots get the same names, pointed at the pane, so an
+  agent has one way to browse. Run commands got tools too (`run_*`), because showing a preview
+  starts with starting the server.
+- **What needs a yes.** Local pages and project files: nothing, that is the bot's own work.
+  Another site: once per site per daemon run. Starting a run command: like any tool. Adding a
+  run command: always, since it is a command line the owner will later start with one click.
+  Project files are served under a random key per project, never dot-files, never outside the
+  folder; the bot could read those files anyway, so the gain for it is nil and the page is kept
+  from the rest of the disk.
+- **Shortcuts where the owner looks.** Info > Run lists the commands with Start, Stop and
+  Open (once a port is printed). With none set, Bosun reads the project and offers the likely
+  one for one click. The empty Browser tab offers the same, so "start it and show me" is two
+  clicks from either place. The chat header has a globe for the tab.
+- **Not in this cut:** tabs, a real tunnel for a remote host's ports (the app loads the host's
+  address instead of `localhost`, which works when the server listens beyond loopback), and
+  the phone app (it has no pane; a bot's tools say no app is showing the pane).

@@ -73,6 +73,17 @@ only their icons. A group's message box has no controls: its bots each have thei
 to start, from 300 px up to what leaves the chat 380 px. A tab never moves the panel's edge;
 each tab lays itself out for the width it is given, as a side bar does in an editor.
 
+**Browser tab** (project bots; also the globe in the chat header). A tool row: back, forward,
+reload (a cross while loading), the address, open in my own browser, close. The address reads as
+the owner typed it: `localhost:5173`, or a project file by its path. Under it the page, edge to
+edge. When the bot opens a page and its chat is on screen, the panel switches to this tab.
+Nothing open: one centred block that says so and offers the ways in as buttons, the most useful
+one filled: "Open dev · localhost:5173" for a running command, "Start dev" for a stopped one
+(the page opens when it is up), "Add `npm run dev`" when the project has none. A page that
+did not load gets one line above it with why, "Start dev" if that is the likely cause, and
+"Try again". Info's **Run** section has the same commands as rows: Start or Stop, and Open once
+it prints a port.
+
 Info, the Overview and a group's panel are built from the same section: a hairline across the panel, a title in medium ink
 with its count, an action at the title's right where there is one (All usage, Check again,
 Prune stale), then rows. Rows have no boxes of their own; text sits 20 px from the panel's edge

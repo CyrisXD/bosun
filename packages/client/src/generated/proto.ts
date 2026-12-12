@@ -421,8 +421,8 @@ rev: number, };
 export type PaneRequest = { id: string, bot_id: string, 
 /**
  * "load" (wait for the page of revision `arg`, answer `{url, title, text, failed, errors}`),
- * "eval" (run `arg` in the page, answer its value), "type" (type `arg` into the focused
- * field) or "shot" (answer a PNG as base64).
+ * "where" (answer the page's address), "eval" (run `arg` in the page, answer its value),
+ * "type" (type `arg` into the focused field) or "shot" (answer a PNG as base64).
  */
 kind: string, arg: string, };
 

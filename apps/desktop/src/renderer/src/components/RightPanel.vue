@@ -3,13 +3,15 @@
 // and what it tracks (a project adds its repo, workers, pull requests and run commands); a
 // project also has Overview and Source control; Settings is the bot's (and the project's).
 import { BotFace, UiButton, faceForStatus } from '@bosun/ui'
-import { ArrowDown, ArrowUp, FileDiff, GitBranch } from 'lucide-vue-next'
+import { ArrowDown, ArrowUp, FileDiff, GitBranch, Globe } from 'lucide-vue-next'
 import { computed, onBeforeUnmount, onMounted, watch } from 'vue'
-import { ctl, loadCommands, startCommand, stopCommand } from '../lib/control'
+import { addCommand, ctl, loadCommands, startCommand, stopCommand } from '../lib/control'
+import { openInPane } from '../lib/pane'
+import BrowserTab from './BrowserTab.vue'
 import { reviewWorker } from '../lib/source'
 import { budgetBars, budgetWarning, costLine, costShort, live, usd } from '../lib/usage'
 import { workerMenu } from '../lib/menu'
-import { type MainView, RUNNING, app, needsLine, needsYou, openWorker, refreshGit, selectedBot, selectedGit, selectedHost, selectedProject, setView } from '../store'
+import { type MainView, RUNNING, app, needsLine, panelWidth, needsYou, openWorker, refreshGit, selectedBot, selectedGit, selectedHost, selectedProject, setView } from '../store'
 import ComputerView from './ComputerView.vue'
 import ProjectOverview from './ProjectOverview.vue'
 import RoutineList from './RoutineList.vue'
@@ -27,11 +29,14 @@ const git = selectedGit
 
 const TABS: { view: MainView; label: string; title: string; project?: boolean }[] = [
   { view: 'chat', label: 'Info', title: 'What it is doing and what it tracks' },
+  { view: 'browser', label: 'Browser', title: 'What it is building, in a browser', project: true },
   { view: 'overview', label: 'Overview', title: 'Workers, pull requests and worktrees', project: true },
   { view: 'source', label: 'Source', title: 'Source control', project: true },
   { view: 'settings', label: 'Settings', title: 'Settings' },
 ]
 const tabs = computed(() => TABS.filter((t) => !t.project || project.value))
+/** Five tabs do not fit a narrow panel as they are: they sit closer and Browser is its icon. */
+const tight = computed(() => tabs.value.length > 4 && panelWidth.value < 380)
 /** The tab that is open: a bot that is not a project has no Overview or Source control. */
 const tab = computed<MainView>(() => (tabs.value.some((t) => t.view === app.view) ? app.view : 'chat'))
 /** Which panel this is. Sections remember being folded per kind. */
@@ -112,13 +117,15 @@ function prNumber(url: string): string {
 </script>
 
 <template>
-  <PanelShell v-if="bot && host" :kind="kind" :label="kind === 'overview' ? 'Project overview panel' : 'Bot panel'" :fill="tab === 'source' || tab === 'settings'">
+  <PanelShell v-if="bot && host" :kind="kind" :label="kind === 'overview' ? 'Project overview panel' : 'Bot panel'" :fill="tab === 'source' || tab === 'settings' || tab === 'browser'">
     <template #tabs>
       <nav class="no-drag flex min-w-0 items-center gap-0.5" role="tablist" aria-label="Panel" data-testid="panel-tabs">
         <button
           v-for="t in tabs" :key="t.view" type="button" role="tab" :aria-selected="tab === t.view" :data-testid="`tab-${t.view}`" :title="t.title"
-          class="h-7 shrink-0 rounded-lg px-2.5 text-[13px]" :class="tab === t.view ? 'bg-secondary text-foreground' : 'text-muted-foreground hover:text-foreground'" @click="setView(t.view)">
-          {{ t.label }}
+          class="h-7 shrink-0 rounded-lg text-[13px]" :class="[tab === t.view ? 'bg-secondary text-foreground' : 'text-muted-foreground hover:text-foreground', tight ? 'px-1.5' : 'px-2.5']"
+          :aria-label="t.label" @click="setView(t.view)">
+          <Globe v-if="tight && t.view === 'browser'" :size="15" :stroke-width="1.75" class="mx-0.5" />
+          <template v-else>{{ t.label }}</template>
         </button>
       </nav>
     </template>
@@ -128,6 +135,7 @@ function prNumber(url: string): string {
       <ProjectOverview />
     </template>
 
+    <BrowserTab v-else-if="tab === 'browser'" />
     <SourceControlView v-else-if="tab === 'source'" />
     <SettingsPage v-else-if="tab === 'settings'" />
 
@@ -210,14 +218,21 @@ function prNumber(url: string): string {
         <PanelItems :host="host" :bots="[bot]" />
       </PanelSection>
 
-      <PanelSection v-if="project" id="commands" title="Run commands" :count="project.run_commands.length">
-        <p v-if="!project.run_commands.length" class="px-2 text-[13px] text-muted-foreground">None set.</p>
+      <PanelSection v-if="project" id="commands" title="Run" :count="project.run_commands.length">
+        <template v-if="!project.run_commands.length">
+          <p class="px-2 text-[13px] text-muted-foreground">Nothing to run yet.<template v-if="ctl.suggested.length"> This project looks like it runs with:</template></p>
+          <div v-for="s in ctl.suggested" :key="s.command" class="flex items-center gap-2 px-2 py-1" data-testid="panel-command-suggested">
+            <span class="selectable min-w-0 flex-1 truncate font-mono text-xs">{{ s.command }}</span>
+            <UiButton size="xs" data-testid="panel-command-add" @click="addCommand(s)">Add</UiButton>
+          </div>
+        </template>
         <div v-for="c in commands" :key="c.name" class="flex items-center gap-2 px-2 py-1" data-testid="panel-command" :data-status="c.status">
           <i class="size-1.5 shrink-0 rounded-full" :class="c.status === 'running' ? 'bg-success' : c.status === 'failed' ? 'bg-destructive' : 'bg-faint-foreground'" />
           <span class="min-w-0 flex-1">
             <span class="block truncate">{{ c.name }}</span>
             <span class="selectable block truncate font-mono text-xs text-muted-foreground">{{ c.command }}</span>
           </span>
+          <UiButton v-if="c.status === 'running' && c.ports.length" size="xs" :title="`Open localhost:${c.ports[0]} in the Browser tab`" data-testid="panel-command-open" @click="openInPane(host, bot.id, `localhost:${c.ports[0]}`)">Open</UiButton>
           <UiButton v-if="c.status === 'running'" size="xs" variant="ghost" data-testid="panel-command-stop" @click="stopCommand(c.name)">Stop</UiButton>
           <UiButton v-else size="xs" variant="ghost" data-testid="panel-command-start" @click="startCommand(c.name)">Start</UiButton>
         </div>

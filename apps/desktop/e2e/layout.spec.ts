@@ -46,10 +46,10 @@ test('the chat stays in the middle; the right panel has the tabs; both side colu
     const panel = page.getByTestId('panel')
     const chat = page.getByTestId('chat')
 
-    // A project: four tabs in the panel, and the chat is there under every one of them.
+    // A project: five tabs in the panel, and the chat is there under every one of them.
     await page.locator('[data-testid="project-row"][data-project="Harbor"]').click()
-    await expect(page.getByTestId('panel-tabs').getByRole('tab')).toHaveText(['Info', 'Overview', 'Source', 'Settings'])
-    for (const [tab, kind] of [['overview', 'overview'], ['source', 'source'], ['settings', 'settings'], ['chat', 'project']] as const) {
+    await expect(page.getByTestId('panel-tabs').getByRole('tab')).toHaveText(['Info', 'Browser', 'Overview', 'Source', 'Settings'])
+    for (const [tab, kind] of [['browser', 'browser'], ['overview', 'overview'], ['source', 'source'], ['settings', 'settings'], ['chat', 'project']] as const) {
       await page.getByTestId(`tab-${tab}`).click()
       await expect(panel).toHaveAttribute('data-kind', kind)
       await expect(chat).toBeVisible()
@@ -87,7 +87,7 @@ test('the chat stays in the middle; the right panel has the tabs; both side colu
 
     // One width for every tab: switching tabs never moves the panel's edge or the chat's.
     const width = async (el: Locator): Promise<number> => Math.round((await el.boundingBox())?.width ?? 0)
-    const tabs = ['chat', 'overview', 'source', 'settings'] as const
+    const tabs = ['chat', 'browser', 'overview', 'source', 'settings'] as const
     const widths = async (): Promise<number[]> => {
       const seen: number[] = []
       for (const tab of tabs) {

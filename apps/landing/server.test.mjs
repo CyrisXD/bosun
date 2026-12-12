@@ -84,3 +84,54 @@ test('serves only known files, with strict headers', async () => {
     assert.equal((await fetch(`${s.base}${p}`)).status, 404, p)
   await s.close()
 })
+
+test('admin: off without Access config, needs a valid Access token, exports safe CSV', async () => {
+  const { generateKeyPairSync, sign } = await import('node:crypto')
+  const { accessVerifier } = await import('./access.mjs')
+  const { privateKey, publicKey } = generateKeyPairSync('rsa', { modulusLength: 2048 })
+  const jwk = { ...publicKey.export({ format: 'jwk' }), kid: 'k1', alg: 'RS256' }
+  const team = 'team.cloudflareaccess.com'
+  const aud = 'aud-1'
+  const token = (claims, kid = 'k1', key = privateKey) => {
+    const enc = (o) => Buffer.from(JSON.stringify(o)).toString('base64url')
+    const body = `${enc({ alg: 'RS256', kid })}.${enc(claims)}`
+    return `${body}.${sign('RSA-SHA256', Buffer.from(body), key).toString('base64url')}`
+  }
+  const exp = Math.floor(Date.now() / 1000) + 600
+  const good = token({ aud: [aud], iss: `https://${team}`, exp, email: 'owner@x.com' })
+
+  const off = await start()
+  assert.equal((await fetch(`${off.base}/admin`)).status, 404)
+  await off.close()
+
+  const s = await start({ access: accessVerifier({ team, aud, keys: async () => ({ keys: [jwk] }) }) })
+  await post(s.base, { email: 'ann@x.com' })
+  await post(s.base, { email: '=cmd@x.com' })
+  const get = (p, t) => fetch(`${s.base}${p}`, { headers: t ? { 'Cf-Access-Jwt-Assertion': t } : {} })
+  assert.equal((await get('/admin')).status, 403)
+  const other = generateKeyPairSync('rsa', { modulusLength: 2048 }).privateKey
+  for (const bad of [
+    'x.y.z',
+    token({ aud: ['other'], iss: `https://${team}`, exp, email: 'a@x.com' }),
+    token({ aud: [aud], iss: 'https://evil', exp, email: 'a@x.com' }),
+    token({ aud: [aud], iss: `https://${team}`, exp: 1, email: 'a@x.com' }),
+    token({ aud: [aud], iss: `https://${team}`, exp, email: 'a@x.com' }, 'k1', other),
+    token({ aud: [aud], iss: `https://${team}`, exp, email: 'a@x.com' }, 'nope'),
+  ])
+    assert.equal((await get('/admin', bad)).status, 403)
+
+  const page = await get('/admin', good)
+  assert.equal(page.status, 200)
+  assert.equal(page.headers.get('cache-control'), 'no-store')
+  const html = await page.text()
+  assert.match(html, /ann@x\.com/)
+  assert.match(html, /owner@x\.com/)
+  const csv = await get('/admin/signups.csv', good)
+  assert.equal(csv.status, 200)
+  assert.match(csv.headers.get('content-disposition'), /attachment; filename="bosun-signups-/)
+  const text = await csv.text()
+  assert.match(text, /^email,signed_up\r\n/)
+  assert.match(text, /"'=cmd@x\.com"/)
+  assert.equal((await fetch(`${s.base}/admin`, { method: 'POST', headers: { 'Cf-Access-Jwt-Assertion': good } })).status, 405)
+  await s.close()
+})

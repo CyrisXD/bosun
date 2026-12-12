@@ -1,0 +1,30 @@
+<!doctype html>
+<!-- Source of public/og.png (1200x630) and the icons: render with og/render.sh. -->
+<html><head><meta charset="utf-8">
+<style>
+@font-face { font-family: B; src: url('../public/fonts/bricolage.woff2') format('woff2'); font-weight: 200 800; }
+* { margin: 0; box-sizing: border-box; }
+html, body { width: 1200px; height: 630px; background: #000; overflow: hidden; }
+body { display: grid; grid-template-columns: 420px 1fr; align-items: center; gap: 64px; padding: 0 96px 0 104px;
+  font-family: B, sans-serif; color: #f1f4f6; position: relative; }
+.face { position: relative; width: 420px; height: 420px; }
+.face::before { content: ''; position: absolute; inset: -40%; z-index: -1;
+  background: radial-gradient(closest-side, rgb(68 227 255 / 0.17), transparent 72%); }
+.face::after { content: ''; position: absolute; left: 12%; right: 12%; bottom: -12%; height: 11%; z-index: -1;
+  border-radius: 50%; background: radial-gradient(closest-side, rgb(68 227 255 / 0.24), transparent); filter: blur(8px); }
+svg { width: 100%; height: 100%; overflow: visible; display: block; }
+.mark { font-weight: 700; font-size: 34px; letter-spacing: -0.01em; color: #44e3ff; }
+h1 { margin-top: 18px; font-weight: 700; font-size: 84px; line-height: 0.98; letter-spacing: -0.035em; font-variation-settings: 'opsz' 96; }
+p { margin-top: 26px; font-size: 27px; line-height: 1.35; color: #8b97a3; max-width: 560px; }
+.url { position: absolute; right: 56px; bottom: 40px; font-size: 22px; color: #5d6873; }
+</style></head>
+<body>
+  <div class="face"><svg id="face"></svg></div>
+  <div><div class="mark">Bosun</div><h1>Bots that get the work done.</h1><p>Get an email the day it launches.</p></div>
+  <div class="url">bosun.sudolabs.nz</div>
+  <script type="module">
+    import { createFace } from '../public/face.js'
+    const f = createFace(document.getElementById('face'), { reduced: true })
+    f.lookAt(0.55, 0.1)
+  </script>
+</body></html>

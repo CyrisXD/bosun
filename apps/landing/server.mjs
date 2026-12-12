@@ -6,6 +6,7 @@ import { readFileSync, mkdirSync } from 'node:fs'
 import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { DatabaseSync } from 'node:sqlite'
+import { accessVerifier } from './access.mjs'
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), 'public')
 
@@ -18,6 +19,26 @@ const FILES = {
   '/fonts/bricolage.woff2': ['fonts/bricolage.woff2', 'font/woff2'],
   '/favicon.svg': ['favicon.svg', 'image/svg+xml'],
   '/og.png': ['og.png', 'image/png'],
+  '/apple-touch-icon.png': ['apple-touch-icon.png', 'image/png'],
+  '/icon-192.png': ['icon-192.png', 'image/png'],
+  '/robots.txt': ['robots.txt', 'text/plain; charset=utf-8'],
+  '/sitemap.xml': ['sitemap.xml', 'application/xml; charset=utf-8'],
+  '/admin.css': ['admin.css', 'text/css; charset=utf-8'],
+}
+
+const esc = (s) => String(s).replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`)
+// A cell starting with = + - @ would run as a formula in a spreadsheet.
+const cell = (s) => `"${(/^[=+\-@\t\r]/.test(s) ? `'${s}` : s).replace(/"/g, '""')}"`
+
+function adminPage(rows, who) {
+  const list = rows.length
+    ? rows.map((r) => `<tr><td>${esc(r.email)}</td><td><time datetime="${esc(r.created_at)}">${esc(r.created_at.replace('T', ' ').replace('Z', ' UTC'))}</time></td></tr>`).join('')
+    : '<tr><td colspan="2" class="empty">No sign-ups yet.</td></tr>'
+  return `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex, nofollow"><title>Sign-ups · Bosun</title><link rel="stylesheet" href="/admin.css"></head>
+<body><main><header><h1>Sign-ups <span>${rows.length}</span></h1><a class="btn" href="/admin/signups.csv" download>Download CSV</a></header>
+<table><thead><tr><th>Email</th><th>Signed up</th></tr></thead><tbody>${list}</tbody></table>
+<p class="who">Signed in as ${esc(who)}</p></main></body></html>`
 }
 
 const HEADERS = {
@@ -74,8 +95,9 @@ export function openDb(file) {
   return db
 }
 
-export function createApp({ db, origins = [], limit = limiter() }) {
+export function createApp({ db, origins = [], limit = limiter(), access = null }) {
   const insert = db.prepare('INSERT OR IGNORE INTO signups (email) VALUES (?)')
+  const all = db.prepare('SELECT email, created_at FROM signups ORDER BY created_at DESC, email')
   const files = Object.fromEntries(
     Object.entries(FILES).flatMap(([p, [f, type]]) => {
       try {
@@ -97,6 +119,23 @@ export function createApp({ db, origins = [], limit = limiter() }) {
     const path = url.pathname
 
     if (path === '/healthz') return send(res, 200, 'ok', 'text/plain')
+
+    if (path === '/admin' || path === '/admin/' || path === '/admin/signups.csv') {
+      const private_ = { 'Cache-Control': 'no-store', 'X-Robots-Tag': 'noindex, nofollow' }
+      if (!access) return send(res, 404, 'Not found', 'text/plain', private_)
+      if (req.method !== 'GET') return send(res, 405, 'Method not allowed', 'text/plain', private_)
+      access(req.headers['cf-access-jwt-assertion']).then((who) => {
+        if (!who) return send(res, 403, 'Sign in through Cloudflare Access.', 'text/plain', private_)
+        const rows = all.all()
+        if (path.endsWith('.csv')) {
+          const csv = ['email,signed_up', ...rows.map((r) => `${cell(r.email)},${cell(r.created_at)}`)].join('\r\n') + '\r\n'
+          const day = new Date().toISOString().slice(0, 10)
+          return send(res, 200, csv, 'text/csv; charset=utf-8', { ...private_, 'Content-Disposition': `attachment; filename="bosun-signups-${day}.csv"` })
+        }
+        send(res, 200, adminPage(rows, who), 'text/html; charset=utf-8', private_)
+      })
+      return
+    }
 
     if (path === '/api/notify') {
       if (req.method !== 'POST') return json(res, 405, { error: 'Use POST.' })
@@ -160,7 +199,10 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
   const port = Number(process.env.PORT ?? 8080)
   const db = openDb(process.env.DB_PATH ?? '/data/signups.db')
   const origins = (process.env.ALLOWED_ORIGINS ?? '').split(',').map((s) => s.trim()).filter(Boolean)
-  const server = createServer(createApp({ db, origins }))
+  const team = process.env.ACCESS_TEAM_DOMAIN
+  const aud = process.env.ACCESS_AUD
+  const access = team && aud ? accessVerifier({ team, aud }) : null
+  const server = createServer(createApp({ db, origins, access }))
   server.headersTimeout = 10_000
   server.requestTimeout = 15_000
   server.listen(port, () => console.log(`bosun landing on :${port}`))

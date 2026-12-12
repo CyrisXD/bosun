@@ -1,0 +1,12 @@
+<!doctype html>
+<html><head><meta charset="utf-8">
+<style>
+* { margin: 0; } html, body { width: 100vw; height: 100vh; background: #000; overflow: hidden; }
+body { display: grid; place-items: center; }
+svg { width: 86vw; height: 86vw; display: block; overflow: visible; }
+</style></head>
+<body><svg id="face"></svg>
+<script type="module">
+  import { createFace } from '../public/face.js'
+  createFace(document.getElementById('face'), { reduced: true })
+</script></body></html>

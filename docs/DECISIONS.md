@@ -1067,3 +1067,8 @@ that fails to load as "Picture no longer available", so they read the same.
   (`deploy.sh` builds it on the host): Dokploy cannot build a raw compose from local files, and
   the repo has no remote to point it at. Sign-ups live in the external volume
   `bosun-landing_signups`, so a redeploy keeps them.
+- The sign-up list is at `/admin`, behind a Cloudflare Access app for that path that reuses the
+  "Allow Cyris Only" policy. The server also verifies the `Cf-Access-Jwt-Assertion` token (RS256
+  against the team's certs, audience, issuer, expiry), so a request that skips Cloudflare gets 403.
+  Without `ACCESS_TEAM_DOMAIN` and `ACCESS_AUD` the admin routes are off (404). CSV cells that
+  start with = + - @ get a leading quote so a spreadsheet never runs them.

@@ -1,7 +1,7 @@
 FROM node:24-alpine
 ENV NODE_ENV=production PORT=8080 DB_PATH=/data/signups.db NODE_NO_WARNINGS=1
 WORKDIR /app
-COPY server.mjs export.mjs ./
+COPY server.mjs access.mjs export.mjs ./
 COPY public ./public
 RUN mkdir -p /data && chown node:node /data
 USER node

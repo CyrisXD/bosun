@@ -520,5 +520,5 @@ an address is typed, looks confused at a bad one, thinks while sending and celeb
 left alone it shows thinking, coding, done. One email field. A Node server with no dependencies
 keeps addresses in SQLite. Runs as the Dokploy compose app "Launch page" in project Bosun on the control host (domain set in
 Dokploy), public through the Control Droplet tunnel. Ship a change with `apps/landing/deploy.sh`,
-then Deploy in Dokploy. Export: `ssh root@100.95.39.37 'docker exec $(docker ps -qf name=bosun-launch) node export.mjs'`. Tests: `pnpm --filter landing test`.
+then Deploy in Dokploy. Sign-ups: https://bosun.sudolabs.nz/admin (behind Cloudflare Access, "Allow Cyris Only"; the server checks the Access token too) lists them and downloads a CSV. Share image and icons are rendered from `apps/landing/og/` with `og/render.sh`. The layout is checked from 320×568 to 2560×1440, phones on their side included. Tests: `pnpm --filter landing test`.
 Gaps: no captcha (honeypot and rate limits only); no confirmation email is sent.

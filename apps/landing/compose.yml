@@ -7,6 +7,9 @@ services:
     restart: unless-stopped
     environment:
       ALLOWED_ORIGINS: https://bosun.sudolabs.nz
+      # /admin: Cloudflare Access app "Bosun sign-ups (admin)". The AUD tag is public, not a secret.
+      ACCESS_TEAM_DOMAIN: sudolabs.cloudflareaccess.com
+      ACCESS_AUD: 015656dec331bed76f365770330fc88726418dbf4556c4d6efaebb4210c2e307
     volumes:
       - signups:/data
     read_only: true

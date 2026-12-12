@@ -138,3 +138,16 @@ if (!reduced) {
   }
   setTimeout(step, 4500)
 }
+
+// The teaser plays in a dialog; the file only loads once someone asks for it.
+const player = document.getElementById('player')
+const video = document.getElementById('video')
+const SRC = 'https://cdn.sudolabs.nz/bosun/bosun-teaser.mp4'
+document.getElementById('watch').addEventListener('click', () => {
+  if (!video.src) video.src = SRC
+  player.showModal()
+  video.play().catch(() => {})
+})
+document.getElementById('close').addEventListener('click', () => player.close())
+player.addEventListener('click', (e) => e.target === player && player.close())
+player.addEventListener('close', () => video.pause())

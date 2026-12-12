@@ -26,6 +26,12 @@
   <meta property="og:image:height" content="630">
   <meta property="og:image:alt" content="The Bosun bot face, glowing cyan on black, next to the words: Bots that get the work done.">
 
+  <meta property="og:video" content="https://cdn.sudolabs.nz/bosun/bosun-teaser.mp4">
+  <meta property="og:video:secure_url" content="https://cdn.sudolabs.nz/bosun/bosun-teaser.mp4">
+  <meta property="og:video:type" content="video/mp4">
+  <meta property="og:video:width" content="1920">
+  <meta property="og:video:height" content="1080">
+
   <meta name="twitter:card" content="summary_large_image">
   <meta name="twitter:title" content="Bosun · AI bots that get the work done">
   <meta name="twitter:description" content="A calm chat app for AI bots that do real work on your own Macs and servers. Get an email the day it launches.">
@@ -53,7 +59,13 @@
   </script>
 </head>
 <body>
-  <header><a class="mark" href="/" aria-label="Bosun home">Bosun</a></header>
+  <header>
+    <a class="mark" href="/" aria-label="Bosun home">Bosun</a>
+    <button type="button" class="watch" id="watch" aria-haspopup="dialog">
+      <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M5 3.5v9a.6.6 0 0 0 .9.5l7.2-4.5a.6.6 0 0 0 0-1L5.9 3a.6.6 0 0 0-.9.5Z"/></svg>
+      <span>Watch the teaser</span><span class="len">1:16</span>
+    </button>
+  </header>
   <main>
     <div class="face" aria-hidden="true"><svg id="face"></svg></div>
 
@@ -76,5 +88,12 @@
     </div>
   </main>
   <footer>A Sudolabs project</footer>
+
+  <dialog id="player" aria-label="Bosun teaser video">
+    <button type="button" class="close" id="close" aria-label="Close video">
+      <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M4 4l8 8M12 4l-8 8"/></svg>
+    </button>
+    <video id="video" controls playsinline preload="none" poster="https://cdn.sudolabs.nz/bosun/bosun-teaser-poster.jpg" width="1920" height="1080"></video>
+  </dialog>
 </body>
 </html>

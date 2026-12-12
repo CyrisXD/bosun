@@ -23,6 +23,15 @@ const visible = computed(() =>
     .filter(({ block: b }) => b.type !== 'tools' || app.showTools)
     .map(({ block: b, index }) => ({ index, block: b.type === 'image' ? { ...b, url: imageUrl(b.url) } : b })),
 )
+// With tool steps hidden, a turn that is only running tools would show nothing for minutes: one
+// quiet line says what it is doing now.
+const doing = computed(() => {
+  if (!streaming.value || app.showTools) return null
+  const tools = props.message.blocks.find((b) => b.type === 'tools')
+  const step = tools?.type === 'tools' ? tools.steps.at(-1) : undefined
+  if (step) return { name: step.name.replace(/^mcp__bosun__/, ''), summary: step.summary }
+  return visible.value.length ? null : { name: 'Working…', summary: '' }
+})
 // Hovering a reply shows when it was sent and what the turn used and cost.
 const hover = computed(() => [fullTime(props.message.created_at), props.usage && costLine(props.usage)].filter(Boolean).join(' · '))
 /** A tag's chip wears the bot's or project's colour. */
@@ -79,6 +88,10 @@ const readSelection = (): void => void (selection.value = window.getSelection()?
           </template>
         </BlockView>
       </template>
+      <div v-if="doing" data-testid="working-line" class="flex max-w-full min-w-0 items-baseline gap-1.5 text-[13px] leading-[18px] text-muted-foreground" aria-live="polite">
+        <span class="shrink-0 text-foreground/80">{{ doing.name }}</span>
+        <span v-if="doing.summary" class="truncate font-mono text-xs">{{ doing.summary }}</span>
+      </div>
     </div>
   </div>
   </RowMenu>

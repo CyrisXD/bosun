@@ -28,6 +28,10 @@ The computer work that was not committed when phase 2 started is on `main`: `8ae
 
 ## After phase 2: first real use (2026-12-12)
 Found by using the app with a real project, a real Claude Code worker and a real iPhone:
+- **A busy bot looked dead.** Tool steps are hidden by default, so a turn running only tools
+  (minutes of Playwright checks) drew just the face, and the owner's next messages seemed
+  ignored (they wait for the turn). A streaming reply now shows one quiet line with the current
+  step (`working-line`, e2e in `composer.spec.ts`, `docs/screenshots/working-line.png`).
 - **Auto still showed cards for ordinary work.** Bosun had its own Auto judge (haiku, shown only
   the owner's last message), which sent a project manager's routine STATUS.md write to the owner.
   Auto is now the harness's own mode: Claude Code runs with `--permission-mode auto` (bot turns

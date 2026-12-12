@@ -38,7 +38,7 @@ test('the message box has quick controls for approvals, agent, model and thinkin
     await approval.click()
     const modes = page.getByTestId('quick-approval-menu')
     await expect(modes.locator('[data-mode]')).toHaveCount(3)
-    await expect(modes.locator('[data-mode="auto"]')).toContainText('The rest comes to you.')
+    await expect(modes.locator('[data-mode="auto"]')).toContainText('What it still asks about comes to you.')
     await shot(page, 'composer-approvals.png')
     await modes.locator('[data-mode="never"]').click()
     await expect(approval).toHaveText('Never ask')
@@ -154,6 +154,25 @@ test('the message box has quick controls for approvals, agent, model and thinkin
     await page.getByTestId('group-row').click()
     await expect(page.getByTestId('composer')).toBeVisible()
     await expect(box).toHaveCount(0)
+  } finally {
+    await t.close()
+  }
+})
+
+test('a reply that is only running tools says what it is doing, with tool steps hidden', async () => {
+  const t = await launch()
+  const { page, rpc } = t
+  try {
+    rpc('bot.create', { name: 'Atlas', colour: '#44e3ff', kind: 'personal' })
+    await page.locator('[data-testid="bot-row"][data-bot="Atlas"]').click()
+    await say(page, '[[do:usage_record {"provider":"speechco","what":"speech","cost_usd":0.1}]] [[sleep:4000]]')
+    const line = page.locator('[data-role="bot"][data-status="streaming"]').getByTestId('working-line')
+    await expect(line).toContainText('usage_record')
+    await expect(page.locator('[data-block="tools"]')).toHaveCount(0)
+    await shot(page, 'working-line.png')
+    // When the turn ends the line goes.
+    await expect(page.locator('[data-role="bot"][data-status="done"]')).toHaveCount(1, { timeout: 15_000 })
+    await expect(page.getByTestId('working-line')).toHaveCount(0)
   } finally {
     await t.close()
   }

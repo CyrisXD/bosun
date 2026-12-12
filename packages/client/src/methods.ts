@@ -15,6 +15,9 @@ import type {
   Chat,
   CronPreview,
   CommandState,
+  Pane,
+  PaneRequest,
+  RunCommand,
   Device,
   GitCommitDetail,
   GitDiff,
@@ -96,6 +99,13 @@ export interface Methods {
   'command.start': [{ project_id: string; name: string }, CommandState]
   'command.stop': [{ project_id: string; name: string }, CommandState]
   'command.log': [{ project_id: string; name: string; lines?: number }, string]
+  'command.suggest': [{ project_id: string }, RunCommand[]]
+  'pane.get': [{ bot_id: string }, Pane]
+  'pane.open': [{ bot_id: string; url: string }, Pane]
+  'pane.close': [{ bot_id: string }, Pane]
+  'pane.report': [{ bot_id: string; url: string; title?: string }, null]
+  'pane.take': [void, PaneRequest[]]
+  'pane.done': [{ id: string; ok: boolean; value?: unknown }, null]
   'git.log': [GitScope & { skip?: number; limit?: number; all?: boolean; search?: string }, GitLog]
   'git.refs': [GitScope, GitRefs]
   'git.status': [GitScope, GitStatus]

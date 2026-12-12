@@ -316,12 +316,34 @@ async fn answer(d: Arc<Daemon>, ctx: TurnCtx, body: Value, id: Value) -> Value {
             if d.db.bot(&ctx.bot_id).is_ok_and(|b| b.kind == BotKind::Main) {
                 tools.extend(crate::manage::tool_defs());
             }
+            // A project bot's browser is the pane in the owner's app, and it has the project's
+            // run commands.
+            if d.has_pane(&ctx.bot_id) {
+                let own = crate::pane::tool_defs();
+                tools.retain(|t| !own.iter().any(|o| o["name"] == t["name"]));
+                tools.extend(own);
+            }
             Ok(json!({ "tools": tools }))
         }
         "tools/call" => {
             let name = body["params"]["name"].as_str().unwrap_or("").to_string();
             let args = body["params"].get("arguments").cloned().unwrap_or_else(|| json!({}));
-            if name == "computer_observe" {
+            if name == "browser_screenshot" && d.has_pane(&ctx.bot_id) {
+                // The pane's picture goes to the chat and to the bot.
+                Ok(match d.pane_browser_screenshot(&ctx).await {
+                    Ok((text, png)) => {
+                        use base64::Engine;
+                        let data = base64::engine::general_purpose::STANDARD.encode(png);
+                        json!({ "content": [
+                            { "type": "text", "text": text },
+                            { "type": "image", "data": data, "mimeType": "image/png" },
+                        ], "isError": false })
+                    }
+                    Err(e) => {
+                        json!({ "content": [{ "type": "text", "text": d.redact(&e) }], "isError": true })
+                    }
+                })
+            } else if name == "computer_observe" {
                 // The one tool that answers with a picture.
                 Ok(match d.computer_observe(&ctx.bot_id).await {
                     Ok(png) => {
@@ -382,6 +404,14 @@ pub async fn call_tool(d: &Arc<Daemon>, ctx: &TurnCtx, name: &str, args: Value) 
             let secs = args.get("timeout_secs").and_then(Value::as_u64).unwrap_or(60);
             d.computer_exec(&ctx.bot_id, arg(&args, "command")?, secs).await
         }
+        name if crate::pane::is_run_tool(name) => d.run_tool(ctx, name, &args).await,
+        "browser_open" if d.has_pane(&ctx.bot_id) => d.pane_browser_open(ctx, arg(&args, "url")?).await,
+        "browser_read" if d.has_pane(&ctx.bot_id) => d.pane_browser_read(ctx).await,
+        "browser_click" if d.has_pane(&ctx.bot_id) => d.pane_browser_click(ctx, arg(&args, "target")?).await,
+        "browser_type" if d.has_pane(&ctx.bot_id) => {
+            d.pane_browser_type(ctx, arg(&args, "selector")?, arg(&args, "text")?).await
+        }
+        "browser_close" => d.pane_browser_close(ctx),
         "browser_open" => d.browser_open(&ctx.bot_id, arg(&args, "url")?).await,
         "browser_read" => d.browser_read(&ctx.bot_id).await,
         "browser_click" => d.browser_click(&ctx.bot_id, arg(&args, "target")?).await,

@@ -49,6 +49,13 @@ pub const METHODS: &[&str] = &[
     "command.start",
     "command.stop",
     "command.log",
+    "command.suggest",
+    "pane.get",
+    "pane.open",
+    "pane.close",
+    "pane.report",
+    "pane.take",
+    "pane.done",
     "git.log",
     "git.refs",
     "git.status",
@@ -153,6 +160,7 @@ pub fn router(daemon: Arc<Daemon>) -> Router {
         .merge(crate::workers::routes())
         .merge(crate::routines::routes())
         .merge(crate::screens::routes())
+        .merge(crate::pane::routes())
         .merge(crate::proxy::routes())
         .with_state(daemon)
 }
@@ -462,6 +470,13 @@ pub async fn dispatch(
         "command.start" => ok(d.start_command(p(params)?)?),
         "command.stop" => ok(d.stop_command(p(params)?)?),
         "command.log" => ok(d.command_log(p(params)?)?),
+        "command.suggest" => ok(d.suggest_commands(&p::<ProjectP>(params)?.project_id)?),
+        "pane.get" => ok(d.pane(&p::<BotP>(params)?.bot_id)?),
+        "pane.open" => ok(d.pane_open(p(params)?)?),
+        "pane.close" => ok(d.pane_close(&p::<BotP>(params)?.bot_id)?),
+        "pane.report" => ok(d.pane_report(p(params)?)?),
+        "pane.take" => ok(d.pane_take()),
+        "pane.done" => ok(d.pane_done(p(params)?)?),
         "git.log" => ok(d.git_log(p(params)?).await?),
         "git.refs" => ok(d.git_refs(p(params)?).await?),
         "git.status" => ok(d.git_status(p(params)?).await?),

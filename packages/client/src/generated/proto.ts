@@ -398,6 +398,35 @@ export type Message = { id: string, chat_id: string, seq: number, role: Role, bo
 export type MessageStatus = "streaming" | "done" | "error";
 
 /**
+ * A project bot's browser pane: the page the owner's app shows beside its chat.
+ */
+export type Pane = { bot_id: string, open: boolean, 
+/**
+ * The page as the owner and the bot name it: a web address, or a file's path in the project.
+ */
+url: string, 
+/**
+ * What the app loads: a web address, or a path on the host's own address (`/files/…`).
+ */
+src: string, title: string, 
+/**
+ * Goes up each time someone opens a page or closes the pane (not when the page moves
+ * on by itself). An app loads `src` when this changes.
+ */
+rev: number, };
+
+/**
+ * Something a bot's tool needs done in the pane, for an app that shows it to carry out.
+ */
+export type PaneRequest = { id: string, bot_id: string, 
+/**
+ * "load" (wait for the page of revision `arg`, answer `{url, title, text, failed, errors}`),
+ * "eval" (run `arg` in the page, answer its value), "type" (type `arg` into the focused
+ * field) or "shot" (answer a PNG as base64).
+ */
+kind: string, arg: string, };
+
+/**
  * A card that waits for the owner, with the block the chat shows for it.
  */
 export type PendingCard = { card_id: string, 

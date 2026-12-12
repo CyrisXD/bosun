@@ -19,6 +19,7 @@ pub mod hub;
 pub mod manage;
 pub mod mcp;
 pub mod ops;
+pub mod pane;
 pub mod prompt;
 pub mod proxy;
 pub mod routines;
@@ -75,6 +76,8 @@ pub struct Daemon {
     pub screens: screens::Screens,
     /// Run commands' latest runs, by project and name.
     pub commands: Mutex<HashMap<String, control::CommandRun>>,
+    /// Project bots' browser panes.
+    pub panes: pane::Panes,
     /// Each project's open pull requests as last read from `gh`.
     pub pulls: Mutex<HashMap<String, bosun_proto::ProjectPulls>>,
     /// One folder watcher per project, by project id.
@@ -208,6 +211,7 @@ pub async fn start(config: Config) -> anyhow::Result<Handle> {
         screens: screens::Screens::default(),
         watchers: Mutex::new(HashMap::new()),
         commands: Mutex::new(HashMap::new()),
+        panes: pane::Panes::default(),
         pulls: Mutex::new(HashMap::new()),
         usage: usage::UsageState::new(&config.home),
         addr: std::sync::OnceLock::new(),

@@ -89,6 +89,9 @@ pub struct Config {
     /// How often a tool call that is still running sends a line to say so (`BOSUN_MCP_KEEPALIVE_MS`).
     /// 0 turns this off: every answer is plain JSON, and a call no one answers for five minutes is lost.
     pub mcp_keepalive_ms: u64,
+    /// How long a bot's tool waits for an app to pick up something to do in the browser pane,
+    /// before it concludes no app is showing panes.
+    pub pane_take_ms: u64,
 }
 
 pub const DEFAULT_PORT: u16 = 7717;
@@ -119,6 +122,7 @@ impl Config {
             safe_storage_password: None,
             price_url: None,
             mcp_keepalive_ms: 15_000,
+            pane_take_ms: 6_000,
         }
     }
 

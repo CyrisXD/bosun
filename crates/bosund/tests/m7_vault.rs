@@ -164,6 +164,70 @@ async fn a_vault_value_is_used_only_after_approval_and_only_on_its_origin() {
 }
 
 #[tokio::test]
+async fn a_login_keeps_a_sealed_one_time_code_secret() {
+    let home = tempfile::tempdir().unwrap();
+    let h = start(home.path()).await;
+    let c = client(&h).await;
+    // Fake secrets for a fake site.
+    const SEED: &str = "JBSWY3DPEHPK3PXP";
+    let link = format!("otpauth://totp/Example:kit?secret={SEED}&issuer=Example&digits=8");
+
+    // A secret that is not one is refused, and nothing is stored.
+    let bad = c
+        .call("vault.add", json!({ "kind": "login", "name": "Site", "origin": "example.test", "username": "kit", "secret": "fixture-password", "totp_seed": "not base32!" }))
+        .await;
+    assert!(bad.is_err());
+    assert!(h.daemon.db.vault_rows().unwrap().is_empty());
+
+    // An otpauth link from a QR code is taken as it is. Only a safe note comes back.
+    let entry = c
+        .call("vault.add", json!({ "kind": "login", "name": "Site", "origin": "example.test", "username": "kit", "secret": "fixture-password", "totp_seed": link }))
+        .await
+        .unwrap();
+    assert_eq!(entry["detail"], "with one-time codes");
+    let listed = c.call("vault.list", json!({})).await.unwrap().to_string();
+    assert!(!listed.contains(SEED) && !listed.contains("fixture-password"), "{listed}");
+    for file in ["bosun.db", "bosun.db-wal"] {
+        let raw = std::fs::read(home.path().join(file)).unwrap_or_default();
+        assert!(!raw.windows(SEED.len()).any(|w| w == SEED.as_bytes()), "the secret is sealed in {file}");
+    }
+
+    // The secret can be changed and removed later; the password stays.
+    let id = entry["id"].clone();
+    let changed = c.call("vault.set_totp", json!({ "id": id, "totp_seed": SEED })).await.unwrap();
+    assert_eq!(changed["detail"], "with one-time codes");
+    assert!(
+        c.call("vault.set_totp", json!({ "id": id, "totp_seed": "otpauth://hotp/x?secret=AAAA" }))
+            .await
+            .is_err()
+    );
+    let row = h.daemon.db.vault_rows().unwrap().remove(0);
+    assert_eq!(
+        h.daemon.vault_secret(&row).unwrap(),
+        Secret::Login { password: "fixture-password".into(), totp_seed: Some(SEED.into()) }
+    );
+    let cleared = c.call("vault.set_totp", json!({ "id": id, "totp_seed": null })).await.unwrap();
+    assert_eq!(cleared["detail"], "");
+    let row = h.daemon.db.vault_rows().unwrap().remove(0);
+    assert_eq!(
+        h.daemon.vault_secret(&row).unwrap(),
+        Secret::Login { password: "fixture-password".into(), totp_seed: None }
+    );
+
+    // Only logins have codes.
+    let key = c
+        .call(
+            "vault.add",
+            json!({ "kind": "api_key", "name": "Key", "origin": "example.test", "secret": "fixture-key" }),
+        )
+        .await
+        .unwrap();
+    assert!(c.call("vault.set_totp", json!({ "id": key["id"], "totp_seed": SEED })).await.is_err());
+    assert!(c.call("vault.set_totp", json!({ "id": "vault_nope", "totp_seed": SEED })).await.is_err());
+    h.stop().await;
+}
+
+#[tokio::test]
 async fn approval_modes_auto_block_list_and_unattended_expiry() {
     let home = tempfile::tempdir().unwrap();
     let clock = FakeClock::new(1_796_947_200_000);

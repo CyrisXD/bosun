@@ -200,8 +200,14 @@ pub fn tool_defs() -> Vec<Value> {
         ),
         tool(
             "browser_fill_login",
-            "Fill a vault login into the sign-in form your browser is on (after `vault_request` was approved). Works only on the login's site.",
+            "Fill a vault login into the sign-in form your browser is on (after `vault_request` was approved). Works only on the login's site. If the same page has a one-time code field and the login has a code secret, the code is filled too.",
             json!({ "vault": s("Entry name.") }),
+            &["vault"],
+        ),
+        tool(
+            "browser_fill_code",
+            "Fill the sign-in code (2FA) a site asks for after the password, on the login's site (after `vault_request` was approved). Bosun makes the code from the login's code secret, or, for a code sent by text or email, asks the owner for it with a card and waits. You never see the code.",
+            json!({ "vault": s("Entry name of the login.") }),
             &["vault"],
         ),
         tool(
@@ -327,7 +333,12 @@ async fn answer(d: Arc<Daemon>, ctx: TurnCtx, body: Value, id: Value) -> Value {
                     !own.iter().any(|o| o["name"] == t["name"])
                         && !matches!(
                             t["name"].as_str(),
-                            Some("browser_downloads" | "browser_use_cookies" | "browser_fill_login")
+                            Some(
+                                "browser_downloads"
+                                    | "browser_use_cookies"
+                                    | "browser_fill_login"
+                                    | "browser_fill_code"
+                            )
                         )
                 });
                 tools.extend(own);
@@ -415,7 +426,9 @@ pub async fn call_tool(d: &Arc<Daemon>, ctx: &TurnCtx, name: &str, args: Value) 
         }
         name if crate::pane::is_run_tool(name) => d.run_tool(ctx, name, &args).await,
         // A project bot's browser is the pane: the tools for a computer's browser are not its.
-        "browser_downloads" | "browser_use_cookies" | "browser_fill_login" if d.has_pane(&ctx.bot_id) => {
+        "browser_downloads" | "browser_use_cookies" | "browser_fill_login" | "browser_fill_code"
+            if d.has_pane(&ctx.bot_id) =>
+        {
             Err(format!("unknown tool {name}"))
         }
         "browser_open" if d.has_pane(&ctx.bot_id) => d.pane_browser_open(ctx, arg(&args, "url")?).await,
@@ -450,6 +463,7 @@ pub async fn call_tool(d: &Arc<Daemon>, ctx: &TurnCtx, name: &str, args: Value) 
         }
         "browser_use_cookies" => d.browser_use_cookies(&ctx.bot_id, arg(&args, "vault")?).await,
         "browser_fill_login" => d.browser_fill_login(&ctx.bot_id, arg(&args, "vault")?).await,
+        "browser_fill_code" => d.browser_fill_code(ctx, arg(&args, "vault")?).await,
         "vault_list" => {
             let mut entries = d.vault_list().map_err(err)?;
             entries.retain(|e| d.vault_open_to(&ctx.bot_id, e));
@@ -585,7 +599,11 @@ pub async fn call_tool(d: &Arc<Daemon>, ctx: &TurnCtx, name: &str, args: Value) 
                 .map_err(|e| format!("not a valid block: {e}"))?;
             if matches!(
                 block,
-                Block::Decision { .. } | Block::Approval { .. } | Block::Vault { .. } | Block::Tools { .. }
+                Block::Decision { .. }
+                    | Block::Approval { .. }
+                    | Block::Vault { .. }
+                    | Block::Code { .. }
+                    | Block::Tools { .. }
             ) {
                 return Err("use card_ask or card_approve for cards".into());
             }

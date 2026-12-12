@@ -609,7 +609,13 @@ proto! {
         pub header: Option<String>,
         /// For API keys: text before the key in the header (default `Bearer `).
         pub prefix: Option<String>,
-        /// For logins: the base32 seed for one-time codes.
+        /// For logins: the secret for one-time codes (2FA), as base32 or an `otpauth://` link.
+        pub totp_seed: Option<String>,
+    }
+
+    /// Add, change (a secret) or remove (`null` or empty) a login's one-time code secret.
+    pub struct VaultSetTotp {
+        pub id: String,
         pub totp_seed: Option<String>,
     }
 
@@ -751,6 +757,18 @@ proto! {
         },
         /// A request to use a vault entry on one origin. The value is never shown.
         Vault { card_id: String, entry: String, origin: String, decision: Option<String> },
+        /// A sign-in on `origin` asks for a code sent by text or email. The owner types it into
+        /// the card and Bosun fills it in; the code is never stored or shown to the bot. `answer`
+        /// is "given", "declined", "expired" or "gone" once closed.
+        /// `page` is the address (no query) that asks for the code, read when the card was posted.
+        Code {
+            card_id: String,
+            entry: String,
+            origin: String,
+            page: String,
+            answer: Option<String>,
+            expires_at: Option<i64>,
+        },
         Item { item_id: String, title: String, status: ItemStatus },
         /// `direction`: "sent" (Messaged X), "received" (Message from X) or "handoff" (Handed to X).
         BotMessage { direction: String, peer_bot_id: String, peer_name: String, text: String },

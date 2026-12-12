@@ -182,17 +182,104 @@ fn base32_decode(text: &str) -> Option<Vec<u8>> {
     Some(out)
 }
 
-/// The six-digit code for a base32 seed at a time (RFC 6238: SHA-1, 30 seconds).
-pub fn totp(seed_base32: &str, unix_secs: i64) -> Result<String, String> {
-    let key =
-        base32_decode(seed_base32).filter(|k| !k.is_empty()).ok_or("the one-time code seed is not base32")?;
-    let counter = (unix_secs.max(0) as u64) / 30;
-    let mut mac = Hmac::<Sha1>::new_from_slice(&key).map_err(|e| e.to_string())?;
-    mac.update(&counter.to_be_bytes());
-    let digest = mac.finalize().into_bytes();
+/// How a login's one-time codes are made (RFC 6238).
+#[derive(Debug, Clone, PartialEq)]
+struct TotpSpec {
+    key: Vec<u8>,
+    digits: u32,
+    period: u64,
+    algorithm: TotpAlgorithm,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq)]
+enum TotpAlgorithm {
+    Sha1,
+    Sha256,
+    Sha512,
+}
+
+/// Read a one-time code secret: a base32 secret, or an `otpauth://totp/...` link from a QR code
+/// (its `secret`, and `digits`, `period` and `algorithm` when given).
+fn totp_spec(seed: &str) -> Result<TotpSpec, String> {
+    let seed = seed.trim();
+    let mut spec = TotpSpec { key: vec![], digits: 6, period: 30, algorithm: TotpAlgorithm::Sha1 };
+    if seed.len() > 2048 {
+        return Err("the one-time code secret is too long".into());
+    }
+    let secret = if seed.get(..10).is_some_and(|p| p.eq_ignore_ascii_case("otpauth://")) {
+        let url = Url::parse(seed).map_err(|_| "the otpauth link is not valid")?;
+        if !url.host_str().is_some_and(|h| h.eq_ignore_ascii_case("totp")) {
+            return Err("only time-based (totp) otpauth links are supported".into());
+        }
+        let mut secret = None;
+        for (k, v) in url.query_pairs() {
+            match k.to_ascii_lowercase().as_str() {
+                "secret" => secret = Some(v.to_string()),
+                "digits" => {
+                    spec.digits =
+                        v.parse().ok().filter(|d| (6..=8).contains(d)).ok_or("digits must be 6, 7 or 8")?
+                }
+                "period" => {
+                    spec.period = v
+                        .parse()
+                        .ok()
+                        .filter(|p| (1..=300).contains(p))
+                        .ok_or("period must be 1 to 300 seconds")?
+                }
+                "algorithm" => {
+                    spec.algorithm = match v.to_ascii_uppercase().as_str() {
+                        "SHA1" => TotpAlgorithm::Sha1,
+                        "SHA256" => TotpAlgorithm::Sha256,
+                        "SHA512" => TotpAlgorithm::Sha512,
+                        _ => return Err("algorithm must be SHA1, SHA256 or SHA512".into()),
+                    }
+                }
+                _ => {}
+            }
+        }
+        secret.ok_or("the otpauth link has no secret")?
+    } else {
+        seed.to_string()
+    };
+    spec.key =
+        base32_decode(&secret).filter(|k| !k.is_empty()).ok_or("the one-time code secret is not base32")?;
+    Ok(spec)
+}
+
+fn hotp_digest(algorithm: TotpAlgorithm, key: &[u8], counter: u64) -> Result<Vec<u8>, String> {
+    let msg = counter.to_be_bytes();
+    Ok(match algorithm {
+        TotpAlgorithm::Sha1 => {
+            let mut mac = Hmac::<Sha1>::new_from_slice(key).map_err(|e| e.to_string())?;
+            mac.update(&msg);
+            mac.finalize().into_bytes().to_vec()
+        }
+        TotpAlgorithm::Sha256 => {
+            let mut mac = Hmac::<sha2::Sha256>::new_from_slice(key).map_err(|e| e.to_string())?;
+            mac.update(&msg);
+            mac.finalize().into_bytes().to_vec()
+        }
+        TotpAlgorithm::Sha512 => {
+            let mut mac = Hmac::<sha2::Sha512>::new_from_slice(key).map_err(|e| e.to_string())?;
+            mac.update(&msg);
+            mac.finalize().into_bytes().to_vec()
+        }
+    })
+}
+
+/// Is this a one-time code secret Bosun can use?
+pub fn totp_check(seed: &str) -> Result<(), String> {
+    totp_spec(seed).map(|_| ())
+}
+
+/// The code for a one-time code secret (base32 or `otpauth://`) at a time (RFC 6238).
+pub fn totp(seed: &str, unix_secs: i64) -> Result<String, String> {
+    let spec = totp_spec(seed)?;
+    let counter = (unix_secs.max(0) as u64) / spec.period;
+    let digest = hotp_digest(spec.algorithm, &spec.key, counter)?;
     let at = (digest[digest.len() - 1] & 0x0f) as usize;
     let code = u32::from_be_bytes([digest[at] & 0x7f, digest[at + 1], digest[at + 2], digest[at + 3]]);
-    Ok(format!("{:06}", code % 1_000_000))
+    Ok(format!("{:0width$}", code % 10u32.pow(spec.digits), width = spec.digits as usize))
 }
 
 fn base64(bytes: &[u8]) -> String {
@@ -296,9 +383,9 @@ impl Daemon {
                 self.vault_put(&p.name, &p.origin, None, "", &secret)
             }
             "login" => {
-                let seed = p.totp_seed.filter(|s| !s.trim().is_empty());
+                let seed = p.totp_seed.map(|s| s.trim().to_string()).filter(|s| !s.is_empty());
                 if let Some(seed) = &seed {
-                    totp(seed, 0).map_err(RpcErr::invalid)?;
+                    totp_check(seed).map_err(RpcErr::invalid)?;
                 }
                 let detail = if seed.is_some() { "with one-time codes" } else { "" };
                 let secret = Secret::Login { password: p.secret, totp_seed: seed };
@@ -306,6 +393,32 @@ impl Daemon {
             }
             other => Err(RpcErr::invalid(format!("unknown kind {other}: use api_key or login"))),
         }
+    }
+
+    /// Add, change or remove a login's one-time code secret. The password stays as it was.
+    pub fn vault_set_totp(&self, id: &str, seed: Option<String>) -> RpcResult<VaultEntry> {
+        let row = self
+            .db
+            .vault_rows()?
+            .into_iter()
+            .find(|r| r.entry.id == id)
+            .ok_or(RpcErr::not_found("vault entry"))?;
+        let Secret::Login { password, .. } = self.vault_secret(&row)? else {
+            return Err(RpcErr::invalid("only logins have one-time codes"));
+        };
+        let seed = seed.map(|s| s.trim().to_string()).filter(|s| !s.is_empty());
+        if let Some(seed) = &seed {
+            totp_check(seed).map_err(RpcErr::invalid)?;
+        }
+        let detail = if seed.is_some() { "with one-time codes" } else { "" };
+        let plain =
+            serde_json::to_vec(&Secret::Login { password, totp_seed: seed }).map_err(RpcErr::internal)?;
+        let sealed = seal(&self.vault_key()?, row.entry.id.as_bytes(), &plain)?;
+        self.db.update_vault_secret(id, detail, &sealed)?;
+        // A yes given before the login made codes does not cover the codes: bots ask again.
+        lock(&self.vault.grants).retain(|(_, entry), _| entry != id);
+        self.hub.changed("vault");
+        Ok(VaultEntry { detail: detail.into(), ..row.entry })
     }
 
     pub fn vault_delete(&self, id: &str) -> RpcResult<()> {
@@ -576,6 +689,43 @@ mod tests {
         assert_eq!(totp(seed, 1_111_111_109).unwrap(), "081804");
         assert_eq!(totp("gezd gnbv gy3t qojq gezd gnbv gy3t qojq", 59).unwrap(), "287082");
         assert!(totp("not base32!", 0).is_err());
+        // The RFC's eight-digit table for SHA-1, SHA-256 and SHA-512, through otpauth links.
+        let sha1 = "GEZDGNBVGY3TQOJQGEZDGNBVGY3TQOJQ";
+        let sha256 = "GEZDGNBVGY3TQOJQGEZDGNBVGY3TQOJQGEZDGNBVGY3TQOJQGEZA====";
+        let sha512 = "GEZDGNBVGY3TQOJQGEZDGNBVGY3TQOJQGEZDGNBVGY3TQOJQGEZDGNBVGY3TQOJQGEZDGNBVGY3TQOJQGEZDGNBVGY3TQOJQGEZDGNA=";
+        let link = |secret: &str, algorithm: &str| {
+            format!(
+                "otpauth://totp/Example:alice@example.com?secret={secret}&issuer=Example&algorithm={algorithm}&digits=8&period=30"
+            )
+        };
+        for (t, a, b, c) in [
+            (59, "94287082", "46119246", "90693936"),
+            (1_111_111_109, "07081804", "68084774", "25091201"),
+            (1_111_111_111, "14050471", "67062674", "99943326"),
+            (1_234_567_890, "89005924", "91819424", "93441116"),
+            (2_000_000_000, "69279037", "90698825", "38618901"),
+            (20_000_000_000, "65353130", "77737706", "47863826"),
+        ] {
+            assert_eq!(totp(&link(sha1, "SHA1"), t).unwrap(), a, "SHA1 at {t}");
+            assert_eq!(totp(&link(sha256, "SHA256"), t).unwrap(), b, "SHA256 at {t}");
+            assert_eq!(totp(&link(sha512, "sha512"), t).unwrap(), c, "SHA512 at {t}");
+        }
+        // A plain link takes the defaults: six digits, 30 seconds, SHA-1.
+        assert_eq!(totp(&format!("otpauth://totp/x?secret={sha1}"), 59).unwrap(), "287082");
+        assert!(totp_check("123456789\u{e9}AAAA").is_err(), "no panic on a character across byte 10");
+        assert!(totp_check(&"A".repeat(5000)).is_err());
+        assert_eq!(totp(&format!("  OTPAUTH://TOTP/x?secret={sha1}&period=60  "), 119).unwrap(), "287082");
+        for bad in [
+            "otpauth://hotp/x?secret=GEZDGNBV&counter=1",
+            "otpauth://totp/x?issuer=Example",
+            "otpauth://totp/x?secret=GEZDGNBV&digits=10",
+            "otpauth://totp/x?secret=GEZDGNBV&period=0",
+            "otpauth://totp/x?secret=GEZDGNBV&algorithm=MD5",
+            "otpauth://totp/x?secret=not-base32!",
+            "",
+        ] {
+            assert!(totp_check(bad).is_err(), "{bad:?} is refused");
+        }
         assert_eq!(base64(b"user:pass"), "dXNlcjpwYXNz");
         assert_eq!(base64(b"a"), "YQ==");
     }

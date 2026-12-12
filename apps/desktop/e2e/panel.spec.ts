@@ -79,6 +79,11 @@ test('the right panel follows what is open, folds, resizes and remembers', async
     await expect(worker.getByTestId('worker-diff')).toHaveText('+2 −0', { timeout: 15_000 })
     await expect(page.getByTestId('panel-status')).toHaveText('1 worker running')
     await shot(page, 'm12-panel-project.png')
+    // The same in the light theme.
+    await page.evaluate(() => (document.documentElement.dataset.theme = 'light'))
+    await page.waitForTimeout(400)
+    await shot(page, 'panel-light-info.png')
+    await page.evaluate(() => (document.documentElement.dataset.theme = 'dark'))
     // A worker row opens its terminal.
     await worker.click()
     await expect(page.getByTestId('terminal-drawer')).toBeVisible()
@@ -86,11 +91,11 @@ test('the right panel follows what is open, folds, resizes and remembers', async
     // The Overview tab: worktrees and what happened lately.
     await page.getByTestId('tab-overview').click()
     await expect(panel).toHaveAttribute('data-kind', 'overview')
-    expect(await sections()).toEqual(['activity'])
+    expect(await sections()).toEqual(['workers', 'pulls', 'commands', 'items', 'activity', 'worktrees'])
     await expect(panel.getByTestId('overview-worktree')).toHaveCount(2)
     await expect(panel.locator('[data-testid="overview-worktree"][data-branch="bosun/notes"]').getByTestId('worktree-diff')).toHaveText('+2 −0')
-    await expect(panel.getByTestId('panel-activity').filter({ hasText: 'Worker notes started' })).toHaveCount(1)
-    await expect(panel.getByTestId('panel-activity').filter({ hasText: 'Tracking Cut the release' })).toHaveCount(1)
+    await expect(panel.getByTestId('overview-activity').filter({ hasText: 'Worker notes started' })).toHaveCount(1)
+    await expect(panel.getByTestId('overview-activity').filter({ hasText: 'Tracking Cut the release' })).toHaveCount(1)
     // Source control and Settings are tabs of the panel too; the chat stays beside them.
     await page.getByTestId('tab-source').click()
     await expect(panel).toHaveAttribute('data-kind', 'source')

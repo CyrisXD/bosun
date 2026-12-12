@@ -3,7 +3,7 @@ import { execFileSync } from 'node:child_process'
 import { mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { ROOT, launch, say, shot } from './helpers'
+import { launch, openSection, ROOT, say, shot } from './helpers'
 
 interface BotRow {
   id: string
@@ -97,7 +97,7 @@ test('every settings section saves and survives a restart', async () => {
     const key = rpc<{ id: string }>('vault.add', { kind: 'api_key', name: 'Echo key', origin: 'http://127.0.0.1:9', secret: 'fake-secret' })
     rpc('memory.write', { bot_id: atlas.id, text: '- likes tea\n- lives in Lisbon\n' })
     const bot = (): BotRow => rpc<BotRow>('bot.get', { id: atlas.id })
-    const section = (id: string) => page.locator(`[data-section="${id}"]`).click()
+    const section = (id: string) => openSection(page, id)
 
     await page.locator('[data-testid="bot-row"][data-bot="Atlas"]').click()
     await page.getByTestId('open-bot-settings').click()

@@ -7,7 +7,6 @@ import { ArrowDown, ArrowUp, FileDiff, GitBranch } from 'lucide-vue-next'
 import { computed, onBeforeUnmount, onMounted, watch } from 'vue'
 import { ctl, loadCommands, startCommand, stopCommand } from '../lib/control'
 import { reviewWorker } from '../lib/source'
-import { shortTime } from '@bosun/ui/lib/time'
 import { budgetBars, budgetWarning, costLine, costShort, live, usd } from '../lib/usage'
 import { workerMenu } from '../lib/menu'
 import { type MainView, RUNNING, app, needsYou, openWorker, refreshGit, selectedBot, selectedGit, selectedHost, selectedProject, setView } from '../store'
@@ -106,27 +105,6 @@ onBeforeUnmount(() => {
 })
 watch([() => project.value?.id, () => host.value?.workers, () => app.view], readGit, { immediate: true })
 
-// ---- Overview: what happened lately, newest first ----
-const activity = computed(() => {
-  const h = host.value
-  const b = bot.value
-  if (!h || !b) return []
-  const rows: { at: number; text: string; key: string }[] = []
-  for (const w of workers.value) {
-    rows.push({ at: w.created_at, text: `Worker ${w.name} started`, key: `${w.id}s` })
-    if (w.finished_at) rows.push({ at: w.finished_at, text: `Worker ${w.name} ${w.status === 'done' ? 'finished' : w.status}`, key: `${w.id}f` })
-  }
-  for (const i of h.items.filter((x) => x.bot_id === b.id)) {
-    rows.push({ at: i.created_at, text: `Tracking ${i.title}`, key: `${i.id}c` })
-    if (i.status === 'done') rows.push({ at: i.updated_at, text: `Done: ${i.title}`, key: `${i.id}d` })
-  }
-  const names = new Map(h.routines.filter((r) => r.bot_id === b.id).map((r) => [r.id, r.name]))
-  for (const run of h.runs) {
-    const name = names.get(run.routine_id)
-    if (name) rows.push({ at: run.started_at, text: `Routine ${name} ${run.status === 'done' ? 'ran' : run.status}`, key: run.id })
-  }
-  return rows.sort((a, b) => b.at - a.at).slice(0, 14)
-})
 function prNumber(url: string): string {
   const n = /\/pull\/(\d+)/.exec(url)?.[1]
   return n ? `#${n}` : 'Pull request'
@@ -148,13 +126,6 @@ function prNumber(url: string): string {
     <!-- A project's Overview tab -->
     <template v-if="tab === 'overview'">
       <ProjectOverview />
-      <PanelSection id="activity" title="Recent activity">
-        <p v-if="!activity.length" class="px-2 text-[13px] text-muted-foreground">Nothing yet.</p>
-        <div v-for="a in activity" :key="a.key" class="flex min-h-7 items-baseline gap-2 px-2 text-[13px]" data-testid="panel-activity">
-          <span class="min-w-0 flex-1 truncate">{{ a.text }}</span>
-          <span class="shrink-0 text-xs text-faint-foreground">{{ shortTime(a.at) }}</span>
-        </div>
-      </PanelSection>
     </template>
 
     <SourceControlView v-else-if="tab === 'source'" />
@@ -169,7 +140,7 @@ function prNumber(url: string): string {
         <div v-if="app.hosts.length > 1" class="text-xs text-faint-foreground">{{ host.info?.name ?? host.key }}</div>
       </div>
 
-      <div v-if="project" class="mx-3 mb-3 flex min-h-9 items-center gap-2 rounded-lg bg-secondary px-3 text-[13px]" data-testid="panel-git" :data-branch="git?.branch">
+      <div v-if="project" class="mx-3 mb-4 flex min-h-9 items-center gap-2 rounded-lg bg-secondary px-3 text-[13px]" data-testid="panel-git" :data-branch="git?.branch">
         <GitBranch :size="14" :stroke-width="1.75" class="shrink-0 text-muted-foreground" />
         <span class="min-w-0 flex-1 truncate" :title="git?.upstream ? `Tracks ${git.upstream}` : 'No upstream branch'">{{ git ? git.branch || 'No branch' : '…' }}</span>
         <template v-if="git?.upstream">
@@ -180,6 +151,9 @@ function prNumber(url: string): string {
       </div>
 
       <PanelSection id="usage" title="Usage">
+        <template #actions>
+          <button type="button" class="h-7 rounded-md px-2 hover:bg-secondary hover:text-foreground" data-testid="panel-open-usage" @click="app.usageOpen = true">All usage</button>
+        </template>
         <div v-for="s in spend" :key="s.key" class="px-2 py-1" data-testid="panel-usage" :data-period="s.label" :data-state="s.state">
           <div class="flex items-baseline gap-2 text-[13px]">
             <span class="min-w-0 flex-1 truncate text-muted-foreground">{{ s.label }}</span>
@@ -193,7 +167,6 @@ function prNumber(url: string): string {
           <div v-else-if="s.included" class="text-xs text-faint-foreground">{{ usd(s.included) }} covered by a subscription</div>
         </div>
         <p v-if="spendWarning" class="px-2 pt-1 text-[13px] leading-[18px]" :class="spendWarning.includes('over') ? 'text-destructive' : 'text-warning'" data-testid="panel-budget-warning">{{ spendWarning }}</p>
-        <button type="button" class="mt-1 flex h-7 w-full items-center rounded-lg px-2 text-[13px] text-muted-foreground hover:bg-secondary hover:text-foreground" data-testid="panel-open-usage" @click="app.usageOpen = true">All usage</button>
       </PanelSection>
 
       <PanelSection v-if="bot.kind === 'automation'" id="routines" title="Routines" :count="routineCount">
@@ -253,10 +226,6 @@ function prNumber(url: string): string {
       <PanelSection v-if="bot.kind !== 'automation'" id="routines" title="Routines" :count="routineCount">
         <RoutineList :host="host" :bot-id="bot.id" />
       </PanelSection>
-
-      <div class="mt-auto px-3 pb-3">
-        <button type="button" class="flex h-8 w-full items-center rounded-lg px-2 text-[13px] text-muted-foreground hover:bg-secondary hover:text-foreground" data-testid="panel-settings" @click="setView('settings')">Settings</button>
-      </div>
     </template>
   </PanelShell>
 </template>

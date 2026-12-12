@@ -3,7 +3,7 @@ import { execFileSync } from 'node:child_process'
 import { mkdtempSync, realpathSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { type Launched, launch, say, shot } from './helpers'
+import { launch, openSection, say, shot, type Launched } from './helpers'
 
 function makeRepo(): string {
   const repo = realpathSync(mkdtempSync(join(tmpdir(), 'bosun-layout-')))
@@ -134,15 +134,18 @@ test('the chat stays in the middle; the right panel has the tabs; both side colu
       expect(await width(panel)).toBe(300)
       // Nothing is drawn past the panel's edges, and the tab strip fits.
       expect(await spill(), tab).toEqual([])
-      if (tab !== 'settings') continue
+      if (tab !== 'settings') {
+        await shot(page, `panel-narrow-${tab}.png`)
+        continue
+      }
       // Every settings section fits too.
-      const sections = await panel.locator('[data-section]').evaluateAll((els) => els.map((e) => e.getAttribute('data-section') ?? ''))
+      const sections = await panel.locator('[data-testid="settings-nav"] [data-section]').evaluateAll((els) => els.map((e) => e.getAttribute('data-section') ?? ''))
       expect(sections.length).toBeGreaterThan(8)
       for (const id of sections) {
-        await panel.locator(`[data-section="${id}"]`).click()
+        await openSection(page, id)
         expect(await spill(), `settings: ${id}`).toEqual([])
       }
-      await panel.locator('[data-section="project"]').click()
+      await openSection(page, 'project')
       await shot(page, `panel-narrow-${tab}.png`)
     }
     await pull(-160)
@@ -455,7 +458,7 @@ test('app settings are a page with tabs; models are searched in a list; fields s
 
     // The bot's own settings use the same list and save what is picked.
     await page.getByTestId('open-bot-settings').click()
-    await page.locator('[data-section="agent"]').click()
+    await openSection(page, 'agent')
     const saved = page.getByTestId('bot-model')
     await expect(saved).toHaveValue('acme/own-model')
     // Enter with nothing typed leaves a name the list does not have as it is.

@@ -91,6 +91,11 @@ test("a project's Overview: workers, pull requests, run commands, activity and w
     await expect(tree('bosun/search')).toContainText('Worker search')
     await expect(tree('old/spike')).toContainText('its folder is gone')
     await shot(page, 'm14-overview.png')
+    // The same in the light theme.
+    await page.evaluate(() => (document.documentElement.dataset.theme = 'light'))
+    await page.waitForTimeout(400)
+    await shot(page, 'panel-light-overview.png')
+    await page.evaluate(() => (document.documentElement.dataset.theme = 'dark'))
 
     // The chat's right panel shows the same command running, and can stop it.
     await page.getByTestId('tab-chat').click()

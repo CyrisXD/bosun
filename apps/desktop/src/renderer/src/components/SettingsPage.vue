@@ -49,6 +49,15 @@ const sections = computed<Section[]>(() => {
   ]
   return list.filter((s): s is Section => !!s)
 })
+/** The same list in groups, for the picker a narrow panel shows. */
+const groups = computed(() => {
+  const out: { label: string; sections: Section[] }[] = []
+  for (const s of sections.value) {
+    if (s.group !== undefined || s.gap || !out.length) out.push({ label: s.group ?? '', sections: [] })
+    out[out.length - 1]!.sections.push(s)
+  }
+  return out
+})
 // The section last opened stays open across bots when the next bot has it too.
 const open = computed(() => sections.value.find((s) => s.id === app.settingsSection) ?? sections.value[0])
 </script>
@@ -56,21 +65,33 @@ const open = computed(() => sections.value.find((s) => s.id === app.settingsSect
 <template>
   <section v-if="bot && host" class="flex min-h-0 min-w-0 flex-1 flex-col" :data-testid="project ? 'project-settings' : 'bot-settings-page'">
     <div class="flex min-h-0 flex-1 flex-col @[540px]:flex-row">
-      <nav class="scroll flex max-h-[38%] shrink-0 flex-wrap content-start gap-x-1 px-3 pt-1 pb-2 @[540px]:block @[540px]:max-h-none @[540px]:w-[184px] @[540px]:pb-6" aria-label="Settings sections" data-testid="settings-nav">
+      <div class="shrink-0 px-5 pt-1 pb-3 @[540px]:hidden">
+        <select
+          class="h-9 w-full rounded-lg border border-input bg-transparent pl-3 font-medium outline-none" aria-label="Settings section" data-testid="settings-picker" :value="open.id"
+          @change="app.settingsSection = ($event.target as HTMLSelectElement).value">
+          <template v-for="g in groups" :key="g.sections[0]!.id">
+            <optgroup v-if="g.label" :label="g.label">
+              <option v-for="s in g.sections" :key="s.id" :value="s.id">{{ s.label }}</option>
+            </optgroup>
+            <option v-for="s in g.label ? [] : g.sections" :key="s.id" :value="s.id">{{ s.label }}</option>
+          </template>
+        </select>
+      </div>
+      <nav class="scroll hidden shrink-0 px-3 pt-1 pb-6 @[540px]:block @[540px]:w-[184px]" aria-label="Settings sections" data-testid="settings-nav">
         <template v-for="s in sections" :key="s.id">
-          <h2 v-if="s.group" class="w-full px-2.5 pt-2 pb-1 text-xs text-faint-foreground first:pt-1 @[540px]:pt-4">{{ s.group }}</h2>
-          <div v-else-if="s.gap" class="hidden h-4 @[540px]:block" />
+          <h2 v-if="s.group" class="px-2.5 pt-4 pb-1 text-xs text-muted-foreground first:pt-1">{{ s.group }}</h2>
+          <div v-else-if="s.gap" class="h-4" />
           <button
             type="button" :aria-current="open.id === s.id ? 'page' : undefined" :data-section="s.id"
-            class="flex h-8 items-center rounded-lg px-2.5 text-left @[540px]:w-full" :class="open.id === s.id ? 'bg-secondary text-foreground' : 'text-muted-foreground hover:text-foreground'"
+            class="flex h-8 w-full items-center rounded-lg px-2.5 text-left" :class="open.id === s.id ? 'bg-secondary text-foreground' : 'text-muted-foreground hover:text-foreground'"
             @click="app.settingsSection = s.id">
             {{ s.label }}
           </button>
         </template>
       </nav>
-      <div class="scroll min-h-0 min-w-0 flex-1 border-t border-border @[540px]:border-t-0">
-        <div class="@container w-full max-w-2xl px-5 pt-3 pb-12 @[540px]:pt-1" :data-testid="open.id === 'project' || open.id === 'project-budget' || open.id === 'danger' ? undefined : 'bot-settings'" :data-open="open.id">
-          <h2 class="pb-4 text-[17px] leading-6 font-medium" data-testid="settings-title">{{ open.label }}</h2>
+      <div class="scroll min-h-0 min-w-0 flex-1">
+        <div class="@container w-full max-w-2xl px-5 pt-1 pb-12" :data-testid="open.id === 'project' || open.id === 'project-budget' || open.id === 'danger' ? undefined : 'bot-settings'" :data-open="open.id">
+          <h2 class="hidden pb-4 text-[17px] leading-6 font-medium @[540px]/panel:block" data-testid="settings-title">{{ open.label }}</h2>
           <SectionProject v-if="open.id === 'project'" />
           <SectionProfile v-else-if="open.id === 'profile'" :host="host" :bot="bot" />
           <SectionWorkers v-else-if="open.id === 'workers'" :host="host" :bot="bot" />

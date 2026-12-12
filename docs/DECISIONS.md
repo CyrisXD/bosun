@@ -744,6 +744,14 @@ Each entry: date, choice, why, how to change. Newest last.
   control and Settings, so reading a diff meant losing the conversation. Now those are tabs of
   the right panel and the chat never leaves. `app.view` kept its name and values; it is the
   panel's tab now (`chat` is the Info tab), so the old test ids still work.
+- **One kind of section in the panel.** Each tab had grown its own: faint 12 px labels on Info,
+  13 px grey headings over bordered lists on the Overview, panes on Source, a wrap of thirteen
+  pills on Settings. Titles were the quietest text on screen and the gap between two sections
+  was the gap inside one, so nothing read as a block. Now `PanelSection` is the only section:
+  a full-width hairline, a medium-ink title, rows without boxes. The Overview lost its second
+  activity list (item events moved into the one that stays), Info lost its "Settings" and
+  "All usage" rows (a tab and a title action say the same), and the settings pills became one
+  picker while the panel is narrow.
 - **One width for the panel, not one per tab.** The first try gave each tab its own width
   (Info 320 px, a diff 700). In use the panel's edge and the chat jumped on every tab change,
   which felt like four panels. Now the panel has one width the owner sets (420 px to start,

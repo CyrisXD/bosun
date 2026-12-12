@@ -129,9 +129,29 @@ fn js_string(text: &str) -> String {
 }
 
 /// A host name that is this machine.
+/// How an app names its own computer's `localhost` to a host on another machine.
+const APP_DEVICE: &str = "owner-device.invalid";
+
+/// What the app says when the page left the site it was checked on.
+fn moved(e: String) -> String {
+    match e.strip_prefix("moved:") {
+        Some(to) => format!("The page went on to {to} just now, so nothing was done. Call the tool again."),
+        None => e,
+    }
+}
+
 fn is_local_host(host: &str) -> bool {
     let host = host.trim_start_matches('[').trim_end_matches(']').to_ascii_lowercase();
     host == "localhost" || host == "127.0.0.1" || host == "::1" || host.ends_with(".localhost")
+}
+
+/// Text that could show on a card as something other than what it is: control characters, and
+/// the marks that reorder or hide text.
+fn unsafe_to_show(s: &str) -> bool {
+    s.chars().any(|c| {
+        c.is_control()
+            || matches!(c, '\u{200b}'..='\u{200f}' | '\u{202a}'..='\u{202e}' | '\u{2060}'..='\u{2069}' | '\u{feff}')
+    })
 }
 
 /// `localhost:5173/x` and the like, written without `http://`.
@@ -400,7 +420,11 @@ impl Daemon {
                 return Err(format!("{s:?} is not a web address"));
             }
             // A page of this daemon's own files route is a project file.
-            if let Some(file) = self.panes.file_of(url.path()).filter(|_| url.port() == Some(self.port())) {
+            if let Some(file) = self
+                .panes
+                .file_of(url.path())
+                .filter(|_| url.port() == Some(self.port()) && is_local_host(&host))
+            {
                 return Ok(Target { url: file, src: url.path().to_string(), site: None });
             }
             let site = (!is_local_host(&host)).then_some(host);
@@ -545,8 +569,12 @@ impl Daemon {
         }
     }
 
-    async fn pane_eval(&self, bot_id: &str, script: String) -> Result<Value, String> {
-        self.pane_ask(bot_id, "eval", script, DONE_WITHIN).await.map_err(PaneErr::text)
+    /// Run a script in the page, but only if the page is still on the site of `at` (the address
+    /// that was just checked): the app tests that in the same step as it runs the script, so a
+    /// page that moves on in between is not read or touched.
+    async fn pane_eval(&self, bot_id: &str, at: &str, script: String) -> Result<Value, String> {
+        let arg = json!({ "at": at, "script": script }).to_string();
+        self.pane_ask(bot_id, "eval", arg, DONE_WITHIN).await.map_err(|e| moved(e.text()))
     }
 
     /// The bot may use the page at `url` if it is on this machine, a project file, or a site the
@@ -561,6 +589,11 @@ impl Daemon {
     ) -> Result<(), String> {
         if url.is_empty() || url == "about:blank" {
             return Ok(());
+        }
+        // The app's name for a page on the owner's own computer when this host is another
+        // machine: nothing of this host, so never the bot's to use.
+        if reqwest::Url::parse(url).is_ok_and(|u| u.host_str() == Some(APP_DEVICE)) {
+            return Err("The pane is on a page of your owner's own computer, which you cannot use.".into());
         }
         let t = self
             .pane_target(project, url)
@@ -579,7 +612,7 @@ impl Daemon {
     }
 
     /// Where the pane is right now, checked against what the bot may use.
-    async fn pane_here(&self, ctx: &TurnCtx, doing: &str) -> Result<(Bot, Project), String> {
+    async fn pane_here(&self, ctx: &TurnCtx, doing: &str) -> Result<(Bot, String), String> {
         let (bot, project) = self.pane_owner(&ctx.bot_id).map_err(|e| e.message)?;
         if !self.pane_of(&bot.id).open {
             return Err("Your browser pane is closed. Open a page with browser_open first.".into());
@@ -588,8 +621,9 @@ impl Daemon {
         // address the app reached it by).
         let here =
             self.pane_ask(&bot.id, "where", String::new(), DONE_WITHIN).await.map_err(PaneErr::text)?;
-        self.pane_gate(ctx, &bot, &project, here.as_str().unwrap_or(""), doing).await?;
-        Ok((bot, project))
+        let here = here.as_str().unwrap_or("").to_string();
+        self.pane_gate(ctx, &bot, &project, &here, doing).await?;
+        Ok((bot, here))
     }
 
     pub async fn pane_browser_open(&self, ctx: &TurnCtx, input: &str) -> Result<String, String> {
@@ -633,9 +667,9 @@ impl Daemon {
     }
 
     pub async fn pane_browser_read(&self, ctx: &TurnCtx) -> Result<String, String> {
-        let (bot, _) = self.pane_here(ctx, "read").await?;
+        let (bot, here) = self.pane_here(ctx, "read").await?;
         let script = "JSON.stringify({ url: location.href, title: document.title, text: document.body ? document.body.innerText : '' })";
-        let v = self.pane_eval(&bot.id, script.into()).await?;
+        let v = self.pane_eval(&bot.id, &here, script.into()).await?;
         let v: Value = serde_json::from_str(v.as_str().unwrap_or("{}")).unwrap_or_default();
         let shown = self.pane_of(&bot.id).url;
         Ok(format!(
@@ -648,7 +682,7 @@ impl Daemon {
 
     /// Click the first element that matches a CSS selector, or whose text is `target`.
     pub async fn pane_browser_click(&self, ctx: &TurnCtx, target: &str) -> Result<String, String> {
-        let (bot, _) = self.pane_here(ctx, "click on").await?;
+        let (bot, here) = self.pane_here(ctx, "click on").await?;
         let script = format!(
             "(() => {{ const t = {t}; let el = null; try {{ el = document.querySelector(t) }} catch (e) {{}}
                if (!el) el = [...document.querySelectorAll('a,button,input,[role=button],label,summary')]
@@ -656,7 +690,7 @@ impl Daemon {
                if (!el) return false; el.scrollIntoView({{ block: 'center' }}); el.click(); return true }})()",
             t = js_string(target)
         );
-        match self.pane_eval(&bot.id, script).await? {
+        match self.pane_eval(&bot.id, &here, script).await? {
             Value::Bool(true) => {
                 tokio::time::sleep(Duration::from_millis(300)).await;
                 Ok(format!("Clicked {target}."))
@@ -672,23 +706,32 @@ impl Daemon {
         selector: &str,
         text: &str,
     ) -> Result<String, String> {
-        let (bot, _) = self.pane_here(ctx, "type into").await?;
-        let focus = format!(
-            "(() => {{ const el = document.querySelector({s}); if (!el) return false; el.focus(); return true }})()",
-            s = js_string(selector)
+        let (bot, here) = self.pane_here(ctx, "type into").await?;
+        // Found, focused and typed into in one step, so the text cannot land on another page.
+        let script = format!(
+            "(() => {{ const el = document.querySelector({s}); if (!el) return false; el.focus();
+               const t = {t};
+               if (!document.execCommand('insertText', false, t)) {{
+                 if ('value' in el) el.value += t; else el.textContent += t;
+                 el.dispatchEvent(new Event('input', {{ bubbles: true }}));
+               }}
+               return true }})()",
+            s = js_string(selector),
+            t = js_string(text)
         );
-        if self.pane_eval(&bot.id, focus).await? != Value::Bool(true) {
+        if self.pane_eval(&bot.id, &here, script).await? != Value::Bool(true) {
             return Err(format!("nothing on the page matches {selector:?}"));
         }
-        self.pane_ask(&bot.id, "type", text.to_string(), DONE_WITHIN).await.map_err(PaneErr::text)?;
         Ok("Typed.".into())
     }
 
     /// A picture of the pane: kept, posted in the chat, and given to the bot to look at.
     pub async fn pane_browser_screenshot(&self, ctx: &TurnCtx) -> Result<(String, Vec<u8>), String> {
         use base64::Engine;
-        let (bot, _) = self.pane_here(ctx, "take a picture of").await?;
-        let data = self.pane_ask(&bot.id, "shot", String::new(), DONE_WITHIN).await.map_err(PaneErr::text)?;
+        let (bot, here) = self.pane_here(ctx, "take a picture of").await?;
+        // The app takes it only if the page is on that site before and after.
+        let arg = json!({ "at": here }).to_string();
+        let data = self.pane_ask(&bot.id, "shot", arg, DONE_WITHIN).await.map_err(|e| moved(e.text()))?;
         let png = base64::engine::general_purpose::STANDARD
             .decode(data.as_str().unwrap_or(""))
             .ok()
@@ -845,19 +888,29 @@ impl Daemon {
             "run_add" => {
                 let command = args.get("command").and_then(Value::as_str).unwrap_or("").trim().to_string();
                 let label = args.get("name").and_then(Value::as_str).unwrap_or("").trim().to_string();
-                let label = if label.is_empty() { command.clone() } else { label };
+                // With no name it goes by its command, cut short.
+                let label: String = if label.is_empty() { command.chars().take(60).collect() } else { label };
                 if command.is_empty()
                     || command.chars().count() > 500
                     || label.chars().count() > 60
-                    || command.contains('\n')
+                    || unsafe_to_show(&command)
+                    || unsafe_to_show(&label)
                 {
                     return Err("give a one-line command (and a short name)".into());
                 }
                 // A run command runs on the owner's machine outside any agent, at a click. The
-                // owner sees the exact command before it is kept.
-                let intent = format!("{} wants to add the run command \"{label}\"", bot.name);
-                let (yes, why) =
-                    self.ask_once(ctx, "run_add", intent, command.clone()).await.map_err(|e| e.message)?;
+                // owner sees the exact command before it is kept, whatever the approval mode.
+                let old = project.run_commands.iter().find(|c| c.name.eq_ignore_ascii_case(&label));
+                let (intent, preview) = match old {
+                    Some(c) => (
+                        format!("{} wants to change the run command \"{label}\"", bot.name),
+                        format!("{command}\n\nNow: {}", c.command),
+                    ),
+                    None => {
+                        (format!("{} wants to add the run command \"{label}\"", bot.name), command.clone())
+                    }
+                };
+                let (yes, why) = self.ask_card(ctx, intent, preview).await.map_err(|e| e.message)?;
                 if !yes {
                     return Err(if why.is_empty() { "The owner said no.".into() } else { why });
                 }

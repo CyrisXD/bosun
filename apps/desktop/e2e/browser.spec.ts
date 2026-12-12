@@ -23,6 +23,7 @@ const PAGE = `<!doctype html><title>Harbor demo</title>
 <button id="more" onclick="n=(window.n||0)+1;document.getElementById('count').textContent='Clicked '+n+' times'">Count</button>
 <input id="name" placeholder="Name" oninput="document.getElementById('hello').textContent='Hello, '+this.value">
 <p id="hello"></p>
+<p id="iso"></p><script>document.getElementById('iso').textContent = 'node:' + typeof require + ' process:' + typeof process + ' shell:' + typeof window.bosunShell</script>
 <a href="about.html">About</a>`
 
 test('the browser pane: the owner and the bot open pages in it, and the project runs from the panel', async () => {
@@ -37,7 +38,12 @@ test('the browser pane: the owner and the bot open pages in it, and the project 
   writeFileSync(
     join(repo, 'server.mjs'),
     `import { createServer } from 'node:http'
-createServer((_, res) => res.setHeader('content-type', 'text/html').end('<title>Dev server</title><h1>Served live</h1>')).listen(${port}, '127.0.0.1', () => console.log('ready on http://localhost:${port}/'))\n`,
+createServer((req, res) => {
+  // A page that leaves for another site a moment after it is asked to.
+  if (req.url === '/slow') return void setTimeout(() => res.writeHead(302, { location: 'http://127.0.0.1:${port}/other' }).end(), 1500)
+  res.setHeader('content-type', 'text/html')
+  res.end(req.url === '/other' ? '<title>Elsewhere</title><h1>Another site entirely</h1>' : '<title>Dev server</title><h1>Served live</h1><a href="/slow">Leave</a>')
+}).listen(${port}, '127.0.0.1', () => console.log('ready on http://localhost:${port}/'))\n`,
   )
 
   const t = await launch()
@@ -71,15 +77,28 @@ createServer((_, res) => res.setHeader('content-type', 'text/html').end('<title>
     // The bot reads the page the owner opened, clicks and types in it, and takes its picture.
     await say(page, '[[show:browser_read {}]]')
     await expect(lastReply).toContainText('Harbor is afloat')
+    // The page is a stranger: nothing of the app or of Node is in it.
+    await expect(lastReply).toContainText('node:undefined process:undefined shell:undefined')
     await say(page, '[[do:browser_click {"target":"Count"}]] [[do:browser_type {"selector":"#name","text":"Mira"}]] [[show:browser_read {}]]')
     await expect(lastReply).toContainText('Clicked 1 times')
     await expect(lastReply).toContainText('Hello, Mira')
     await say(page, '[[show:browser_screenshot {}]]')
     await expect(page.locator('[data-role="bot"] img').last()).toBeVisible()
+    await expect(lastReply).toContainText('browser_screenshot')
     await shot(page, 'browser-pane.png')
 
-    // The bot opens another page: the tab follows, and the bot gets its text and console errors.
+    // With another tab open the page is kept off screen, and the bot can still use it and take its picture.
     await page.getByTestId('tab-chat').click()
+    await expect(web).toHaveAttribute('data-shown', 'false')
+    const pictures = await page.locator('[data-role="bot"] img').count()
+    await say(page, '[[do:browser_click {"target":"Count"}]] [[show:browser_screenshot {}]] [[show:browser_read {}]]')
+    const asked = Date.now()
+    await expect(lastReply).toContainText('Clicked 2 times', { timeout: 20_000 })
+    expect(Date.now() - asked).toBeLessThan(5000)
+    await expect(page.locator('[data-role="bot"] img')).toHaveCount(pictures + 1)
+    const drawn = await page.locator('[data-role="bot"] img').last().evaluate((img: HTMLImageElement) => img.naturalWidth * img.naturalHeight)
+    expect(drawn).toBeGreaterThan(100_000)
+    // The bot opens another page: the tab follows, and the bot gets its text and console errors.
     await say(page, '[[show:browser_open {"url":"about.html"}]]')
     await expect(lastReply).toContainText('About this demo')
     await expect(lastReply).toContainText('about is unfinished')
@@ -126,6 +145,16 @@ createServer((_, res) => res.setHeader('content-type', 'text/html').end('<title>
     await say(page, '[[show:browser_read {}]]')
     await expect(lastReply).toContainText('Served live')
     await shot(page, 'browser-run.png')
+    // The page leaves for another site while the bot is at it: what was checked is not what
+    // would be read, so nothing of the new site is given out. Asked again, it is checked afresh.
+    await say(page, '[[do:browser_click {"target":"Leave"}]] [[show:browser_read {}]]')
+    await expect(lastReply).toContainText('browser_read', { timeout: 20_000 })
+    await expect(lastReply).not.toContainText('Another site entirely')
+    await expect(address).toHaveValue(`127.0.0.1:${port}/other`)
+    await say(page, '[[show:browser_read {}]]')
+    await expect(lastReply).toContainText('Another site entirely')
+    await page.getByTestId('browser-back').click()
+    await expect(address).toHaveValue(`localhost:${port}`)
 
     // The bot stops it and wants it started again: starting asks the owner.
     await say(page, '[[do:run_stop {"name":"dev"}]] [[show:run_list {}]]')
@@ -137,7 +166,20 @@ createServer((_, res) => res.setHeader('content-type', 'text/html').end('<title>
     await approval.getByRole('button', { name: 'Allow once' }).click()
     await expect(lastReply).toContainText(String(port), { timeout: 20_000 })
 
-    // Closed with nothing running: the empty tab offers the running server.
+    // The owner stops it. The empty tab then starts it and opens its page when it is up.
+    await page.getByTestId('browser-close').click()
+    rpc('command.stop', { project_id: added.project.id, name: 'dev' })
+    await page.getByTestId('browser-start').click()
+    await expect(address).toHaveValue(`localhost:${port}`, { timeout: 20_000 })
+    await expect(web).toHaveAttribute('data-loading', 'false')
+    // A server that is gone: one line says so and offers to start it.
+    rpc('command.stop', { project_id: added.project.id, name: 'dev' })
+    await page.getByTestId('browser-reload').click()
+    await expect(page.getByTestId('browser-failed')).toContainText('Could not load')
+    await page.getByTestId('browser-failed-start').click()
+    await expect(page.getByTestId('browser-failed')).toHaveCount(0, { timeout: 20_000 })
+    await expect(web).toHaveAttribute('data-loading', 'false')
+    // Closed with it running: the empty tab offers the running server.
     await page.getByTestId('browser-close').click()
     await expect(page.getByTestId('browser-open-port')).toContainText(`localhost:${port}`)
     await page.evaluate(() => document.documentElement.setAttribute('data-theme', 'light'))

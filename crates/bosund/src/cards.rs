@@ -442,6 +442,18 @@ impl Daemon {
         {
             return Ok(verdict);
         }
+        self.ask_card(ctx, intent, preview).await
+    }
+
+    /// Ask about one exact thing with a card, whatever the bot's approval mode: for what only
+    /// the owner should decide.
+    pub async fn ask_card(
+        &self,
+        ctx: &TurnCtx,
+        intent: String,
+        preview: String,
+    ) -> RpcResult<(bool, String)> {
+        let bot = self.db.bot(&ctx.bot_id)?;
         let payload = json!({ "intent": intent });
         let mut expiry = None;
         let card_id = self.post_card(ctx, "approval", payload, |id, expires_at| {

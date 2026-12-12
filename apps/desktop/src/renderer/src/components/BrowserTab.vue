@@ -63,11 +63,20 @@ watch(key, () => host.value && bot.value && void syncPane(host.value, bot.value.
 // ---- nothing open yet: the ways in ----
 const running = computed(() => ctl.commands.filter((c) => c.status === 'running' && c.ports.length))
 const idle = computed(() => ctl.commands.filter((c) => c.status !== 'running'))
+/** Running, but it has not said where it listens. */
+const silent = computed(() => ctl.commands.filter((c) => c.status === 'running' && !c.ports.length && c.name !== opening.value))
 /** A command the owner started from here: its page opens as soon as it says where it listens. */
 const opening = ref('')
 async function startAndOpen(name: string): Promise<void> {
-  opening.value = name
   await startCommand(name)
+  // Set once it has started, so an older run's end is not taken for this one's.
+  if (ctl.commands.some((c) => c.name === name && c.status === 'running')) opening.value = name
+}
+/** The pane's sign-ins and site data, forgotten on request. */
+const cleared = ref(false)
+async function clearData(): Promise<void> {
+  await window.bosunShell.paneClear()
+  cleared.value = true
 }
 watch(
   () => ctl.commands,
@@ -77,7 +86,7 @@ watch(
     if (c.status === 'running' && c.ports.length) {
       opening.value = ''
       void open(`localhost:${c.ports[0]}`)
-    } else if (c.status !== 'running' && c.started_at) opening.value = ''
+    } else if (c.status !== 'running') opening.value = ''
   },
   { deep: true },
 )
@@ -118,12 +127,16 @@ const ICON = 'grid size-7 shrink-0 place-items-center rounded-md text-muted-fore
             <UiButton v-for="(c, i) in idle" :key="c.name" :variant="!running.length && i === 0 ? 'primary' : 'secondary'" block :disabled="opening === c.name" data-testid="browser-start" @click="startAndOpen(c.name)">
               {{ opening === c.name ? `Starting ${c.name}…` : `Start ${c.name}` }}
             </UiButton>
+            <p v-for="c in silent" :key="c.name" class="text-[13px] text-muted-foreground" data-testid="browser-silent">{{ c.name }} is running but has not printed an address. Type it above.</p>
             <template v-if="!ctl.commands.length">
-              <UiButton v-for="s in ctl.suggested" :key="s.command" block data-testid="browser-suggested" @click="addCommand(s)">Add <span class="ml-1 font-mono text-xs">{{ s.command }}</span></UiButton>
+              <UiButton v-for="(s, i) in ctl.suggested" :key="s.command" :variant="i === 0 ? 'primary' : 'secondary'" block data-testid="browser-suggested" @click="addCommand(s)">Add <span class="ml-1 font-mono text-xs">{{ s.command }}</span></UiButton>
             </template>
           </div>
           <p v-if="ctl.error" class="selectable mt-3 text-[13px] text-destructive">{{ ctl.error }}</p>
           <p class="mt-5 text-[13px] text-faint-foreground">Or type an address above, or a file like <span class="font-mono text-xs">index.html</span>.</p>
+          <button type="button" class="mt-6 rounded text-xs text-faint-foreground underline-offset-2 hover:text-muted-foreground hover:underline disabled:no-underline" :disabled="cleared" title="Forget what sites in this browser stored: sign-ins, cookies and cache. It is shared by all projects." data-testid="browser-clear" @click="clearData">
+            {{ cleared ? 'Sign-ins and site data cleared' : 'Clear sign-ins and site data' }}
+          </button>
         </div>
       </div>
     </div>

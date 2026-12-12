@@ -41,6 +41,15 @@ async function until(done: () => boolean, ms: number): Promise<boolean> {
   return true
 }
 
+/** A page's site, as the page itself names it. A page that is nowhere has "null". */
+function originOf(url: string): string {
+  try {
+    return new URL(url).origin
+  } catch {
+    return 'null'
+  }
+}
+
 function go(url: string): void {
   const e = props.entry
   e.loading = true
@@ -121,16 +130,24 @@ async function carryOut(r: PaneRequest): Promise<unknown> {
     return { url: toHost(props.host, w.getURL()), title: w.getTitle(), text, failed: e.failed, errors: [...e.errors] }
   }
   await until(() => ready, 10_000)
+  if (r.kind === 'where') return toHost(props.host, w.getURL())
+  // The rest is for the site the host just checked, and no other: the page may have moved on
+  // since. `at` is that page's address, as the host knows it.
+  const asked = JSON.parse(r.arg) as { at: string; script?: string }
+  const site = originOf(toLoad(props.host, asked.at))
+  const gone = (): Error => new Error(`moved:${toHost(props.host, w.getURL())}`)
   switch (r.kind) {
-    case 'where':
-      return toHost(props.host, w.getURL())
-    case 'eval':
-      return await w.executeJavaScript(r.arg, true)
-    case 'type':
-      await w.insertText(r.arg)
-      return null
+    case 'eval': {
+      // Tested in the page, in the same step as the script runs.
+      const guarded = `(() => { if (location.origin !== ${JSON.stringify(site)}) return { moved: true }; return { value: (${asked.script ?? 'null'}) } })()`
+      const out = (await w.executeJavaScript(guarded, true)) as { moved?: boolean; value?: unknown }
+      if (!out || out.moved) throw gone()
+      return out.value ?? null
+    }
     case 'shot': {
+      if (originOf(w.getURL()) !== site) throw gone()
       const png = await window.bosunShell.paneShot(w.getWebContentsId())
+      if (originOf(w.getURL()) !== site || e.loading) throw gone()
       if (!png) throw new Error('The picture could not be taken.')
       return png
     }

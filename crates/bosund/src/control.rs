@@ -215,12 +215,13 @@ impl Daemon {
             let ended = term.wait();
             tokio::pin!(ended);
             let mut ports: Vec<u16> = vec![];
-            // Looked at often while it starts, then left alone: two minutes covers a slow build.
+            // Looked at often while it starts, then every few seconds for as long as it runs.
             let mut over = false;
-            for _ in 0..400 {
+            for n in 0u32.. {
+                let pause = if n < 200 { 300 } else { 3000 };
                 tokio::select! {
                     _ = &mut ended => { over = true; break }
-                    () = tokio::time::sleep(std::time::Duration::from_millis(300)) => {}
+                    () = tokio::time::sleep(std::time::Duration::from_millis(pause)) => {}
                 }
                 let now = ports_in(&term.text(400));
                 if now != ports {

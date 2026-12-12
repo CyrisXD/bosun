@@ -124,7 +124,7 @@ The daemon keeps its data in `~/.bosun` (`BOSUN_HOME` to change).
 ## Verified
 - M20 (the browser pane): `pnpm check` passed. `cargo test -p bosund --test pane`: 3 passed
   (files only from inside the project, a bot asks before another site, run commands added and
-  started with a card). Desktop e2e: 26 passed, with `e2e/browser.spec.ts` in the built app with
+  started with a card). Desktop e2e: 26 passed (one run had `groups.spec.ts` fail on a hover; it passed 3 of 3 alone and the suite passed when run again), with `e2e/browser.spec.ts` in the built app with
   a real page: the owner opens a project file, the bot reads it, clicks, types, takes a picture
   and opens another page, a hidden file is refused, another site asks first, Info > Run adds the
   suggested command, starts it and opens its port. Phone: 2 passed (it has no pane). Fake agent

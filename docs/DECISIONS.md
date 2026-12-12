@@ -849,7 +849,9 @@ Each entry: date, choice, why, how to change. Newest last.
   element, so they stack as usual. An iframe was out: most sites refuse to be framed, and it
   shares the app's process. All open panes live in one fixed layer so a page is never reloaded
   when the owner changes tabs; the one in view is placed over the Browser tab, the others stay
-  off screen at 1280×800 so their bots can still read them and take pictures.
+  in the window at 1280×800, see-through and under everything, so they are still painted and
+  their bots can read them and take pictures (moved off screen they are not painted, and a
+  picture never comes).
 - **A pane is a stranger.** No preload, no Node, sandboxed, its own cookie jar
   (`persist:bosun-pane`), http(s) only, no permissions (camera, location, notifications), no
   downloads, new windows load in the same pane. The main process enforces this when a webview
@@ -864,6 +866,20 @@ Each entry: date, choice, why, how to change. Newest last.
   Project files are served under a random key per project, never dot-files, never outside the
   folder; the bot could read those files anyway, so the gain for it is nil and the page is kept
   from the rest of the disk.
+- **Checked and done in one step** (from the security review). A page can move to another site
+  between "where is it" and "read it", so each script the bot's tools run carries the address
+  that was checked, and the app tests the page's site inside the page as the script starts. A
+  page that moved gives the bot nothing and the tool says to call again. Typing is part of that
+  one script. A picture is thrown away unless the page was on that site before and after.
+- **A remote host does not get the app's own localhost** (same review). With the host on
+  another machine, a redirect to `localhost` lands on the owner's laptop, not the host. The app
+  names such a page `owner-device.invalid` to the host, and the host never lets a bot use it.
+- **Known and left** (low, same review): the files key is in the page's address, so a page's
+  own scripts and "open in my own browser" see it, and it lasts for the daemon's run; all
+  projects' files share the daemon's origin; the files route resolves a path and then reads it
+  (a link swapped in between could be read) and reads a file whole, up to 64 MB; a picture
+  includes frames from other sites that a local page embeds. All panes share one cookie jar;
+  the empty Browser tab can clear it.
 - **Shortcuts where the owner looks.** Info > Run lists the commands with Start, Stop and
   Open (once a port is printed). With none set, Bosun reads the project and offers the likely
   one for one click. The empty Browser tab offers the same, so "start it and show me" is two

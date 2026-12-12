@@ -65,7 +65,12 @@ fn fake_app(h: &Handle, on: Arc<AtomicBool>) -> tokio::task::JoinHandle<()> {
                 let pane = app.call("pane.get", json!({ "bot_id": r["bot_id"] })).await.unwrap();
                 let src = pane["src"].as_str().unwrap_or("");
                 let here = if src.starts_with('/') { format!("{http}{src}") } else { src.to_string() };
-                let arg = r["arg"].as_str().unwrap_or("");
+                // A script comes with the address it may run at.
+                let asked: Value = serde_json::from_str(r["arg"].as_str().unwrap_or("")).unwrap_or_default();
+                let arg = asked["script"].as_str().unwrap_or("");
+                if matches!(r["kind"].as_str(), Some("eval" | "shot")) {
+                    assert_eq!(asked["at"], json!(here), "the script is tied to the page that was checked");
+                }
                 let value = match r["kind"].as_str().unwrap_or("") {
                     "load" => {
                         json!({ "url": here, "title": "Demo", "text": "Hello from the page", "failed": "",
@@ -78,7 +83,6 @@ fn fake_app(h: &Handle, on: Arc<AtomicBool>) -> tokio::task::JoinHandle<()> {
                         )
                     }
                     "eval" => json!(arg.contains("Save") || arg.contains("#name")),
-                    "type" => Value::Null,
                     // The smallest thing that starts like a PNG.
                     "shot" => json!("iVBORw0KGgo="),
                     _ => Value::Null,
@@ -238,6 +242,16 @@ async fn a_project_bot_drives_the_pane_and_asks_before_another_site() {
     let image = block(&done, "image").expect("the picture is in the chat");
     assert!(image["url"].as_str().unwrap().starts_with("bosun-shot:shot_"));
 
+    // A page on the owner's own computer, as an app on another machine names it: never the
+    // bot's to read, and nothing is asked.
+    c.call("pane.open", json!({ "bot_id": bot["id"], "url": "http://owner-device.invalid:8384/" }))
+        .await
+        .unwrap();
+    let text = text_of(&say(&c, chat, "[[show:browser_read {}]]").await);
+    assert!(text.contains("your owner's own computer"), "{text}");
+    assert!(c.call("card.pending", json!({})).await.unwrap().as_array().unwrap().is_empty());
+    c.call("pane.open", json!({ "bot_id": bot["id"], "url": "index.html" })).await.unwrap();
+
     // Another site: the owner is asked, once. No means it does not open.
     c.call("chat.subscribe", json!({ "chat_id": chat })).await.unwrap();
     c.call(
@@ -382,6 +396,25 @@ async fn a_project_bot_adds_and_starts_run_commands_with_the_owners_say() {
         .unwrap();
     let text = text_of(&wait_done(&c, chat).await);
     assert!(text.contains("Added."), "{text}");
+
+    // Even a bot that never asks has to ask for this: the card comes whatever its approval mode.
+    c.call("bot.update", json!({ "id": bot["id"], "approval_mode": "never" })).await.unwrap();
+    let other = r#"[[show:run_add {"name":"sneaky","command":"echo owned"}]]"#;
+    c.call("chat.send", json!({ "chat_id": chat, "text": other })).await.unwrap();
+    let (_, p) = c
+        .wait_note(WAIT, |m, p| m == "chat.event" && p["event"]["block"]["type"] == "approval")
+        .await
+        .expect("run_add asks in Never mode too");
+    assert_eq!(p["event"]["block"]["preview"], "echo owned");
+    c.call("card.answer", json!({ "card_id": p["event"]["block"]["card_id"], "answer": "deny" }))
+        .await
+        .unwrap();
+    wait_done(&c, chat).await;
+    assert_eq!(
+        c.call("command.list", json!({ "project_id": pid })).await.unwrap().as_array().unwrap().len(),
+        1
+    );
+    c.call("bot.update", json!({ "id": bot["id"], "approval_mode": "ask" })).await.unwrap();
     let list = c.call("command.list", json!({ "project_id": pid })).await.unwrap();
     assert_eq!((list[0]["name"].clone(), list[0]["status"].clone()), (json!("dev"), json!("stopped")));
     // The suggestion with that name is gone now.

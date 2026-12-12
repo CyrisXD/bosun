@@ -123,9 +123,11 @@ app.on('web-contents-created', (_e, contents) => {
 ipcMain.handle('bosun:pane-shot', async (e, id: unknown) => {
   const guest = typeof id === 'number' ? webContents.fromId(id) : undefined
   if (!guest || guest.getType() !== 'webview' || guest.hostWebContents !== e.sender) return null
-  const image = await guest.capturePage().catch(() => null)
+  // A pane that is not on screen is not painted, and asking for its picture this way may never
+  // answer: it gets a moment, then the page draws itself for a picture instead.
+  const late = new Promise<null>((done) => setTimeout(() => done(null), 1200))
+  const image = await Promise.race([guest.capturePage().catch(() => null), late])
   if (image && !image.isEmpty()) return image.toPNG().toString('base64')
-  // A pane that is not on screen is not painted. The page can still draw itself for a picture.
   try {
     guest.debugger.attach('1.3')
     const shot = (await guest.debugger.sendCommand('Page.captureScreenshot', { format: 'png' })) as { data?: string }

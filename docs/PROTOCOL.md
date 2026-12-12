@@ -392,10 +392,16 @@ it should show; an app with a real browser draws it.
   project's folder after resolving links, no dot-files or dot-folders (except
   `.bosun/worktrees/…`), 64 MB at most, `nosniff`, `no-store`. A folder gives its `index.html`.
 - What a bot's tool needs from the page goes through the app: the host queues a
-  `PaneRequest {id, bot_id, kind: load|where|eval|type|shot, arg}` and sends
+  `PaneRequest {id, bot_id, kind: load|where|eval|shot, arg}` and sends
   `changed {topic: "pane-requests"}`; an app calls `pane.take` (→ the requests, each given to one
   taker), does it in its browser and answers `pane.done {id, ok, value}`. With no app open the
-  tool fails after a few seconds and says so.
+  tool fails after a few seconds and says so. `load`'s `arg` is the `rev` to wait for; `where`
+  answers the page's address. `eval` and `shot` carry `arg` as JSON `{at, script?}`: `at` is the
+  address the host just checked, and the app must do the work only if the page is still on that
+  site (same origin), testing it in the page in the same step as the script; if not it answers
+  `ok: false` with `moved:<address>`. An app on another machine than the host names its own
+  `localhost` as `owner-device.invalid` in every address it gives the host, and gives the host's
+  own address as `localhost`.
 - The bot's tools (MCP, project bots only): `browser_open {url}`, `browser_read`,
   `browser_click {target}`, `browser_type {selector, text}`, `browser_screenshot` (posted in the
   chat as an image and given to the agent), `browser_close`; `run_list`, `run_start {name?}`,
@@ -403,7 +409,8 @@ it should show; an app with a real browser draws it.
   own machine and project files open freely. Another site asks the owner once per site per
   daemon run (an `approval` card with no "always"), also before the bot reads or clicks a page
   the owner went to. `run_start` asks like any tool (the owner can allow it always); `run_add`
-  always asks.
+  always asks with a card, whatever the bot's approval mode, and says "change" with the old
+  command when the name is taken.
 - `command.suggest {project_id}` → `[{name, command}]`, at most two run commands the project
   most likely wants (package.json scripts `dev`, `start`, `serve`, `preview` with the package
   manager its lock file names; `cargo run`; `manage.py runserver`), without the ones it has.

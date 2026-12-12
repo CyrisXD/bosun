@@ -320,7 +320,15 @@ async fn answer(d: Arc<Daemon>, ctx: TurnCtx, body: Value, id: Value) -> Value {
             // run commands.
             if d.has_pane(&ctx.bot_id) {
                 let own = crate::pane::tool_defs();
-                tools.retain(|t| !own.iter().any(|o| o["name"] == t["name"]));
+                // The rest of the computer's browser tools would act on another browser than
+                // the one on screen.
+                tools.retain(|t| {
+                    !own.iter().any(|o| o["name"] == t["name"])
+                        && !matches!(
+                            t["name"].as_str(),
+                            Some("browser_downloads" | "browser_use_cookies" | "browser_fill_login")
+                        )
+                });
                 tools.extend(own);
             }
             Ok(json!({ "tools": tools }))

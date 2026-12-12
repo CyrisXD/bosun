@@ -133,3 +133,64 @@ async fn an_automation_is_told_its_files_are_in_its_computer() {
     assert!(text_of(&done).contains("in your computer"), "{}", text_of(&done));
     h.stop().await;
 }
+
+/// A message saved before pictures were copied still names the bot's computer. At start the
+/// daemon copies each one it can still reach into a shot, and empties the URL of one that is gone.
+#[tokio::test]
+async fn old_messages_get_their_pictures_back() {
+    let home = tempfile::tempdir().unwrap();
+    let h = start(home.path()).await;
+    let c = client(&h).await;
+    let bot = make_bot(&c, "Painter").await;
+    let chat = bot["chat_id"].as_str().unwrap().to_string();
+    let work = home.path().join("bots").join(bot["id"].as_str().unwrap()).join("work");
+    std::fs::create_dir_all(work.join("out")).unwrap();
+    std::fs::write(work.join("out/pic.png"), PNG).unwrap();
+    std::fs::write(home.path().join("outside.png"), PNG).unwrap();
+    let done = say(&c, &chat, "hello").await;
+    let id = done["id"].as_str().unwrap().to_string();
+    h.stop().await;
+
+    let port = serve(SERVED).await;
+    let dead = {
+        let l = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        l.local_addr().unwrap().port()
+    };
+    let img = |url: String, alt: &str| json!({ "type": "image", "url": url, "alt": alt });
+    let old = json!([
+        { "type": "text", "text": "the old way" },
+        img(format!("http://127.0.0.1:{port}/screenshot.png"), "served"),
+        img("out/pic.png".into(), "file"),
+        img(format!("http://127.0.0.1:{dead}/gone.png"), "server gone"),
+        img("out/deleted.png".into(), "file gone"),
+        img(home.path().join("outside.png").display().to_string(), "outside"),
+        img("https://example.com/kept.png".into(), "kept"),
+    ]);
+    let db = rusqlite::Connection::open(home.path().join("bosun.db")).unwrap();
+    db.execute("UPDATE messages SET blocks = ?2 WHERE id = ?1", rusqlite::params![id, old.to_string()])
+        .unwrap();
+    drop(db);
+
+    let h = start(home.path()).await;
+    let c = client(&h).await;
+    let deadline = std::time::Instant::now() + WAIT;
+    let got = loop {
+        let msgs = c.call("chat.messages", json!({ "chat_id": chat })).await.unwrap();
+        let m = msgs.as_array().unwrap().iter().find(|m| m["id"] == id.as_str()).unwrap().clone();
+        let got = images(&m);
+        if got[0]["url"].as_str().unwrap().starts_with("bosun-shot:") {
+            break got;
+        }
+        assert!(std::time::Instant::now() < deadline, "not repaired: {got:?}");
+        tokio::time::sleep(std::time::Duration::from_millis(100)).await;
+    };
+    let alts: Vec<&str> = got.iter().map(|b| b["alt"].as_str().unwrap()).collect();
+    assert_eq!(alts, ["served", "file", "server gone", "file gone", "outside", "kept"]);
+    assert_eq!(shot_bytes(&c, got[0]["url"].as_str().unwrap()).await, SERVED);
+    assert_eq!(shot_bytes(&c, got[1]["url"].as_str().unwrap()).await, PNG);
+    for gone in &got[2..5] {
+        assert_eq!(gone["url"], "", "{gone}");
+    }
+    assert_eq!(got[5]["url"], "https://example.com/kept.png");
+    h.stop().await;
+}

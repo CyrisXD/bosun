@@ -727,6 +727,19 @@ impl Db {
         rows.reverse();
         Ok(rows)
     }
+    /// Every message with at least one image block, oldest first.
+    pub fn messages_with_images(&self) -> RpcResult<Vec<Message>> {
+        self.with(|c| {
+            list(
+                c,
+                &format!(
+                    "SELECT {MSG_COLS} FROM messages WHERE blocks LIKE '%\"type\":\"image\"%' ORDER BY chat_id, seq"
+                ),
+                [],
+                msg_row,
+            )
+        })
+    }
     pub fn last_message(&self, chat_id: &str) -> RpcResult<Option<Message>> {
         Ok(self.messages(chat_id, None, 1)?.pop())
     }

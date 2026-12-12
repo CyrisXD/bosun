@@ -8,6 +8,7 @@ import BudgetCard from './BudgetCard.vue'
 import ChartBlock from './ChartBlock.vue'
 import DecisionCard from './DecisionCard.vue'
 import DiffSummary from './DiffSummary.vue'
+import ImageBlock from './ImageBlock.vue'
 import PrCard from './PrCard.vue'
 import TableBlock from './TableBlock.vue'
 import WorkerCard from './WorkerCard.vue'
@@ -27,7 +28,7 @@ const STATUS: Record<string, string> = { needs_you: 'Needs you', in_progress: 'I
   <DiffSummary v-else-if="block.type === 'diff'" :files="block.files" />
   <TableBlock v-else-if="block.type === 'table'" :title="block.title" :columns="block.columns" :rows="block.rows" />
   <ChartBlock v-else-if="block.type === 'chart'" :title="block.title" :kind="block.kind" :labels="block.labels" :series="block.series" :accent="accent" />
-  <img v-else-if="block.type === 'image'" data-block="image" :src="block.url" :alt="block.alt" class="max-h-80 max-w-[min(36rem,100%)] rounded-xl border border-border" />
+  <ImageBlock v-else-if="block.type === 'image'" :url="block.url" :alt="block.alt" />
   <DecisionCard
     v-else-if="block.type === 'decision'" :card-id="block.card_id" :question="block.question" :options="block.options" :answer="block.answer"
     @answer="(c, a) => $emit('answer', c, a)" />

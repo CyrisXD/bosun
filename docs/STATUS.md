@@ -96,6 +96,14 @@ Found by using the app with a real project, a real Claude Code worker and a real
   their computer. Checked by `crates/bosund/tests/chat_images.rs` and
   `apps/desktop/e2e/images.spec.ts` (three pictures show, and still show after the server stops
   and the app restarts). Not checked: the phone app, and a real Claude Code bot posting one.
+- **Old chats showed broken pictures** (`fix/old-chat-images`). Messages saved before the fix
+  above still named the bot's computer. At start the daemon (only the one that got the port)
+  copies each such picture into a stored shot with the same rules (bot's folder, loopback, type
+  and size limits); one whose source is gone gets an empty URL. Desktop and phone show any picture
+  that has no URL, fails to load or whose shot cannot be read as a dashed "Picture no longer
+  available" card with its description. Checked by `chat_images.rs`
+  (`old_messages_get_their_pictures_back`) and `images.spec.ts` (an old message's picture shows
+  after a restart; a gone one and a blocked one show the card). Not checked: the phone app.
 - **A custom colour** (`feat/custom-colour`). Every colour row (New bot, New project, a bot's
   Profile, a project's settings) is one shared `ColourSwatches` in `packages/ui`: the 8 presets,
   then a circle that opens the system colour picker and wears the picked colour once chosen.

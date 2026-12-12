@@ -953,3 +953,14 @@ Each entry: date, choice, why, how to change. Newest last.
   when another bot or project is opened is saved for the one it was picked for.
 - **An empty colour on update means "no change"** (it used to clear the colour); a bot made with
   no colour still gets none, which the face draws as cyan.
+
+## Old chats' pictures are repaired once at start, and a gone one is emptied
+
+Messages saved before `chat_block` copied pictures still hold `http://127.0.0.1:...` or file
+URLs. `repair_pictures` runs in the background when the daemon gets its port: it scans messages
+with image blocks and puts each local picture through `settle_image` (same folder, loopback, type
+and size rules). One that cannot be copied gets an empty URL instead of being retried at every
+start: a dead preview server would cost a fetch (up to 10 s) per picture on every start, and the
+old URL could never be shown anyway. The scan is cheap once nothing local is left. Pictures the
+rules refuse outright (e.g. `http://example.com`) are left as they are; the app shows any picture
+that fails to load as "Picture no longer available", so they read the same.

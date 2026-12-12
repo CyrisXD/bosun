@@ -534,7 +534,7 @@ export function imageUrl(url: string): string {
     void host.client
       .call('shot.get', { id })
       .then((b64) => (app.shots[key] = pictureUrl(b64)))
-      .catch(() => {})
+      .catch(() => (app.shots[key] = ''))
   }
   return app.shots[key]!
 }

@@ -4,6 +4,7 @@
 
 use std::io::Read;
 use std::path::{Path, PathBuf};
+use std::sync::Arc;
 use std::time::Duration;
 
 use bosun_proto::{Block, BotKind};
@@ -142,6 +143,11 @@ async fn fetch(url: reqwest::Url) -> Result<Vec<u8>, String> {
     Ok(bytes)
 }
 
+/// Whether a picture's URL names this computer: what `settle_image` copies into a shot.
+fn is_local(url: &str) -> bool {
+    matches!(source(url), Ok(Source::Local(_) | Source::File(_)))
+}
+
 impl Daemon {
     /// Keep picture bytes as a shot. Returns the shot's id. The id comes from the bytes, so the
     /// same picture posted again is kept once.
@@ -182,6 +188,52 @@ impl Daemon {
         }
         let id = self.keep_shot(&bytes)?;
         Ok(Block::Image { url: format!("{SHOT_SCHEME}{id}"), alt })
+    }
+
+    /// Pictures in messages saved before `settle_image` existed still name the bot's computer
+    /// (`http://127.0.0.1:...`, a file), which the app cannot show. Copy each into a shot with the
+    /// same rules; one whose source is gone gets an empty URL, which the apps show as "picture
+    /// no longer available". Runs once at start; a repaired chat is told to re-read.
+    pub async fn repair_pictures(self: Arc<Self>) {
+        let msgs = match self.db.messages_with_images() {
+            Ok(m) => m,
+            Err(e) => return tracing::warn!("picture repair: {}", e.message),
+        };
+        let mut fixed = 0;
+        for m in msgs {
+            let Some(bot_id) = m.bot_id.as_deref() else { continue };
+            let mut changes = Vec::new();
+            for (i, b) in m.blocks.iter().enumerate() {
+                let Block::Image { url, .. } = b else { continue };
+                if !is_local(url) {
+                    continue;
+                }
+                let new = match self.settle_image(bot_id, b.clone()).await {
+                    Ok(Block::Image { url, .. }) => url,
+                    _ => String::new(),
+                };
+                changes.push((i, url.clone(), new));
+            }
+            if changes.is_empty() {
+                continue;
+            }
+            // Re-read, so only the pictures change even if the message moved on meanwhile.
+            let Ok(mut now) = self.db.message(&m.id) else { continue };
+            for (i, old, new) in changes {
+                if let Some(Block::Image { url, .. }) = now.blocks.get_mut(i)
+                    && *url == old
+                {
+                    *url = new;
+                    fixed += 1;
+                }
+            }
+            if self.db.save_message(&now).is_ok() {
+                self.hub.changed(format!("chat:{}", now.chat_id));
+            }
+        }
+        if fixed > 0 {
+            tracing::info!("picture repair: {fixed} old pictures settled");
+        }
     }
 }
 

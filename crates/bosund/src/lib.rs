@@ -238,6 +238,8 @@ pub async fn start(config: Config) -> anyhow::Result<Handle> {
     daemon.close_stale_worker_cards();
     daemon.close_stale_waiting_cards();
     let _ = daemon.addr.set(addr);
+    // Only the daemon that got the port rewrites old messages.
+    tokio::spawn(daemon.clone().repair_pictures());
     let live_workers =
         if config.demo { demo::seed(&daemon).map_err(|e| anyhow::anyhow!(e.message))? } else { vec![] };
     let info = serde_json::json!({ "port": addr.port(), "pid": std::process::id(), "version": VERSION });

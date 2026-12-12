@@ -98,15 +98,27 @@ its rows stay in one bordered list. Tabs on top:
 - **Source** (projects): the branch, the commit box, Staged and Changes; History (the graph) or
   one diff. Stacked until the panel is 900 px wide, side by side from there. A diff is unified
   while it has less than 560 px and can be split when it has more.
-- **Settings**: one section at a time. In a panel under 540 px a single picker on top names the
-  section and changes it (Project, then Project manager, then Danger); from 540 px the same list
-  stands beside the page. A bot that is not a manager has the same without the Project entries.
-  Rows stack in a narrow panel.
+- **Settings**: one section at a time, each with an icon. In a panel under 540 px a strip of tabs
+  sits on top under a hairline: icon and name, the open one in ink with a 2 px ink bar under it.
+  It scrolls sideways (a mouse wheel turns it too), fades at an edge with more past it, keeps the
+  open tab in view and steps with the arrow keys; a hairline splits Project, Project manager and
+  Danger. From 540 px the same list stands beside the page with the group headings. A bot that is
+  not a manager has the same without the Project entries. Rows stack in a narrow panel.
 Picking another bot keeps the tab when that bot has it. Asking for a tab opens the panel.
 
 **Right-click menus.** Sidebar rows (open, a tab, move to folder, copy, remove), folders, workers,
 groups, the list itself (new, sort), chat messages (copy), changed files (open, stage, discard,
 copy path) and commits (open, compare, copy). Text fields get the system's Cut, Copy, Paste.
+
+**Settings pages** (the panel's sections and the app's Settings) are built from the same few
+parts (`components/settings/SettingsGroup.vue`, `Segmented.vue`, the classes in `lib/botEdit.ts`):
+a group is a title in medium ink, one muted line on what it is for, 12 px, then its rows; 32 px
+between groups; the page's own title (17 px) is the only heading above the first group. Rows sit
+in one bordered list, at least 52 px high, text 16 px in. An on/off that saves at once is a switch
+(ink when on); a pick of some of many (fallback accounts, vault entries) stays a checkbox. A list
+with nothing in it is a dashed box of the same height that says so and what to do. Remove is an
+X, delete is a bin, both 28 px; a delete asks in place (the row turns into the question with
+Cancel and Delete). A choice of a few is the segmented control. Add forms sit under their list.
 
 **Fields.** No focus outline anywhere: a field in focus has a stronger border, a button reached
 by keyboard a light tint. Every dropdown has the same chevron with room around it. A model is

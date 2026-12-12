@@ -2,9 +2,11 @@
 // The vault: logins, API keys and imported cookies on one host. Values go in and never come back.
 import type { BrowserProfiles } from '@bosun/client'
 import { UiButton } from '@bosun/ui'
-import { X } from 'lucide-vue-next'
+import { Download, Plus, X } from 'lucide-vue-next'
 import { computed, ref, watch } from 'vue'
+import { EMPTY, ICON, LIST, ROW } from '../lib/botEdit'
 import { app, selectedHost } from '../store'
+import SettingsGroup from './settings/SettingsGroup.vue'
 
 const host = computed(() => selectedHost.value ?? app.hosts[0] ?? null)
 const KIND: Record<string, string> = { api_key: 'API key', login: 'Login', cookies: 'Cookies' }
@@ -67,22 +69,19 @@ const field = 'selectable h-8 min-w-0 flex-1 rounded-lg border border-input bg-t
 </script>
 
 <template>
-  <section v-if="host" class="mt-6" data-testid="vault">
-    <h3 class="font-medium">Vault</h3>
-    <p class="mt-0.5 mb-3 text-[13px] leading-[18px] text-muted-foreground">
-      Secrets on {{ host.info?.name ?? host.key }}. Bots ask before using one and never see its value.
-    </p>
-    <div v-if="host.vault.length" class="mb-3 divide-y divide-border rounded-xl border border-border">
-      <div v-for="e in host.vault" :key="e.id" class="flex h-11 items-center gap-3 px-4" data-testid="vault-entry">
+  <SettingsGroup v-if="host" :hint="`Secrets on ${host.info?.name ?? host.key}. Bots ask before using one and never see its value.`" data-testid="vault">
+    <div v-if="host.vault.length" :class="LIST">
+      <div v-for="e in host.vault" :key="e.id" :class="ROW" data-testid="vault-entry">
         <span class="min-w-0 flex-1 truncate">{{ e.name }}</span>
         <span class="shrink-0 truncate text-[13px] text-muted-foreground">{{ [KIND[e.kind] ?? e.kind, e.detail, e.origin.replace(/^https:\/\//, '')].filter(Boolean).join(' · ') }}</span>
-        <button type="button" class="grid size-6 shrink-0 place-items-center rounded-md text-muted-foreground hover:bg-accent hover:text-foreground" :aria-label="`Delete ${e.name}`" @click="remove(e.id)"><X :size="14" /></button>
+        <button type="button" :class="ICON" :aria-label="`Delete ${e.name}`" @click="remove(e.id)"><X :size="14" /></button>
       </div>
     </div>
-    <div class="flex gap-1.5">
-      <UiButton size="sm" data-testid="vault-add-key" @click="open('api_key')">Add API key</UiButton>
-      <UiButton size="sm" data-testid="vault-add-login" @click="open('login')">Add login</UiButton>
-      <UiButton size="sm" data-testid="vault-import" @click="openImport">Import cookies</UiButton>
+    <p v-else :class="EMPTY">Nothing in the vault yet.</p>
+    <div class="flex flex-wrap gap-1.5 pt-3">
+      <UiButton size="sm" :variant="adding === 'api_key' ? 'outline' : 'secondary'" data-testid="vault-add-key" @click="open('api_key')"><Plus :size="14" />API key</UiButton>
+      <UiButton size="sm" :variant="adding === 'login' ? 'outline' : 'secondary'" data-testid="vault-add-login" @click="open('login')"><Plus :size="14" />Login</UiButton>
+      <UiButton size="sm" :variant="importing ? 'outline' : 'secondary'" data-testid="vault-import" @click="openImport"><Download :size="14" />Import cookies</UiButton>
     </div>
     <form v-if="adding" class="mt-3 flex flex-col gap-2" data-testid="vault-form" @submit.prevent="add">
       <div class="flex gap-2">
@@ -110,5 +109,5 @@ const field = 'selectable h-8 min-w-0 flex-1 rounded-lg border border-input bg-t
       </template>
     </form>
     <p v-if="error" class="mt-2 text-[13px] text-destructive" data-testid="vault-error">{{ error }}</p>
-  </section>
+  </SettingsGroup>
 </template>

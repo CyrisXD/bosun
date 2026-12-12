@@ -108,6 +108,22 @@ Found by using the app with a real project, a real Claude Code worker and a real
   screenshots `custom-colour-*` in dark and light). Not checked: the native macOS colour panel
   itself (the test sets the picker's value as the panel does); the phone apps have no colour
   choice, so nothing changed there.
+- **Settings polish** (`claude/settings-polish-8080fb`). Skills can be deleted: a bin on each
+  skill turns its row into "Delete deploy? The file is removed." with Cancel and Delete
+  (`skill.delete` removes the file from the bot's or project's skills folder and drops its
+  switched-off mark; a project skill is said to go for every bot of the project). A narrow
+  panel's section dropdown is now a strip of tabs with icons that scrolls sideways, fades at an
+  edge with more past it, keeps the open tab in view and steps with the arrow keys; the wide list
+  has the same icons. Every settings page (the panel's sections, a project's, the app's) is now
+  built from the same parts: group titles and hints, one row height, switches for on/off, one
+  segmented control, one icon button size, dashed empty states that say what to do, and one page
+  title in the app's Settings instead of a second heading. Removed: the duplicate headings in
+  Hosts, Vault and Accounts, and half the Usage and budget explanation. Checked by
+  `crates/bosund/tests/m11_bots.rs` (delete, its mark, unknown and unsafe names refused),
+  `apps/desktop/e2e/bots.spec.ts` (delete asks, Cancel keeps it, Delete removes it) and the new
+  `apps/desktop/e2e/settings.spec.ts` (strip scrolls and keeps the open tab in view, arrow keys,
+  wide list, app pages; screenshots `settings-*` in dark and light). Not checked: a real mouse
+  wheel on the strip (the test scrolls by clicking), the phone apps (no settings there).
 - **Every e2e test that quit the app hung** since demo mode: `will-quit` stopped the demo daemon
   and then called `app.quit()`, which Electron ignores from inside `will-quit`. It calls
   `app.exit(0)` now (also on a real quit after using the demo).

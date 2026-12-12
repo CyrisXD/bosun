@@ -953,3 +953,19 @@ Each entry: date, choice, why, how to change. Newest last.
   when another bot or project is opened is saved for the one it was picked for.
 - **An empty colour on update means "no change"** (it used to clear the colour); a bot made with
   no colour still gets none, which the face draws as cyan.
+
+## 2026-12-12 Settings: a strip of tabs, not a dropdown; switches; skills can be deleted
+
+- **A narrow panel's settings sections are a strip of tabs that scrolls sideways**, not a native
+  `<select>`. A dropdown hides where you are and every other section behind a click; a wrapped
+  grid of pills took four rows for a project. The strip shows the open section and its
+  neighbours, says there is more by fading at the edge, and reads as a second level under the
+  panel's own tabs because it is underlined, not filled.
+- **On/off settings that save at once are switches**, still `<input type="checkbox">` underneath
+  so labels, keyboard and tests stay as they were. Lists where you pick some of many keep
+  checkboxes.
+- **Deleting a skill deletes its file** (`skill.delete`). A project's skills are in its
+  `.bosun/skills` and shared by its bots, so the question says it goes for every bot of the
+  project. The bot's switched-off mark for it is dropped too, so a new skill of the same name
+  starts on.
+

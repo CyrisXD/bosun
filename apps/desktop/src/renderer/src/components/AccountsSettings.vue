@@ -3,9 +3,11 @@
 // (Anthropic, OpenAI, OpenRouter or any OpenAI-compatible API). A key lives in the vault; an
 // account only points at it.
 import { UiButton } from '@bosun/ui'
-import { X } from 'lucide-vue-next'
+import { Plus, X } from 'lucide-vue-next'
 import { computed, ref, watch } from 'vue'
+import { EMPTY, ICON, LIST } from '../lib/botEdit'
 import { app, selectedHost } from '../store'
+import SettingsGroup from './settings/SettingsGroup.vue'
 
 const host = computed(() => selectedHost.value ?? app.hosts[0] ?? null)
 const PROVIDERS = [
@@ -67,24 +69,21 @@ const field = 'selectable h-8 min-w-0 flex-1 rounded-lg border border-input bg-t
 </script>
 
 <template>
-  <section v-if="host" class="mt-6" data-testid="accounts">
-    <h3 class="font-medium">Accounts</h3>
-    <p class="mt-0.5 mb-3 text-[13px] leading-[18px] text-muted-foreground">
-      Who pays for a bot's agent on {{ host.info?.name ?? host.key }}. Without one, the agent uses its own sign-in. Pick a bot's account in its Agent settings.
-    </p>
-    <div v-if="host.accounts.length" class="mb-3 divide-y divide-border rounded-xl border border-border">
-      <div v-for="a in host.accounts" :key="a.id" class="flex min-h-11 items-center gap-3 px-4 py-1.5" data-testid="account-row" :data-kind="a.kind">
+  <SettingsGroup v-if="host" :hint="`Who pays for a bot's agent on ${host.info?.name ?? host.key}. Without one, the agent uses its own sign-in. Pick a bot's account in its Agent settings.`" data-testid="accounts">
+    <div v-if="host.accounts.length" :class="LIST">
+      <div v-for="a in host.accounts" :key="a.id" class="flex min-h-[52px] items-center gap-3 px-4 py-2" data-testid="account-row" :data-kind="a.kind">
         <span class="min-w-0 flex-1">
           <span class="block truncate">{{ a.name }}</span>
           <span class="block truncate text-[13px] leading-[18px] text-muted-foreground">{{ detail(a) }}</span>
         </span>
         <UiButton v-if="removing === a.id" size="xs" variant="destructive" data-testid="account-remove-confirm" @click="remove(a.id)">Remove account</UiButton>
-        <button v-else type="button" class="grid size-6 shrink-0 place-items-center rounded-md text-muted-foreground hover:bg-accent hover:text-foreground" :aria-label="`Remove ${a.name}`" data-testid="account-remove" @click="remove(a.id)"><X :size="14" /></button>
+        <button v-else type="button" :class="ICON" :aria-label="`Remove ${a.name}`" data-testid="account-remove" @click="remove(a.id)"><X :size="14" /></button>
       </div>
     </div>
-    <div class="flex gap-1.5">
-      <UiButton size="sm" data-testid="account-add-api" @click="open('api')">Add API key account</UiButton>
-      <UiButton size="sm" data-testid="account-add-login" @click="open('login')">Add sign-in</UiButton>
+    <p v-else :class="EMPTY">No accounts. Every agent uses its own sign-in.</p>
+    <div class="flex flex-wrap gap-1.5 pt-3">
+      <UiButton size="sm" :variant="adding === 'api' ? 'outline' : 'secondary'" data-testid="account-add-api" @click="open('api')"><Plus :size="14" />API key account</UiButton>
+      <UiButton size="sm" :variant="adding === 'login' ? 'outline' : 'secondary'" data-testid="account-add-login" @click="open('login')"><Plus :size="14" />Sign-in</UiButton>
     </div>
     <form v-if="adding" class="mt-3 flex flex-col gap-2" data-testid="account-form" @submit.prevent="add">
       <div class="flex gap-2">
@@ -117,5 +116,5 @@ const field = 'selectable h-8 min-w-0 flex-1 rounded-lg border border-input bg-t
       </div>
     </form>
     <p v-if="error" class="mt-2 text-[13px] text-destructive" data-testid="account-error">{{ error }}</p>
-  </section>
+  </SettingsGroup>
 </template>

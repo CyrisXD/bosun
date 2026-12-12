@@ -101,6 +101,24 @@ impl Daemon {
         self.skills(bot_id)
     }
 
+    /// Delete a skill file. A project's skills are shared by its bots, so it goes for all of them.
+    pub fn skill_delete(&self, bot_id: &str, name: &str) -> RpcResult<Vec<Skill>> {
+        let mut bot = self.db.bot(bot_id)?;
+        let file = md_name(name)?;
+        let path = self.skills_dir(&bot).join(file);
+        if !path.exists() {
+            return Err(RpcErr::not_found("skill"));
+        }
+        std::fs::remove_file(path)?;
+        if bot.settings.skills_off.iter().any(|n| *n == file) {
+            bot.settings.skills_off.retain(|n| *n != file);
+            self.db.save_bot(&bot)?;
+            self.hub.changed("bots");
+        }
+        self.hub.changed(format!("skills:{bot_id}"));
+        self.skills(bot_id)
+    }
+
     /// What a bot is told about its skills: the ones switched on, by path.
     pub fn skills_context(&self, bot: &Bot) -> String {
         let dir = self.skills_dir(bot);

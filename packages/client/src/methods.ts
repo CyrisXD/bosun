@@ -202,6 +202,7 @@ export interface Methods {
   'skill.read': [{ bot_id: string; name: string }, string]
   'skill.write': [{ bot_id: string; name: string; text: string }, null]
   'skill.set': [{ bot_id: string; name: string; enabled: boolean }, Skill[]]
+  'skill.delete': [{ bot_id: string; name: string }, Skill[]]
   'mcp.test': [{ command?: string; url?: string }, McpTest]
   'routine.preview': [{ expr: string; timezone?: string }, CronPreview]
   'routine.list': [{ bot_id?: string }, Routine[]]

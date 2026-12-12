@@ -4,9 +4,11 @@ import type { ApprovalMode, Bot } from '@bosun/client'
 import { UiButton } from '@bosun/ui'
 import { X } from 'lucide-vue-next'
 import { ref, watch } from 'vue'
-import { FIELD, LIST, useBotEdit } from '../../lib/botEdit'
+import { ADD, EMPTY, FIELD, ICON, LIST, useBotEdit } from '../../lib/botEdit'
 import type { HostConn } from '../../store'
 import SettingsRow from '../SettingsRow.vue'
+import Segmented from './Segmented.vue'
+import SettingsGroup from './SettingsGroup.vue'
 
 const props = defineProps<{ host: HostConn; bot: Bot }>()
 const { error, update } = useBotEdit(props)
@@ -39,38 +41,37 @@ watch(() => props.bot.id, load, { immediate: true })
 
 <template>
   <div>
-    <div :class="LIST">
-      <SettingsRow label="Mode" :hint="MODES.find((m) => m.value === bot.approval_mode)?.hint">
-        <div class="flex rounded-lg bg-secondary p-0.5" role="radiogroup" aria-label="Approvals">
-          <button
-            v-for="m in MODES" :key="m.value" type="button" role="radio" :aria-checked="bot.approval_mode === m.value" :data-mode="m.value"
-            class="h-7 rounded-md px-3 text-[13px] whitespace-nowrap" :class="bot.approval_mode === m.value ? 'bg-popover text-foreground' : 'text-muted-foreground'" @click="update({ approval_mode: m.value })">
-            {{ m.label }}
-          </button>
-        </div>
-      </SettingsRow>
-    </div>
+    <SettingsGroup>
+      <div :class="LIST">
+        <SettingsRow label="Mode" :hint="MODES.find((m) => m.value === bot.approval_mode)?.hint">
+          <Segmented
+            :model-value="bot.approval_mode" label="Approvals" :options="MODES.map((m) => ({ ...m, attrs: { 'data-mode': m.value } }))"
+            @update:model-value="(v) => update({ approval_mode: v })" />
+        </SettingsRow>
+      </div>
+    </SettingsGroup>
 
-    <h3 class="pt-8 pb-1.5 text-[13px] text-muted-foreground">Allow and block list</h3>
-    <p class="pb-2 text-[13px] leading-[18px] text-muted-foreground">A tool on the allow list never asks. A tool on the block list never runs, in any mode.</p>
+    <SettingsGroup title="Allow and block list" hint="A tool on the allow list never asks. A tool on the block list never runs, in any mode.">
     <div v-if="rules.length" :class="LIST" data-testid="approval-rules">
-      <div v-for="r in rules" :key="r.tool" class="flex min-h-11 items-center gap-3 py-1 pr-2 pl-4" data-testid="approval-rule" :data-tool="r.tool" :data-rule="r.rule">
+      <div v-for="r in rules" :key="r.tool" class="flex min-h-[52px] items-center gap-2 py-2 pr-2.5 pl-4" data-testid="approval-rule" :data-tool="r.tool" :data-rule="r.rule">
         <span class="selectable min-w-0 flex-1 truncate font-mono text-[13px]">{{ r.tool }}</span>
-        <select class="h-7 rounded-lg border border-input bg-transparent px-1.5 text-[13px] outline-none" :value="r.rule" :aria-label="`Rule for ${r.tool}`" @change="setRule(r.tool, ($event.target as HTMLSelectElement).value)">
+        <select class="h-7 rounded-lg border border-input bg-transparent pl-2 text-[13px] outline-none" :value="r.rule" :aria-label="`Rule for ${r.tool}`" @change="setRule(r.tool, ($event.target as HTMLSelectElement).value)">
           <option value="allow">Always allow</option>
           <option value="block">Block</option>
         </select>
-        <button type="button" class="grid size-7 shrink-0 place-items-center rounded-lg text-muted-foreground hover:bg-accent hover:text-foreground" :aria-label="`Remove rule for ${r.tool}`" data-testid="rule-remove" @click="setRule(r.tool, '')"><X :size="14" /></button>
+        <button type="button" :class="ICON" :aria-label="`Remove rule for ${r.tool}`" data-testid="rule-remove" @click="setRule(r.tool, '')"><X :size="14" /></button>
       </div>
     </div>
-    <form class="flex items-center gap-2 pt-2" @submit.prevent="add">
-      <input v-model="tool" placeholder="Tool name, like Bash or http_request" aria-label="Tool name" data-testid="rule-tool" :class="FIELD" class="font-mono text-[13px]" />
-      <select v-model="rule" class="h-8 rounded-lg border border-input bg-transparent px-2 outline-none" aria-label="Rule" data-testid="rule-kind">
+    <p v-else :class="EMPTY">No rules. Every tool follows the mode above.</p>
+    <form :class="ADD" @submit.prevent="add">
+      <input v-model="tool" placeholder="Tool, like Bash" aria-label="Tool name" data-testid="rule-tool" :class="FIELD" class="min-w-0 font-mono text-[13px]" />
+      <select v-model="rule" class="h-8 shrink-0 rounded-lg border border-input bg-transparent pl-2.5 outline-none" aria-label="Rule" data-testid="rule-kind">
         <option value="allow">Always allow</option>
         <option value="block">Block</option>
       </select>
       <UiButton size="md" type="submit" data-testid="rule-add" :disabled="!tool.trim()">Add</UiButton>
     </form>
+    </SettingsGroup>
     <p v-if="error" class="mt-2 text-[13px] text-destructive">{{ error }}</p>
   </div>
 </template>

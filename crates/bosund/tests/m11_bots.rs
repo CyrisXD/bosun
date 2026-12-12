@@ -229,6 +229,16 @@ async fn skills_and_memory_files_are_listed_edited_and_switched() {
     assert!(context.contains("deploy.md") && !context.contains("review.md"), "{context}");
     assert!(c.call("skill.write", json!({ "bot_id": id, "name": "../x.md", "text": "" })).await.is_err());
 
+    // Delete: the file goes, and so does its switched-off mark; unknown or unsafe names fail.
+    let left = c.call("skill.delete", json!({ "bot_id": id, "name": "review.md" })).await.unwrap();
+    assert_eq!(left.as_array().unwrap().len(), 1);
+    assert_eq!(left[0]["name"], "deploy.md");
+    assert!(!home.path().join("bots").join(id.as_str().unwrap()).join("skills/review.md").exists());
+    let b = c.call("bot.get", json!({ "id": id })).await.unwrap();
+    assert_eq!(b["settings"]["skills_off"], json!([]));
+    assert!(c.call("skill.delete", json!({ "bot_id": id, "name": "review.md" })).await.is_err());
+    assert!(c.call("skill.delete", json!({ "bot_id": id, "name": "../deploy.md" })).await.is_err());
+
     // Memory: the main file plus others next to it.
     c.call("memory.write", json!({ "bot_id": id, "text": "- likes tea\n- lives in Lisbon\n" }))
         .await

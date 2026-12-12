@@ -109,6 +109,7 @@ export const METHODS = [
   'skill.read',
   'skill.write',
   'skill.set',
+  'skill.delete',
   'mcp.test',
   'routine.preview',
   'routine.list',

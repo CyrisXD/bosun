@@ -2,9 +2,11 @@
 // Which vault entries the bot may ask for. It still asks before every use.
 import type { Bot } from '@bosun/client'
 import { computed } from 'vue'
-import { LIST, useBotEdit } from '../../lib/botEdit'
+import { EMPTY, LIST, useBotEdit } from '../../lib/botEdit'
 import { type HostConn, app } from '../../store'
 import SettingsRow from '../SettingsRow.vue'
+import Segmented from './Segmented.vue'
+import SettingsGroup from './SettingsGroup.vue'
 
 const props = defineProps<{ host: HostConn; bot: Bot }>()
 const { error, set } = useBotEdit(props)
@@ -19,15 +21,13 @@ function toggle(id: string, on: boolean): void {
 
 <template>
   <div>
-    <p class="pb-2 text-[13px] leading-[18px] text-muted-foreground">
-      The vault keeps keys, logins and cookies. A bot never sees a value: it asks, you approve, and Bosun uses it only on the site it belongs to.
-    </p>
+    <SettingsGroup hint="The vault keeps keys, logins and cookies. A bot never sees a value: it asks, you approve, and Bosun uses it only on the site it belongs to.">
     <div :class="LIST">
       <SettingsRow label="This bot may ask for">
-        <div class="flex rounded-lg bg-secondary p-0.5" role="radiogroup" aria-label="Vault access">
-          <button type="button" role="radio" :aria-checked="allow === null" data-testid="vault-any" class="h-7 rounded-md px-3 text-[13px]" :class="allow === null ? 'bg-popover text-foreground' : 'text-muted-foreground'" @click="set({ vault_allow: null })">Any entry</button>
-          <button type="button" role="radio" :aria-checked="allow !== null" data-testid="vault-some" class="h-7 rounded-md px-3 text-[13px]" :class="allow !== null ? 'bg-popover text-foreground' : 'text-muted-foreground'" @click="allow === null && set({ vault_allow: [] })">Only these</button>
-        </div>
+        <Segmented
+          :model-value="allow === null ? 'any' : 'some'" label="Vault access"
+          :options="[{ value: 'any', label: 'Any entry', attrs: { 'data-testid': 'vault-any' } }, { value: 'some', label: 'Only these', attrs: { 'data-testid': 'vault-some' } }]"
+          @update:model-value="(v) => (v === 'any' ? set({ vault_allow: null }) : allow === null && set({ vault_allow: [] }))" />
       </SettingsRow>
       <template v-if="allow !== null">
         <label v-for="e in host.vault" :key="e.id" class="flex min-h-[52px] items-center gap-3 px-4 py-2" data-testid="vault-allow-row">
@@ -39,9 +39,10 @@ function toggle(id: string, on: boolean): void {
         </label>
       </template>
     </div>
-    <p v-if="!host.vault.length" class="pt-2 text-[13px] text-muted-foreground">
-      The vault is empty. <button type="button" class="underline underline-offset-2 hover:text-foreground" @click="((app.settingsTab = 'vault'), (app.settingsOpen = true))">Add entries in Settings.</button>
+    <p v-if="!host.vault.length" :class="EMPTY" class="mt-2">
+      <span>The vault is empty. <button type="button" class="underline decoration-input underline-offset-2 hover:text-foreground" @click="((app.settingsTab = 'vault'), (app.settingsOpen = true))">Add entries in Settings.</button></span>
     </p>
+    </SettingsGroup>
     <p v-if="error" class="mt-2 text-[13px] text-destructive">{{ error }}</p>
   </div>
 </template>

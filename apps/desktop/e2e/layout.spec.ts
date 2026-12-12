@@ -125,7 +125,8 @@ test('the chat stays in the middle; the right panel has the tabs; both side colu
         const box = el.getBoundingClientRect()
         return [...el.querySelectorAll('*')]
           .filter((e) => {
-            if (!e.getClientRects().length || e.closest('pre, .cm-editor')) return false
+            // The strip of settings tabs scrolls sideways: its tabs may sit past the edge, the strip may not.
+            if (!e.getClientRects().length || e.closest('pre, .cm-editor') || e.parentElement?.closest('[data-testid="settings-picker"]')) return false
             const r = e.getBoundingClientRect()
             return r.width > 0 && (r.right > box.right + 0.5 || r.left < box.left - 3.5)
           })
@@ -142,7 +143,7 @@ test('the chat stays in the middle; the right panel has the tabs; both side colu
         await shot(page, `panel-narrow-${tab}.png`)
         continue
       }
-      // Narrow: one picker names the section, so there is no list and no second title.
+      // Narrow: a strip of tabs names the section, so there is no list and no second title.
       await expect(page.getByTestId('settings-picker')).toBeVisible()
       await expect(page.getByTestId('settings-nav')).toBeHidden()
       await expect(page.getByTestId('settings-title')).toBeHidden()

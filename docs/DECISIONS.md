@@ -1125,3 +1125,30 @@ that fails to load as "Picture no longer available", so they read the same.
   `fleet_worker_stop`: every bot already has `routine_list`, `worker_list` and `worker_stop` for
   its own.
 
+
+## 2026-12-12 Subscription accounts are signed in by Bosun, in folders it keeps
+- The owner had to sign in with `CLAUDE_CONFIG_DIR` in a terminal and type the folder. Orca's
+  way is better: make a folder per account and run the CLI's own login in it. No tokens of our
+  own, nothing scraped: `claude auth login --claudeai` / `codex login`.
+- **Folder:** `~/.bosun/accounts/<account id>/claude` (or `codex`), stored as the canonical
+  path the login used. Claude Code names its Keychain item after a hash of the config dir, so a
+  turn must pass the very same string or it finds no sign-in.
+- **Shared setup:** settings, CLAUDE.md, skills, plugins, agents, commands, hooks, output styles
+  and keybindings (Codex: config.toml, AGENTS.md, skills, prompts, rules) are symlinks to the
+  owner's own. The sign-in, `.claude.json`, sessions and history stay the account's own.
+- **Browser:** `BROWSER` is a script that writes the page's address to a file and opens it, so
+  the app can offer Open again and Copy link. The CLI waits on localhost for the browser, so the
+  page opens on the daemon's machine. `BOSUN_OPEN=off` (tests, demos) opens nothing.
+- **Who:** `claude auth status --json` (email, subscriptionType); for Codex only the email and
+  plan claims of `auth.json`'s ID token are read. An account Bosun already has, or the default
+  sign-in, is refused and signed out, so a mistaken pick in the browser costs nothing.
+- **Remove** of a folder Bosun made runs the CLI's logout (which deletes the Keychain item)
+  before deleting the folder. Folders the owner gave are left alone.
+- **Safety** (from the security review): only the exact folder `<home>/accounts/<account id>/<agent>`
+  counts as Bosun's, and only it is deleted; `account.add` refuses any folder under
+  `<home>/accounts` or with `..`. One sign-in per agent waits at a time. Only addresses on the
+  sign-in hosts (claude.ai, claude.com, anthropic.com, openai.com, chatgpt.com) are shown or
+  opened. One account per person per agent (a unique index).
+- **Left as is:** any paired device may start a sign-in, as it may change everything else; the
+  page's callback is on the host's localhost, so only a browser on the host can finish it. The
+  owner's `settings.json` is shared, so an API key set there applies to every account.

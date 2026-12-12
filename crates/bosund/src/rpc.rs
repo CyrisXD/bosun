@@ -74,6 +74,9 @@ pub const METHODS: &[&str] = &[
     "account.list",
     "account.add",
     "account.remove",
+    "account.signin.start",
+    "account.signin.get",
+    "account.signin.cancel",
     "account.balance",
     "usage.summary",
     "usage.list",
@@ -538,6 +541,8 @@ pub async fn dispatch(
                 base_url,
                 vault_key,
                 model,
+                email: String::new(),
+                plan: String::new(),
             })?)
         }
         "account.balance" => ok(d.key_balance(&p::<IdP>(params)?.id).await?),
@@ -559,11 +564,16 @@ pub async fn dispatch(
         "prices.info" => ok(d.price_info()),
         "prices.refresh" => ok(d.refresh_prices().await?),
         "model.list" => ok(d.model_ids()),
-        "account.remove" => {
-            d.db.remove_account(&p::<IdP>(params)?.id)?;
-            d.hub.changed("accounts");
-            ok(())
+        "account.remove" => ok(d.remove_account(&p::<IdP>(params)?.id).await?),
+        "account.signin.start" => {
+            #[derive(Deserialize)]
+            struct P {
+                harness: String,
+            }
+            ok(d.signin_start(&p::<P>(params)?.harness)?)
         }
+        "account.signin.get" => ok(d.signin_get(&p::<IdP>(params)?.id)?),
+        "account.signin.cancel" => ok(d.signin_cancel(&p::<IdP>(params)?.id)?),
         "bot.list" => ok(d.list_bots()?),
         "bot.get" => ok(d.get_bot(&p::<IdP>(params)?.id)?),
         "bot.create" => ok(d.create_bot(p(params)?)?),

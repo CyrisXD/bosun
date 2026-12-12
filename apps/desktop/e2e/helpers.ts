@@ -39,6 +39,8 @@ export async function launch(extraEnv: Record<string, string> = {}, sameHome?: s
     BOSUN_HOST_NAME: 'Studio',
     // Never the network in tests, and no save dialogs.
     BOSUN_PRICE_URL: 'off',
+    // Sign-ins never open the owner's browser.
+    BOSUN_OPEN: 'off',
     BOSUN_SAVE_DIR: join(home, 'saved'),
     ...extraEnv,
   }

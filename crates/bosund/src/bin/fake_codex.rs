@@ -9,7 +9,7 @@
 //!   [[system]]           reply with the first line of the developer instructions
 //!   [[reviewer]]         reply with the thread's approvalsReviewer ("user" when none is set)
 //!   [[config]]           reply with `$CODEX_HOME/config.toml` and whether it got a token for the API proxy
-//! Anything else is answered with "pong: <text>".
+//! Anything else is answered with "pong: <text>". `login` and `logout` play the sign-in.
 
 use std::io::{BufRead, Write};
 
@@ -44,8 +44,52 @@ fn ask(lines: &mut impl Iterator<Item = String>, id: u64, method: &str, params: 
     Value::Null
 }
 
+/// `codex login | logout`, played in `$CODEX_HOME`. Login prints the page, then waits for the
+/// "browser" (a test) to drop `.fake-approve` in the folder, or `FAKE_SIGNIN_WAIT_MS` to pass,
+/// and writes an `auth.json` whose ID token names who the approve file says (email, then plan).
+/// Logout notes the folder in `<home>/accounts/.fake-logouts`.
+fn fake_login(cmd: &str) -> i32 {
+    use base64::Engine;
+    let Some(dir) = std::env::var_os("CODEX_HOME").map(std::path::PathBuf::from) else { return 2 };
+    if cmd == "logout" {
+        let _ = std::fs::remove_file(dir.join("auth.json"));
+        if let Some(log) = dir.parent().and_then(|d| d.parent()).map(|a| a.join(".fake-logouts"))
+            && let Ok(mut f) = std::fs::OpenOptions::new().create(true).append(true).open(log)
+        {
+            let _ = writeln!(f, "{}", dir.display());
+        }
+        return 0;
+    }
+    println!("Starting local login server on http://localhost:1455.");
+    println!(
+        "If your browser did not open, navigate to this URL to authenticate:\n\nhttps://auth.codex.test/oauth/authorize?fake=1\n"
+    );
+    let wait = std::env::var("FAKE_SIGNIN_WAIT_MS").ok().and_then(|v| v.parse::<u128>().ok());
+    let start = std::time::Instant::now();
+    while !dir.join(".fake-approve").exists() && wait.is_none_or(|w| start.elapsed().as_millis() < w) {
+        if start.elapsed().as_secs() > 60 {
+            return 1;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(50));
+    }
+    let said = std::fs::read_to_string(dir.join(".fake-approve")).unwrap_or_default();
+    let mut said = said.lines().map(str::trim);
+    let email = said.next().filter(|e| !e.is_empty()).unwrap_or("second@example.com").to_string();
+    let plan = said.next().unwrap_or("pro").to_string();
+    let b = base64::engine::general_purpose::URL_SAFE_NO_PAD;
+    let claims = json!({ "email": email, "https://api.openai.com/auth": { "chatgpt_plan_type": plan } });
+    let token = format!("{}.{}.fake-signature", b.encode("{\"alg\":\"none\"}"), b.encode(claims.to_string()));
+    let auth = json!({ "OPENAI_API_KEY": null, "tokens": { "id_token": token, "access_token": "fake-access", "refresh_token": "fake-refresh" } });
+    let _ = std::fs::write(dir.join("auth.json"), auth.to_string());
+    println!("Successfully logged in");
+    0
+}
+
 fn main() {
     let args: Vec<String> = std::env::args().skip(1).collect();
+    if let Some(cmd @ ("login" | "logout")) = args.first().map(String::as_str) {
+        std::process::exit(fake_login(cmd));
+    }
     if args.first().map(String::as_str) != Some("app-server") {
         eprintln!("fake codex: only `app-server` is played here");
         std::process::exit(2);

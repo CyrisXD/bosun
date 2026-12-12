@@ -21,6 +21,7 @@ const MIGRATIONS: &[&str] = &[
     include_str!("../migrations/008_devices.sql"),
     include_str!("../migrations/009_usage.sql"),
     include_str!("../migrations/010_main_bot.sql"),
+    include_str!("../migrations/011_account_identity.sql"),
 ];
 
 pub struct Db {
@@ -493,7 +494,7 @@ impl Db {
         self.with(|c| {
             list(
                 c,
-                "SELECT id, name, harness, config_dir, fallback_order, kind, provider, base_url, vault_key, model \
+                "SELECT id, name, harness, config_dir, fallback_order, kind, provider, base_url, vault_key, model, email, plan \
                  FROM accounts ORDER BY fallback_order, name",
                 [],
                 |r| {
@@ -508,6 +509,8 @@ impl Db {
                         base_url: r.get(7)?,
                         vault_key: r.get(8)?,
                         model: r.get(9)?,
+                        email: r.get(10)?,
+                        plan: r.get(11)?,
                     })
                 },
             )
@@ -516,8 +519,8 @@ impl Db {
     pub fn add_account(&self, a: &Account) -> RpcResult<()> {
         self.with(|c| {
             c.execute(
-                "INSERT INTO accounts (id, name, harness, config_dir, fallback_order, kind, provider, base_url, vault_key, model) \
-                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10)",
+                "INSERT INTO accounts (id, name, harness, config_dir, fallback_order, kind, provider, base_url, vault_key, model, email, plan) \
+                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12)",
                 params![
                     a.id,
                     a.name,
@@ -528,7 +531,9 @@ impl Db {
                     a.provider,
                     a.base_url,
                     a.vault_key,
-                    a.model
+                    a.model,
+                    a.email,
+                    a.plan
                 ],
             )
         })

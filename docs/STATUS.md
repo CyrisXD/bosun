@@ -35,6 +35,19 @@ Found by using the app with a real project, a real Claude Code worker and a real
   (`working-line`, e2e in `composer.spec.ts`, `docs/screenshots/working-line.png`).
   A message sent while a reply is still being made says "Queued · after the current reply"
   until its own turn starts (`docs/screenshots/queued.png`).
+- **A second subscription needed a folder path.** Adding another Anthropic or ChatGPT account
+  meant signing in by hand with `CLAUDE_CONFIG_DIR` and typing the folder. Settings > Accounts now
+  has **Sign in to Claude** and **Sign in to ChatGPT** (`crates/bosund/src/signin.rs`, RPCs
+  `account.signin.start/get/cancel`): Bosun makes `~/.bosun/accounts/<id>/<agent>`, links the
+  owner's settings, skills and plugins into it, runs the CLI's own login there and opens the
+  browser; the app shows Open, Copy link and Cancel while it waits. The account is named from
+  who signed in and the plan (`claude auth status --json`; Codex's ID token claims), the same
+  account twice or the default account is refused, and Remove signs it out (Keychain item too)
+  and deletes the folder. The folder form is still there under "Use a signed-in folder". Tests:
+  `m20_signin.rs` (fake CLIs), e2e `settings.spec.ts`, `docs/screenshots/accounts-signin-*.png`.
+  Gaps: a real sign-in needs the owner in the browser; the sign-in page must open on the machine
+  the daemon runs on (its CLI waits for the browser on localhost); no plan usage per account yet;
+  an API key or hooks in the owner's shared `settings.json` apply to every signed-in account.
 - **The Bosun bot could not add skills** (or change most settings). It has 21 more tools now
   (`crates/bosund/src/manage_fleet.rs`): skills (list, read, write, on/off, delete), bot
   effort, account, approval mode, MCP servers and tool rules, any bot's routines (list, change,

@@ -1,9 +1,10 @@
 <script setup lang="ts">
-// Accounts on one host: the agents' own sign-ins under other config folders, and API keys
-// (Anthropic, OpenAI, OpenRouter or any OpenAI-compatible API). A key lives in the vault; an
-// account only points at it.
+// Accounts on one host: subscriptions signed in with one click (Bosun runs the agent's own login
+// in a folder it keeps for the account), and API keys (Anthropic, OpenAI, OpenRouter or any
+// OpenAI-compatible API). A key lives in the vault; an account only points at it.
+import type { SignIn } from '@bosun/client'
 import { UiButton } from '@bosun/ui'
-import { Plus, X } from 'lucide-vue-next'
+import { Copy, ExternalLink, LoaderCircle, LogIn, Plus, X } from 'lucide-vue-next'
 import { computed, ref, watch } from 'vue'
 import { EMPTY, ICON, LIST } from '../lib/botEdit'
 import { app, selectedHost } from '../store'
@@ -21,6 +22,9 @@ const adding = ref<'' | 'api' | 'login'>('')
 const form = ref({ name: '', harness: 'claude', provider: 'openrouter', base_url: '', vault_key: '', model: '', config_dir: '' })
 const error = ref('')
 const removing = ref('')
+const signin = ref<SignIn | null>(null)
+const copied = ref(false)
+const signinAgents = computed(() => agents.value.filter((h) => h === 'claude' || h === 'codex'))
 
 const keys = computed(() => host.value?.vault.filter((v) => v.kind === 'api_key') ?? [])
 const agents = computed(() => host.value?.harnesses ?? [])
@@ -29,6 +33,46 @@ const providers = computed(() => PROVIDERS.filter((p) => p.agents.includes(form.
 watch(providers, (list) => {
   if (!list.some((p) => p.id === form.value.provider)) form.value.provider = list[0]?.id ?? ''
 })
+
+async function startSignin(harness: string): Promise<void> {
+  if (!host.value) return
+  error.value = ''
+  adding.value = ''
+  copied.value = false
+  try {
+    signin.value = await host.value.client.call('account.signin.start', { harness })
+  } catch (e) {
+    error.value = (e as Error).message
+  }
+}
+// The daemon says `accounts` changed whenever a sign-in moves on; the store re-reads the list.
+watch(
+  () => host.value?.accounts,
+  async () => {
+    const s = signin.value
+    if (!s || s.state !== 'waiting' || !host.value) return
+    signin.value = await host.value.client.call('account.signin.get', { id: s.id }).catch(() => s)
+  },
+)
+async function cancelSignin(): Promise<void> {
+  const s = signin.value
+  if (!s || !host.value) return
+  if (s.state !== 'waiting') {
+    signin.value = null
+    return
+  }
+  signin.value = await host.value.client.call('account.signin.cancel', { id: s.id }).catch(() => null)
+}
+async function copyLink(): Promise<void> {
+  if (!signin.value?.url) return
+  await navigator.clipboard.writeText(signin.value.url).catch(() => undefined)
+  copied.value = true
+}
+const openLink = (): void => {
+  if (signin.value?.url) void window.bosunShell.openExternal(signin.value.url)
+}
+const PLAN: Record<string, string> = { max: 'Max', pro: 'Pro', plus: 'Plus', team: 'Team', enterprise: 'Enterprise', free: 'Free' }
+const planLabel = (plan: string): string => PLAN[plan] ?? plan
 
 function open(kind: 'api' | 'login'): void {
   adding.value = adding.value === kind ? '' : kind
@@ -61,7 +105,11 @@ async function remove(id: string): Promise<void> {
 }
 function detail(a: NonNullable<typeof host.value>['accounts'][number]): string {
   const agent = AGENT[a.harness] ?? a.harness
-  if (a.kind !== 'api') return [agent, 'its own sign-in', a.config_dir].filter(Boolean).join(' · ')
+  if (a.kind !== 'api') {
+    // A subscription Bosun signed in: who and which plan. Otherwise the folder it was given.
+    if (a.email) return [agent, a.plan && `${planLabel(a.plan)} plan`, a.email === a.name.split(' (')[0] ? '' : a.email].filter(Boolean).join(' · ')
+    return [agent, 'its own sign-in', a.config_dir].filter(Boolean).join(' · ')
+  }
   const key = host.value?.vault.find((v) => v.id === a.vault_key)?.name ?? 'key missing from the vault'
   return [agent, PROVIDERS.find((p) => p.id === a.provider)?.label ?? a.provider, a.model, `key: ${key}`].filter(Boolean).join(' · ')
 }
@@ -81,9 +129,41 @@ const field = 'selectable h-8 min-w-0 flex-1 rounded-lg border border-input bg-t
       </div>
     </div>
     <p v-else :class="EMPTY">No accounts. Every agent uses its own sign-in.</p>
-    <div class="flex flex-wrap gap-1.5 pt-3">
+    <div class="flex flex-wrap items-center gap-1.5 pt-3">
+      <UiButton
+        v-for="h in signinAgents"
+        :key="h"
+        size="sm"
+        variant="secondary"
+        :disabled="signin?.state === 'waiting'"
+        :data-testid="`account-signin-${h}`"
+        @click="startSignin(h)"
+        ><LogIn :size="14" />Sign in to {{ h === 'claude' ? 'Claude' : 'ChatGPT' }}</UiButton
+      >
       <UiButton size="sm" :variant="adding === 'api' ? 'outline' : 'secondary'" data-testid="account-add-api" @click="open('api')"><Plus :size="14" />API key account</UiButton>
-      <UiButton size="sm" :variant="adding === 'login' ? 'outline' : 'secondary'" data-testid="account-add-login" @click="open('login')"><Plus :size="14" />Sign-in</UiButton>
+      <button type="button" class="ml-auto text-[13px] text-muted-foreground hover:text-foreground" data-testid="account-add-login" @click="open('login')">Use a signed-in folder</button>
+    </div>
+    <div v-if="signin" class="mt-3 flex min-h-[44px] items-center gap-2 rounded-lg border border-border px-3 py-2 text-[13px] leading-[18px]" data-testid="account-signin" :data-state="signin.state">
+      <template v-if="signin.state === 'waiting'">
+        <LoaderCircle :size="14" class="flex-none animate-spin text-muted-foreground motion-reduce:animate-none" />
+        <span class="min-w-0 flex-1">
+          <span class="block">Finish signing in in your browser.</span>
+          <span class="block text-muted-foreground">Pick the {{ signin.harness === 'claude' ? 'Anthropic' : 'OpenAI' }} account this subscription belongs to. No browser? Open or copy the link.</span>
+        </span>
+        <template v-if="signin.url">
+          <UiButton size="xs" variant="ghost" data-testid="account-signin-open" @click="openLink"><ExternalLink :size="13" />Open</UiButton>
+          <UiButton size="xs" variant="ghost" data-testid="account-signin-copy" @click="copyLink"><Copy :size="13" />{{ copied ? 'Copied' : 'Copy link' }}</UiButton>
+        </template>
+        <UiButton size="xs" variant="ghost" data-testid="account-signin-cancel" @click="cancelSignin">Cancel</UiButton>
+      </template>
+      <template v-else>
+        <span class="min-w-0 flex-1" :class="signin.state === 'failed' ? 'text-destructive' : ''" data-testid="account-signin-result">
+          <template v-if="signin.state === 'done'">Added {{ signin.account?.name }}. Pick it for a bot in the bot's Agent settings.</template>
+          <template v-else-if="signin.state === 'failed'">Sign-in failed: {{ signin.error }}</template>
+          <template v-else>Sign-in cancelled.</template>
+        </span>
+        <button type="button" :class="ICON" aria-label="Dismiss" data-testid="account-signin-dismiss" @click="signin = null"><X :size="14" /></button>
+      </template>
     </div>
     <form v-if="adding" class="mt-3 flex flex-col gap-2" data-testid="account-form" @submit.prevent="add">
       <div class="flex gap-2">
@@ -110,7 +190,10 @@ const field = 'selectable h-8 min-w-0 flex-1 rounded-lg border border-input bg-t
           Add the key under Vault first. The agent never gets it: its model calls go through Bosun, which adds the key and reads the cost from each answer.
         </p>
       </template>
-      <input v-else v-model="form.config_dir" :class="field" class="flex-none" placeholder="Config folder of the signed-in agent, like ~/.claude-work" aria-label="Config folder" data-testid="account-config-dir" />
+      <template v-else>
+        <input v-model="form.config_dir" :class="field" class="flex-none" placeholder="Config folder of the signed-in agent, like ~/.claude-work" aria-label="Config folder" data-testid="account-config-dir" />
+        <p class="text-[13px] leading-[18px] text-muted-foreground">For a folder you signed in yourself with CLAUDE_CONFIG_DIR or CODEX_HOME. Sign in to Claude or ChatGPT above does this for you.</p>
+      </template>
       <div class="flex justify-end">
         <UiButton variant="primary" type="submit" data-testid="account-save" :disabled="!form.name.trim() || (adding === 'api' && !form.vault_key) || (adding === 'api' && form.provider === 'compatible' && !form.base_url.trim())">Add account</UiButton>
       </div>

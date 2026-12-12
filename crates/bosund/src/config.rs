@@ -76,6 +76,11 @@ pub struct Config {
     pub codex_bin: PathBuf,
     /// Claude Code's config dir for the default account (`CLAUDE_CONFIG_DIR`). `None` = `~`.
     pub claude_config_dir: Option<PathBuf>,
+    /// Codex's home for the default account (`CODEX_HOME`). `None` = `~/.codex`.
+    pub codex_home: Option<PathBuf>,
+    /// What opens a sign-in page in the browser (`open` on macOS). `None` = never open one:
+    /// tests, demos, `BOSUN_OPEN=off`.
+    pub open_bin: Option<PathBuf>,
     pub vault_key: VaultKey,
     /// The `docker` program.
     pub docker_bin: PathBuf,
@@ -115,6 +120,8 @@ impl Config {
             claude_bin: PathBuf::from("claude"),
             codex_bin: PathBuf::from("codex"),
             claude_config_dir: None,
+            codex_home: None,
+            open_bin: None,
             vault_key: VaultKey::File,
             docker_bin: PathBuf::from("docker"),
             computer_idle_ms: 10 * 60 * 1000,
@@ -131,7 +138,7 @@ impl Config {
     }
 
     /// Config from the environment: `BOSUN_HOME`, `BOSUN_PORT`, `BOSUN_BIND`, `BOSUN_FAKE_HARNESS`,
-    /// `BOSUN_PRICE_URL` (`off` = never fetch prices), `BOSUN_HOST_NAME`, `BOSUN_GH`, `BOSUN_CLAUDE`, `BOSUN_CODEX`, `BOSUN_DOCKER`, `BOSUN_COMPUTER_IDLE_SECS`, `BOSUN_VAULT_KEY` (`keychain` or `file`; the Keychain is the
+    /// `BOSUN_PRICE_URL` (`off` = never fetch prices), `BOSUN_HOST_NAME`, `BOSUN_GH`, `BOSUN_CLAUDE`, `BOSUN_CODEX`, `BOSUN_DOCKER`, `BOSUN_OPEN` (`off` = never open a browser), `BOSUN_COMPUTER_IDLE_SECS`, `BOSUN_VAULT_KEY` (`keychain` or `file`; the Keychain is the
     /// default on macOS).
     pub fn from_env() -> Self {
         let home = std::env::var_os("BOSUN_HOME").map(PathBuf::from).unwrap_or_else(default_home);
@@ -175,11 +182,20 @@ impl Config {
         };
         c.claude_config_dir =
             std::env::var_os("CLAUDE_CONFIG_DIR").filter(|d| !d.is_empty()).map(PathBuf::from);
+        c.codex_home = std::env::var_os("CODEX_HOME").filter(|d| !d.is_empty()).map(PathBuf::from);
+        c.open_bin = match std::env::var("BOSUN_OPEN") {
+            Ok(v) if v == "off" || v.is_empty() => None,
+            Ok(v) => Some(PathBuf::from(v)),
+            Err(_) if cfg!(target_os = "macos") => Some(PathBuf::from("open")),
+            Err(_) => Some(PathBuf::from("xdg-open")),
+        };
         c.demo = std::env::var("BOSUN_DEMO").is_ok_and(|v| v == "1");
         if c.demo {
             // Nothing in a demo reaches the owner's own agents, accounts or GitHub.
             // A folder inside the demo home: usage never reads the owner's `~/.claude`.
             c.claude_config_dir = Some(c.home.join("claude"));
+            c.codex_home = Some(c.home.join("codex"));
+            c.open_bin = None;
             c.gh_bin = PathBuf::from("false");
             // No computers (Docker) and no cookie import from the owner's browsers.
             c.docker_bin = PathBuf::from("false");

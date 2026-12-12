@@ -28,7 +28,15 @@ vault_key: string,
 /**
  * For API accounts: the model a bot gets when it names none.
  */
-model: string, };
+model: string, 
+/**
+ * For accounts Bosun signed in: who is signed in, as the CLI reports it.
+ */
+email: string, 
+/**
+ * For accounts Bosun signed in: the plan, like "max" or "pro". Empty when not known.
+ */
+plan: string, };
 
 /**
  * The usage-limit state a CLI last reported for an account. Nothing is scraped.
@@ -608,6 +616,24 @@ mode: string,
  * The owner holds this screen's mouse and keyboard.
  */
 controlled: boolean, };
+
+/**
+ * A sign-in Bosun runs to add a subscription account: the CLI's own login in a folder
+ * Bosun keeps for the account.
+ */
+export type SignIn = { id: string, harness: string, 
+/**
+ * "waiting", "done", "failed" or "cancelled".
+ */
+state: string, 
+/**
+ * The sign-in page. Empty until the CLI gives it.
+ */
+url: string, 
+/**
+ * The account it added, once done.
+ */
+account: Account | null, error: string, started_at: number, };
 
 /**
  * One of a bot's skills: a Markdown file in its skills folder.

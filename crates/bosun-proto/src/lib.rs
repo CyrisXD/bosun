@@ -974,6 +974,27 @@ proto! {
         /// For API accounts: the model a bot gets when it names none.
         #[serde(default)]
         pub model: String,
+        /// For accounts Bosun signed in: who is signed in, as the CLI reports it.
+        #[serde(default)]
+        pub email: String,
+        /// For accounts Bosun signed in: the plan, like "max" or "pro". Empty when not known.
+        #[serde(default)]
+        pub plan: String,
+    }
+
+    /// A sign-in Bosun runs to add a subscription account: the CLI's own login in a folder
+    /// Bosun keeps for the account.
+    pub struct SignIn {
+        pub id: String,
+        pub harness: String,
+        /// "waiting", "done", "failed" or "cancelled".
+        pub state: String,
+        /// The sign-in page. Empty until the CLI gives it.
+        pub url: String,
+        /// The account it added, once done.
+        pub account: Option<Account>,
+        pub error: String,
+        pub started_at: i64,
     }
 
     /// Tokens and cost of one turn, or of one model within it.

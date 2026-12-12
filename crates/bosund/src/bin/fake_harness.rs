@@ -620,9 +620,83 @@ fn mcp_server() {
     }
 }
 
+/// `claude auth login | status --json | logout`, played in `$CLAUDE_CONFIG_DIR`. Login gives
+/// `$BROWSER` a page, then waits for the "browser" (a test) to drop `.fake-approve` in the folder,
+/// or `FAKE_SIGNIN_WAIT_MS` to pass. The approve file says who signs in: an email line, then a
+/// plan line; "fail" makes it fail. Logout notes the folder in `<home>/accounts/.fake-logouts`.
+fn fake_auth(args: &[String]) -> i32 {
+    let dir = std::env::var_os("CLAUDE_CONFIG_DIR").map(std::path::PathBuf::from);
+    let login_file = dir.as_ref().map(|d| d.join(".fake-login"));
+    match args.first().map(String::as_str) {
+        Some("login") => {
+            let Some(dir) = dir else { return 2 };
+            if let Some(browser) = std::env::var_os("BROWSER") {
+                let _ = std::process::Command::new(browser)
+                    .arg("https://claude.test/oauth/authorize?fake=1")
+                    .status();
+            }
+            println!("Opening browser to sign in…");
+            println!("If the browser didn't open, visit: https://claude.test/oauth/manual?fake=1");
+            let wait = std::env::var("FAKE_SIGNIN_WAIT_MS").ok().and_then(|v| v.parse::<u128>().ok());
+            let start = std::time::Instant::now();
+            while !dir.join(".fake-approve").exists() && wait.is_none_or(|w| start.elapsed().as_millis() < w)
+            {
+                if start.elapsed().as_secs() > 60 {
+                    eprintln!("Login timed out");
+                    return 1;
+                }
+                std::thread::sleep(std::time::Duration::from_millis(50));
+            }
+            if std::fs::read_to_string(dir.join(".fake-approve")).is_ok_and(|t| t.trim() == "fail") {
+                eprintln!("Login failed: the browser said no");
+                return 1;
+            }
+            let said = std::fs::read_to_string(dir.join(".fake-approve")).unwrap_or_default();
+            let mut said = said.lines().map(str::trim);
+            let email = said.next().filter(|e| !e.is_empty()).unwrap_or("second@example.com").to_string();
+            let plan = said.next().unwrap_or("max").to_string();
+            let _ = std::fs::write(dir.join(".fake-login"), format!("{email}\n{plan}\n"));
+            println!("Login successful.");
+            0
+        }
+        Some("status") => {
+            match login_file.and_then(|f| std::fs::read_to_string(f).ok()) {
+                Some(text) => {
+                    let mut l = text.lines();
+                    let (email, plan) = (l.next().unwrap_or(""), l.next().unwrap_or(""));
+                    println!(
+                        "{}",
+                        json!({ "loggedIn": true, "authMethod": "claude.ai", "email": email, "subscriptionType": plan })
+                    );
+                }
+                None => println!("{}", json!({ "loggedIn": false })),
+            }
+            0
+        }
+        Some("logout") => {
+            if let Some(f) = login_file {
+                let _ = std::fs::remove_file(f);
+            }
+            if let (Some(log), Some(dir)) =
+                (dir.as_ref().and_then(|d| d.parent()?.parent()).map(|a| a.join(".fake-logouts")), dir)
+            {
+                use std::io::Write;
+                if let Ok(mut f) = std::fs::OpenOptions::new().create(true).append(true).open(log) {
+                    let _ = writeln!(f, "{}", dir.display());
+                }
+            }
+            0
+        }
+        _ => 2,
+    }
+}
+
 #[tokio::main(flavor = "current_thread")]
 async fn main() {
     let argv: Vec<String> = std::env::args().skip(1).collect();
+    if argv.first().map(String::as_str) == Some("auth") {
+        std::process::exit(fake_auth(&argv[1..]));
+    }
     if argv.first().map(String::as_str) == Some("--mcp-server") {
         return mcp_server();
     }

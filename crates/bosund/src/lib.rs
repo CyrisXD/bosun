@@ -29,6 +29,7 @@ pub mod routines;
 pub mod rpc;
 pub mod sandbox;
 pub mod screens;
+pub mod signin;
 pub mod term;
 pub mod trust;
 pub mod turns;
@@ -87,6 +88,8 @@ pub struct Daemon {
     pub watchers: Mutex<HashMap<String, notify::RecommendedWatcher>>,
     /// Prices, proxy tokens, budgets that were allowed once, key balances.
     pub usage: usage::UsageState,
+    /// Account sign-ins in progress or just finished.
+    pub signins: signin::SignIns,
     pub addr: std::sync::OnceLock<SocketAddr>,
     pub shutdown: CancellationToken,
 }
@@ -222,6 +225,7 @@ pub async fn start(config: Config) -> anyhow::Result<Handle> {
         panes: pane::Panes::default(),
         pulls: Mutex::new(HashMap::new()),
         usage: usage::UsageState::new(&config.home),
+        signins: signin::SignIns::default(),
         addr: std::sync::OnceLock::new(),
         shutdown: CancellationToken::new(),
     });

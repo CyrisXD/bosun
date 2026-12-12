@@ -699,10 +699,17 @@ impl Seeder<'_> {
             base_url: String::new(),
             vault_key: String::new(),
             model: String::new(),
+            email: String::new(),
+            plan: String::new(),
         };
-        self.d.add_account(account("Claude Max", "claude", 0))?;
-        self.d.add_account(account("Claude Team", "claude", 1))?;
-        self.d.add_account(account("ChatGPT Pro", "codex", 0))?;
+        let signed_in = |name: &str, harness: &str, order: i64, email: &str, plan: &str| Account {
+            email: email.into(),
+            plan: plan.into(),
+            ..account(name, harness, order)
+        };
+        self.d.add_account(signed_in("Claude Max", "claude", 0, "studio@example.com", "max"))?;
+        self.d.add_account(signed_in("Claude Team", "claude", 1, "ops@example.com", "team"))?;
+        self.d.add_account(signed_in("ChatGPT Pro", "codex", 0, "studio@example.com", "pro"))?;
         let api = self.d.add_account(Account {
             kind: "api".into(),
             provider: "openrouter".into(),

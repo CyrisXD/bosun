@@ -822,6 +822,12 @@ impl Daemon {
         match a.kind.as_str() {
             "login" => {
                 (a.provider, a.base_url, a.vault_key, a.model) = Default::default();
+                // Those folders are Bosun's own: it signs them out and deletes them.
+                if !a.config_dir.is_empty() && self.in_signin_root(&a.config_dir) {
+                    return Err(RpcErr::invalid(
+                        "that folder is one Bosun keeps for accounts it signed in. Use Sign in instead.",
+                    ));
+                }
             }
             "api" => {
                 let fits = matches!(

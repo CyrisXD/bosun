@@ -131,3 +131,35 @@ input[type='checkbox'].switch:focus-visible {
     transition: none;
   }
 }
+
+/* A reply being made: light sweeps across the word "Working". */
+.working-shimmer {
+  color: transparent;
+  background: linear-gradient(
+      90deg,
+      var(--muted-foreground) 0%,
+      var(--muted-foreground) 35%,
+      var(--foreground) 50%,
+      var(--muted-foreground) 65%,
+      var(--muted-foreground) 100%
+    )
+    0 0 / 250% 100%;
+  -webkit-background-clip: text;
+  background-clip: text;
+  animation: working-sweep 1.8s linear infinite;
+}
+@keyframes working-sweep {
+  from {
+    background-position: 100% 0;
+  }
+  to {
+    background-position: 0% 0;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .working-shimmer {
+    animation: none;
+    color: var(--foreground);
+    background: none;
+  }
+}

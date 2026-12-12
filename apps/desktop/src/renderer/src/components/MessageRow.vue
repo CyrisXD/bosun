@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import type { Bot, Message, UsageTotal } from '@bosun/client'
 import { BlockView, BotFace, MarkdownText, type MentionBlock, MentionText, ToolSteps, cardsLast, faceForStatus } from '@bosun/ui'
-import { computed, ref } from 'vue'
+import { computed, onBeforeUnmount, ref, watch } from 'vue'
 import { type MenuEntry, copyText } from '../lib/menu'
 import { reviewWorker } from '../lib/source'
 import { fullTime } from '@bosun/ui/lib/time'
@@ -23,14 +23,29 @@ const visible = computed(() =>
     .filter(({ block: b }) => b.type !== 'tools' || app.showTools)
     .map(({ block: b, index }) => ({ index, block: b.type === 'image' ? { ...b, url: imageUrl(b.url) } : b })),
 )
-// With tool steps hidden, a turn that is only running tools would show nothing for minutes: one
-// quiet line says what it is doing now.
-const doing = computed(() => {
-  if (!streaming.value || app.showTools) return null
+// While a reply is being made, a moving "Working" line with the time it has taken, and (with tool
+// steps hidden) the step it is on: a turn can run tools for minutes with nothing else to show.
+const now = ref(Date.now())
+let tick: ReturnType<typeof setInterval> | undefined
+watch(
+  streaming,
+  (on) => {
+    clearInterval(tick)
+    tick = on ? setInterval(() => (now.value = Date.now()), 1000) : undefined
+    now.value = Date.now()
+  },
+  { immediate: true },
+)
+onBeforeUnmount(() => clearInterval(tick))
+const elapsed = computed(() => {
+  const s = Math.max(0, Math.floor((now.value - props.message.created_at) / 1000))
+  return s < 60 ? `${s}s` : `${Math.floor(s / 60)}m ${String(s % 60).padStart(2, '0')}s`
+})
+const step = computed(() => {
+  if (app.showTools) return null
   const tools = props.message.blocks.find((b) => b.type === 'tools')
-  const step = tools?.type === 'tools' ? tools.steps.at(-1) : undefined
-  if (step) return { name: step.name.replace(/^mcp__bosun__/, ''), summary: step.summary }
-  return visible.value.length ? null : { name: 'Working…', summary: '' }
+  const last = tools?.type === 'tools' ? tools.steps.at(-1) : undefined
+  return last ? { name: last.name.replace(/^mcp__bosun__/, ''), summary: last.summary } : null
 })
 // Hovering a reply shows when it was sent and what the turn used and cost.
 const hover = computed(() => [fullTime(props.message.created_at), props.usage && costLine(props.usage)].filter(Boolean).join(' · '))
@@ -88,9 +103,14 @@ const readSelection = (): void => void (selection.value = window.getSelection()?
           </template>
         </BlockView>
       </template>
-      <div v-if="doing" data-testid="working-line" class="flex max-w-full min-w-0 items-baseline gap-1.5 text-[13px] leading-[18px] text-muted-foreground" aria-live="polite">
-        <span class="shrink-0 text-foreground/80">{{ doing.name }}</span>
-        <span v-if="doing.summary" class="truncate font-mono text-xs">{{ doing.summary }}</span>
+      <div v-if="streaming" data-testid="working-line" class="flex max-w-full min-w-0 items-baseline gap-1.5 text-[13px] leading-[18px] text-muted-foreground" role="status">
+        <span class="working-shimmer shrink-0 font-medium">Working</span>
+        <span class="shrink-0 tabular-nums" data-testid="working-time">{{ elapsed }}</span>
+        <template v-if="step">
+          <span class="shrink-0" aria-hidden="true">·</span>
+          <span class="shrink-0 text-foreground/80">{{ step.name }}</span>
+          <span v-if="step.summary" class="truncate font-mono text-xs">{{ step.summary }}</span>
+        </template>
       </div>
     </div>
   </div>

@@ -159,7 +159,7 @@ test('the message box has quick controls for approvals, agent, model and thinkin
   }
 })
 
-test('a reply that is only running tools says what it is doing, with tool steps hidden', async () => {
+test('a reply being made shows it is working, for how long, and (tools hidden) the step it is on', async () => {
   const t = await launch()
   const { page, rpc } = t
   try {
@@ -167,8 +167,13 @@ test('a reply that is only running tools says what it is doing, with tool steps 
     await page.locator('[data-testid="bot-row"][data-bot="Atlas"]').click()
     await say(page, '[[do:usage_record {"provider":"speechco","what":"speech","cost_usd":0.1}]] [[sleep:4000]]')
     const line = page.locator('[data-role="bot"][data-status="streaming"]').getByTestId('working-line')
+    await expect(line).toContainText('Working')
     await expect(line).toContainText('usage_record')
     await expect(page.locator('[data-block="tools"]')).toHaveCount(0)
+    // The time counts up while it works, and the word moves.
+    const first = await line.getByTestId('working-time').textContent()
+    await expect(line.getByTestId('working-time')).not.toHaveText(first!, { timeout: 3000 })
+    expect(await line.locator('.working-shimmer').evaluate((e) => getComputedStyle(e).animationName)).toBe('working-sweep')
     await shot(page, 'working-line.png')
     // When the turn ends the line goes.
     await expect(page.locator('[data-role="bot"][data-status="done"]')).toHaveCount(1, { timeout: 15_000 })

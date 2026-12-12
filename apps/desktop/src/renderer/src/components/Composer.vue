@@ -2,13 +2,16 @@
 import type { Attachment } from '@bosun/client'
 import { ArrowUp, Paperclip, Square, X } from 'lucide-vue-next'
 import { computed, nextTick, ref } from 'vue'
-import { selectedHost, send, stopTurn } from '../store'
+import { selectedBot, selectedGroup, selectedHost, send, stopTurn } from '../store'
+import ComposerControls from './ComposerControls.vue'
 
 const props = defineProps<{ busy: boolean; placeholder: string; mentions?: { name: string; colour: string }[] }>()
 // Typing only touches this component: the message list never re-renders for a keystroke.
 const text = ref('')
 const files = ref<Attachment[]>([])
 const area = ref<HTMLTextAreaElement>()
+/** The bot whose quick controls show. A group has several bots, so it shows none. */
+const bot = computed(() => (selectedGroup.value ? null : selectedBot.value))
 
 function grow(): void {
   const el = area.value
@@ -115,14 +118,16 @@ defineExpose({ focus: () => area.value?.focus() })
           <button type="button" class="rounded hover:bg-accent" :aria-label="`Remove ${f.name}`" @click="files.splice(i, 1)"><X :size="12" /></button>
         </span>
       </div>
-      <div class="flex items-end gap-1">
+      <textarea
+        ref="area" v-model="text" rows="1" data-testid="composer" :placeholder="placeholder"
+        class="selectable block max-h-[200px] min-h-8 w-full resize-none bg-transparent px-2 py-1.5 leading-5 outline-none placeholder:text-faint-foreground"
+        @input="(grow(), track())" @keydown="onKey" @click="track" @keyup.left="track" @keyup.right="track" @blur="at = null" />
+      <div class="flex items-start gap-1">
         <button v-if="selectedHost?.local" type="button" class="grid size-8 shrink-0 place-items-center rounded-full text-muted-foreground hover:bg-accent hover:text-foreground" aria-label="Attach files" @click="attach">
           <Paperclip :size="16" :stroke-width="1.75" />
         </button>
-        <textarea
-          ref="area" v-model="text" rows="1" data-testid="composer" :placeholder="placeholder"
-          class="selectable max-h-[200px] min-h-8 flex-1 resize-none bg-transparent py-1.5 leading-5 outline-none placeholder:text-faint-foreground"
-          @input="(grow(), track())" @keydown="onKey" @click="track" @keyup.left="track" @keyup.right="track" @blur="at = null" />
+        <ComposerControls v-if="bot && selectedHost" :host="selectedHost" :bot="bot" @done="area?.focus()" />
+        <span v-else class="flex-1" />
         <button
           v-if="busy && !text.trim()" type="button" data-testid="stop"
           class="grid size-8 shrink-0 place-items-center rounded-full bg-secondary hover:bg-accent" aria-label="Stop" @click="stopTurn">

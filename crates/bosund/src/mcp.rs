@@ -413,6 +413,10 @@ pub async fn call_tool(d: &Arc<Daemon>, ctx: &TurnCtx, name: &str, args: Value) 
             d.computer_exec(&ctx.bot_id, arg(&args, "command")?, secs).await
         }
         name if crate::pane::is_run_tool(name) => d.run_tool(ctx, name, &args).await,
+        // A project bot's browser is the pane: the tools for a computer's browser are not its.
+        "browser_downloads" | "browser_use_cookies" | "browser_fill_login" if d.has_pane(&ctx.bot_id) => {
+            Err(format!("unknown tool {name}"))
+        }
         "browser_open" if d.has_pane(&ctx.bot_id) => d.pane_browser_open(ctx, arg(&args, "url")?).await,
         "browser_read" if d.has_pane(&ctx.bot_id) => d.pane_browser_read(ctx).await,
         "browser_click" if d.has_pane(&ctx.bot_id) => d.pane_browser_click(ctx, arg(&args, "target")?).await,

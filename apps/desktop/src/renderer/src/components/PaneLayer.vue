@@ -24,7 +24,7 @@ function frame(key: string): Record<string, string> {
 <template>
   <div
     v-for="p in list" :key="p.entry.key" class="fixed z-[5] overflow-hidden" :style="frame(p.entry.key)" data-testid="pane-web" :data-bot="p.entry.botId"
-    :data-shown="slot.key === p.entry.key" :data-loading="p.entry.loading" :aria-hidden="slot.key !== p.entry.key">
+    :data-shown="slot.key === p.entry.key" :data-loading="p.entry.loading" :inert="slot.key !== p.entry.key">
     <PaneWeb :entry="p.entry" :host="p.host" />
   </div>
 </template>

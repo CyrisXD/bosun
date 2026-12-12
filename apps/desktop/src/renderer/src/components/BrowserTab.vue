@@ -67,10 +67,16 @@ const idle = computed(() => ctl.commands.filter((c) => c.status !== 'running'))
 const silent = computed(() => ctl.commands.filter((c) => c.status === 'running' && !c.ports.length && c.name !== opening.value))
 /** A command the owner started from here: its page opens as soon as it says where it listens. */
 const opening = ref('')
+const starting = ref('')
 async function startAndOpen(name: string): Promise<void> {
+  if (starting.value) return
+  starting.value = name
   await startCommand(name)
+  starting.value = ''
   // Set once it has started, so an older run's end is not taken for this one's.
-  if (ctl.commands.some((c) => c.name === name && c.status === 'running')) opening.value = name
+  const c = ctl.commands.find((x) => x.name === name && x.status === 'running')
+  if (c?.ports.length) void open(`localhost:${c.ports[0]}`)
+  else if (c) opening.value = name
 }
 /** The pane's sign-ins and site data, forgotten on request. */
 const cleared = ref(false)
@@ -124,8 +130,8 @@ const ICON = 'grid size-7 shrink-0 place-items-center rounded-md text-muted-fore
           <p class="mt-1 text-[13px] text-muted-foreground">{{ bot?.name }} shows what it builds here. You can open a page too.</p>
           <div class="mt-5 flex w-full flex-col gap-1.5">
             <UiButton v-for="c in running" :key="c.name" variant="primary" block data-testid="browser-open-port" @click="open(`localhost:${c.ports[0]}`)">Open {{ c.name }} · localhost:{{ c.ports[0] }}</UiButton>
-            <UiButton v-for="(c, i) in idle" :key="c.name" :variant="!running.length && i === 0 ? 'primary' : 'secondary'" block :disabled="opening === c.name" data-testid="browser-start" @click="startAndOpen(c.name)">
-              {{ opening === c.name ? `Starting ${c.name}…` : `Start ${c.name}` }}
+            <UiButton v-for="(c, i) in idle" :key="c.name" :variant="!running.length && i === 0 ? 'primary' : 'secondary'" block :disabled="!!starting || opening === c.name" data-testid="browser-start" @click="startAndOpen(c.name)">
+              {{ starting === c.name || opening === c.name ? `Starting ${c.name}…` : `Start ${c.name}` }}
             </UiButton>
             <p v-for="c in silent" :key="c.name" class="text-[13px] text-muted-foreground" data-testid="browser-silent">{{ c.name }} is running but has not printed an address. Type it above.</p>
             <template v-if="!ctl.commands.length">

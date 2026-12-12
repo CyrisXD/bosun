@@ -874,6 +874,11 @@ Each entry: date, choice, why, how to change. Newest last.
 - **A remote host does not get the app's own localhost** (same review). With the host on
   another machine, a redirect to `localhost` lands on the owner's laptop, not the host. The app
   names such a page `owner-device.invalid` to the host, and the host never lets a bot use it.
+  A host reached through a port of the owner's computer (an ssh tunnel) has only that port; a
+  dev server on it needs its own tunnel, which this cut does not make.
+- **A local page shares the pane's cookies.** A page the bot wrote can send the browser to
+  another site with the owner's sign-ins there (it cannot read the answer). Sign in to sites in
+  the pane only when the bot should work with them.
 - **Known and left** (low, same review): the files key is in the page's address, so a page's
   own scripts and "open in my own browser" see it, and it lasts for the daemon's run; all
   projects' files share the daemon's origin; the files route resolves a path and then reads it

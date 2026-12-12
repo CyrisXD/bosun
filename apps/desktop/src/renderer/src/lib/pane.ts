@@ -7,6 +7,9 @@
 import type { Pane, PaneRequest } from '@bosun/client'
 import { reactive } from 'vue'
 import { type HostConn, app, onChanged, selectedBot, selectedHost, setView } from '../store'
+import { shown, toHost, toLoad } from './paneUrl'
+
+export { shown, toHost, toLoad }
 
 /** The pane's own cookie jar. The main process lets a pane use no other. */
 export const PARTITION = 'persist:bosun-pane'
@@ -36,82 +39,6 @@ export const panes = reactive<Record<string, LivePane>>({})
 export const slot = reactive({ key: '', x: 0, y: 0, w: 0, h: 0, dragging: false })
 
 export const paneKey = (host: HostConn, botId: string): string => `${host.key}:${botId}`
-
-const httpBase = (host: HostConn): string => host.url.replace(/^ws/, 'http').replace(/\/rpc$/, '')
-const isLoop = (name: string): boolean => name === 'localhost' || name === '127.0.0.1' || name === '[::1]' || name.endsWith('.localhost')
-
-/** How this computer's own `localhost` is named to a host on another machine, which must not take it for its own. */
-const APP_DEVICE = 'owner-device.invalid'
-
-/** What the browser loads for a pane's `src`. On another machine's host, its `localhost` is that machine. */
-export function toLoad(host: HostConn, src: string): string {
-  if (src.startsWith('/')) return httpBase(host) + src
-  if (host.local) return src
-  try {
-    const u = new URL(src)
-    if (u.hostname === APP_DEVICE) {
-      u.hostname = 'localhost'
-      return u.toString()
-    }
-    if (isLoop(u.hostname)) {
-      u.hostname = new URL(httpBase(host)).hostname
-      return u.toString()
-    }
-  } catch {
-    // Not an address: the browser will say so.
-  }
-  return src
-}
-
-/** The browser's address as the host knows it: the reverse of `toLoad`. */
-export function toHost(host: HostConn, actual: string): string {
-  if (host.local) return actual
-  try {
-    const u = new URL(actual)
-    const base = new URL(httpBase(host))
-    // A page on this computer is not one of the host's: the host is told so, and asks nothing of it.
-    if (isLoop(u.hostname) && !isLoop(base.hostname)) {
-      u.hostname = APP_DEVICE
-      return u.toString()
-    }
-    if (u.hostname === base.hostname) {
-      u.hostname = 'localhost'
-      return u.toString()
-    }
-  } catch {
-    // As it is.
-  }
-  return actual
-}
-
-/** An address as the owner reads it: a project file by its path, anything else as it is. */
-export function shown(host: HostConn, url: string): string {
-  if (url.includes(APP_DEVICE)) return `${url.replace(APP_DEVICE, 'localhost')} (this computer)`
-  const files = `${httpBase(host)}/files/`
-  url = filesAsLoaded(host, url)
-  if (url.startsWith(files)) {
-    const rest = url.slice(files.length)
-    const path = rest.slice(rest.indexOf('/') + 1)
-    try {
-      return decodeURIComponent(path)
-    } catch {
-      return path
-    }
-  }
-  return url.replace(/^http:\/\/(localhost|127\.0\.0\.1)(?=[:/])/, '$1').replace(/^localhost(:\d+)\/$/, 'localhost$1')
-}
-
-/** A project file's address as the host names it (`localhost`), put back to how it is loaded. */
-function filesAsLoaded(host: HostConn, url: string): string {
-  try {
-    const u = new URL(url)
-    const base = new URL(httpBase(host))
-    if (!host.local && isLoop(u.hostname) && u.port === base.port && u.pathname.startsWith('/files/')) return toLoad(host, url)
-  } catch {
-    // As it is.
-  }
-  return url
-}
 
 function place(host: HostConn, pane: Pane): void {
   const key = paneKey(host, pane.bot_id)

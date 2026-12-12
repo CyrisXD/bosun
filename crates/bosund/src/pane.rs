@@ -135,9 +135,19 @@ const APP_DEVICE: &str = "owner-device.invalid";
 /// What the app says when the page left the site it was checked on.
 fn moved(e: String) -> String {
     match e.strip_prefix("moved:") {
-        Some(to) => format!("The page went on to {to} just now, so nothing was done. Call the tool again."),
+        Some(to) => {
+            format!("The page went on to {} just now, so nothing was done. Call the tool again.", site_of(to))
+        }
         None => e,
     }
+}
+
+/// Only the site of an address: the rest of it may hold what the bot was not let in to see.
+fn site_of(url: &str) -> String {
+    reqwest::Url::parse(url)
+        .ok()
+        .and_then(|u| u.host_str().map(str::to_string))
+        .unwrap_or_else(|| "another page".into())
 }
 
 fn is_local_host(host: &str) -> bool {
@@ -150,7 +160,7 @@ fn is_local_host(host: &str) -> bool {
 fn unsafe_to_show(s: &str) -> bool {
     s.chars().any(|c| {
         c.is_control()
-            || matches!(c, '\u{200b}'..='\u{200f}' | '\u{202a}'..='\u{202e}' | '\u{2060}'..='\u{2069}' | '\u{feff}')
+            || matches!(c, '\u{061c}' | '\u{200b}'..='\u{200f}' | '\u{2028}'..='\u{202e}' | '\u{2060}'..='\u{2069}' | '\u{feff}')
     })
 }
 
@@ -644,7 +654,7 @@ impl Daemon {
         // The page may have gone on to another site.
         let landed = page["url"].as_str().unwrap_or("");
         if let Err(e) = self.pane_gate(ctx, &bot, &project, landed, "read").await {
-            return Ok(format!("Opened {}. It went on to {landed}. {e}", t.url));
+            return Ok(format!("Opened {}. It went on to {}. {e}", t.url, site_of(landed)));
         }
         let mut out = format!("Opened: {} ({})", page["title"].as_str().unwrap_or(""), t.url);
         if let Some(failed) = page["failed"].as_str().filter(|f| !f.is_empty()) {

@@ -147,7 +147,7 @@ async function carryOut(r: PaneRequest): Promise<unknown> {
     case 'shot': {
       if (originOf(w.getURL()) !== site) throw gone()
       const png = await window.bosunShell.paneShot(w.getWebContentsId())
-      if (originOf(w.getURL()) !== site || e.loading) throw gone()
+      if (originOf(w.getURL()) !== site) throw gone()
       if (!png) throw new Error('The picture could not be taken.')
       return png
     }

@@ -216,11 +216,12 @@ impl Daemon {
             tokio::pin!(ended);
             let mut ports: Vec<u16> = vec![];
             // Looked at often while it starts, then every few seconds for as long as it runs.
-            let mut over = false;
-            for n in 0u32.. {
-                let pause = if n < 200 { 300 } else { 3000 };
+            let mut looks = 0u32;
+            loop {
+                let pause = if looks < 200 { 300 } else { 3000 };
+                looks = looks.saturating_add(1);
                 tokio::select! {
-                    _ = &mut ended => { over = true; break }
+                    _ = &mut ended => break,
                     () = tokio::time::sleep(std::time::Duration::from_millis(pause)) => {}
                 }
                 let now = ports_in(&term.text(400));
@@ -231,9 +232,6 @@ impl Daemon {
                         None => return,
                     }
                 }
-            }
-            if !over {
-                ended.await;
             }
             if let Some(d) = d.upgrade() {
                 d.hub.changed(topic);

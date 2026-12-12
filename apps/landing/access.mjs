@@ -9,8 +9,10 @@ const b64 = (s) => Buffer.from(s, 'base64url')
 export function accessVerifier({ team, aud, keys = defaultKeys(team), now = () => Date.now() }) {
   let cache = null
   let at = 0
+  // An unknown key id forces a refetch at most once a minute, so made-up ids cannot hammer the
+  // certs endpoint.
   const load = async (force) => {
-    if (!cache || force || now() - at > 10 * 60 * 1000) {
+    if (!cache || (force && now() - at > 60 * 1000) || now() - at > 10 * 60 * 1000) {
       const set = await keys()
       cache = new Map(set.keys.map((k) => [k.kid, createPublicKey({ key: k, format: 'jwk' })]))
       at = now()

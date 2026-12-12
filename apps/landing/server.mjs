@@ -54,8 +54,9 @@ const HEADERS = {
   'Strict-Transport-Security': 'max-age=31536000; includeSubDomains',
 }
 
-// Plain enough to reject junk, loose enough to accept real addresses.
-const EMAIL = /^[^\s@<>()[\]\\,;:"]{1,64}@(?=.{1,253}$)[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?(?:\.[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?)+$/i
+// Plain enough to reject junk, loose enough to accept real addresses. The local part is ASCII only
+// (RFC 5322 atext), so no lookalike, zero-width or text-direction characters reach the list.
+const EMAIL = /^[a-z0-9.!#$%&'*+/=?^_`{|}~-]{1,64}@(?=.{1,253}$)[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?(?:\.[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?)+$/i
 const MAX_BODY = 1024
 
 export function normaliseEmail(raw) {
@@ -66,23 +67,50 @@ export function normaliseEmail(raw) {
   return /^[a-z]{2,}$|^xn--[a-z0-9-]+$/.test(tld) ? e : null
 }
 
-/** Fixed-window counters: per client and for the whole site, so a flood is bounded either way. */
-export function limiter({ perClient = 8, global = 600, windowMs = 60 * 60 * 1000 } = {}) {
+/**
+ * The client a request is counted against. One IPv6 holder controls a whole /64 at least, often a
+ * /56, so IPv6 is counted per /56; IPv4 per address.
+ */
+export function clientKey(ip) {
+  const a = String(ip ?? '').trim().toLowerCase()
+  const v4 = a.match(/^(?:::ffff:)?(\d{1,3}(?:\.\d{1,3}){3})$/)
+  if (v4) return v4[1]
+  if (!a.includes(':')) return a || '?'
+  const [head, tail = ''] = a.split('::')
+  const h = head ? head.split(':') : []
+  const t = tail ? tail.split(':') : []
+  const groups = [...h, ...Array(Math.max(0, 8 - h.length - t.length)).fill('0'), ...t].map((g) => parseInt(g || '0', 16))
+  // First 56 bits: three whole groups and the high byte of the fourth.
+  return `${groups.slice(0, 3).map((g) => g.toString(16)).join(':')}:${((groups[3] ?? 0) & 0xff00).toString(16)}::/56`
+}
+
+/**
+ * Fixed-window counters per client and for the whole site. Only tries that are let through count
+ * toward the site total, and the table of clients is capped, so a flood can neither grow memory
+ * without end nor spend the site's allowance with tries that were already refused.
+ */
+export function limiter({ perClient = 8, global = 600, windowMs = 60 * 60 * 1000, maxClients = 20000 } = {}) {
   let start = Date.now()
   let total = 0
   const seen = new Map()
-  return (key, now = Date.now()) => {
+  return (ip, now = Date.now()) => {
     if (now - start > windowMs) {
       start = now
       total = 0
       seen.clear()
     }
-    const n = (seen.get(key) ?? 0) + 1
-    seen.set(key, n)
+    const key = clientKey(ip)
+    const n = seen.get(key) ?? 0
+    if (n === 0 && seen.size >= maxClients) return false
+    if (n >= perClient || total >= global) return false
+    seen.set(key, n + 1)
     total++
-    return n <= perClient && total <= global
+    return true
   }
 }
+
+/** True when Cloudflare says the visitor came over plain http. */
+const plainHttp = (req) => /"scheme"\s*:\s*"http"/.test(String(req.headers['cf-visitor'] ?? ''))
 
 export function openDb(file) {
   if (file !== ':memory:') mkdirSync(dirname(file), { recursive: true })
@@ -117,6 +145,13 @@ export function createApp({ db, origins = [], limit = limiter(), access = null }
   return (req, res) => {
     const url = new URL(req.url ?? '/', 'http://x')
     const path = url.pathname
+
+    // Visitors on plain http go to https before anything is typed; nothing is accepted over http.
+    if (origins.length && plainHttp(req)) {
+      if (req.method === 'GET' || req.method === 'HEAD')
+        return send(res, 301, '', 'text/plain', { Location: `${origins[0]}${path}${url.search}`, 'Cache-Control': 'no-store' })
+      return json(res, 403, { error: 'Use https.' })
+    }
 
     if (path === '/healthz') return send(res, 200, 'ok', 'text/plain')
 

@@ -135,3 +135,52 @@ test('admin: off without Access config, needs a valid Access token, exports safe
   assert.equal((await fetch(`${s.base}/admin`, { method: 'POST', headers: { 'Cf-Access-Jwt-Assertion': good } })).status, 405)
   await s.close()
 })
+
+test('rate limit: IPv6 counted per /56, refused tries spend nothing, client table is capped', async () => {
+  const { clientKey } = await import('./server.mjs')
+  assert.equal(clientKey('2001:db8:1:2a00::1'), clientKey('2001:db8:1:2aff:ffff::9'))
+  assert.notEqual(clientKey('2001:db8:1:2a00::1'), clientKey('2001:db8:1:2b00::1'))
+  assert.equal(clientKey('::ffff:1.2.3.4'), '1.2.3.4')
+
+  // One holder rotating addresses inside its block gets one allowance, not one per address.
+  const lim = limiter({ perClient: 3, global: 100 })
+  let ok = 0
+  for (let i = 0; i < 500; i++) if (lim(`2001:db8:1:2a00::${i.toString(16)}`)) ok++
+  assert.equal(ok, 3)
+  // Its refused tries did not use up the site's allowance: other visitors still get in.
+  assert.equal(lim('203.0.113.7'), true)
+
+  const capped = limiter({ perClient: 1, global: 1e9, maxClients: 10 })
+  for (let i = 0; i < 10; i++) assert.equal(capped(`198.51.100.${i}`), true)
+  assert.equal(capped('198.51.100.200'), false)
+})
+
+test('plain http: GET moves to https, POST is refused', async () => {
+  const s = await start()
+  const h = { 'CF-Visitor': '{"scheme":"http"}' }
+  const get = await fetch(`${s.base}/?a=1`, { headers: h, redirect: 'manual' })
+  assert.equal(get.status, 301)
+  assert.equal(get.headers.get('location'), 'https://bosun.sudolabs.nz/?a=1')
+  assert.equal((await post(s.base, { email: 'a@x.com' }, h)).status, 403)
+  assert.deepEqual(s.rows(), [])
+  assert.equal((await fetch(`${s.base}/`, { headers: { 'CF-Visitor': '{"scheme":"https"}' } })).status, 200)
+  await s.close()
+})
+
+test('email: non-ASCII local parts are refused', () => {
+  for (const bad of ['ann‮@x.com', 'a​nn@x.com', 'аnn@x.com']) assert.equal(normaliseEmail(bad), null)
+  assert.equal(normaliseEmail("o'brien+bosun@x.co.nz"), "o'brien+bosun@x.co.nz")
+})
+
+test('access: made-up key ids refetch the certs at most once a minute', async () => {
+  const { accessVerifier } = await import('./access.mjs')
+  let fetches = 0
+  let t = 1_000_000
+  const v = accessVerifier({ team: 't', aud: 'a', now: () => t, keys: async () => (fetches++, { keys: [] }) })
+  const tok = (kid) => `${Buffer.from(JSON.stringify({ alg: 'RS256', kid })).toString('base64url')}.e30.c2ln`
+  for (let i = 0; i < 50; i++) assert.equal(await v(tok(`k${i}`)), null)
+  assert.equal(fetches, 1)
+  t += 61_000
+  await v(tok('again'))
+  assert.equal(fetches, 2)
+})

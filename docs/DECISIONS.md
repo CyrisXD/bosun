@@ -1072,3 +1072,11 @@ that fails to load as "Picture no longer available", so they read the same.
   against the team's certs, audience, issuer, expiry), so a request that skips Cloudflare gets 403.
   Without `ACCESS_TEAM_DOMAIN` and `ACCESS_AUD` the admin routes are off (404). CSV cells that
   start with = + - @ get a leading quote so a spreadsheet never runs them.
+- Security review (2026-12-12): sign-up tries are counted per IPv4 address and per IPv6 /56 (one
+  holder controls at least a /64), only tries let through count toward the site's 600 an hour, and
+  the client table is capped at 20,000; plain http GETs move to https and http POSTs are refused
+  (Cloudflare's `CF-Visitor`); email local parts are ASCII only; an unknown Access key id refetches
+  the certs at most once a minute. The origin is reachable only through the tunnel (ports 80/443
+  on the public IP are closed upstream). Left open: a botnet with many networks can still use up
+  the hourly allowance and anyone can sign up someone else's address; Turnstile and a confirmation
+  email would close both.

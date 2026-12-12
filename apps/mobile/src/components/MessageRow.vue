@@ -36,7 +36,7 @@ function openWorker(id: string, what: 'terminal' | 'diff'): void {
   </div>
   <div v-else-if="message.role === 'system'" :data-mid="message.id" class="flex flex-col items-center gap-1 py-2">
     <BlockView v-for="(b, i) in message.blocks" :key="i" :block="b">
-      <template #text="{ text }"><span class="text-center text-[13px] text-muted-foreground">{{ text }}</span></template>
+      <template #text="{ text }"><span class="max-w-full text-center text-[13px] text-muted-foreground [overflow-wrap:anywhere]">{{ text }}</span></template>
     </BlockView>
   </div>
   <div v-else :data-mid="message.id" data-role="bot" :data-status="message.status" class="flex gap-2.5 py-2.5">

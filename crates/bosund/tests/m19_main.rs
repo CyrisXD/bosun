@@ -107,6 +107,8 @@ async fn the_main_bot_lists_makes_and_changes_things_for_the_owner() {
     let shown = text_of(&ask(&c, &chat, "[[args]]").await);
     assert!(shown.contains("You are the owner's main bot"), "{shown}");
     assert!(shown.contains("## Managing Bosun"), "{shown}");
+    // Run commands are the manager's to add (it has `run_add`), so the main bot hands them over.
+    assert!(shown.contains("added by its manager with `run_add`"), "{shown}");
 
     make_bot(&c, "Pal").await;
     let done = ask(&c, &chat, r#"[[show:bot_create {"name":"Scout","kind":"automation","instructions":"Watch the builds.","colour":"pink"}]]"#).await;

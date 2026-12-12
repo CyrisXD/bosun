@@ -464,3 +464,11 @@ or not proven, by milestone, is in the "Gaps" of the table above. The ones that 
   the owner's own. `e2e/demo.spec.ts` walks it in dark and light (`DEMO_SHOTS=<dir>` keeps the
   pictures). Gaps: the chart's last x label is clipped (as before); the Harbor panel's Pull
   requests lists workers' PR links only, so it is empty there.
+- **Chat never grows sideways**: every chat block stays inside the chat column on desktop and the
+  phone. A hand-off or "Messaged X" line wraps and shows two lines of its summary until clicked;
+  long words and URLs break inside their card; markdown tables and code scroll in their own box;
+  tool steps, routine lines and errors are capped to the column. `e2e/wrap.spec.ts` checks a long
+  hand-off, a long URL, wide code and a wide table at two window sizes (screenshots
+  `docs/screenshots/chat-wrap-{dark,light}.png`). The main bot's rules now say a project's run
+  commands are added by its manager with `run_add`, so it hands them over instead of telling the
+  owner to paste them in Settings.

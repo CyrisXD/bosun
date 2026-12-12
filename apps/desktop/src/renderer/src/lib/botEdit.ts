@@ -12,9 +12,9 @@ export const LIST = 'divide-y divide-border rounded-xl border border-border'
 
 export function useBotEdit(props: { host: HostConn; bot: Bot }) {
   const error = ref('')
-  async function update(patch: Omit<Loose<BotUpdate>, 'id'>): Promise<void> {
+  /** Save fields of the open bot, or of `id` when the save was asked for before another bot was opened. */
+  async function update(patch: Omit<Loose<BotUpdate>, 'id'>, id = props.bot.id): Promise<void> {
     error.value = ''
-    const id = props.bot.id
     try {
       const saved = await props.host.client.call('bot.update', { id, ...patch })
       // Show the stored value at once, not after the daemon's change signal.

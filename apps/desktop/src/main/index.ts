@@ -169,5 +169,6 @@ app.on('will-quit', (e) => {
   if (demoStopped || !(process.env.BOSUN_E2E || demoWasUsed())) return
   e.preventDefault()
   demoStopped = true
-  void stopDemoDaemon().finally(() => app.quit())
+  // exit, not quit: a second quit from inside will-quit is ignored and the app never ends.
+  void stopDemoDaemon().finally(() => app.exit(0))
 })

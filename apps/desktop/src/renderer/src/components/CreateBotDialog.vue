@@ -1,7 +1,7 @@
 <script setup lang="ts">
 // A new bot in two steps: what kind it is, then who it is. Project managers come with a project.
 import type { ApprovalMode, BotKind } from '@bosun/client'
-import { BOT_COLORS, BotFace, UiButton } from '@bosun/ui'
+import { BOT_COLORS, BotFace, ColourSwatches, UiButton } from '@bosun/ui'
 import { ArrowLeft, Bot, CalendarClock } from 'lucide-vue-next'
 import { computed, nextTick, ref, watch } from 'vue'
 import { app, createBot } from '../store'
@@ -135,13 +135,7 @@ const SEG = 'h-7 flex-1 rounded-md px-2 text-[13px] whitespace-nowrap'
         <BotFace :state="name.trim() ? 'listening' : 'idle'" :color="colour" :size="72" data-testid="create-bot-face" />
         <div class="flex min-w-0 flex-1 flex-col gap-2.5">
           <input ref="input" v-model="name" placeholder="Name" aria-label="Bot name" data-testid="bot-name" :class="FIELD" class="!h-9 text-[15px]" />
-          <div class="flex gap-1.5" role="radiogroup" aria-label="Colour">
-            <button
-              v-for="c in BOT_COLORS" :key="c.hex" type="button" role="radio" :aria-checked="colour === c.hex" :aria-label="c.name" :data-colour="c.name"
-              class="grid size-7 place-items-center rounded-full border" :class="colour === c.hex ? 'border-foreground' : 'border-transparent'" @click="colour = c.hex">
-              <i class="size-4 rounded-full" :style="{ background: c.hex }" />
-            </button>
-          </div>
+          <ColourSwatches v-model="colour" />
         </div>
       </div>
 

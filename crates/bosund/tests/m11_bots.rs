@@ -357,3 +357,46 @@ async fn a_routine_can_carry_its_own_approval_mode() {
     );
     h.stop().await;
 }
+
+#[tokio::test]
+async fn any_hex_colour_is_kept_and_anything_else_is_refused() {
+    let home = tempfile::tempdir().unwrap();
+    let repo = home.path().join("tint");
+    make_repo(&repo);
+    let h = start(home.path()).await;
+    let c = client(&h).await;
+    let bot = c
+        .call("bot.create", json!({ "name": "Tint", "colour": "#12AB9f", "kind": "personal" }))
+        .await
+        .unwrap();
+    assert_eq!(bot["colour"], "#12ab9f", "stored in lower case");
+    let bot = c.call("bot.update", json!({ "id": bot["id"], "colour": "#f80" })).await.unwrap();
+    assert_eq!(bot["colour"], "#ff8800", "the short form is spelled out");
+    for bad in ["red", "#12345", "#ggg000", "url(x)", "#123456;background:red"] {
+        let e = c.call("bot.update", json!({ "id": bot["id"], "colour": bad })).await.unwrap_err();
+        assert!(format!("{e:?}").contains("not a colour"), "{bad}: {e:?}");
+        let e = c
+            .call("bot.create", json!({ "name": "Bad", "colour": bad, "kind": "personal" }))
+            .await
+            .unwrap_err();
+        assert!(format!("{e:?}").contains("not a colour"), "{bad}: {e:?}");
+    }
+    let added =
+        c.call("project.add", json!({ "path": repo, "colour": "#A1B2C3", "hello": false })).await.unwrap();
+    let pid = added["project"]["id"].clone();
+    assert_eq!(added["project"]["colour"], "#a1b2c3");
+    let p = c.call("project.update", json!({ "id": pid, "colour": "#0f0f0f" })).await.unwrap();
+    assert_eq!(p["colour"], "#0f0f0f");
+    assert!(c.call("project.update", json!({ "id": pid, "colour": "blue" })).await.is_err());
+
+    // Both survive a restart of the daemon.
+    h.stop().await;
+    let h = start(home.path()).await;
+    let c = client(&h).await;
+    let bots = c.call("bot.list", json!({})).await.unwrap();
+    let tint = bots.as_array().unwrap().iter().find(|b| b["name"] == "Tint").unwrap();
+    assert_eq!(tint["colour"], "#ff8800");
+    let projects = c.call("project.list", json!({})).await.unwrap();
+    assert_eq!(projects.as_array().unwrap()[0]["colour"], "#0f0f0f");
+    h.stop().await;
+}

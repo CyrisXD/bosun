@@ -38,7 +38,7 @@ test('a new bot comes from a two-step flow and says hello', async () => {
     const form = page.getByTestId('create-bot')
     await expect(form.locator('[data-template]')).toHaveText(['Researcher', 'Assistant', 'Blank'])
     await expect(form.locator('[data-template="researcher"]')).toHaveAttribute('aria-checked', 'true')
-    await expect(form.locator('[data-colour]')).toHaveCount(8)
+    await expect(form.locator('[data-colour]')).toHaveCount(9)
     await expect(page.getByTestId('create-bot-submit')).toBeDisabled()
     await page.getByTestId('bot-name').fill('Scout')
     await form.locator('[data-colour="Violet"]').click()

@@ -367,6 +367,12 @@ async fn removing_and_adding_a_project_wait_for_the_owner() {
     // Its colour is not what it does: that runs at once.
     let done = ask(&c, &chat, r#"[[show:bot_update {"bot":"Deployer","colour":"teal"}]]"#).await;
     assert!(text_of(&done).contains("The bot Deployer is changed"), "{}", text_of(&done));
+    // Any hex colour too, as the apps' custom colour gives one.
+    let done = ask(&c, &chat, r##"[[show:bot_update {"bot":"Deployer","colour":"#FF8800"}]]"##).await;
+    assert!(text_of(&done).contains("The bot Deployer is changed"), "{}", text_of(&done));
+    let bots = c.call("bot.list", json!({})).await.unwrap();
+    let deployer = bots.as_array().unwrap().iter().find(|b| b["name"] == "Deployer").unwrap();
+    assert_eq!(deployer["colour"], "#ff8800");
     // A routine for it asks too, and the card says when it starts and what it is told.
     let done = ask(
         &c,

@@ -6,6 +6,17 @@ use bosun_proto::*;
 
 use crate::db::new_id;
 use crate::error::{RpcErr, RpcResult};
+use crate::manage::hex_colour;
+
+/// A colour from a client: empty means none given; anything else must be a hex colour.
+fn colour_in(raw: Option<String>) -> RpcResult<Option<String>> {
+    match raw.filter(|c| !c.trim().is_empty()) {
+        None => Ok(None),
+        Some(c) => hex_colour(&c)
+            .map(Some)
+            .ok_or_else(|| RpcErr::invalid(format!("{c:?} is not a colour; use a hex colour like #ff8800"))),
+    }
+}
 use crate::{Daemon, lock};
 
 /// `~/x` as typed by a person.
@@ -97,6 +108,7 @@ impl Daemon {
         if p.kind == BotKind::Main && self.main_bot().is_some() {
             return Err(RpcErr::refused("this computer has its main bot already"));
         }
+        let colour = colour_in(Some(p.colour))?.unwrap_or_default();
         let template = match p.kind {
             BotKind::Main => Some((crate::prompt::MAIN, &[][..])),
             _ => crate::prompt::template(p.template.as_deref()),
@@ -105,7 +117,7 @@ impl Daemon {
             id: new_id("bot"),
             kind: p.kind,
             name,
-            colour: p.colour,
+            colour,
             instructions: p
                 .instructions
                 .filter(|i| !i.trim().is_empty())
@@ -155,7 +167,7 @@ impl Daemon {
         if let Some(name) = p.name.filter(|n| !n.trim().is_empty()) {
             bot.name = name.trim().to_string();
         }
-        if let Some(c) = p.colour {
+        if let Some(c) = colour_in(p.colour)? {
             bot.colour = c;
         }
         if let Some(i) = p.instructions {
@@ -256,7 +268,7 @@ impl Daemon {
         }
         let name = p.name.filter(|n| !n.trim().is_empty()).unwrap_or_else(|| folder_name(&dir));
         let name = name.trim().to_string();
-        let colour = p.colour.filter(|c| !c.is_empty()).unwrap_or_else(|| "#44e3ff".into());
+        let colour = colour_in(p.colour)?.unwrap_or_else(|| "#44e3ff".into());
         let now = self.now();
         let project = Project {
             id: new_id("proj"),
@@ -351,7 +363,7 @@ impl Daemon {
         if let Some(n) = u.name.filter(|n| !n.trim().is_empty()) {
             p.name = n.trim().to_string();
         }
-        if let Some(c) = u.colour.filter(|c| !c.is_empty()) {
+        if let Some(c) = colour_in(u.colour)? {
             // A project and its manager share one colour.
             if let Some(mut bot) = self.db.project_bot(&p.id)? {
                 bot.colour = c.clone();

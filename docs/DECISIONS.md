@@ -939,3 +939,16 @@ Each entry: date, choice, why, how to change. Newest last.
   file, no Docker (`docker_bin=false`), no browser profiles for cookie import, Claude config
   inside the demo home, and no start without the fake agent. The owner's daemon is always
   started without `BOSUN_DEMO`.
+
+## 2026-12-12 A custom colour is any hex, checked by the daemon
+
+- **One shared row, `ColourSwatches`**, so the four places that pick a colour cannot drift. The
+  last circle is a hidden `<input type="color">` behind a radio button: the system picker, no
+  new dependency. It shows a ring of the preset hues until a custom colour is picked.
+- **The daemon checks colours**: only `#rgb` or `#rrggbb`, stored as lower-case `#rrggbb`. The
+  apps paint colours into styles and SVG, so a colour can never be free text. Lower case keeps
+  a stored preset equal to its swatch.
+- **Settings save when the picker rests (300 ms)**, not on every move, because the system picker
+  sends a value for each step of a drag; the face shows each step at once. A pick still pending
+  when another bot or project is opened is saved for the one it was picked for.
+

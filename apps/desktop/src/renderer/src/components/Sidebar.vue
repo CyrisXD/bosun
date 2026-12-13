@@ -4,7 +4,7 @@
 // to this desktop only.
 import type { Bot, Group, Project, Worker } from '@bosun/client'
 import { BotFace, faceForStatus } from '@bosun/ui'
-import { ArrowUpDown, ChartNoAxesColumn, Check, ChevronRight, Folder, FolderOpen, Monitor, Plus, Search, Settings } from 'lucide-vue-next'
+import { ArrowUpDown, ChartNoAxesColumn, Check, ChevronRight, Folder, FolderOpen, Monitor, Plus, Search, Settings, Smartphone } from 'lucide-vue-next'
 import { DropdownMenuContent, DropdownMenuItem, DropdownMenuPortal, DropdownMenuRoot, DropdownMenuSeparator, DropdownMenuTrigger } from 'reka-ui'
 import { computed, ref } from 'vue'
 import { shortTime, untilTime } from '@bosun/ui/lib/time'
@@ -450,6 +450,9 @@ const ICON_BUTTON = 'grid size-8 shrink-0 place-items-center rounded-lg text-mut
       </button>
       <button type="button" data-testid="open-computers" :class="ICON_BUTTON" aria-label="Computers" title="Computers" @click="app.computers = {}">
         <Monitor :size="16" :stroke-width="1.75" />
+      </button>
+      <button type="button" data-testid="open-devices" :class="ICON_BUTTON" aria-label="Devices" title="Devices (iOS and Android)" @click="app.devicesOpen = true">
+        <Smartphone :size="16" :stroke-width="1.75" />
       </button>
       <button type="button" data-testid="open-usage" :class="ICON_BUTTON" aria-label="Usage" title="Usage" @click="app.usageOpen = true">
         <ChartNoAxesColumn :size="16" :stroke-width="1.75" />

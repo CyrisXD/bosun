@@ -10,6 +10,7 @@ import NewProjectDialog from './components/NewProjectDialog.vue'
 import PaneLayer from './components/PaneLayer.vue'
 import RightPanel from './components/RightPanel.vue'
 import ComputersOverlay from './components/ComputersOverlay.vue'
+import DevicesView from './components/DevicesView.vue'
 import SettingsDialog from './components/SettingsDialog.vue'
 import Sidebar from './components/Sidebar.vue'
 import UsageView from './components/UsageView.vue'
@@ -82,5 +83,6 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onKey))
     <SettingsDialog />
     <ComputersOverlay />
     <UsageView />
+    <DevicesView />
   </div>
 </template>

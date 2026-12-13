@@ -1,13 +1,14 @@
 <script setup lang="ts">
 // Free tools that run on the host itself, installed with one click: Bosun installs the program,
 // downloads its model and checks it runs, then gives it to the bots picked here as a skill.
-import type { LocalTool } from '@bosun/client'
+import type { LocalTool, SimStatus } from '@bosun/client'
 import { BotFace, UiButton } from '@bosun/ui'
-import { ImageIcon, LoaderCircle } from 'lucide-vue-next'
+import { ImageIcon, LoaderCircle, Smartphone } from 'lucide-vue-next'
 import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
 import { EMPTY } from '../lib/botEdit'
 import { app, onChanged, selectedHost } from '../store'
 import SettingsGroup from './settings/SettingsGroup.vue'
+import SimSetup from './SimSetup.vue'
 
 const host = computed(() => selectedHost.value ?? app.hosts[0] ?? null)
 const tools = ref<LocalTool[]>([])
@@ -15,6 +16,10 @@ const error = ref('')
 const removing = ref('')
 const busy = ref('')
 
+const sims = ref<SimStatus | null>(null)
+async function loadSims(): Promise<void> {
+  sims.value = (await host.value?.client.call('sim.status').catch(() => null)) ?? sims.value
+}
 async function load(): Promise<void> {
   if (!host.value) return
   tools.value = await host.value.client.call('localtool.list').catch((e: Error) => {
@@ -24,8 +29,10 @@ async function load(): Promise<void> {
 }
 const stop = onChanged((key, topic) => {
   if (key === host.value?.key && (topic === 'localtools' || topic === 'bots' || topic.startsWith('skills:'))) void load()
+  if (key === host.value?.key && topic === 'sims') void loadSims()
 })
 onMounted(load)
+onMounted(loadSims)
 onBeforeUnmount(stop)
 
 async function call(method: 'localtool.install' | 'localtool.cancel' | 'localtool.remove', id: string, model?: string): Promise<void> {
@@ -157,6 +164,20 @@ const percent = (t: LocalTool): number => (t.job && t.job.total_bytes > 0 ? Math
           {{ t.managed ? 'Remove, with its model' : 'Take it from every bot' }}
         </UiButton>
         <UiButton v-else size="xs" variant="ghost" data-testid="local-tool-remove" @click="remove(t.id)">{{ t.managed ? 'Remove' : 'Take from bots' }}</UiButton>
+      </div>
+    </div>
+    <div v-for="p in sims ? [sims.ios, sims.android] : []" :key="p.platform" class="mt-3 rounded-xl border border-border" data-testid="sim-tool" :data-platform="p.platform" :data-state="p.job?.state ?? p.state">
+      <div class="flex gap-3 px-4 py-3">
+        <span class="grid size-9 shrink-0 place-items-center rounded-lg bg-secondary text-muted-foreground"><Smartphone :size="18" :stroke-width="1.75" /></span>
+        <div class="min-w-0 flex-1">
+          <div class="font-medium">{{ p.platform === 'ios' ? 'iOS Simulator' : 'Android Emulator' }}</div>
+          <p class="text-[13px] leading-[18px] text-muted-foreground">
+            {{ p.platform === 'ios' ? 'Run and test iPhone and iPad apps: watch them live in Devices, tap and type, and let bots drive them.' : 'Run and test Android apps the same way, without Android Studio.' }}
+          </p>
+          <p v-if="p.state === 'ready'" class="mt-1 text-[13px] leading-[18px] text-muted-foreground">Ready · {{ p.devices.length }} {{ p.devices.length === 1 ? 'device' : 'devices' }}</p>
+          <SimSetup v-else :host="host" :platform="p" class="mt-1" />
+        </div>
+        <UiButton v-if="p.devices.length" size="sm" variant="secondary" class="shrink-0" data-testid="sim-open-devices" @click="app.devicesOpen = true">Open Devices</UiButton>
       </div>
     </div>
     <p v-if="error" class="mt-2 text-[13px] text-destructive" data-testid="local-tool-error">{{ error }}</p>

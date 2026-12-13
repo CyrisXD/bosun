@@ -100,6 +100,8 @@ export const app = reactive({
   settingsOpen: false,
   /** The Usage page. */
   usageOpen: false,
+  /** The Devices view: iOS simulators and Android emulators on the host. */
+  devicesOpen: false,
   /** The Computers screen: closed (null), every running computer, or one of them large. */
   computers: null as null | { focus?: { host: string; botId: string } },
   findOpen: false,

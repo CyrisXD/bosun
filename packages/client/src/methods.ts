@@ -21,6 +21,8 @@ import type {
   RunCommand,
   Device,
   NetworkStatus,
+  ProjectSuggestions,
+  RepoChoice,
   GitCommitDetail,
   GitDiff,
   GitLog,
@@ -100,6 +102,11 @@ export interface Methods {
   'project.list': [void, Project[]]
   'project.get': [{ id: string }, Project]
   'project.check': [{ path: string }, ProjectCheck]
+  'suggest.repos': [void, RepoChoice[]]
+  'suggest.project': [{ id: string }, ProjectSuggestions]
+  'suggest.tools': [{ bot_id: string }, { tool: string; note: string }[]]
+  'suggest.config_dirs': [{ harness: string }, string[]]
+  'suggest.github': [void, string[]]
   'project.add': [Loose<Omit<ProjectAdd, 'init_git' | 'routines'>> & { init_git?: boolean; routines?: boolean }, ProjectAdded]
   'project.update': [Loose<ProjectUpdate>, Project]
   'project.remove': [{ id: string }, null]

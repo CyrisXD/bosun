@@ -1,12 +1,13 @@
 <script setup lang="ts">
 // A new project: a folder with a git repo. Its project manager is made with it.
-import type { ApprovalMode, ProjectCheck } from '@bosun/client'
+import type { ApprovalMode, ProjectCheck, RepoChoice } from '@bosun/client'
 import { BOT_COLORS, BotFace, ColourSwatches, UiButton } from '@bosun/ui'
 import { computed, ref, watch } from 'vue'
 import { PROJECT_ICONS } from '../lib/icons'
 import { addProject, app } from '../store'
 import ModalShell from './ModalShell.vue'
 import ModelPicker from './ModelPicker.vue'
+import PickField from './PickField.vue'
 
 const path = ref('')
 const name = ref('')
@@ -21,7 +22,14 @@ const hostKey = ref('local')
 const check = ref<ProjectCheck | null>(null)
 const error = ref('')
 const busy = ref(false)
-const input = ref<HTMLInputElement>()
+const input = ref<HTMLElement>()
+/** Git repos on the host that are not projects yet, newest first. */
+const repos = ref<RepoChoice[]>([])
+const repoOptions = computed(() => repos.value.map((r) => ({ value: r.path, label: r.name, note: r.short })))
+async function loadRepos(): Promise<void> {
+  repos.value = []
+  repos.value = (await host.value?.client.call('suggest.repos').catch(() => null)) ?? []
+}
 
 const host = computed(() => app.hosts.find((h) => h.key === hostKey.value))
 const MODES: { value: ApprovalMode; label: string }[] = [
@@ -49,10 +57,14 @@ watch(
     // Start on a colour nothing on this host uses yet.
     const used = new Set(app.hosts.flatMap((h) => h.bots.map((b) => b.colour)))
     colour.value = BOT_COLORS.find((c) => !used.has(c.hex))?.hex ?? BOT_COLORS[0].hex
-    setTimeout(() => input.value?.focus(), 30)
+    void loadRepos()
+    setTimeout(() => input.value?.querySelector('input')?.focus(), 30)
   },
 )
-watch(hostKey, () => (harness.value = ''))
+watch(hostKey, () => {
+  harness.value = ''
+  if (app.projectOpen) void loadRepos()
+})
 
 // Look at the folder as it is typed: is it there, is it a git repo, is it taken?
 let timer: ReturnType<typeof setTimeout> | undefined
@@ -118,7 +130,12 @@ const LABEL = 'w-[92px] shrink-0 text-[13px] text-muted-foreground'
       </select>
       <div class="flex items-center gap-2">
         <span :class="LABEL">Folder</span>
-        <input ref="input" v-model="path" :class="FIELD" :placeholder="host?.local ? '~/code/my-app' : `Folder on ${host?.info?.name ?? 'the host'}`" aria-label="Project folder" data-testid="new-project-path" />
+        <div ref="input" class="flex min-w-0 flex-1">
+          <PickField
+            v-model="path" :options="repoOptions" label="Project folder" testid="new-project-path"
+            :placeholder="repos.length ? 'Pick a git repo, or type a folder' : host?.local ? '~/code/my-app' : `Folder on ${host?.info?.name ?? 'the host'}`"
+            empty="No git repos found in the usual code folders." />
+        </div>
         <UiButton v-if="host?.local" size="md" data-testid="new-project-pick" @click="pick">Choose</UiButton>
       </div>
       <p v-if="problem" class="pl-[100px] text-[13px] text-destructive" data-testid="new-project-problem">{{ problem }}</p>

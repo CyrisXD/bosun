@@ -41,6 +41,11 @@ pub const METHODS: &[&str] = &[
     "project.list",
     "project.get",
     "project.check",
+    "suggest.repos",
+    "suggest.project",
+    "suggest.tools",
+    "suggest.config_dirs",
+    "suggest.github",
     "project.add",
     "project.update",
     "project.remove",
@@ -519,6 +524,30 @@ pub async fn dispatch(
             }
             ok(d.check_project(&p::<P>(params)?.path))
         }
+        "suggest.repos" => ok(d.suggest_repos()?),
+        "suggest.project" => {
+            let IdP { id } = p(params)?;
+            ok(d.suggest_project(&id)?)
+        }
+        "suggest.tools" => {
+            #[derive(Deserialize)]
+            struct P {
+                bot_id: String,
+            }
+            let tools = d.suggest_tools(&p::<P>(params)?.bot_id)?;
+            ok(tools
+                .into_iter()
+                .map(|(tool, note)| json!({ "tool": tool, "note": note }))
+                .collect::<Vec<_>>())
+        }
+        "suggest.config_dirs" => {
+            #[derive(Deserialize)]
+            struct P {
+                harness: String,
+            }
+            ok(d.suggest_config_dirs(&p::<P>(params)?.harness))
+        }
+        "suggest.github" => ok(d.suggest_github().await),
         "project.add" => ok(d.add_project(p(params)?)?),
         "project.update" => ok(d.update_project(p(params)?)?),
         "project.status" => ok(d.project_status(&p::<IdP>(params)?.id).await?),

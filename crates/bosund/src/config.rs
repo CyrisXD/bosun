@@ -86,6 +86,8 @@ pub struct Config {
     pub sim_bin: Option<PathBuf>,
     /// A folder of stand-in `tailscale`, `route` and `ipconfig` programs, for tests.
     pub net_bin: Option<PathBuf>,
+    /// Where suggestions look instead of the home folder (and `gh` is not asked), for tests.
+    pub suggest_home: Option<PathBuf>,
     /// Hugging Face's model cache. `None` = `HF_HUB_CACHE`, `HF_HOME/hub` or `~/.cache/huggingface/hub`.
     pub hf_hub: Option<PathBuf>,
     /// What opens a sign-in page in the browser (`open` on macOS). `None` = never open one:
@@ -134,6 +136,7 @@ impl Config {
             uv_bin: None,
             sim_bin: None,
             net_bin: None,
+            suggest_home: None,
             hf_hub: None,
             open_bin: None,
             vault_key: VaultKey::File,
@@ -202,6 +205,8 @@ impl Config {
         // Stand-ins for finding addresses are for tests only: a release build always asks the real ones.
         if cfg!(debug_assertions) {
             c.net_bin = std::env::var_os("BOSUN_NET_BIN").filter(|v| !v.is_empty()).map(PathBuf::from);
+            c.suggest_home =
+                std::env::var_os("BOSUN_SUGGEST_HOME").filter(|v| !v.is_empty()).map(PathBuf::from);
         }
         c.open_bin = match std::env::var("BOSUN_OPEN") {
             Ok(v) if v == "off" || v.is_empty() => None,

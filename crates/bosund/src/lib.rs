@@ -33,6 +33,7 @@ pub mod sandbox;
 pub mod screens;
 pub mod signin;
 pub mod simulators;
+pub mod suggest;
 pub mod term;
 pub mod trust;
 pub mod turns;

@@ -144,6 +144,8 @@ test('usage and cost: the Usage page, a budget bar and the over-budget card', as
     await page.getByTestId('open-settings').click()
     await page.locator('[data-settings-tab="accounts"]').click()
     await page.getByTestId('account-add-api').click()
+    // The name fills itself in from the provider; typing one keeps it.
+    await expect(page.getByTestId('account-name')).toHaveValue('OpenRouter')
     await page.getByTestId('account-name').fill('Router')
     await page.getByTestId('account-provider').selectOption('openrouter')
     await page.getByTestId('account-key').selectOption({ label: 'Router key' })

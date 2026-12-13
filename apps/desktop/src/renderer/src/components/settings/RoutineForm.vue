@@ -6,6 +6,7 @@ import { ref, watch } from 'vue'
 import { AREA, FIELD, LIST, WIDE } from '../../lib/botEdit'
 import { fullTime } from '@bosun/ui/lib/time'
 import type { HostConn } from '../../store'
+import PickField from '../PickField.vue'
 import SettingsRow from '../SettingsRow.vue'
 
 const props = defineProps<{ host: HostConn; botId: string; routine: Routine | null }>()
@@ -47,6 +48,15 @@ const events = ref<string[]>(first?.type === 'github' ? [...first.events] : ['pr
 const watchKind = ref<'file' | 'command'>(first?.type === 'watch' && first.command ? 'command' : 'file')
 const watchTarget = ref(first?.type === 'watch' ? (first.command ?? first.file ?? '') : '')
 const every = ref(first?.type === 'watch' ? first.every_secs : 60)
+/** GitHub repositories to pick from: the projects' own and the owner's (`gh repo list`). */
+const repos = ref<string[]>([])
+watch(kind, async (k) => {
+  if (k === 'github' && !repos.value.length) repos.value = await call('suggest.github').catch(() => [])
+}, { immediate: true })
+async function chooseFile(): Promise<void> {
+  const [picked] = await window.bosunShell.pickFiles()
+  if (picked) watchTarget.value = picked.path
+}
 const filters = ref(props.routine?.filters.join(', ') ?? '')
 const mode = ref<ApprovalMode | ''>(props.routine?.approval_mode ?? '')
 const inChat = ref(props.routine?.in_chat ?? true)
@@ -156,7 +166,7 @@ async function save(): Promise<void> {
       </SettingsRow>
       <template v-else-if="kind === 'github'">
         <SettingsRow label="Repository">
-          <input v-model="repo" :class="FIELD" placeholder="owner/name" aria-label="Repository" data-testid="routine-repo" />
+          <PickField v-model="repo" :options="repos.map((r) => ({ value: r }))" label="Repository" testid="routine-repo" placeholder="Pick a repository, or type owner/name" empty="No GitHub repositories found. Type owner/name." />
         </SettingsRow>
         <SettingsRow label="Events" stacked>
           <label v-for="e in EVENTS" :key="e.value" class="flex h-7 items-center gap-2.5">
@@ -172,6 +182,7 @@ async function save(): Promise<void> {
               <option value="command">A command's output</option>
             </select>
             <input v-model="watchTarget" :class="WIDE" class="min-w-0 flex-1 font-mono text-[13px]" :placeholder="watchKind === 'file' ? '/path/to/file' : 'git ls-remote origin main'" aria-label="File or command" data-testid="routine-watch" />
+            <UiButton v-if="watchKind === 'file' && host.local" size="md" data-testid="routine-watch-pick" @click="chooseFile">Choose</UiButton>
           </div>
         </SettingsRow>
         <SettingsRow label="Check every" hint="Seconds between checks. Five at least.">

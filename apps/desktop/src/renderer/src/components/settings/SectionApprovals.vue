@@ -3,9 +3,10 @@
 import type { ApprovalMode, Bot } from '@bosun/client'
 import { UiButton } from '@bosun/ui'
 import { X } from 'lucide-vue-next'
-import { ref, watch } from 'vue'
-import { ADD, EMPTY, FIELD, ICON, LIST, useBotEdit } from '../../lib/botEdit'
+import { computed, ref, watch } from 'vue'
+import { ADD, EMPTY, ICON, LIST, useBotEdit } from '../../lib/botEdit'
 import type { HostConn } from '../../store'
+import PickField from '../PickField.vue'
 import SettingsRow from '../SettingsRow.vue'
 import Segmented from './Segmented.vue'
 import SettingsGroup from './SettingsGroup.vue'
@@ -23,8 +24,12 @@ const rules = ref<{ tool: string; rule: string }[]>([])
 const tool = ref('')
 const rule = ref<'allow' | 'block'>('allow')
 
+/** The agent's tools and any the bot asked for before, less those that have a rule. */
+const known = ref<{ tool: string; note: string }[]>([])
+const toolOptions = computed(() => known.value.filter((t) => !rules.value.some((r) => r.tool === t.tool)).map((t) => ({ value: t.tool, note: t.note })))
 async function load(): Promise<void> {
   rules.value = await call('approval.rules', { bot_id: props.bot.id }).catch(() => [])
+  known.value = await call('suggest.tools', { bot_id: props.bot.id }).catch(() => [])
 }
 async function setRule(name: string, value: string): Promise<void> {
   error.value = ''
@@ -64,7 +69,7 @@ watch(() => props.bot.id, load, { immediate: true })
     </div>
     <p v-else :class="EMPTY">No rules. Every tool follows the mode above.</p>
     <form :class="ADD" @submit.prevent="add">
-      <input v-model="tool" placeholder="Tool, like Bash" aria-label="Tool name" data-testid="rule-tool" :class="FIELD" class="min-w-0 font-mono text-[13px]" />
+      <PickField v-model="tool" :options="toolOptions" label="Tool name" testid="rule-tool" placeholder="Pick a tool" mono />
       <select v-model="rule" class="h-8 shrink-0 rounded-lg border border-input bg-transparent pl-2.5 outline-none" aria-label="Rule" data-testid="rule-kind">
         <option value="allow">Always allow</option>
         <option value="block">Block</option>

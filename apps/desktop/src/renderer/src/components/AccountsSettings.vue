@@ -8,6 +8,8 @@ import { Copy, ExternalLink, LoaderCircle, LogIn, Plus, X } from 'lucide-vue-nex
 import { computed, ref, watch } from 'vue'
 import { EMPTY, ICON, LIST } from '../lib/botEdit'
 import { app, selectedHost } from '../store'
+import ModelPicker from './ModelPicker.vue'
+import PickField from './PickField.vue'
 import SettingsGroup from './settings/SettingsGroup.vue'
 
 const host = computed(() => selectedHost.value ?? app.hosts[0] ?? null)
@@ -35,6 +37,27 @@ watch(
     defaults.value = h ? (await h.client.call('account.defaults').catch(() => [])).filter((d) => d.email) : []
   },
   { immediate: true },
+)
+
+// The name fills itself in from what was picked, until the owner types one.
+const named = ref(false)
+watch(
+  () => [adding.value, form.value.harness, form.value.provider, form.value.config_dir] as const,
+  ([kind, harness, provider, dir]) => {
+    if (named.value || !kind) return
+    const agent = AGENT[harness] ?? harness
+    const folder = dir.replace(/^.*\/\.(claude|codex)[-_.]?/, '')
+    form.value.name = kind === 'api' ? (PROVIDERS.find((p) => p.id === provider)?.label ?? '') : folder ? `${agent} (${folder})` : ''
+  },
+)
+watch(adding, () => (named.value = false))
+// Sign-in folders found in the home folder, for "an agent you signed in yourself".
+const dirs = ref<string[]>([])
+watch(
+  () => [adding.value, form.value.harness, host.value] as const,
+  async ([kind, harness, h]) => {
+    dirs.value = kind === 'login' && h ? await h.client.call('suggest.config_dirs', { harness }).catch(() => []) : []
+  },
 )
 
 const keys = computed(() => host.value?.vault.filter((v) => v.kind === 'api_key') ?? [])
@@ -185,7 +208,7 @@ const field = 'selectable h-8 min-w-0 flex-1 rounded-lg border border-input bg-t
     </div>
     <form v-if="adding" class="mt-3 flex flex-col gap-2" data-testid="account-form" @submit.prevent="add">
       <div class="flex gap-2">
-        <input v-model="form.name" :class="field" placeholder="Name" aria-label="Account name" data-testid="account-name" />
+        <input v-model="form.name" :class="field" placeholder="Name" aria-label="Account name" data-testid="account-name" @input="named = true" />
         <select v-model="form.harness" :class="field" aria-label="Agent" data-testid="account-harness">
           <option v-for="h in agents" :key="h" :value="h">{{ AGENT[h] ?? h }}</option>
         </select>
@@ -202,14 +225,17 @@ const field = 'selectable h-8 min-w-0 flex-1 rounded-lg border border-input bg-t
         </div>
         <div class="flex gap-2">
           <input v-model="form.base_url" :class="field" :placeholder="form.provider === 'compatible' ? 'Base URL, like https://api.example.com' : 'Base URL (the provider\'s own if empty)'" aria-label="Base URL" data-testid="account-base-url" />
-          <input v-model="form.model" :class="field" placeholder="Default model" aria-label="Default model" data-testid="account-model" />
+          <ModelPicker v-model="form.model" :host="host" :harness="form.harness" :provider="form.provider" label="Default model" placeholder="Default model" testid="account-model" />
         </div>
         <p class="text-[13px] leading-[18px] text-muted-foreground">
           Add the key under Vault first. The agent never gets it: its model calls go through Bosun, which adds the key and reads the cost from each answer.
         </p>
       </template>
       <template v-else>
-        <input v-model="form.config_dir" :class="field" class="flex-none" placeholder="Config folder of the signed-in agent, like ~/.claude-work" aria-label="Config folder" data-testid="account-config-dir" />
+        <PickField
+          v-model="form.config_dir" :options="dirs.map((d) => ({ value: d }))" label="Config folder" testid="account-config-dir" mono
+          :placeholder="dirs.length ? 'Pick a sign-in folder' : 'Config folder of the signed-in agent, like ~/.claude-work'"
+          :empty="`No other ${AGENT[form.harness] ?? form.harness} folders found in your home folder.`" />
         <p class="text-[13px] leading-[18px] text-muted-foreground">For a folder you signed in yourself with CLAUDE_CONFIG_DIR or CODEX_HOME. Sign in to Claude or ChatGPT above does this for you.</p>
       </template>
       <div class="flex justify-end">

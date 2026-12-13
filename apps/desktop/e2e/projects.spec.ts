@@ -1,6 +1,6 @@
 import { expect, test } from '@playwright/test'
 import { execFileSync } from 'node:child_process'
-import { existsSync, mkdtempSync, readFileSync, readdirSync, realpathSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { launch, openSection, say, shot } from './helpers'
@@ -17,15 +17,23 @@ interface Project {
 }
 
 test('add a project, meet its manager, use each tab, change settings and remove it', async () => {
-  const repo = realpathSync(mkdtempSync(join(tmpdir(), 'bosun-proj-')))
+  // The repo sits in a code folder of a stand-in home, where the app finds it.
+  const home = realpathSync(mkdtempSync(join(tmpdir(), 'bosun-home-')))
+  const repo = join(home, 'code', 'harbor')
+  mkdirSync(repo, { recursive: true })
   const git = (...args: string[]): string => execFileSync('git', ['-C', repo, ...args], { encoding: 'utf8' })
   git('init', '-q', '-b', 'main')
   writeFileSync(join(repo, 'README.md'), '# harbor\n')
+  writeFileSync(join(repo, 'package.json'), JSON.stringify({ scripts: { dev: 'vite', test: 'vitest' } }))
+  writeFileSync(join(repo, 'pnpm-lock.yaml'), '')
+  writeFileSync(join(repo, '.gitignore'), '.env\n.bosun/\n')
   git('add', '-A')
   git('-c', 'user.name=Test', '-c', 'user.email=test@example.invalid', 'commit', '-q', '-m', 'first')
+  git('branch', 'release')
+  writeFileSync(join(repo, '.env'), 'NAME=harbor\n')
   const plain = realpathSync(mkdtempSync(join(tmpdir(), 'bosun-plain-')))
 
-  const t = await launch()
+  const t = await launch({ BOSUN_SUGGEST_HOME: home })
   const { page, rpc } = t
   try {
     // The first thing a new owner can do is add a project.
@@ -36,8 +44,8 @@ test('add a project, meet its manager, use each tab, change settings and remove 
     // either way): the dialog and its backdrop must be cut out of it.
     const region = (el: Element): string => getComputedStyle(el).getPropertyValue('app-region') || getComputedStyle(el).getPropertyValue('-webkit-app-region')
     expect(await page.getByTestId('empty').evaluate(region)).toBe('drag')
-    expect(await page.getByRole('dialog').evaluate(region)).toBe('no-drag')
-    expect(await page.getByRole('dialog').evaluate((el) => getComputedStyle(el.previousElementSibling!).getPropertyValue('app-region') || getComputedStyle(el.previousElementSibling!).getPropertyValue('-webkit-app-region'))).toBe('no-drag')
+    expect(await page.getByRole('dialog', { name: 'New project' }).evaluate(region)).toBe('no-drag')
+    expect(await page.getByRole('dialog', { name: 'New project' }).evaluate((el) => getComputedStyle(el.previousElementSibling!).getPropertyValue('app-region') || getComputedStyle(el.previousElementSibling!).getPropertyValue('-webkit-app-region'))).toBe('no-drag')
     await expect(page.getByTestId('new-project-submit')).toBeDisabled()
     await page.getByTestId('new-project-path').fill('/no/such/folder')
     await expect(page.getByTestId('new-project-problem')).toHaveText('There is no folder there.')
@@ -45,7 +53,15 @@ test('add a project, meet its manager, use each tab, change settings and remove 
     await page.getByTestId('new-project-path').fill(plain)
     await expect(page.getByTestId('new-project-init-git')).toBeVisible()
     await expect(page.getByTestId('new-project-submit')).toBeDisabled()
-    await page.getByTestId('new-project-path').fill(repo)
+    // The repo is offered: pick it instead of typing its path.
+    await page.getByTestId('new-project-path').fill('')
+    const found = page.getByTestId('new-project-path-list').locator('[role="option"]')
+    await expect(found).toHaveCount(1)
+    await expect(found).toContainText('harbor')
+    await expect(found).toContainText('~/code/harbor')
+    await shot(page, 'new-project-repos.png')
+    await found.click()
+    await expect(page.getByTestId('new-project-path')).toHaveValue(repo)
     await expect(page.getByTestId('new-project-init-git')).toHaveCount(0)
     await expect(page.getByTestId('new-project-name')).not.toHaveValue('')
     await page.getByTestId('new-project-name').fill('Harbor')
@@ -100,14 +116,24 @@ test('add a project, meet its manager, use each tab, change settings and remove 
     await page.getByTestId('project-name').blur()
     await expect(page.getByTestId('chat-title')).toHaveText('Harbor Web')
     await expect(page.locator('[data-testid="project-row"][data-project="Harbor Web"]')).toBeVisible()
-    await page.getByTestId('project-branch').fill('release')
+    // The branch is picked from the repo's own.
+    await page.getByTestId('project-branch').click()
+    await expect(page.getByTestId('project-branch-list').locator('[role="option"]')).toHaveText(['main', 'release'])
+    await page.getByTestId('project-branch-list').locator('[data-value="release"]').click()
+    // The repo says how it sets up, which files a worktree needs and what it runs.
+    await expect(page.getByTestId('setup-idea')).toHaveText('pnpm install')
     await page.getByTestId('project-setup').fill('echo ready > setup-ran')
+    await page.getByTestId('project-setup').blur()
+    await page.getByTestId('file-idea').filter({ hasText: '.env' }).click()
+    await expect(page.getByTestId('project-env-files')).toHaveValue('.env')
+    await expect(page.getByTestId('file-idea')).toHaveCount(0)
     await page.getByTestId('project-env-files').fill('.env\n.env.local')
     await page.getByTestId('project-env-files').blur()
-    await page.getByTestId('run-command-add').click()
+    await expect(page.getByTestId('command-idea')).toHaveText(['dev', 'test'])
+    await page.getByTestId('command-idea').filter({ hasText: 'dev' }).click()
+    await expect(page.getByTestId('command-idea')).toHaveText(['test'])
     await page.getByTestId('run-command-name').fill('Dev server')
-    await page.getByTestId('run-command-command').fill('pnpm dev')
-    await page.getByTestId('run-command-command').blur()
+    await page.getByTestId('run-command-name').blur()
     await page.getByTestId('project-fence').uncheck()
     await page.getByTestId('project-settings').locator('[data-icon="ship"]').click()
     await expect

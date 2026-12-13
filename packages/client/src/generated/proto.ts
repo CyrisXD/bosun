@@ -693,6 +693,23 @@ error: string | null, };
 export type ProjectStatus = { branch: string, upstream: string | null, ahead: number, behind: number, changed: number, worktrees: Array<Worktree>, };
 
 /**
+ * What a project's settings can offer, read from its folder.
+ */
+export type ProjectSuggestions = { 
+/**
+ * Commands that set up a fresh copy, from the lockfiles there.
+ */
+setup: Array<string>, 
+/**
+ * Files at its root a worktree would miss, like `.env`.
+ */
+env_files: Array<string>, 
+/**
+ * Commands the repo names: package.json scripts, Makefile targets, Cargo.
+ */
+commands: Array<RunCommand>, };
+
+/**
  * Fields left out stay as they are.
  */
 export type ProjectUpdate = { id: string, name: string | null, colour: string | null, icon: string | null, default_branch: string | null, worktree_root: string | null, setup_script: string | null, run_commands: Array<RunCommand> | null, env_files: Array<string> | null, fence: boolean | null, };
@@ -723,6 +740,19 @@ mergeable: string, updated_at: number,
  * The worker whose branch this is.
  */
 worker_id: string | null, };
+
+/**
+ * A git repo on a host that could be a project.
+ */
+export type RepoChoice = { path: string, 
+/**
+ * The path with the home folder as `~`.
+ */
+short: string, name: string, 
+/**
+ * When its `.git` last changed, in ms since the epoch.
+ */
+modified: number, };
 
 export type Role = "user" | "bot" | "system";
 

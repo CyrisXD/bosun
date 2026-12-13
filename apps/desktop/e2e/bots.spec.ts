@@ -205,7 +205,12 @@ test('every settings section saves and survives a restart', async () => {
     // Approvals: the mode and a block rule.
     await section('approvals')
     await page.locator('[data-mode="never"]').click()
-    await page.getByTestId('rule-tool').fill('Bash')
+    // The tool is picked from the agent's own, each with what it does.
+    await page.getByTestId('rule-tool').click()
+    const bash = page.getByTestId('rule-tool-list').locator('[data-value="Bash"]')
+    await expect(bash).toContainText('Run shell commands')
+    await bash.click()
+    await expect(page.getByTestId('rule-tool')).toHaveValue('Bash')
     await page.getByTestId('rule-kind').selectOption('block')
     await page.getByTestId('rule-add').click()
     await expect(page.locator('[data-testid="approval-rule"][data-tool="Bash"]')).toHaveAttribute('data-rule', 'block')

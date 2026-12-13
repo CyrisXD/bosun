@@ -44,6 +44,8 @@ export async function launch(extraEnv: Record<string, string> = {}, sameHome?: s
     BOSUN_SAVE_DIR: join(home, 'saved'),
     // No real tailscale, route or ipconfig: a test that needs addresses brings its own.
     BOSUN_NET_BIN: join(home, 'no-net'),
+    // Suggestions look in an empty home and never ask gh: a test that wants some brings a home.
+    BOSUN_SUGGEST_HOME: join(home, 'no-home'),
     ...extraEnv,
   }
   delete (env as Record<string, string | undefined>).BOSUN_URL

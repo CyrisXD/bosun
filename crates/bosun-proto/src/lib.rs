@@ -71,6 +71,26 @@ proto! {
         pub command: String,
     }
 
+    /// A git repo on a host that could be a project.
+    pub struct RepoChoice {
+        pub path: String,
+        /// The path with the home folder as `~`.
+        pub short: String,
+        pub name: String,
+        /// When its `.git` last changed, in ms since the epoch.
+        pub modified: i64,
+    }
+
+    /// What a project's settings can offer, read from its folder.
+    pub struct ProjectSuggestions {
+        /// Commands that set up a fresh copy, from the lockfiles there.
+        pub setup: Vec<String>,
+        /// Files at its root a worktree would miss, like `.env`.
+        pub env_files: Vec<String>,
+        /// Commands the repo names: package.json scripts, Makefile targets, Cargo.
+        pub commands: Vec<RunCommand>,
+    }
+
     /// A project bot's browser pane: the page the owner's app shows beside its chat.
     pub struct Pane {
         pub bot_id: String,

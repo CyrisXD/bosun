@@ -416,6 +416,21 @@ online: boolean, };
 
 export type DiffFile = { path: string, added: number, removed: number, };
 
+/**
+ * One entry of a project folder, as `file.tree` lists it.
+ */
+export type FileEntry = { name: string, 
+/**
+ * From the folder's root, with `/` between parts.
+ */
+path: string, dir: boolean, };
+
+/**
+ * A file as `file.read` and `file.write` give it back. `text` is empty when the file is
+ * binary or too large to edit here; `hash` says which version this is (for `base_hash`).
+ */
+export type FileText = { path: string, text: string, binary: boolean, too_large: boolean, size: number, mtime: number, hash: string, };
+
 export type GitBranch = { name: string, remote: boolean, head: string, upstream: string | null, ahead: number, behind: number, current: boolean, worker_id: string | null, };
 
 /**

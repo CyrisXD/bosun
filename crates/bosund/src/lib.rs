@@ -14,6 +14,7 @@ pub mod db;
 pub mod demo;
 pub mod devices;
 pub mod error;
+pub mod files;
 pub mod git;
 pub mod gitlog;
 pub mod gitparse;

@@ -311,6 +311,25 @@ Every call takes `{project_id, worker_id?}`: the project's folder, or that worke
 - `changed {topic: "git:<project_id>"}` is sent after every write and when files in the
   project's folder change.
 
+## Files (cleanup)
+The right panel's Files mode. Every call takes `{project_id | bot_id, worker_id?}`: a project's
+folder (by its id or its bot's), or that worker's worktree. A path is relative to that folder,
+with `/` between parts. Each path is checked by its words (no `..`, nothing absolute or under
+`~`, nothing in `.git`) and by where it really leads, links followed: it must still be inside
+the folder. A link is never written through.
+- `file.tree {path?}` → `FileEntry[] {name, path, dir}`: one folder's entries, folders first. In a
+  git repo the list is what git tracks plus new files it does not ignore, so `.gitignore` holds;
+  elsewhere `.git`, `node_modules` and `target` are skipped.
+- `file.read {path}` → `FileText {path, text, binary, too_large, size, mtime, hash}`. A file over
+  2 MB is `too_large` and a file with a NUL byte or bytes that are not UTF-8 is `binary`; both
+  come with empty `text`.
+- `file.write {path, text, base_hash?}` → `FileText`. The file's folder must exist. With
+  `base_hash`, a file that changed on disk since that version is refused and left as it is.
+- `file.find {query, limit? (50)}` → paths whose letters match `query` in order, best first (a
+  match in the file's own name and at word starts ranks higher).
+- `changed {topic: "files:<project_id>"}` is sent after `file.write` and when a file in the
+  project's folder (outside `.git`) changes, from the same watcher as `git:<project_id>`.
+
 ## Pairing and devices (M15)
 - `host.pair_link {address?}` → `{link, loopback_only, expires_at}`. The link is
   `bosun://pair/<host:port>?code=<code>`; the code works once, until `expires_at`.
@@ -417,7 +436,9 @@ chat; giving an MCP server, adding a server and deleting always ask with a card.
 
 ## The browser pane (M20)
 
-Every project bot has one browser pane: a page the app shows beside its chat. The host holds what
+Every bot has one browser pane: a page the app shows beside its chat. Only a project bot's
+pane opens the project's files and is driven by the bot's `browser_*` tools; for other bots it
+is the owner's own browsing. The host holds what
 it should show; an app with a real browser draws it.
 
 - `Pane {bot_id, open, url, src, title, rev}`. `url` is the address as the owner reads it

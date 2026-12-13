@@ -78,6 +78,10 @@ pub const METHODS: &[&str] = &[
     "git.stash.push",
     "git.stash.pop",
     "git.push",
+    "file.tree",
+    "file.read",
+    "file.write",
+    "file.find",
     "account.list",
     "account.defaults",
     "account.add",
@@ -623,6 +627,10 @@ pub async fn dispatch(
         "git.stash.push" => ok(d.git_stash_push(p(params)?).await?),
         "git.stash.pop" => ok(d.git_stash_pop(p(params)?).await?),
         "git.push" => ok(d.git_push(p(params)?).await?),
+        "file.tree" => ok(d.file_tree(p(params)?).await?),
+        "file.read" => ok(d.file_read(p(params)?).await?),
+        "file.write" => ok(d.file_write(p(params)?).await?),
+        "file.find" => ok(d.file_find(p(params)?).await?),
         "project.remove" => {
             let id = p::<IdP>(params)?.id;
             // The manager's computer and its disk go with it.

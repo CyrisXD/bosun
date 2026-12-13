@@ -390,7 +390,7 @@ fn new_file_diff(dir: &Path, path: &str) -> GitDiffFile {
 
 impl Daemon {
     /// The folder a call is about, and the project's id for the change signal.
-    fn git_dir(&self, scope: &GitScope) -> RpcResult<PathBuf> {
+    pub(crate) fn git_dir(&self, scope: &GitScope) -> RpcResult<PathBuf> {
         let project = self.db.project(&scope.project_id)?;
         let Some(worker_id) = scope.worker_id.as_deref().filter(|w| !w.is_empty()) else {
             return Ok(PathBuf::from(project.path));
@@ -874,13 +874,14 @@ impl Daemon {
     /// Watch one project's folder: any change in it, a short wait, then one `git:<project>` signal.
     pub fn watch_project(self: &Arc<Self>, id: &str, dir: &Path) {
         use notify::Watcher;
-        let (tx, mut rx) = tokio::sync::mpsc::unbounded_channel::<()>();
+        // Each change says whether it touched a file outside `.git` (the Files mode re-reads).
+        let (tx, mut rx) = tokio::sync::mpsc::unbounded_channel::<bool>();
         let made = notify::recommended_watcher(move |event: notify::Result<notify::Event>| {
             if let Ok(event) = event
                 && !matches!(event.kind, notify::EventKind::Access(_))
                 && event.paths.iter().any(|p| watched(p))
             {
-                let _ = tx.send(());
+                let _ = tx.send(event.paths.iter().any(|p| watched(p) && !in_git(p)));
             }
         });
         let mut watcher = match made {
@@ -895,14 +896,22 @@ impl Daemon {
             return;
         }
         lock(&self.watchers).insert(id.to_string(), watcher);
-        let (daemon, topic) = (Arc::downgrade(self), format!("git:{id}"));
+        let (daemon, topic, files) = (Arc::downgrade(self), format!("git:{id}"), format!("files:{id}"));
         tokio::spawn(async move {
             // The channel closes when the watcher is dropped (project removed, daemon stopped).
-            while rx.recv().await.is_some() {
+            while let Some(first) = rx.recv().await {
                 tokio::time::sleep(WATCH_WAIT).await;
-                while rx.try_recv().is_ok() {}
+                let mut touched = first;
+                while let Ok(more) = rx.try_recv() {
+                    touched |= more;
+                }
                 match daemon.upgrade() {
-                    Some(d) => d.hub.changed(topic.clone()),
+                    Some(d) => {
+                        d.hub.changed(topic.clone());
+                        if touched {
+                            d.hub.changed(files.clone());
+                        }
+                    }
                     None => break,
                 }
             }
@@ -916,6 +925,11 @@ impl Daemon {
 
 /// How long changes are gathered before one signal goes out.
 const WATCH_WAIT: std::time::Duration = std::time::Duration::from_millis(250);
+
+/// Whether a changed path is git's own bookkeeping rather than a file of the project.
+fn in_git(path: &Path) -> bool {
+    path.components().any(|c| c.as_os_str() == ".git")
+}
 
 /// Whether a changed path says anything about the repo's state. Git's object store, its lock
 /// files and build output do not.

@@ -35,6 +35,8 @@ import type {
   GitRefs,
   GitStash,
   GitStatus,
+  FileEntry,
+  FileText,
   Group,
   HostInfo,
   Item,
@@ -89,6 +91,13 @@ export interface GitScope {
 }
 
 /** A time range in ms since the epoch. Left out: from the start of this month until now. */
+/** Which folder a `file.*` call is about: a project's (by its id or its bot's), or a worker's worktree. */
+export interface FileScope {
+  project_id?: string
+  bot_id?: string
+  worker_id?: string
+}
+
 export interface UsageRange {
   from?: number
   to?: number
@@ -153,6 +162,10 @@ export interface Methods {
   'git.stash.push': [GitScope & { message?: string }, null]
   'git.stash.pop': [GitScope & { index?: number }, null]
   'git.push': [GitScope, string]
+  'file.tree': [FileScope & { path?: string }, FileEntry[]]
+  'file.read': [FileScope & { path: string }, FileText]
+  'file.write': [FileScope & { path: string; text: string; base_hash?: string }, FileText]
+  'file.find': [FileScope & { query: string; limit?: number }, string[]]
   'account.list': [void, Account[]]
   'account.add': [
     {

@@ -190,9 +190,11 @@ async fn the_owner_opens_project_files_and_the_daemon_serves_only_those() {
     let closed = c.call("pane.close", json!({ "bot_id": bot["id"] })).await.unwrap();
     assert_eq!((closed["open"].clone(), closed["rev"].as_u64().unwrap()), (json!(false), rev + 1));
 
-    // Only a project's bot has a pane.
+    // Any bot's panel has a browser for the owner; only a project's opens project files.
     let pal = make_bot(&c, "Pal").await;
-    assert!(c.call("pane.open", json!({ "bot_id": pal["id"], "url": "localhost:3000" })).await.is_err());
+    let opened = c.call("pane.open", json!({ "bot_id": pal["id"], "url": "localhost:3000" })).await.unwrap();
+    assert_eq!(opened["url"], json!("http://localhost:3000/"));
+    assert!(c.call("pane.open", json!({ "bot_id": pal["id"], "url": "index.html" })).await.is_err());
     h.stop().await;
 }
 

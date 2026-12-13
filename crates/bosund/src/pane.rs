@@ -347,6 +347,15 @@ impl Daemon {
         Ok((bot, project))
     }
 
+    /// The owner's own browsing: any bot's panel has a browser; a project's can also open its files.
+    fn pane_project(&self, bot_id: &str) -> RpcResult<Option<Project>> {
+        let bot = self.db.bot(bot_id)?;
+        match (&bot.kind, &bot.project_id) {
+            (BotKind::Project, Some(id)) => Ok(Some(self.db.project(id)?)),
+            _ => Ok(None),
+        }
+    }
+
     fn pane_of(&self, bot_id: &str) -> Pane {
         let panes = lock(&self.panes.by_bot);
         let s = panes.get(bot_id);
@@ -410,7 +419,7 @@ impl Daemon {
     }
 
     /// Where `input` points: a web address, an address on this machine, or a file of the project.
-    fn pane_target(&self, project: &Project, input: &str) -> Result<Target, String> {
+    fn pane_target(&self, project: Option<&Project>, input: &str) -> Result<Target, String> {
         let s = input.trim();
         if s.is_empty() || s.chars().any(char::is_control) {
             return Err("give a web address or a file of the project".into());
@@ -450,7 +459,7 @@ impl Daemon {
             return Err("only http and https addresses open here".into());
         }
         let path = s.strip_prefix("file://").unwrap_or(s);
-        if let Some(file) = self.pane_file(project, path) {
+        if let Some(file) = project.and_then(|project| self.pane_file(project, path)) {
             return Ok(file);
         }
         // `example.com/docs`: a name with a dot and no such file.
@@ -482,8 +491,8 @@ impl Daemon {
 
     /// The owner opens a page in a bot's pane.
     pub fn pane_open(&self, p: PaneOpenP) -> RpcResult<Pane> {
-        let (_, project) = self.pane_owner(&p.bot_id)?;
-        let t = self.pane_target(&project, &p.url).map_err(RpcErr::invalid)?;
+        let project = self.pane_project(&p.bot_id)?;
+        let t = self.pane_target(project.as_ref(), &p.url).map_err(RpcErr::invalid)?;
         Ok(self.pane_show(&p.bot_id, &t))
     }
 
@@ -505,11 +514,11 @@ impl Daemon {
 
     /// The app says where the page is now (the owner followed a link, or typed an address).
     pub fn pane_report(&self, p: PaneReportP) -> RpcResult<()> {
-        let (_, project) = self.pane_owner(&p.bot_id)?;
+        let project = self.pane_project(&p.bot_id)?;
         if p.url.chars().count() > 4_000 || p.title.chars().count() > 1_000 {
             return Err(RpcErr::invalid("too long"));
         }
-        let Ok(t) = self.pane_target(&project, &p.url) else { return Ok(()) };
+        let Ok(t) = self.pane_target(project.as_ref(), &p.url) else { return Ok(()) };
         let mut panes = lock(&self.panes.by_bot);
         let s = panes.entry(p.bot_id.clone()).or_default();
         if s.open {
@@ -606,7 +615,7 @@ impl Daemon {
             return Err("The pane is on a page of your owner's own computer, which you cannot use.".into());
         }
         let t = self
-            .pane_target(project, url)
+            .pane_target(Some(project), url)
             .map_err(|_| format!("The pane is on {url}, which is not a page you can use."))?;
         let Some(site) = t.site else { return Ok(()) };
         if lock(&self.panes.by_bot).get(&bot.id).is_some_and(|s| s.sites.contains(&site)) {
@@ -638,7 +647,7 @@ impl Daemon {
 
     pub async fn pane_browser_open(&self, ctx: &TurnCtx, input: &str) -> Result<String, String> {
         let (bot, project) = self.pane_owner(&ctx.bot_id).map_err(|e| e.message)?;
-        let t = self.pane_target(&project, input)?;
+        let t = self.pane_target(Some(&project), input)?;
         self.pane_gate(ctx, &bot, &project, &t.src_or_url(), "open").await?;
         let pane = self.pane_show(&bot.id, &t);
         let page = match self.pane_ask(&bot.id, "load", pane.rev.to_string(), LOAD_WITHIN).await {

@@ -286,6 +286,26 @@ proto! {
         pub conflicted: bool,
     }
 
+    /// One entry of a project folder, as `file.tree` lists it.
+    pub struct FileEntry {
+        pub name: String,
+        /// From the folder's root, with `/` between parts.
+        pub path: String,
+        pub dir: bool,
+    }
+
+    /// A file as `file.read` and `file.write` give it back. `text` is empty when the file is
+    /// binary or too large to edit here; `hash` says which version this is (for `base_hash`).
+    pub struct FileText {
+        pub path: String,
+        pub text: String,
+        pub binary: bool,
+        pub too_large: bool,
+        pub size: u64,
+        pub mtime: i64,
+        pub hash: String,
+    }
+
     pub struct GitStatus {
         pub branch: String,
         pub upstream: Option<String>,

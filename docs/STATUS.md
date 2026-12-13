@@ -38,8 +38,10 @@ The computer work that was not committed when phase 2 started is on `main`: `8ae
   Responses API through the proxy, web search off. Bosun answers Claude Code's token-count calls
   itself (Ollama has none). Tests: `m26_local_models.rs`, `localmodels.spec.ts`; screenshots
   `local-models.png`, `local-models-account.png`.
-- Not yet checked for real: no chat model is downloaded on this Mac, so no real agent turn ran on
-  Ollama, Splash or LM Studio. Ollama's default context is short; the page says to raise it.
+- Checked for real: a real Claude Code turn through Bosun on Splash (Qwen4-35B-A3B, 262k context)
+  answered "pong"; the row says 19,465 tokens in, 3 out, $0, "local". Not run for real: Ollama and
+  LM Studio (no chat model downloaded), and Codex on a local server. Ollama's default context is
+  short; the page says to raise it.
 - e2e runs no longer read the owner's own Claude Code and Codex sign-in (`CLAUDE_CONFIG_DIR` and
   `CODEX_HOME` point into the test's folder).
 

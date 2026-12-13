@@ -767,14 +767,24 @@ impl Daemon {
         Ok(BotLibrary { items, tokens })
     }
 
-    /// The MCP servers a bot has.
+    /// The MCP servers a bot has: the library's it was given, then any of its own that could not
+    /// move into the library (`library_take_mcp`), unless a library server has that name.
     pub fn bot_mcp(&self, bot_id: &str) -> Vec<McpServer> {
-        self.library_items()
+        let mut out: Vec<McpServer> = self
+            .library_items()
             .unwrap_or_default()
             .into_iter()
             .filter(|i| i.kind == "mcp" && Self::has(i, bot_id))
             .filter_map(|i| i.mcp)
-            .collect()
+            .collect();
+        if let Ok(bot) = self.db.bot(bot_id) {
+            for m in bot.settings.mcp_servers {
+                if !out.iter().any(|o| o.name == m.name) {
+                    out.push(m);
+                }
+            }
+        }
+        out
     }
 
     /// The skills a bot has (its tools' skills included), each once by name.
@@ -908,14 +918,24 @@ impl Daemon {
                 (self.skill_folder(&wanted), id)
             }
         };
-        std::fs::create_dir_all(&folder)?;
-        std::fs::write(folder.join("SKILL.md"), text)?;
-        for (rel, body) in rels {
-            let to = folder.join(&rel);
-            if let Some(dir) = to.parent() {
-                std::fs::create_dir_all(dir)?;
+        let write = || -> std::io::Result<()> {
+            std::fs::create_dir_all(&folder)?;
+            std::fs::write(folder.join("SKILL.md"), text)?;
+            for (rel, body) in &rels {
+                let to = folder.join(rel);
+                if let Some(dir) = to.parent() {
+                    std::fs::create_dir_all(dir)?;
+                }
+                std::fs::write(to, body)?;
             }
-            std::fs::write(to, body)?;
+            Ok(())
+        };
+        if let Err(e) = write() {
+            // A new skill whose folder could not be written is not left as an empty row.
+            if id.starts_with("skill_") && !folder.join("SKILL.md").exists() {
+                let _ = self.db.lib_delete(&id);
+            }
+            return Err(e.into());
         }
         self.db.lib_touch(&id, self.now())?;
         self.changed_library();
@@ -1219,6 +1239,7 @@ impl Daemon {
         if bot.settings.mcp_servers.is_empty() {
             return Ok(());
         }
+        let mut kept = vec![];
         for m in std::mem::take(&mut bot.settings.mcp_servers) {
             let on = m.enabled;
             match self.library_mcp_add(m.clone(), &[], true) {
@@ -1227,9 +1248,20 @@ impl Daemon {
                         self.library_toggle(&item.id, bot_id, true)?;
                     }
                 }
-                Err(e) => tracing::warn!("MCP server {} of {} not moved: {}", m.name, bot.name, e.message),
+                // Stricter checks than before (a name, a gone vault entry): it stays the bot's
+                // own and keeps working as it did (`bot_mcp`), rather than being lost.
+                Err(e) => {
+                    tracing::warn!(
+                        "MCP server {} of {} stays the bot's own: {}",
+                        m.name,
+                        bot.name,
+                        e.message
+                    );
+                    kept.push(m);
+                }
             }
         }
+        bot.settings.mcp_servers = kept;
         self.db.save_bot(&bot)?;
         self.hub.changed("bots");
         Ok(())
@@ -1243,12 +1275,24 @@ impl Daemon {
         if self.db.kv_get(MIGRATED)?.is_some() {
             return Ok(());
         }
-        self.library_migrate_now()?;
-        self.db.kv_set(MIGRATED, &self.now().to_string())
+        let failed = self.library_migrate_now()?;
+        // A step that failed is tried again on the next start; the rest is not done twice.
+        if failed == 0 {
+            self.db.kv_set(MIGRATED, &self.now().to_string())?;
+        }
+        Ok(())
     }
 
-    pub fn library_migrate_now(&self) -> RpcResult<()> {
+    /// Run the move; returns how many steps failed (each is logged, the rest carries on).
+    pub fn library_migrate_now(&self) -> RpcResult<u32> {
         self.ensure_tool_rows()?;
+        let mut failed = 0;
+        let mut step = |r: RpcResult<()>, what: &str| {
+            if let Err(e) = r {
+                tracing::warn!("library move: {what}: {}", e.message);
+                failed += 1;
+            }
+        };
         let mut images_bots = vec![];
         for bot in self.db.bots()? {
             let dir = match bot.project_id.as_ref().and_then(|id| self.db.project(id).ok()) {
@@ -1262,13 +1306,15 @@ impl Daemon {
                 if !tool_file.exists()
                     && let Some(text) = read_skill(&dir.join(OLD_IMAGES_SKILL))
                 {
-                    std::fs::create_dir_all(tool_file.parent().unwrap_or(&tool_file))?;
-                    std::fs::write(&tool_file, text)?;
+                    let r = std::fs::create_dir_all(tool_file.parent().unwrap_or(&tool_file))
+                        .and_then(|_| std::fs::write(&tool_file, text));
+                    step(r.map_err(RpcErr::internal), &format!("the image tool's skill of {}", bot.name));
                 }
             }
             // A project's skills stay in its repo (they show as its items); a bot's own move.
-            if bot.project_id.is_none() {
-                let Ok(rd) = std::fs::read_dir(&dir) else { continue };
+            if bot.project_id.is_none()
+                && let Ok(rd) = std::fs::read_dir(&dir)
+            {
                 let mut names: Vec<String> = rd
                     .flatten()
                     .filter(|e| e.path().is_file())
@@ -1280,24 +1326,30 @@ impl Daemon {
                     let Some(text) = read_skill(&dir.join(&n)) else { continue };
                     let md = to_skill_md(&n, &text);
                     let (name, _) = describe(&md, &n);
-                    let (item, _) = self.library_skill_add(&name, &md)?;
-                    if !off(&n) {
-                        self.library_toggle(&item.id, &bot.id, true)?;
-                    }
+                    let r = self.library_skill_add(&name, &md).and_then(|(item, _)| {
+                        if off(&n) {
+                            Ok(())
+                        } else {
+                            self.library_toggle(&item.id, &bot.id, true).map(|_| ())
+                        }
+                    });
+                    step(r, &format!("skill {n} of {}", bot.name));
                 }
             }
-            self.library_take_mcp(&bot.id)?;
+            step(self.library_take_mcp(&bot.id), &format!("MCP servers of {}", bot.name));
         }
         if !images_bots.is_empty() {
-            let mut list = self.tool_bots("images")?;
-            list.extend(images_bots);
-            list.sort();
-            list.dedup();
-            self.library_assign(TOOL_IMAGES, "some", &list)?;
+            let r = self.tool_bots("images").and_then(|mut list| {
+                list.extend(images_bots);
+                list.sort();
+                list.dedup();
+                self.library_assign(TOOL_IMAGES, "some", &list).map(|_| ())
+            });
+            step(r, "the image tool's bots");
         }
         // Project skills get their rows (and their bots) now, while `skills_off` is read.
-        self.library_items()?;
-        Ok(())
+        step(self.library_items().map(|_| ()), "project skills");
+        Ok(failed)
     }
 
     /// Undo "Added X to Y": take the item from the bot again, and mark the line.

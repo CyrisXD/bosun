@@ -911,3 +911,5 @@ Gaps: no confirmation email, so anyone can add someone else's address.
 - Idle compaction measures the last model call's prompt (`message.usage` of the last assistant
   event), not the turn's summed usage, and waits per chat and bot. A quiet `/compact` no longer
   marks a memory change as told.
+- A bot's MCP server that fails the library's checks stays its own and keeps working; the start-up
+  moves log failures and retry next start instead of stopping the daemon.

@@ -257,13 +257,15 @@ pub async fn start(config: Config) -> anyhow::Result<Handle> {
     });
 
     // Bots pinned to an API or local account run on it as their model source (safe to repeat).
-    daemon.migrate_agents().map_err(|e| anyhow::anyhow!(e.message)).context("move bots to model sources")?;
+    // A move that fails is logged and tried again next start; it never keeps the daemon down.
+    if let Err(e) = daemon.migrate_agents() {
+        tracing::warn!("moving bots to model sources: {}", e.message);
+    }
     daemon.settle_projects().context("settle projects")?;
     // Bots' own skill files and MCP servers move into the library once.
-    daemon
-        .library_migrate()
-        .map_err(|e| anyhow::anyhow!(e.message))
-        .context("move skills and MCP servers into the library")?;
+    if let Err(e) = daemon.library_migrate() {
+        tracing::warn!("moving skills and MCP servers into the library: {}", e.message);
+    }
     daemon.watch_projects();
     daemon.trust_projects();
 

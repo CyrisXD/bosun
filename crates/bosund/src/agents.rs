@@ -465,8 +465,10 @@ impl Daemon {
                 bot.model = Some(a.model.clone());
             }
             bot.account = None;
-            self.db.save_bot(&bot)?;
-            moved += 1;
+            match self.db.save_bot(&bot) {
+                Ok(()) => moved += 1,
+                Err(e) => tracing::warn!("{} not moved to its model source: {}", bot.name, e.message),
+            }
         }
         Ok(moved)
     }

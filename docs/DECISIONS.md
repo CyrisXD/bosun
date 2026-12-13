@@ -1571,3 +1571,12 @@ that fails to load as "Picture no longer available", so they read the same.
   scheduled a hidden compaction. The harness now sends `Context(n)` for each top-level assistant
   event with `message.usage` (input + cache read + cache write; subagents' calls left out) and the
   last one decides. Without one (another agent) nothing is compacted.
+- **A server that can't move stays the bot's own.** The library's checks are stricter than the
+  old per-bot ones (a name of letters, digits, `-`, `_`; vault entries that exist). A bot's server
+  that fails them is no longer dropped: it stays in `settings.mcp_servers` and `bot_mcp` still
+  gives it to the bot's turns (after the library's, unless one has its name), so it works as it
+  did. It is not shown in the Library; the log names it.
+- **Start-up moves never stop the daemon.** `migrate_agents` and `library_migrate` log what fails
+  per bot and step and carry on; the library move is marked done only when no step failed, so a
+  failed step is tried again on the next start (equal skills and servers are reused, so nothing
+  doubles). A new skill whose folder could not be written no longer leaves an empty row.

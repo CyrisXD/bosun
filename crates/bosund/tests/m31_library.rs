@@ -155,7 +155,24 @@ async fn first_start_moves_bots_skills_and_servers_into_the_library_once() {
     };
     for (bot, servers, off) in [
         (&a, vec![server("gh", "gh-mcp", true), server("db", "db-mcp", true)], vec!["review.md"]),
-        (&b, vec![server("github", "gh-mcp", true), server("db", "other-db", false)], vec![]),
+        (
+            &b,
+            vec![
+                server("github", "gh-mcp", true),
+                server("db", "other-db", false),
+                // Fail today's stricter checks: a dot in the name, a vault entry that is gone.
+                server("my.notes", &fake_mcp(), true),
+                bosun_proto::McpServer {
+                    env: vec![bosun_proto::McpVar {
+                        name: "TOKEN".into(),
+                        value: String::new(),
+                        vault: "vault_gone".into(),
+                    }],
+                    ..server("keyed", "keyed-mcp", true)
+                },
+            ],
+            vec![],
+        ),
         (&pm, vec![], vec!["notes.md"]),
     ] {
         let mut row = d.db.bot(&id(bot)).unwrap();
@@ -206,6 +223,17 @@ async fn first_start_moves_bots_skills_and_servers_into_the_library_once() {
     assert!(skills(&a).join("deploy.md").is_file());
     let got = c.call("bot.get", json!({ "id": id(&a) })).await.unwrap();
     assert_eq!(got["settings"]["mcp_servers"], json!([]));
+    // What could not move stays the bot's own and still reaches its turns.
+    let got = c.call("bot.get", json!({ "id": id(&b) })).await.unwrap();
+    let kept: Vec<&str> = got["settings"]["mcp_servers"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|m| m["name"].as_str().unwrap())
+        .collect();
+    assert_eq!(kept, ["my.notes", "keyed"]);
+    let servers = text_of(&say(&c, b["chat_id"].as_str().unwrap(), "[[mcp]]").await);
+    assert!(servers.contains("my.notes") && servers.contains("gh"), "{servers}");
     assert!(home.path().join("library/skills/deploy/SKILL.md").is_file());
     let md = std::fs::read_to_string(home.path().join("library/skills/deploy/SKILL.md")).unwrap();
     assert!(md.starts_with("---\nname: deploy\ndescription: How to ship.\n---\n"), "{md}");
@@ -513,5 +541,50 @@ async fn a_skill_cannot_pre_approve_tools_for_its_bot() {
     say(&c, bot["chat_id"].as_str().unwrap(), "again").await;
     let md = std::fs::read_to_string(laid.join("SKILL.md")).unwrap();
     assert!(md.contains("Run it twice.") && !md.contains("allowed-tools") && !md.contains("hooks"), "{md}");
+    h.stop().await;
+}
+
+/// A move step that fails is logged, the daemon starts and the rest moves; the move is tried
+/// again on the next start, and only then marked done.
+#[tokio::test]
+async fn a_failed_move_does_not_stop_the_daemon_and_is_tried_again() {
+    use std::os::unix::fs::PermissionsExt;
+    let home = tempfile::tempdir().unwrap();
+    let h = start(home.path()).await;
+    let c = client(&h).await;
+    let a = make_bot(&c, "Ada").await;
+    let id = a["id"].as_str().unwrap().to_string();
+    let skills = home.path().join("bots").join(&id).join("skills");
+    std::fs::create_dir_all(&skills).unwrap();
+    std::fs::write(skills.join("deploy.md"), "# Deploy\nHow to ship.\n").unwrap();
+    let mut row = h.daemon.db.bot(&id).unwrap();
+    row.settings.mcp_servers = vec![bosun_proto::McpServer {
+        name: "gh".into(),
+        command: "gh-mcp".into(),
+        url: String::new(),
+        enabled: true,
+        headers: vec![],
+        env: vec![],
+    }];
+    h.daemon.db.save_bot(&row).unwrap();
+    h.daemon.db.with(|c| c.execute("DELETE FROM kv WHERE key = 'library.migrated'", [])).unwrap();
+    h.stop().await;
+
+    // The library's skills folder can't be written: the skill can't move, the server can.
+    let lib = home.path().join("library/skills");
+    std::fs::create_dir_all(&lib).unwrap();
+    std::fs::set_permissions(&lib, std::fs::Permissions::from_mode(0o500)).unwrap();
+    let h = start(home.path()).await;
+    let c = client(&h).await;
+    assert!(by_name(&items(&c, "mcp").await, "gh")["bot_ids"] == json!([id]));
+    assert!(!items(&c, "skill").await.iter().any(|i| i["name"] == "deploy"));
+    assert!(h.daemon.db.kv_get("library.migrated").unwrap().is_none(), "not marked done");
+    h.stop().await;
+
+    std::fs::set_permissions(&lib, std::fs::Permissions::from_mode(0o755)).unwrap();
+    let h = start(home.path()).await;
+    let c = client(&h).await;
+    assert_eq!(by_name(&items(&c, "skill").await, "deploy")["bot_ids"], json!([id]));
+    assert!(h.daemon.db.kv_get("library.migrated").unwrap().is_some());
     h.stop().await;
 }

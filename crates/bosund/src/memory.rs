@@ -326,9 +326,9 @@ impl Daemon {
     pub fn move_bot_memory(&self, bot: &Bot) {
         let own = self.memory_dir(bot);
         let Some(shared) = own.parent() else { return };
-        if let Some(repo) = shared.parent().and_then(|p| p.parent())
-            && let Err(e) = crate::workers::ensure_project_dir(repo)
-        {
+        // A repo that is gone (deleted, a drive not mounted) is left alone, not made again.
+        let Some(repo) = shared.parent().and_then(|p| p.parent()).filter(|r| r.is_dir()) else { return };
+        if let Err(e) = crate::workers::ensure_project_dir(repo) {
             tracing::warn!("{}: {e}", repo.display());
         }
         for name in ["chats", "journal", "archive.md"] {

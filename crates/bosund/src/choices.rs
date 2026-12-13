@@ -86,18 +86,20 @@ pub fn resolve(list: &[ServedModel], model: &str, effort: &str) -> (String, Stri
 fn priced(id: &str, prices: &crate::usage::Prices) -> Option<(String, f64)> {
     let maker = |key: &str| key.split_once('/').map(|(p, _)| p.to_string()).unwrap_or_default();
     let key = crate::usage::model_key(id);
+    // An exact id first, then a plain entry over a `:free` (or other `:`) variant of it.
+    let rank = |name: &str| (name == id, !name.contains(':'), name.to_string());
     let hit = prices
         .models
         .iter()
         .filter(|(name, _)| name.as_str() == id || (!key.is_empty() && crate::usage::model_key(name) == key))
-        .max_by(|a, b| a.0.cmp(b.0))
+        .max_by_key(|(name, _)| rank(name))
         .or_else(|| {
             let alias = ["haiku", "sonnet", "opus", "fable"].into_iter().find(|a| *a == id)?;
             prices
                 .models
                 .iter()
                 .filter(|(name, _)| name.contains(&format!("claude-{alias}")))
-                .max_by(|a, b| a.0.cmp(b.0))
+                .max_by_key(|(name, _)| rank(name))
         })?;
     let total = hit.1.input + hit.1.output;
     Some((maker(hit.0), total))
@@ -610,6 +612,8 @@ mod cheap_tests {
         prices.models.insert("openai/gpt-zero".into(), p(0.0, 0.0));
         prices.models.insert("anthropic/claude-opus-4.5".into(), p(5.0, 25.0));
         prices.models.insert("anthropic/claude-haiku-4.5".into(), p(1.0, 5.0));
+        // A free variant of the bot's own model doesn't make it look free.
+        prices.models.insert("openai/gpt-big:free".into(), p(0.0, 0.0));
         let m = |id: &str, efforts: &[&str]| ServedModel {
             efforts: efforts.iter().map(|e| e.to_string()).collect(),
             ..served(id)

@@ -951,4 +951,9 @@ Gaps: no confirmation email, so anyone can add someone else's address.
     e2e runs a stand-in `gh` by default. Light-mode shots wait for the theme's 150 ms ease (the
     faint buttons in the light Overview shot were a half-drawn frame, not the tokens).
   - The image tool picks its model before its install job ends (a race seen under load).
+- Third review round: a clear takes back every summary file when anything after them fails
+  (group file, sessions, archive); a project repo that is gone at start is not made again;
+  kept servers are listed by their stored name and saving with one switched off works; pricing
+  prefers an exact id over a `:free` variant; Remove on a kept server shows its error; the Tools
+  page's simulator section is "Simulator devices".
 - Tests: `pnpm check` passed (377 Rust tests, 85 unit tests); desktop e2e 51 passed, 1 skipped.

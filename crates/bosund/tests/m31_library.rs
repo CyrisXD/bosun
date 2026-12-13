@@ -248,6 +248,11 @@ async fn first_start_moves_bots_skills_and_servers_into_the_library_once() {
     let saved = c.call("bot.update", json!({ "id": id(&b), "settings": settings })).await.unwrap();
     assert_eq!(saved["settings"]["effort"], "high");
     assert_eq!(saved["settings"]["mcp_servers"], got["settings"]["mcp_servers"]);
+    // Switching one off is not a change of setup: it still saves.
+    let mut flipped = got["settings"].clone();
+    flipped["mcp_servers"][0]["enabled"] = json!(false);
+    let saved = c.call("bot.update", json!({ "id": id(&b), "settings": flipped })).await.unwrap();
+    assert_eq!(saved["settings"]["mcp_servers"][0]["enabled"], false);
     // A changed one is checked like any new server.
     let mut bad = got["settings"].clone();
     bad["mcp_servers"][0]["command"] = json!("other");

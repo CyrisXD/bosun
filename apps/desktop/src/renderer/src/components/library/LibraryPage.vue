@@ -139,7 +139,7 @@ const ADD_TITLE: Record<LibraryKind, string> = { skill: 'Add a skill', mcp: 'Add
         </EmptyState>
         <p v-if="error" class="pt-2 text-[13px] text-destructive" data-testid="library-page-error">{{ error }}</p>
         <section v-if="kind === 'tool'" class="pt-8" data-testid="library-sims">
-          <h3 class="font-medium">Simulators</h3>
+          <h3 class="font-medium">Simulator devices</h3>
           <p class="pb-3 text-[13px] leading-[18px] text-muted-foreground">For app projects: bots run and test phone apps in them.</p>
           <ToolSetup sims />
         </section>

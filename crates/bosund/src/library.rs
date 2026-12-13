@@ -915,8 +915,9 @@ impl Daemon {
             .settings
             .mcp_servers
             .into_iter()
-            .map(|mut m| {
-                let reason = self.check_mcp(&mut m).err().map(|e| e.message).unwrap_or_default();
+            .map(|m| {
+                // Named as stored (check_mcp trims), so Remove finds it.
+                let reason = self.check_mcp(&mut m.clone()).err().map(|e| e.message).unwrap_or_default();
                 KeptMcp { name: m.name, reason }
             })
             .collect();

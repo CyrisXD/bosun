@@ -121,7 +121,9 @@ impl Daemon {
         // Old clients may still send servers: checked here, moved into the library once saved.
         let mut seen = std::collections::HashSet::new();
         for m in &mut s.mcp_servers {
-            if !stored.is_some_and(|st| st.mcp_servers.contains(m)) {
+            // Equal but for its switch: flipping `enabled` is not a new server.
+            let same = |k: &McpServer| McpServer { enabled: m.enabled, ..k.clone() } == *m;
+            if !stored.is_some_and(|st| st.mcp_servers.iter().any(same)) {
                 self.check_mcp(m)?;
             }
             if !seen.insert(m.name.clone()) {

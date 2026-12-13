@@ -55,7 +55,7 @@ async function give(item: LibraryItem): Promise<void> {
   if (!offered.value.length) picking.value = false
 }
 /** The bot's own MCP servers the Library refused: they still work; move them in or remove them. */
-const { set } = useBotEdit(props)
+const { set, error: saveError } = useBotEdit(props)
 async function moveKept(): Promise<void> {
   error.value = ''
   try {
@@ -65,8 +65,10 @@ async function moveKept(): Promise<void> {
   }
 }
 async function removeKept(name: string): Promise<void> {
+  error.value = ''
   await set({ mcp_servers: props.bot.settings.mcp_servers.filter((m) => m.name !== name) })
-  await load()
+  if (saveError.value) error.value = saveError.value
+  else await load()
 }
 function openInLibrary(item?: LibraryItem): void {
   app.libraryItem = item?.id ?? ''

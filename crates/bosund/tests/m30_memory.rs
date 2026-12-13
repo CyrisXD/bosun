@@ -226,6 +226,16 @@ async fn clearing_a_group_has_every_member_sum_up_in_order() {
             || std::fs::read_dir(mem_dir(home.path(), &alpha).join("chats")).unwrap().count() == 0
     );
     std::fs::remove_file(&fails).unwrap();
+    // The group's own file can't be written: the members' files are taken back too.
+    let group_chats = home.path().join("groups").join(chat).join("chats");
+    std::fs::create_dir_all(group_chats.parent().unwrap()).unwrap();
+    std::fs::write(&group_chats, "in the way").unwrap();
+    assert!(c.call("chat.clear", json!({ "chat_id": chat })).await.is_err());
+    for bot in [&alpha, &beta] {
+        let dir = mem_dir(home.path(), bot).join("chats");
+        assert!(!dir.exists() || std::fs::read_dir(&dir).unwrap().count() == 0, "{dir:?}");
+    }
+    std::fs::remove_file(&group_chats).unwrap();
     let divider = c.call("chat.clear", json!({ "chat_id": chat })).await.unwrap();
     let b = block(&divider, "cleared").unwrap();
     let summary = b["summary"].as_str().unwrap();
@@ -413,6 +423,11 @@ async fn a_project_bot_keeps_its_summaries_in_its_own_folder() {
         .status()
         .unwrap();
     assert!(out.success(), "the journal is ignored");
+    h.stop().await;
+    // A repo that is gone at the next start is not made again.
+    std::fs::remove_dir_all(&repo).unwrap();
+    let h = start(home.path()).await;
+    assert!(!repo.exists());
     h.stop().await;
 }
 

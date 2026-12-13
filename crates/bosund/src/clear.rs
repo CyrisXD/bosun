@@ -161,37 +161,52 @@ impl Daemon {
             }
         }
         let parts = done;
-        let note = (!held.is_empty()).then(|| format!("Archived without a summary from {}", held.join("; ")));
-        let (title, summary, path) = if parts.is_empty() {
-            ("Not saved to memory".to_string(), note.unwrap_or_default(), std::path::PathBuf::new())
-        } else if chat.kind == ChatKind::Group {
-            let summary = parts
-                .iter()
-                .map(|(name, _, s, _)| format!("**{name}**\n{s}"))
-                .chain(note)
-                .collect::<Vec<_>>()
-                .join("\n\n");
-            let title = format!("{} · {}", chat.title, parts.first().map(|p| p.1.as_str()).unwrap_or(""));
-            let dir = self.config.home.join("groups").join(chat_id);
-            let path = self.write_chat_summary(&dir, &title, &summary)?;
-            (title, summary, path)
-        } else {
-            let (_, t, s, p) =
-                parts.into_iter().next().ok_or_else(|| RpcErr::refused("no bot in this chat"))?;
-            (t, s, p)
-        };
+        // From here on a failure takes back every summary file written, so a retry writes each once.
+        let mut finish = || -> RpcResult<(String, String, std::path::PathBuf, u32)> {
+            let note =
+                (!held.is_empty()).then(|| format!("Archived without a summary from {}", held.join("; ")));
+            let (title, summary, path) = if parts.is_empty() {
+                ("Not saved to memory".to_string(), note.unwrap_or_default(), std::path::PathBuf::new())
+            } else if chat.kind == ChatKind::Group {
+                let summary = parts
+                    .iter()
+                    .map(|(name, _, s, _)| format!("**{name}**\n{s}"))
+                    .chain(note)
+                    .collect::<Vec<_>>()
+                    .join("\n\n");
+                let title = format!("{} · {}", chat.title, parts.first().map(|p| p.1.as_str()).unwrap_or(""));
+                let dir = self.config.home.join("groups").join(chat_id);
+                let path = self.write_chat_summary(&dir, &title, &summary)?;
+                written.push(path.clone());
+                (title, summary, path)
+            } else {
+                let (_, t, s, p) =
+                    parts.clone().into_iter().next().ok_or_else(|| RpcErr::refused("no bot in this chat"))?;
+                (t, s, p)
+            };
 
-        self.db.drop_sessions(chat_id)?;
-        let names: std::collections::HashMap<String, String> =
-            self.db.bots()?.into_iter().map(|b| (b.id, b.name)).collect();
-        let who = |m: &Message| match m.role {
-            Role::User => "Owner".to_string(),
-            Role::Bot => {
-                m.bot_id.as_ref().and_then(|id| names.get(id).cloned()).unwrap_or_else(|| "A bot".into())
-            }
-            Role::System => "Bosun".into(),
+            self.db.drop_sessions(chat_id)?;
+            let names: std::collections::HashMap<String, String> =
+                self.db.bots()?.into_iter().map(|b| (b.id, b.name)).collect();
+            let who = |m: &Message| match m.role {
+                Role::User => "Owner".to_string(),
+                Role::Bot => {
+                    m.bot_id.as_ref().and_then(|id| names.get(id).cloned()).unwrap_or_else(|| "A bot".into())
+                }
+                Role::System => "Bosun".into(),
+            };
+            let count = self.db.archive_chat(chat_id, last.seq, self.now(), &who)?;
+            Ok((title, summary, path, count))
         };
-        let count = self.db.archive_chat(chat_id, last.seq, self.now(), &who)?;
+        let (title, summary, path, count) = match finish() {
+            Ok(r) => r,
+            Err(e) => {
+                for p in &written {
+                    let _ = std::fs::remove_file(p);
+                }
+                return Err(e);
+            }
+        };
         let divider = self.post_message(
             chat_id,
             Role::System,

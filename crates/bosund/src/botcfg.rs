@@ -199,6 +199,9 @@ impl Daemon {
     pub fn memory_file_write(&self, bot_id: &str, name: Option<&str>, text: &str) -> RpcResult<()> {
         let bot = self.db.bot(bot_id)?;
         let path = self.memory_file_path(&bot, name)?;
+        if path == self.memory_path(&bot) {
+            return self.mem_save(&crate::memory::Owner::Bot(Box::new(bot)), text, "owner");
+        }
         if let Some(dir) = path.parent() {
             std::fs::create_dir_all(dir)?;
         }

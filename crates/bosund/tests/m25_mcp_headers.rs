@@ -150,6 +150,7 @@ async fn a_token_from_the_vault_is_added_by_bosun_not_given_to_the_agent() {
     bosund::lock(&d.turns.mcp).insert(
         "turn-tok".into(),
         bosund::turns::TurnCtx {
+            no_tools: false,
             bot_id: bot["id"].as_str().unwrap().into(),
             chat_id: bot["chat_id"].as_str().unwrap().into(),
             message_id: String::new(),

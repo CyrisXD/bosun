@@ -1111,6 +1111,7 @@ impl Daemon {
                 return;
             }
             d.spawn_turn(TurnSpec {
+                opts: Default::default(),
                 chat_id: card.chat_id.clone(),
                 bot_id: card.bot_id.clone(),
                 prompt: format!("[card answer] You asked to: {intent}\n---\n{outcome}"),

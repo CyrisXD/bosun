@@ -7,6 +7,7 @@ import { ref } from 'vue'
 import ApprovalCard from './ApprovalCard.vue'
 import BudgetCard from './BudgetCard.vue'
 import ChartBlock from './ChartBlock.vue'
+import ClearedDivider from './ClearedDivider.vue'
 import CodeCard from './CodeCard.vue'
 import DecisionCard from './DecisionCard.vue'
 import DiffSummary from './DiffSummary.vue'
@@ -16,7 +17,7 @@ import TableBlock from './TableBlock.vue'
 import WorkerCard from './WorkerCard.vue'
 
 defineProps<{ block: Block; accent?: string }>()
-defineEmits<{ answer: [cardId: string, answer: string]; 'open-url': [url: string]; 'open-worker': [workerId: string]; 'review-worker': [workerId: string] }>()
+defineEmits<{ 'show-earlier': []; answer: [cardId: string, answer: string]; 'open-url': [url: string]; 'open-worker': [workerId: string]; 'review-worker': [workerId: string] }>()
 const open = ref(false)
 const STATUS: Record<string, string> = { needs_you: 'Needs you', in_progress: 'In progress', waiting: 'Waiting', done: 'Done' }
 </script>
@@ -67,6 +68,9 @@ const STATUS: Record<string, string> = { needs_you: 'Needs you', in_progress: 'I
   <span v-else-if="block.type === 'attachment'" data-block="attachment" class="inline-flex h-7 max-w-full items-center gap-1.5 rounded-lg border border-border px-2.5 text-[13px]" :title="block.path">
     <Paperclip :size="13" :stroke-width="1.75" class="shrink-0" /><span class="truncate">{{ block.name }}</span>
   </span>
+  <ClearedDivider
+    v-else-if="block.type === 'cleared'" :title="block.title" :summary="block.summary" :count="block.count" :path="block.path"
+    @show-earlier="$emit('show-earlier')" />
   <div v-else-if="block.type === 'error'" data-block="error" class="flex max-w-full min-w-0 items-start gap-2 text-[13px] leading-[18px] text-destructive">
     <CircleAlert :size="14" :stroke-width="1.75" class="mt-0.5 shrink-0" /><span class="min-w-0 [overflow-wrap:anywhere]">{{ block.message }}</span>
   </div>

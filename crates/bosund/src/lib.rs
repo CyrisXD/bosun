@@ -4,6 +4,7 @@ pub mod botcfg;
 pub mod cards;
 pub mod cdp;
 pub mod choices;
+pub mod clear;
 pub mod computers;
 pub mod config;
 pub mod control;
@@ -24,6 +25,7 @@ pub mod localtools;
 pub mod manage;
 pub mod mcp;
 pub mod mcp_ext;
+pub mod memory;
 pub mod mentions;
 pub mod network;
 pub mod openrouter;
@@ -275,6 +277,10 @@ pub async fn start(config: Config) -> anyhow::Result<Handle> {
         workers::spawn_pr_poller(daemon.clone());
         routines::spawn_scheduler(daemon.clone());
         computers::spawn_idle_reaper(daemon.clone());
+        // Tests and app tests run on the fake agent: no tidy-up runs by the clock there.
+        if config.fake_harness.is_none() {
+            memory::spawn_nightly_tidy(daemon.clone());
+        }
     }
     let app = rpc::router(daemon.clone());
     let shutdown = daemon.shutdown.clone();

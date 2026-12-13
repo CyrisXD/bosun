@@ -26,6 +26,40 @@ Updated 2026-12-13.
 
 The computer work that was not committed when phase 2 started is on `main`: `8aebffa` (desktops with a live screen, seats and control leases) and `b1fd87d` (M8 follow-up: shell and desktop in separate containers). There is no `wip/computers` branch. Nothing was pushed; the repo has no remote.
 
+## Clear chat, and memory that keeps the prompt cache (2026-12-13)
+- **Clear chat** (chat header "More" menu, the command palette; phone: the chat's menu). A dialog
+  asks first ("Don't show again" turns it off; Settings > General "Ask before clearing a chat"
+  turns it back on). Each bot in the chat gets one hidden turn that writes a short summary
+  (title, done, decided, still open) and may save facts with its memory tools; the summary goes to
+  `chats/<date>-<slug>.md` in the bot's memory folder (a group gets one combined file). The old
+  messages are archived (kept, searchable, out of the agent's context), the sessions are dropped,
+  and a "Chat cleared · saved to memory" divider shows the title and summary with "Show earlier
+  messages". A clear is refused while a turn runs; a message sent while clearing is refused.
+  The next session starts with an "Earlier chats" index of the last 10 summaries.
+- **Search what was cleared**: the MCP tool `chat_search` (FTS5 over archived messages of the
+  bot's chats); with no hit it tells the bot to say "I found no record".
+- **Memory in lines**: `memory_add` (dated, with where it came from; a line ≥ 80% like one that is
+  there is refused), `memory_replace`, `memory_forget`; `memory_write` puts back any line it
+  would drop. Groups have the same (`group_memory_*`). Over 8,000 characters the bot is told to
+  merge; only the first 150 lines load.
+- **Memory history**: every change keeps a version (50 kept); Settings > Memory lists them with
+  Restore. **Tidy up**: "Tidy now" and a nightly tidy (3 to 6 AM, a switch per bot) ask a small
+  model for merge/retire steps on line refs; at most a quarter of the lines can go, and retired
+  lines go to `archive.md`. Off when the fake agent runs.
+- **Prompt cache**: the system prompt holds memory as the session first saw it; a later change
+  comes as a short "Memory changed since we last spoke" note before the next message.
+- **Journal**: items done, worker results and failed routine runs add a line to
+  `journal/YYYY-MM.md`.
+- **Moving a bot** to another account or agent: the new session gets the last 20 messages.
+- **Idle compaction** (Claude Code only): after a turn above 150k context tokens, a hidden
+  `/compact` runs once the chat has been quiet 270 s; a new turn cancels it. `chat.compact` runs
+  it at once (hook for the coming `/` picker).
+- Tests: `m30_memory` (9), unit tests in `memory.rs` and `clear.rs`, `clear.spec.ts`; pictures
+  `clear-dialog.png`, `clear-divider.png`.
+- Gaps: summaries, tidy plans and `/compact` were only run with the fake agent (no real quota);
+  the context size for compaction is the largest usage row of the turn, an estimate; tidy only
+  covers a bot's main memory file; catch-up after a move is not used in groups.
+
 ## No "Default" in what runs a bot; the right panel is sections (2026-12-13)
 - The message box chip and the menu always show the exact model and thinking level that runs
   ("Claude Code · Opus · High"); there is no "Default" row. The daemon's `model.choices` marks the

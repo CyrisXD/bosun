@@ -23,6 +23,19 @@ export function upsertMessage(chat: ChatState, m: Message): void {
 }
 
 /**
+ * Take in a re-read of a chat's newest messages. A chat that was cleared since has a divider
+ * (a `cleared` block) the copy does not: what came before it is archived, so it goes.
+ */
+export function mergeFresh(chat: ChatState, fresh: Message[], page: number): void {
+  const divider = [...fresh].reverse().find((m) => m.blocks.some((b) => b.type === 'cleared'))
+  if (divider && !chat.messages.some((m) => m.id === divider.id)) {
+    chat.messages = chat.messages.filter((m) => m.seq > divider.seq)
+    chat.more = fresh.length === page && fresh[0]!.seq < divider.seq
+  }
+  for (const m of fresh) upsertMessage(chat, m)
+}
+
+/**
  * Applies live events to chats. Text arrives in many small pieces: they are collected and
  * applied once per frame (`schedule` runs the flush; by default the next animation frame).
  */

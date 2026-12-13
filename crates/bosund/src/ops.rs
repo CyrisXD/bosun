@@ -62,6 +62,8 @@ pub fn preview(blocks: &[Block]) -> String {
         Some(Block::Image { alt, .. }) => alt.clone(),
         Some(Block::BotMessage { peer_name, .. }) => format!("Messaged {peer_name}"),
         Some(Block::RoutineEvent { name, .. }) => name.clone(),
+        Some(Block::Cleared { title, .. }) if !title.is_empty() => format!("Chat cleared · {title}"),
+        Some(Block::Cleared { .. }) => "Chat cleared".into(),
         _ => String::new(),
     });
     let line = text.lines().next().unwrap_or("").to_string();
@@ -326,6 +328,7 @@ impl Daemon {
             prompt.push_str(&format!("[[say:{fake}]]"));
         }
         self.spawn_turn(crate::turns::TurnSpec {
+            opts: Default::default(),
             chat_id: bot.chat_id.clone(),
             bot_id: bot.id.clone(),
             prompt,
@@ -546,6 +549,7 @@ impl Daemon {
         body: Option<String>,
     ) -> RpcResult<Item> {
         let mut item = self.db.item(id)?;
+        let closed = status == Some(ItemStatus::Done) && item.status != ItemStatus::Done;
         if let Some(s) = status {
             item.status = s;
         }
@@ -557,6 +561,9 @@ impl Daemon {
         }
         item.updated_at = self.now();
         self.db.save_item(&item)?;
+        if closed {
+            self.journal(&item.bot_id, "item", "done", "", &item.title);
+        }
         self.hub.changed("items");
         Ok(item)
     }
@@ -594,14 +601,9 @@ impl Daemon {
         Ok(std::fs::read_to_string(self.memory_path(&bot)).unwrap_or_default())
     }
 
+    /// Write a bot's main memory as the owner (or the main bot for them). Kept in its history.
     pub fn memory_write(&self, bot_id: &str, text: &str) -> RpcResult<()> {
         let bot = self.db.bot(bot_id)?;
-        let path = self.memory_path(&bot);
-        if let Some(dir) = path.parent() {
-            std::fs::create_dir_all(dir)?;
-        }
-        std::fs::write(path, text)?;
-        self.hub.changed(format!("memory:{bot_id}"));
-        Ok(())
+        self.mem_save(&crate::memory::Owner::Bot(Box::new(bot)), text, "owner")
     }
 }

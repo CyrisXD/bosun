@@ -1,8 +1,8 @@
 // App state. The daemon owns the truth; this is a cache of what the app shows, refreshed when the
 // daemon signals a change. Several hosts can be connected at once.
 import {
-  type Account, type Attachment, type Bot, BosunClient, type ChatEvent, type ChatState, chatEvents, type ConnState, type Device, type Group, type HostInfo, isOldPairLink,
-  type Item, type Loose, type BotCreate, type MentionRef, type Methods, parsePairLink, type PendingCard, type Project, type ProjectStatus, type Routine, RpcError, type Run, type Sandbox, UNAUTHORIZED, upsertMessage, type VaultEntry, type Worker,
+  type Account, type AppSettings, type Attachment, type Bot, BosunClient, type Message, type ChatEvent, type ChatState, chatEvents, type ConnState, type Device, type Group, type HostInfo, isOldPairLink,
+  type Item, type Loose, type BotCreate, type MentionRef, type Methods, mergeFresh, parsePairLink, type PendingCard, type Project, type ProjectStatus, type Routine, RpcError, type Run, type Sandbox, UNAUTHORIZED, upsertMessage, type VaultEntry, type Worker,
 } from '@bosun/client'
 import { cardFailed, cardText, pictureUrl } from '@bosun/ui'
 import { type Raw, computed, markRaw, reactive, watch } from 'vue'
@@ -34,6 +34,8 @@ export interface HostConn {
   cards: PendingCard[]
   /** Clients paired with this host. */
   devices: Device[]
+  /** Settings the daemon keeps for every app (null until read). */
+  settings: AppSettings | null
 }
 
 const PAGE = 80
@@ -106,6 +108,10 @@ export const app = reactive({
   /** The Computers screen: closed (null), every running computer, or one of them large. */
   computers: null as null | { focus?: { host: string; botId: string } },
   findOpen: false,
+  /** The "Clear chat?" dialog. */
+  clearOpen: false,
+  /** Why the last clear did not happen. */
+  clearError: '',
 })
 
 export const selectedHost = computed(() => app.hosts.find((h) => h.key === app.sel?.host) ?? null)
@@ -344,6 +350,7 @@ async function refresh(host: HostConn, topic: string): Promise<void> {
     if (all || topic === 'accounts') host.accounts = await c.call('account.list')
     if (all || topic === 'devices') host.devices = await c.call('device.list')
     if (all || topic === 'host') host.info = await c.call('host.info')
+    if (all || topic === 'settings') host.settings = await c.call('settings.get').catch(() => null)
     if (all) host.harnesses = await c.call('harness.list')
     if (topic.startsWith('group-memory:')) app.groupMemoryTick++
     if (topic.startsWith('memory:') || topic.startsWith('skills:')) app.memoryTick++
@@ -401,7 +408,7 @@ watch(
 export function addHost(def: { key: string; url: string; token: string; local: boolean }): HostConn {
   const client = markRaw(new BosunClient({ url: def.url, token: def.token }))
   const host = reactive<HostConn>({
-    ...def, client, state: 'connecting', info: null, bots: [], groups: [], projects: [], items: [], routines: [], runs: [], workers: [], vault: [], computers: [], accounts: [], harnesses: [], cards: [], devices: [],
+    ...def, client, state: 'connecting', info: null, bots: [], groups: [], projects: [], items: [], routines: [], runs: [], workers: [], vault: [], computers: [], accounts: [], harnesses: [], cards: [], devices: [], settings: null,
   }) as HostConn
   app.hosts.push(host)
   client.on('state', (s) => (host.state = s))
@@ -487,7 +494,7 @@ async function reloadChat(host: HostConn, chatId: string): Promise<void> {
     chat.loaded = true
     return
   }
-  for (const m of fresh) upsertMessage(chat, m)
+  mergeFresh(chat, fresh, PAGE)
 }
 
 /** Load older messages of the selected chat. Returns how many arrived. */
@@ -589,6 +596,63 @@ export function stopTurn(): void {
   const host = selectedHost.value
   const chatId = selectedChatId.value
   if (host && chatId) void host.client.call('chat.cancel', { chat_id: chatId })
+}
+
+// ---- clear chat ----
+/** Chats being cleared, by `host:chat`: the bot is saving to memory. */
+export const clearing = reactive<Record<string, boolean>>({})
+
+/** The open chat is being cleared. */
+export const isClearing = computed(() => !!app.sel && !!clearing[chatKey(app.sel.host, selectedChatId.value)])
+/** The open chat can be cleared: it has messages and no turn runs in it. */
+export const canClear = computed(() => {
+  const msgs = selectedChat.value?.messages ?? []
+  return msgs.length > 0 && !msgs.some((m) => m.status === 'streaming') && !isClearing.value
+})
+
+/** The owner asked to clear the open chat: ask first unless they said not to. */
+export function requestClear(): void {
+  app.clearError = ''
+  if (selectedHost.value?.settings?.confirm_clear_chat === false) void clearChat().catch((e: Error) => (app.clearError = e.message))
+  else app.clearOpen = true
+}
+
+/** Clear the open chat: the bot saves what matters to memory and the chat starts fresh. */
+export async function clearChat(): Promise<void> {
+  const host = selectedHost.value
+  const chatId = selectedChatId.value
+  if (!host || !chatId) return
+  const key = chatKey(host.key, chatId)
+  clearing[key] = true
+  try {
+    const divider = await host.client.call('chat.clear', { chat_id: chatId })
+    const chat = app.chats[key]
+    if (chat) mergeFresh(chat, [divider], PAGE)
+    delete earlier[key]
+  } finally {
+    delete clearing[key]
+  }
+}
+
+/** Archived messages shown above a divider, by `host:chat`, oldest first. */
+export const earlier = reactive<Record<string, { messages: Message[]; more: boolean }>>({})
+
+/** Show (more of) what was cleared from the open chat. */
+export async function loadEarlier(): Promise<void> {
+  const host = selectedHost.value
+  const chatId = selectedChatId.value
+  if (!host || !chatId) return
+  const key = chatKey(host.key, chatId)
+  const have = earlier[key]
+  const older = await host.client.call('chat.archive', { chat_id: chatId, before_seq: have?.messages[0]?.seq, limit: PAGE })
+  earlier[key] = { messages: [...older, ...(have?.messages ?? [])], more: older.length === PAGE }
+}
+
+/** Ask before clearing a chat (kept by the daemon, so the phone follows it). */
+export async function setConfirmClear(on: boolean): Promise<void> {
+  const host = selectedHost.value ?? app.hosts.find((h) => h.local)
+  if (!host) return
+  host.settings = await host.client.call('settings.set', { confirm_clear_chat: on })
 }
 
 export function answerCard(cardId: string, answer: string): void {

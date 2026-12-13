@@ -14,6 +14,8 @@
 //!   `$ANTHROPIC_AUTH_TOKEN`, the way Claude Code does on an API-key account, and reply with the answer's text
 //! - `[[env:NAME]]`          reply with that environment variable, or "(unset)"
 //! - `[[tools]]`             reply with the names of the tools Bosun lists for this turn
+//! - A prompt that clears a chat runs `.fake-clear` in the turn's folder as its script (or writes
+//!   a plain summary); a memory tidy-up replies with `.fake-tidy` word for word (or `[]`).
 //! - `[[sleep:MS]]`, `[[error:MESSAGE]]`, `[[args]]` (reply with the CLI arguments), `[[mcp]]`
 //!   (reply with the names of the MCP servers it was given),
 //!   `[[context]]` (reply with what Bosun put before the owner's words)
@@ -262,7 +264,23 @@ async fn turn(args: &Args, sid: &str, prompt: &str, context: &str) {
         std::fs::read_to_string(&count_file).ok().and_then(|s| s.trim().parse().ok()).unwrap_or(0) + 1;
     let _ = std::fs::write(&count_file, n.to_string());
 
-    let scripted = scene(prompt);
+    // A memory tidy-up gets the plan in `.fake-tidy` in its folder, word for word (or none).
+    if prompt.contains("Tidy this memory file") {
+        let plan = std::fs::read_to_string(".fake-tidy").unwrap_or_else(|_| "[]".into());
+        stream_text(sid, 0, plan.trim());
+        emit(json!({ "type": "result", "subtype": "success", "is_error": false, "session_id": sid,
+            "result": plan.trim(), "total_cost_usd": 0.0, "usage": { "input_tokens": 10, "output_tokens": 10 } }));
+        return;
+    }
+    // Clearing a chat runs the script in `.fake-clear` in its folder, or writes a plain summary.
+    let cleared = prompt.contains("The owner is clearing this chat").then(|| {
+        std::fs::read_to_string(".fake-clear").unwrap_or_else(|_| {
+            format!(
+                "[[say:Fake summary (turn {n})\nDone: we talked.\nDecided: nothing.\nStill open: nothing.]]"
+            )
+        })
+    });
+    let scripted = cleared.or_else(|| scene(prompt));
     let (clean, found) = directives(scripted.as_deref().unwrap_or(prompt));
     let said = found.iter().find(|(k, _)| k == "say").map(|(_, b)| b.clone());
     let mut reply = match said {

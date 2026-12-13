@@ -5,7 +5,7 @@ import { UiButton } from '@bosun/ui'
 import { ArrowLeft, KeyRound, Palette, Server, Settings2, Sparkles, WalletCards } from 'lucide-vue-next'
 import { DialogContent, DialogPortal, DialogRoot, DialogTitle } from 'reka-ui'
 import { type Component, computed, ref } from 'vue'
-import { app, restartDemo, setDemo, setShowTools, setTheme } from '../store'
+import { app, restartDemo, selectedHost, setConfirmClear, setDemo, setShowTools, setTheme } from '../store'
 import { LIST } from '../lib/botEdit'
 import AccountsSettings from './AccountsSettings.vue'
 import HostsSettings from './HostsSettings.vue'
@@ -15,6 +15,8 @@ import Segmented from './settings/Segmented.vue'
 import SettingsGroup from './settings/SettingsGroup.vue'
 import VaultSettings from './VaultSettings.vue'
 
+/** The daemon keeps it: the open chat's host, or this Mac's. */
+const confirmClear = computed(() => (selectedHost.value ?? app.hosts.find((h) => h.local))?.settings?.confirm_clear_chat !== false)
 const TABS: { id: string; label: string; icon: Component }[] = [
   { id: 'general', label: 'General', icon: Settings2 },
   { id: 'appearance', label: 'Appearance', icon: Palette },
@@ -63,6 +65,11 @@ async function install(): Promise<void> {
                 <div :class="LIST">
                   <SettingsRow label="Show tool steps in chat" hint="One folded line per reply, like 4 tools · 12s.">
                     <input type="checkbox" class="switch" :checked="app.showTools" aria-label="Show tool steps in chat" data-testid="show-tools" @change="setShowTools(($event.target as HTMLInputElement).checked)" />
+                  </SettingsRow>
+                  <SettingsRow label="Ask before clearing a chat" hint="Clear chat saves what matters to the bot's memory, then starts fresh.">
+                    <input
+                      type="checkbox" class="switch" :checked="confirmClear" aria-label="Ask before clearing a chat" data-testid="confirm-clear"
+                      @change="setConfirmClear(($event.target as HTMLInputElement).checked)" />
                   </SettingsRow>
                   <SettingsRow label="Start Bosun at login" :hint="service || undefined">
                     <UiButton size="sm" @click="install">Install</UiButton>

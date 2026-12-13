@@ -1385,3 +1385,29 @@ that fails to load as "Picture no longer available", so they read the same.
 - **Right panel:** tabs that scrolled sideways are now stacked sections with one open, so every
   part is one click away at any width and nothing hides past the edge. A project's Info and
   Overview showed the same workers, items and commands twice; they are one Overview now.
+
+## 2026-12-13 Clear chat and memory
+- **The summary turn is hidden and deleted**: it runs as a normal turn (same agent, same session,
+  so it sees the whole chat) but sends no chat events, and its message is removed after; the
+  summary lives in the divider and the `chats/` file. Storing it archived would have put Bosun's
+  own instruction into search results.
+- **Archive, not delete**: cleared messages get `archived_at`; `messages()` and group catch-up
+  skip them; `chat.archive` pages them for "Show earlier messages"; FTS5 indexes them for
+  `chat_search`. Live messages are not indexed (the agent already has them).
+- **Memory seen vs told**: each session stores the memory it started with (`memory_seen`) and the
+  last version it was told (`memory_told`). The system prompt is built from `seen`, so a memory
+  write no longer changes it and busts the prompt cache; the difference is a short note before
+  the next message. Group memory is part of the same snapshot.
+- **`memory_write` stays** for whole-file edits but puts back any line it would drop, so a bot
+  cannot lose memory by rewriting from a stale copy; removing is `memory_forget`.
+- **Dedupe at 0.8**: token overlap (Dice) between a new line and each line there; simple and
+  local, no model call.
+- **Tidy is checked, not trusted**: the model answers with JSON steps on `L<n>#<hash>` refs; a
+  stale or unknown ref refuses the whole plan; at most a quarter of the lines can go; history keeps
+  the before. Haiku on Claude Code to keep it cheap. Nightly tidy is off under the fake agent so
+  tests stay deterministic.
+- **Compaction**: Claude Code headless takes `/compact` on a resumed session (per the Agent SDK
+  slash-command docs), so Bosun sends it as a hidden raw turn after 270 s quiet, under the 5-minute
+  cache life, only when the last turn was past 150k tokens. Other agents are left alone.
+- **Catch-up on a move** only in bot chats; groups already send each bot what it missed.
+

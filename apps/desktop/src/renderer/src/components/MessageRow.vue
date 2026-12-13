@@ -11,7 +11,7 @@ import { answerCard, app, imageUrl, selectedHost } from '../store'
 import RowMenu from './RowMenu.vue'
 
 const props = defineProps<{ message: Message; bot: Bot | null; showName?: boolean; find?: string; current?: boolean; usage?: UsageTotal; queued?: boolean }>()
-defineEmits<{ 'open-worker': [workerId: string] }>()
+defineEmits<{ 'open-worker': [workerId: string]; 'show-earlier': [] }>()
 
 const streaming = computed(() => props.message.status === 'streaming')
 const face = computed(() => {
@@ -87,7 +87,7 @@ const readSelection = (): void => void (selection.value = window.getSelection()?
   </RowMenu>
   <!-- System notes: one quiet line. -->
   <div v-else-if="message.role === 'system'" :data-mid="message.id" class="flex flex-col items-center gap-1 py-2">
-    <BlockView v-for="(b, i) in message.blocks" :key="i" :block="b">
+    <BlockView v-for="(b, i) in message.blocks" :key="i" :block="b" @show-earlier="$emit('show-earlier')">
       <template #text="{ text }"><span class="max-w-full text-center text-[13px] text-muted-foreground [overflow-wrap:anywhere]">{{ text }}</span></template>
     </BlockView>
   </div>

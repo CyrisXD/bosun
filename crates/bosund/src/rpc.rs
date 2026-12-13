@@ -150,6 +150,9 @@ pub const METHODS: &[&str] = &[
     "chat.subscribe",
     "chat.unsubscribe",
     "chat.cancel",
+    "chat.clear",
+    "chat.archive",
+    "chat.compact",
     "chat.seed",
     "card.answer",
     "card.pending",
@@ -167,6 +170,11 @@ pub const METHODS: &[&str] = &[
     "memory.write",
     "memory.files",
     "memory.delete",
+    "memory.history",
+    "memory.restore",
+    "memory.tidy",
+    "settings.get",
+    "settings.set",
     "skill.list",
     "skill.read",
     "skill.write",
@@ -454,6 +462,14 @@ struct NamedP {
 struct OptBotP {
     #[serde(default)]
     bot_id: Option<String>,
+}
+/// A bot's memory (`bot_id`) or a group's (`chat_id`).
+#[derive(Deserialize)]
+struct OwnerP {
+    #[serde(default)]
+    bot_id: Option<String>,
+    #[serde(default)]
+    chat_id: Option<String>,
 }
 #[derive(Deserialize)]
 struct ChatP {
@@ -998,6 +1014,22 @@ pub async fn dispatch(
             ok(count)
         }
         "chat.cancel" => ok(d.cancel_turn(&p::<ChatP>(params)?.chat_id)),
+        "chat.clear" => ok(d.clear_chat(&p::<ChatP>(params)?.chat_id).await?),
+        "chat.archive" => {
+            #[derive(Deserialize)]
+            struct P {
+                chat_id: String,
+                #[serde(default)]
+                before_seq: Option<i64>,
+                #[serde(default)]
+                limit: Option<i64>,
+            }
+            let P { chat_id, before_seq, limit } = p(params)?;
+            ok(d.db.archived_messages(&chat_id, before_seq, limit.unwrap_or(50).clamp(1, 500))?)
+        }
+        "chat.compact" => ok(d.compact_chat(&p::<ChatP>(params)?.chat_id).await?),
+        "settings.get" => ok(d.app_settings()),
+        "settings.set" => ok(d.set_app_settings(params)?),
         "card.answer" => {
             #[derive(Deserialize)]
             struct P {
@@ -1103,6 +1135,21 @@ pub async fn dispatch(
             ok(d.memory_file_write(&bot_id, name.as_deref(), &text)?)
         }
         "memory.files" => ok(d.memory_files(&p::<BotP>(params)?.bot_id)?),
+        "memory.history" => {
+            let o: OwnerP = p(params)?;
+            ok(d.memory_history(&d.owner_for(o.bot_id.as_deref(), o.chat_id.as_deref())?)?)
+        }
+        "memory.restore" => {
+            #[derive(Deserialize)]
+            struct P {
+                #[serde(flatten)]
+                owner: OwnerP,
+                id: i64,
+            }
+            let P { owner, id } = p(params)?;
+            ok(d.memory_restore(&d.owner_for(owner.bot_id.as_deref(), owner.chat_id.as_deref())?, id)?)
+        }
+        "memory.tidy" => ok(d.memory_tidy(&p::<BotP>(params)?.bot_id).await?),
         "memory.delete" => {
             let P { bot_id, name } = p::<NamedP>(params)?;
             ok(d.memory_file_delete(&bot_id, &name.unwrap_or_default())?)

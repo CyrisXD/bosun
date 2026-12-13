@@ -39,6 +39,9 @@ import type {
   McpTest,
   McpVar,
   MemoryFile,
+  MemoryVersion,
+  TidyResult,
+  AppSettings,
   MentionRef,
   Message,
   Project,
@@ -229,6 +232,9 @@ export interface Methods {
   'chat.subscribe': [{ chat_id: string }, null]
   'chat.unsubscribe': [{ chat_id: string }, null]
   'chat.cancel': [{ chat_id: string }, boolean]
+  'chat.clear': [{ chat_id: string }, Message]
+  'chat.archive': [{ chat_id: string; before_seq?: number; limit?: number }, Message[]]
+  'chat.compact': [{ chat_id: string }, number]
   'chat.seed': [{ chat_id: string; count: number; rich?: boolean }, number]
   'card.answer': [{ card_id: string; answer: string }, null]
   'card.pending': [void, PendingCard[]]
@@ -247,6 +253,11 @@ export interface Methods {
   'memory.write': [{ bot_id: string; name?: string; text: string }, null]
   'memory.files': [{ bot_id: string }, MemoryFile[]]
   'memory.delete': [{ bot_id: string; name: string }, null]
+  'memory.history': [{ bot_id?: string; chat_id?: string }, MemoryVersion[]]
+  'memory.restore': [{ bot_id?: string; chat_id?: string; id: number }, null]
+  'memory.tidy': [{ bot_id: string }, TidyResult]
+  'settings.get': [void, AppSettings]
+  'settings.set': [Partial<AppSettings>, AppSettings]
   'skill.list': [{ bot_id: string }, Skill[]]
   'skill.read': [{ bot_id: string; name: string }, string]
   'skill.write': [{ bot_id: string; name: string; text: string }, null]

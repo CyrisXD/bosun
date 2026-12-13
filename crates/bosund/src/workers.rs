@@ -758,6 +758,7 @@ impl Daemon {
         // Decided as the turn that started the worker would be: its approval mode (a routine may
         // set a stricter one than the bot's).
         let ctx = TurnCtx {
+            no_tools: false,
             bot_id: bot.id.clone(),
             chat_id: r.chat_id.clone(),
             message_id: r.message_id.clone(),
@@ -899,7 +900,10 @@ impl Daemon {
             other => other,
         };
         let summary = if r.w.summary.trim().is_empty() { "(no output)" } else { r.w.summary.trim() };
+        let link = r.w.pr_url.clone().unwrap_or_else(|| r.w.branch.clone());
+        self.journal(&r.w.bot_id, "worker", &r.w.status, &link, &r.w.name);
         self.spawn_turn(TurnSpec {
+            opts: Default::default(),
             chat_id: r.chat_id.clone(),
             bot_id: r.w.bot_id.clone(),
             prompt: format!(

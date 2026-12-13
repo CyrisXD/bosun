@@ -2,6 +2,7 @@
 import { BotFace, ImageViewer, UiButton, setImageActions } from '@bosun/ui'
 import { onBeforeUnmount, onMounted, ref } from 'vue'
 import ChatView from './components/ChatView.vue'
+import ClearChatDialog from './components/ClearChatDialog.vue'
 import CommandPalette from './components/CommandPalette.vue'
 import CreateBotDialog from './components/CreateBotDialog.vue'
 import CreateGroupDialog from './components/CreateGroupDialog.vue'
@@ -93,6 +94,7 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onKey))
     <NewProjectDialog />
     <CreateGroupDialog />
     <CommandPalette />
+    <ClearChatDialog />
     <SettingsDialog />
     <ComputersOverlay />
     <UsageView />

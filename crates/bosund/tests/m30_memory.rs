@@ -1,0 +1,328 @@
+//! Clear chat and memory in three layers, with the fake agent: line tools for memory (dedupe,
+//! where a line came from, the soft cap), history and restore, the memory note that keeps the
+//! system prompt stable, clearing a bot's chat and a group, the archive and `chat_search`, the
+//! journal, the tidy-up and the catch-up after a move to another account.
+
+mod common;
+
+use bosun_cli::Client;
+use common::*;
+use serde_json::{Value, json};
+
+fn mem_dir(home: &std::path::Path, bot: &Value) -> std::path::PathBuf {
+    home.join("bots").join(bot["id"].as_str().unwrap())
+}
+
+fn work_dir(home: &std::path::Path, bot: &Value) -> std::path::PathBuf {
+    let d = mem_dir(home, bot).join("work");
+    std::fs::create_dir_all(&d).unwrap();
+    d
+}
+
+async fn memory(c: &Client, bot: &Value) -> String {
+    c.call("memory.read", json!({ "bot_id": bot["id"] })).await.unwrap().as_str().unwrap().to_string()
+}
+
+async fn messages(c: &Client, chat: &str) -> Vec<Value> {
+    c.call("chat.messages", json!({ "chat_id": chat })).await.unwrap().as_array().cloned().unwrap()
+}
+
+#[tokio::test]
+async fn memory_lines_are_added_once_dated_and_traced_and_forgotten_by_their_words() {
+    let home = tempfile::tempdir().unwrap();
+    let h = start(home.path()).await;
+    let c = client(&h).await;
+    let bot = make_bot(&c, "Deck").await;
+    let chat = bot["chat_id"].as_str().unwrap();
+
+    let done = say(&c, chat, r#"[[show:memory_add {"fact":"The owner uses pnpm, not npm."}]]"#).await;
+    assert!(text_of(&done).contains("memory_add → Added."), "{}", text_of(&done));
+    let m = memory(&c, &bot).await;
+    let line = m.lines().next().unwrap();
+    assert!(line.starts_with("- 20") && line.ends_with(" The owner uses pnpm, not npm."), "{m}");
+
+    // A near-copy is refused and the line already there is named.
+    let done = say(&c, chat, r#"[[show:memory_add {"fact":"owner uses pnpm not npm"}]]"#).await;
+    assert!(text_of(&done).contains("already has"), "{}", text_of(&done));
+    assert_eq!(memory(&c, &bot).await.lines().count(), 1);
+
+    // Replace and forget by words; ambiguous words are refused.
+    say(&c, chat, r#"[[do:memory_add {"fact":"Releases go out on Tuesday."}]]"#).await;
+    let done = say(&c, chat, r#"[[show:memory_forget {"words":"es"}]]"#).await;
+    assert!(text_of(&done).contains("2 lines match"), "{}", text_of(&done));
+    say(&c, chat, r#"[[do:memory_replace {"old":"Tuesday","fact":"Releases go out on Thursday."}]]"#).await;
+    let m = memory(&c, &bot).await;
+    assert!(m.contains("Thursday") && !m.contains("Tuesday"), "{m}");
+    say(&c, chat, r#"[[do:memory_forget {"words":"pnpm"}]]"#).await;
+    assert!(!memory(&c, &bot).await.contains("pnpm"));
+
+    // A whole-file write cannot drop a line: it is put back.
+    let done = say(&c, chat, r#"[[show:memory_write {"text":"- 2026-01-01 Something new."}]]"#).await;
+    assert!(text_of(&done).contains("kept"), "{}", text_of(&done));
+    let m = memory(&c, &bot).await;
+    assert!(m.contains("Something new.") && m.contains("Thursday"), "{m}");
+
+    // Past the soft cap a line is still added, and the bot is told to shrink.
+    let big: String =
+        (0..90).map(|i| format!("- 2026-01-01 Filler fact number {i} {}\n", "x".repeat(80))).collect();
+    c.call("memory.write", json!({ "bot_id": bot["id"], "text": big })).await.unwrap();
+    let done = say(&c, chat, r#"[[show:memory_add {"fact":"One more thing to keep."}]]"#).await;
+    assert!(text_of(&done).contains("over the 8000 limit"), "{}", text_of(&done));
+
+    // A line added from a group says so.
+    let other = make_bot(&c, "Juno").await;
+    let g = c
+        .call("group.create", json!({ "name": "Launch", "bot_ids": [bot["id"], other["id"]] }))
+        .await
+        .unwrap();
+    let gchat = g["id"].as_str().unwrap();
+    say(&c, gchat, r#"@Deck [[do:memory_add {"fact":"Launch posts go out at 9."}]]"#).await;
+    assert!(memory(&c, &bot).await.contains("Launch posts go out at 9. · from: group Launch"));
+    h.stop().await;
+}
+
+#[tokio::test]
+async fn memory_history_keeps_every_version_and_restores_one() {
+    let home = tempfile::tempdir().unwrap();
+    let h = start(home.path()).await;
+    let c = client(&h).await;
+    let bot = make_bot(&c, "Deck").await;
+    c.call("memory.write", json!({ "bot_id": bot["id"], "text": "- first\n" })).await.unwrap();
+    say(&c, bot["chat_id"].as_str().unwrap(), r#"[[do:memory_add {"fact":"second"}]]"#).await;
+    let hist = c.call("memory.history", json!({ "bot_id": bot["id"] })).await.unwrap();
+    let hist = hist.as_array().unwrap();
+    assert_eq!(hist.len(), 2, "{hist:?}");
+    assert_eq!(hist[0]["source"], "bot");
+    assert_eq!(hist[1]["source"], "owner");
+    c.call("memory.restore", json!({ "bot_id": bot["id"], "id": hist[1]["id"] })).await.unwrap();
+    assert_eq!(memory(&c, &bot).await, "- first\n");
+    let hist = c.call("memory.history", json!({ "bot_id": bot["id"] })).await.unwrap();
+    assert_eq!(hist[0]["source"], "restore");
+    h.stop().await;
+}
+
+#[tokio::test]
+async fn a_memory_change_reaches_a_resumed_session_as_a_note_and_the_system_prompt_stays() {
+    let home = tempfile::tempdir().unwrap();
+    let h = start(home.path()).await;
+    let c = client(&h).await;
+    let bot = make_bot(&c, "Deck").await;
+    let chat = bot["chat_id"].as_str().unwrap();
+    say(&c, chat, "hello").await;
+    c.call("memory.write", json!({ "bot_id": bot["id"], "text": "- likes green tea\n" })).await.unwrap();
+
+    let done = say(&c, chat, "[[context]] [[args]]").await;
+    let text = text_of(&done);
+    assert!(text.contains("[Memory changed since we last spoke:\n+ - likes green tea"), "{text}");
+    // The session's system prompt is as it started: the new line is not in it.
+    let args = text.split("--append-system-prompt").nth(1).unwrap_or("");
+    assert!(args.contains("## Your memory\n(empty)"), "{args}");
+    assert!(!args.contains("green tea"), "{args}");
+
+    // Told once: the next turn has no note. Nor after the bot's own write.
+    let done = say(&c, chat, "[[context]]").await;
+    assert!(!text_of(&done).contains("Memory changed"), "{}", text_of(&done));
+    say(&c, chat, r#"[[do:memory_add {"fact":"ships on Thursdays"}]]"#).await;
+    let done = say(&c, chat, "[[context]]").await;
+    assert!(!text_of(&done).contains("Memory changed"), "{}", text_of(&done));
+    h.stop().await;
+}
+
+#[tokio::test]
+async fn clearing_a_chat_saves_a_summary_archives_the_messages_and_starts_fresh() {
+    let home = tempfile::tempdir().unwrap();
+    let h = start(home.path()).await;
+    let c = client(&h).await;
+    let bot = make_bot(&c, "Deck").await;
+    let chat = bot["chat_id"].as_str().unwrap();
+    let bot_id = bot["id"].as_str().unwrap();
+    say(&c, chat, "I like green tea").await;
+    let second = say(&c, chat, "and long walks").await;
+    assert!(text_of(&second).contains("(turn 2)"), "one session so far");
+    std::fs::write(
+        work_dir(home.path(), &bot).join(".fake-clear"),
+        r#"[[say:Tea and walks
+Done: talked about tea.
+Decided: green tea.
+Still open: nothing.]] [[do:memory_add {"fact":"The owner likes green tea."}]]"#,
+    )
+    .unwrap();
+
+    // Refused while a turn runs.
+    c.call("chat.send", json!({ "chat_id": chat, "text": "[[sleep:1500]]" })).await.unwrap();
+    eventually(|| async {
+        messages(&c, chat).await.iter().any(|m| m["status"] == "streaming").then_some(())
+    })
+    .await;
+    let e = c.call("chat.clear", json!({ "chat_id": chat })).await.unwrap_err();
+    assert!(e.to_string().contains("turn is running"), "{e}");
+    wait_done(&c, chat).await;
+
+    let divider = c.call("chat.clear", json!({ "chat_id": chat })).await.unwrap();
+    let b = block(&divider, "cleared").expect("a cleared block");
+    assert_eq!(b["title"], "Tea and walks");
+    assert_eq!(b["count"], 6);
+    assert!(b["summary"].as_str().unwrap().contains("Decided: green tea."));
+    let path = std::path::PathBuf::from(b["path"].as_str().unwrap());
+    assert!(path.starts_with(mem_dir(home.path(), &bot).join("chats")), "{path:?}");
+    assert!(std::fs::read_to_string(&path).unwrap().starts_with("Tea and walks"));
+    assert!(memory(&c, &bot).await.contains("The owner likes green tea."));
+
+    // Only the divider is left in the chat; the rest is in the archive; no session remains.
+    let live = messages(&c, chat).await;
+    assert_eq!(live.len(), 1, "{live:?}");
+    assert_eq!(live[0]["role"], "system");
+    let archived = c.call("chat.archive", json!({ "chat_id": chat })).await.unwrap();
+    let archived = archived.as_array().unwrap();
+    assert_eq!(archived.len(), 6);
+    assert_eq!(text_of(&archived[0]), "I like green tea");
+    assert_eq!(h.daemon.db.session_count(chat, bot_id).unwrap(), 0);
+
+    // The next turn starts a new session and the prompt lists the summary.
+    let done = say(&c, chat, "[[args]]").await;
+    let text = text_of(&done);
+    assert!(!text.contains("(turn"), "{text}");
+    assert!(!text.contains("--resume"), "{text}");
+    assert!(text.contains("## Earlier chats") && text.contains(": Tea and walks ("), "{text}");
+
+    // The bot finds the exact words in the archive, and says so when there are none.
+    let done = say(&c, chat, r#"[[show:chat_search {"query":"green tea"}]]"#).await;
+    assert!(text_of(&done).contains("Owner: I like **green** **tea**"), "{}", text_of(&done));
+    let done = say(&c, chat, r#"[[show:chat_search {"query":"zebra"}]]"#).await;
+    assert!(text_of(&done).contains("I found no record"), "{}", text_of(&done));
+    h.stop().await;
+}
+
+#[tokio::test]
+async fn clearing_a_group_has_every_member_sum_up_in_order() {
+    let home = tempfile::tempdir().unwrap();
+    let h = start(home.path()).await;
+    let c = client(&h).await;
+    let (alpha, beta) = (make_bot(&c, "Alpha").await, make_bot(&c, "Beta").await);
+    let g = c
+        .call("group.create", json!({ "name": "Launch", "bot_ids": [alpha["id"], beta["id"]] }))
+        .await
+        .unwrap();
+    let chat = g["id"].as_str().unwrap();
+    say(&c, chat, "@Alpha hi").await;
+    say(&c, chat, "@Beta hello").await;
+    let divider = c.call("chat.clear", json!({ "chat_id": chat })).await.unwrap();
+    let b = block(&divider, "cleared").unwrap();
+    let summary = b["summary"].as_str().unwrap();
+    let (a, z) = (summary.find("**Alpha**").unwrap(), summary.find("**Beta**").unwrap());
+    assert!(a < z, "{summary}");
+    for bot in [&alpha, &beta] {
+        let files = std::fs::read_dir(mem_dir(home.path(), bot).join("chats")).unwrap().count();
+        assert_eq!(files, 1);
+        assert_eq!(h.daemon.db.session_count(chat, bot["id"].as_str().unwrap()).unwrap(), 0);
+    }
+    assert!(b["path"].as_str().unwrap().contains("/groups/"));
+    assert_eq!(messages(&c, chat).await.len(), 1);
+    // The group's catch-up after a clear only has what was said since.
+    let done = say(&c, chat, "@Beta [[context]]").await;
+    assert!(!text_of(&done).contains("hello"), "{}", text_of(&done));
+    h.stop().await;
+}
+
+#[tokio::test]
+async fn the_journal_notes_closed_items_and_failed_routines() {
+    let home = tempfile::tempdir().unwrap();
+    let h = start(home.path()).await;
+    let c = client(&h).await;
+    let bot = make_bot(&c, "Deck").await;
+    let chat = bot["chat_id"].as_str().unwrap();
+    say(
+        &c,
+        chat,
+        r#"[[do:item_add {"title":"Ship it"}]] [[do:item_set {"item":"Ship it","status":"done"}]]"#,
+    )
+    .await;
+    let routine = c
+        .call(
+            "routine.create",
+            json!({ "bot_id": bot["id"], "name": "Nightly", "prompt": "[[error:boom]]",
+                "triggers": [{ "type": "cron", "expr": "0 3 * * *" }], "timezone": "UTC" }),
+        )
+        .await
+        .unwrap();
+    c.call("routine.run", json!({ "id": routine["id"] })).await.unwrap();
+    let dir = mem_dir(home.path(), &bot).join("journal");
+    let text = eventually(|| async {
+        let f = std::fs::read_dir(&dir).ok()?.flatten().next()?.path();
+        let t = std::fs::read_to_string(f).ok()?;
+        t.contains("routine").then_some(t)
+    })
+    .await;
+    assert!(text.contains("| item | done |  | Ship it"), "{text}");
+    assert!(text.contains("| routine | failed |  | Nightly: "), "{text}");
+    h.stop().await;
+}
+
+#[tokio::test]
+async fn a_tidy_up_applies_a_checked_plan_and_keeps_what_it_took_out() {
+    let home = tempfile::tempdir().unwrap();
+    let h = start(home.path()).await;
+    let c = client(&h).await;
+    let bot = make_bot(&c, "Deck").await;
+    let lines = ["- uses pnpm", "- uses pnpm for installs", "- b", "- c", "- d", "- e", "- f", "- old fact"];
+    let text = format!("{}\n", lines.join("\n"));
+    c.call("memory.write", json!({ "bot_id": bot["id"], "text": text })).await.unwrap();
+    let id = |n: usize, l: &str| format!("L{n}#{}", bosund::memory::line_hash(l));
+    let work = work_dir(home.path(), &bot);
+
+    // A plan that names a line that is not there is refused, and nothing changes.
+    std::fs::write(work.join(".fake-tidy"), r#"[{"op":"retire","ref":"L1#zzzz"}]"#).unwrap();
+    assert!(c.call("memory.tidy", json!({ "bot_id": bot["id"] })).await.is_err());
+    assert_eq!(memory(&c, &bot).await, text);
+
+    let plan = json!([
+        { "op": "merge", "refs": [id(1, lines[0]), id(2, lines[1])], "text": "uses pnpm for everything" },
+        { "op": "retire", "ref": id(8, lines[7]) },
+    ]);
+    std::fs::write(work.join(".fake-tidy"), plan.to_string()).unwrap();
+    let r = c.call("memory.tidy", json!({ "bot_id": bot["id"] })).await.unwrap();
+    assert_eq!((r["merged"].as_u64(), r["retired"].as_u64()), (Some(1), Some(1)));
+    let m = memory(&c, &bot).await;
+    assert!(m.starts_with("- uses pnpm for everything\n- b\n") && !m.contains("old fact"), "{m}");
+    let archive = std::fs::read_to_string(mem_dir(home.path(), &bot).join("archive.md")).unwrap();
+    assert!(archive.contains("- old fact") && archive.contains("- uses pnpm for installs"), "{archive}");
+    let hist = c.call("memory.history", json!({ "bot_id": bot["id"] })).await.unwrap();
+    assert_eq!(hist[0]["source"], "tidy");
+    // Nothing changed since: the nightly pass would skip it.
+    assert!(!h.daemon.memory_changed_since_tidy(&h.daemon.db.bot(bot["id"].as_str().unwrap()).unwrap()));
+    h.stop().await;
+}
+
+#[tokio::test]
+async fn a_bot_moved_to_another_account_gets_a_catch_up() {
+    let home = tempfile::tempdir().unwrap();
+    let spare = tempfile::tempdir().unwrap();
+    let h = start(home.path()).await;
+    let c = client(&h).await;
+    let bot = make_bot(&c, "Deck").await;
+    let chat = bot["chat_id"].as_str().unwrap();
+    say(&c, chat, "the deploy key lives in the vault").await;
+    c.call("account.add", json!({ "name": "spare", "harness": "fake", "config_dir": spare.path() }))
+        .await
+        .unwrap();
+    c.call("bot.update", json!({ "id": bot["id"], "account": "spare" })).await.unwrap();
+    let done = say(&c, chat, "[[context]]").await;
+    let text = text_of(&done);
+    assert!(text.contains("another account or agent"), "{text}");
+    assert!(text.contains("Owner: the deploy key lives in the vault"), "{text}");
+    // Once: the new session has it now.
+    let done = say(&c, chat, "[[context]]").await;
+    assert!(!text_of(&done).contains("another account"), "{}", text_of(&done));
+    h.stop().await;
+}
+
+#[tokio::test]
+async fn the_ask_before_clearing_setting_is_kept_by_the_daemon() {
+    let home = tempfile::tempdir().unwrap();
+    let h = start(home.path()).await;
+    let c = client(&h).await;
+    assert_eq!(c.call("settings.get", json!({})).await.unwrap()["confirm_clear_chat"], true);
+    c.call("settings.set", json!({ "confirm_clear_chat": false })).await.unwrap();
+    assert_eq!(c.call("settings.get", json!({})).await.unwrap()["confirm_clear_chat"], false);
+    h.stop().await;
+}

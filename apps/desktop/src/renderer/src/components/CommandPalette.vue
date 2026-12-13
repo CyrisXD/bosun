@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed, nextTick, ref, watch } from 'vue'
-import { allBots, app, selectBot, selectGroup, setTheme, togglePanel } from '../store'
+import { allBots, app, canClear, requestClear, selectBot, selectGroup, setTheme, togglePanel } from '../store'
 import ModalShell from './ModalShell.vue'
 
 interface Command {
@@ -20,6 +20,7 @@ const commands = computed<Command[]>(() => [
   { label: 'New bot', run: () => (app.createOpen = true) },
   ...(allBots.value.length > 1 ? [{ label: 'New group', run: () => (app.groupOpen = true) }] : []),
   { label: 'Find in chat', hint: '⌘F', run: () => (app.findOpen = true) },
+  ...(canClear.value ? [{ label: 'Clear chat', hint: 'Save what matters to memory', run: requestClear }] : []),
   { label: app.panelOpen ? 'Hide panel' : 'Show panel', run: togglePanel },
   { label: app.drawerOpen ? 'Hide terminals' : 'Show terminals', run: () => (app.drawerOpen = !app.drawerOpen) },
   { label: app.theme === 'dark' ? 'Use light theme' : 'Use dark theme', run: () => setTheme(app.theme === 'dark' ? 'light' : 'dark') },

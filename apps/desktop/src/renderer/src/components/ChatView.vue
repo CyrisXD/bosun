@@ -1,10 +1,11 @@
 <script setup lang="ts">
 // The chat: header, a windowed message list, find bar and composer.
 import type { Message } from '@bosun/client'
-import { ChevronDown, ChevronUp, Globe, Search, Settings2, SquareTerminal, X } from 'lucide-vue-next'
+import { ChevronDown, ChevronUp, Ellipsis, Globe, Search, Settings2, SquareTerminal, X } from 'lucide-vue-next'
+import { DropdownMenuContent, DropdownMenuItem, DropdownMenuPortal, DropdownMenuRoot, DropdownMenuTrigger } from 'reka-ui'
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { UiButton } from '@bosun/ui'
-import { RUNNING, app, groupNeeds, loadOlder, needsOf, needsYou, openWorker, selectChat, selectedBot, selectedChat, selectedChatId, selectedGroup, selectedHost, selectedProject, setView } from '../store'
+import { RUNNING, app, canClear, chatKey, earlier, groupNeeds, isClearing, loadEarlier, requestClear, loadOlder, needsOf, needsYou, openWorker, selectChat, selectedBot, selectedChat, selectedChatId, selectedGroup, selectedHost, selectedProject, setView } from '../store'
 import Composer from './Composer.vue'
 import { live } from '../lib/usage'
 import MessageRow from './MessageRow.vue'
@@ -21,6 +22,10 @@ const composer = ref<InstanceType<typeof Composer>>()
 let atBottom = true
 let lastTop = 0
 let revealing = false
+
+const MENU_ITEM = 'flex h-8 cursor-default items-center gap-2 rounded-lg px-2.5 outline-none data-[disabled]:text-faint-foreground data-[highlighted]:bg-accent'
+/** What was cleared from this chat and asked for again ("Show earlier messages"), oldest first. */
+const archived = computed(() => (app.sel ? earlier[chatKey(app.sel.host, selectedChatId.value)] : undefined))
 
 const bot = selectedBot
 const group = selectedGroup
@@ -221,7 +226,8 @@ watch(matches, (m) => m.length && void goTo(m.length - 1))
   <section v-if="bot || group" class="flex min-w-0 flex-1 flex-col" data-testid="chat">
     <ViewHeader>
       <template #status>
-        <span v-if="group" class="text-[13px] text-muted-foreground">{{ group.bot_ids.length }} bots</span>
+        <span v-if="isClearing" class="working-shimmer truncate text-[13px] text-muted-foreground" data-testid="clearing">Saving to memory…</span>
+        <span v-else-if="group" class="text-[13px] text-muted-foreground">{{ group.bot_ids.length }} bots</span>
         <button
           v-if="statusText === 'Needs you' && need" type="button" class="no-drag truncate rounded-md text-[13px] text-warning outline-none hover:underline focus-visible:ring-2 focus-visible:ring-ring"
           :title="need.text" data-testid="bot-status" @click="showNeed">Needs you</button>
@@ -244,6 +250,16 @@ watch(matches, (m) => m.length && void goTo(m.length - 1))
         <button v-if="bot && !selectedProject" type="button" class="grid size-8 place-items-center rounded-lg text-muted-foreground hover:bg-accent hover:text-foreground" aria-label="Bot settings" title="Settings" data-testid="open-bot-settings" @click="setView('settings')">
           <Settings2 :size="16" :stroke-width="1.75" />
         </button>
+        <DropdownMenuRoot>
+          <DropdownMenuTrigger class="grid size-8 place-items-center rounded-lg text-muted-foreground outline-none hover:bg-accent hover:text-foreground data-[state=open]:bg-accent" aria-label="More" title="More" data-testid="chat-menu">
+            <Ellipsis :size="16" :stroke-width="1.75" />
+          </DropdownMenuTrigger>
+          <DropdownMenuPortal>
+            <DropdownMenuContent align="end" :side-offset="4" class="no-drag z-50 w-44 rounded-xl border border-border bg-popover p-1 text-[13px] outline-none">
+              <DropdownMenuItem :class="MENU_ITEM" :disabled="!canClear" data-menu="clear-chat" @select="requestClear">Clear chat</DropdownMenuItem>
+            </DropdownMenuContent>
+          </DropdownMenuPortal>
+        </DropdownMenuRoot>
     </ViewHeader>
 
     <div v-if="app.findOpen" class="mx-auto flex w-full max-w-3xl items-center gap-1 px-6 pb-2" data-testid="find-bar">
@@ -266,10 +282,19 @@ watch(matches, (m) => m.length && void goTo(m.length - 1))
         <p v-if="selectedChat?.loaded && !messages.length" class="pt-[22vh] text-center text-muted-foreground" data-testid="chat-empty">
           {{ group ? 'Say @Name to pick who answers.' : bot?.kind === 'main' ? `Ask ${title} what is going on, or to set up a project, a bot, an automation or a group.` : `Tell ${title} its job.` }}
         </p>
+        <template v-if="archived && start === 0 && !selectedChat?.more">
+          <button v-if="archived.more" type="button" class="mx-auto block py-2 text-[13px] text-muted-foreground hover:text-foreground hover:underline" data-testid="archive-more" @click="loadEarlier">Show more</button>
+          <div class="opacity-70" data-testid="archive">
+            <MessageRow
+              v-for="m in archived.messages" :key="m.id" :message="m" :bot="m.bot_id ? (botsById.get(m.bot_id) ?? bot) : bot" :show-name="!!group"
+              @open-worker="openWorker" @show-earlier="loadEarlier" />
+          </div>
+        </template>
         <MessageRow
           v-for="m in rows" :key="m.id" :message="m" :bot="m.bot_id ? (botsById.get(m.bot_id) ?? bot) : bot" :show-name="!!group"
           :find="query.trim().length >= 2 ? query.trim() : undefined" :current="m.id === currentId" :usage="live.messages[m.id]" :queued="queued.has(m.id)"
-          @open-worker="openWorker" />
+          @open-worker="openWorker" @show-earlier="loadEarlier" />
+        <p v-if="app.clearError" class="py-2 text-center text-[13px] text-destructive" data-testid="clear-error">{{ app.clearError }}</p>
       </div>
     </div>
 

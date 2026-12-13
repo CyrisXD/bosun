@@ -1341,6 +1341,7 @@ impl Seeder<'_> {
 
         // Live ones start once the server listens; their cards go in the message that started them.
         let ctx = |bot: &Bot, message_id: String| TurnCtx {
+            no_tools: false,
             bot_id: bot.id.clone(),
             chat_id: bot.chat_id.clone(),
             message_id,

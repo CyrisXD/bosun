@@ -33,7 +33,50 @@ pub struct TurnSpec {
     /// asked. A routine, a worker's report or another bot's hand-off did not. The main bot's
     /// tools ask before they change anything in a turn the owner did not start.
     pub from_owner: bool,
+    pub opts: TurnOpts,
 }
+
+/// Rarer ways to run a turn. The default is an ordinary turn.
+#[derive(Debug, Clone, Default)]
+pub struct TurnOpts {
+    /// Nobody sees this turn: no chat events, its message is never listed and is deleted when it
+    /// ends (a clear's summary, a tidy-up, a `/compact`).
+    pub hidden: bool,
+    /// Start a new session and keep none (a one-off run).
+    pub fresh: bool,
+    /// Send the prompt as it is: no memory note, catch-up or group context (`/compact`).
+    pub raw: bool,
+    /// No tools: Bosun's are refused and the agent's own are blocked.
+    pub no_tools: bool,
+    /// Run this model instead of the bot's (a tidy-up runs the cheapest).
+    pub model: Option<String>,
+    /// Give a catch-up of the chat when there is no session yet, even if the bot did not move
+    /// (a clear's summary of a chat that has none).
+    pub catch_up: bool,
+}
+
+/// Messages a catch-up carries, and characters of each.
+const CATCH_UP_MESSAGES: i64 = 20;
+const CATCH_UP_CHARS: usize = 600;
+/// A turn that ended with more context than this is compacted when the chat goes quiet.
+const COMPACT_ABOVE_TOKENS: i64 = 150_000;
+/// How long a chat must be quiet before that compaction: under the prompt cache's five minutes.
+const COMPACT_AFTER: std::time::Duration = std::time::Duration::from_secs(270);
+
+/// Agent tools blocked in a run with no tools.
+const AGENT_TOOLS: &[&str] = &[
+    "Bash",
+    "Edit",
+    "Write",
+    "Read",
+    "Glob",
+    "Grep",
+    "WebFetch",
+    "WebSearch",
+    "Task",
+    "NotebookEdit",
+    "TodoWrite",
+];
 
 #[derive(Debug, Clone)]
 pub struct TurnResult {
@@ -54,6 +97,8 @@ pub struct TurnCtx {
     pub run_id: Option<String>,
     /// See [`TurnSpec::from_owner`].
     pub from_owner: bool,
+    /// A run with no tools: Bosun's MCP tools are refused.
+    pub no_tools: bool,
 }
 
 /// One account a turn may run on.
@@ -81,6 +126,12 @@ pub struct Turns {
     cancels: Mutex<HashMap<String, CancellationToken>>,
     /// Approval cards a harness is waiting on, by card id.
     pub waiters: Mutex<HashMap<String, oneshot::Sender<String>>>,
+    /// Messages of hidden turns: no events go out for them.
+    hidden: Mutex<std::collections::HashSet<String>>,
+    /// A quiet `/compact` waiting to run, by chat. A new turn cancels it.
+    compacts: Mutex<HashMap<String, CancellationToken>>,
+    /// Chats being cleared: new messages wait until it is done.
+    pub clearing: Mutex<std::collections::HashSet<String>>,
 }
 
 pub fn message_text(blocks: &[Block]) -> String {
@@ -181,11 +232,18 @@ impl Daemon {
         }))
     }
 
+    /// Send a chat event, unless it is about a hidden turn's message.
+    fn chat_event(&self, chat_id: &str, message_id: &str, event: ChatEvent) {
+        if !lock(&self.turns.hidden).contains(message_id) {
+            self.hub.chat(chat_id, event);
+        }
+    }
+
     pub fn mcp_url(&self, token: &str) -> String {
         format!("http://{}/mcp/{token}", self.local_addr())
     }
 
-    fn chat_lock(&self, chat_id: &str) -> Arc<tokio::sync::Mutex<()>> {
+    pub(crate) fn chat_lock(&self, chat_id: &str) -> Arc<tokio::sync::Mutex<()>> {
         lock(&self.turns.chat_locks).entry(chat_id.to_string()).or_default().clone()
     }
 
@@ -229,8 +287,9 @@ impl Daemon {
         match live {
             Some((index, snapshot)) => {
                 self.db.save_message(&snapshot)?;
-                self.hub.chat(
+                self.chat_event(
                     chat_id,
+                    message_id,
                     ChatEvent::Block { message_id: message_id.to_string(), index: index as u32, block },
                 );
             }
@@ -267,8 +326,9 @@ impl Daemon {
             Some((m, changed)) => {
                 self.db.save_message(&m)?;
                 for (index, block) in changed {
-                    self.hub.chat(
+                    self.chat_event(
                         chat_id,
+                        message_id,
                         ChatEvent::Block { message_id: message_id.to_string(), index: index as u32, block },
                     );
                 }
@@ -320,7 +380,11 @@ impl Daemon {
                     }
                 }
                 self.set_working(bot_id);
-                self.hub.chat(chat_id, ChatEvent::Text { message_id: message_id.to_string(), text });
+                self.chat_event(
+                    chat_id,
+                    message_id,
+                    ChatEvent::Text { message_id: message_id.to_string(), text },
+                );
             }
             HarnessEvent::ToolStep { name, summary } => {
                 let step = ToolStep { name, summary };
@@ -334,7 +398,11 @@ impl Daemon {
                     }
                 }
                 self.set_working(bot_id);
-                self.hub.chat(chat_id, ChatEvent::ToolStep { message_id: message_id.to_string(), step });
+                self.chat_event(
+                    chat_id,
+                    message_id,
+                    ChatEvent::ToolStep { message_id: message_id.to_string(), step },
+                );
             }
         }
     }
@@ -343,6 +411,17 @@ impl Daemon {
     pub async fn run_turn(self: &Arc<Self>, spec: TurnSpec) -> TurnResult {
         let chat_lock = self.chat_lock(&spec.chat_id);
         let _guard = chat_lock.lock().await;
+        self.run_turn_locked(spec).await
+    }
+
+    /// Run one turn; the caller holds the chat's lock.
+    pub async fn run_turn_locked(self: &Arc<Self>, spec: TurnSpec) -> TurnResult {
+        if !spec.opts.hidden {
+            // The chat is busy again: a quiet compaction waiting for it is off.
+            if let Some(c) = lock(&self.turns.compacts).remove(&spec.chat_id) {
+                c.cancel();
+            }
+        }
         let fail = |e: String| TurnResult { message_id: String::new(), text: String::new(), error: Some(e) };
         let bot = match self.db.bot(&spec.bot_id) {
             Ok(b) => b,
@@ -358,11 +437,17 @@ impl Daemon {
             status: MessageStatus::Streaming,
             created_at: self.now(),
         };
+        if spec.opts.hidden {
+            lock(&self.turns.hidden).insert(msg.id.clone());
+        }
         if let Err(e) = self.db.insert_message(&mut msg) {
             return fail(e.message);
         }
+        if spec.opts.hidden {
+            let _ = self.db.archive_message(&msg.id, self.now());
+        }
         lock(&self.turns.live).insert(msg.id.clone(), msg.clone());
-        self.hub.chat(&spec.chat_id, ChatEvent::TurnStarted { message: msg.clone() });
+        self.chat_event(&spec.chat_id, &msg.id, ChatEvent::TurnStarted { message: msg.clone() });
         self.hub.changed(format!("chat:{}", spec.chat_id));
         self.set_going(&bot.id, BotStatus::Thinking);
 
@@ -375,6 +460,7 @@ impl Daemon {
             approval_mode: spec.approval_mode.clone(),
             run_id: spec.run_id.clone(),
             from_owner: spec.from_owner,
+            no_tools: spec.opts.no_tools,
         };
         lock(&self.turns.mcp).insert(token.clone(), ctx.clone());
         let cancel = CancellationToken::new();
@@ -383,6 +469,9 @@ impl Daemon {
         let scratch = self.config.home.join("run").join(&msg.id);
         let mut usage: Vec<Usage> = vec![];
         let mut error: Option<String> = None;
+        // The session this turn ran in, for what it was told about memory.
+        let mut ran_in: Option<String> = None;
+        let mut told = crate::memory::Snapshot::default();
 
         // A bot or project that has spent its budget waits here for the owner.
         let held = self.budget_gate(&ctx, &bot).await.err();
@@ -390,18 +479,14 @@ impl Daemon {
             _ if held.is_some() => error = held,
             Err(e) => error = Some(e.message),
             Ok(harness) => {
-                let memory = self.memory_read(&bot.id).unwrap_or_default();
                 // In a group: who else is here, the shared memory, and what this bot missed.
-                let (group_system, prompt) = self
-                    .group_turn(&spec.chat_id, &bot, &spec.prompt)
-                    .unwrap_or_else(|| (String::new(), spec.prompt.clone()));
-                let extra = format!(
-                    "{}\n\n{}\n\n{group_system}\n\n{}",
-                    self.project_context(&bot),
-                    self.skills_context(&bot),
-                    spec.extra_system
-                );
-                let system_prompt = crate::prompt::system_prompt(&bot, &memory, &extra);
+                let group =
+                    if spec.opts.raw { None } else { self.group_turn(&spec.chat_id, &bot, &spec.prompt) };
+                let memory_now = crate::memory::Snapshot {
+                    bot: crate::memory::load_capped(&self.memory_read(&bot.id).unwrap_or_default()),
+                    group: group.as_ref().map(|g| crate::memory::load_capped(&g.memory)),
+                };
+                told = memory_now.clone();
                 let chain = self.account_routes(&bot);
                 for (i, route) in chain.iter().enumerate() {
                     let (account, account_dir) = (&route.name, &route.dir);
@@ -411,7 +496,7 @@ impl Daemon {
                     let mut env = vec![];
                     let mut account_dir = account_dir.clone();
                     // The exact model and level, as the menu shows them: never left to the agent.
-                    let mut model = bot.model.clone();
+                    let mut model = spec.opts.model.clone().or_else(|| bot.model.clone());
                     let mut effort = Some(bot.settings.effort.clone()).filter(|e| !e.is_empty());
                     let account_key = route.account.as_ref().map(|a| a.id.clone());
                     // A server that does not answer soon does not hold up the turn.
@@ -529,8 +614,57 @@ impl Daemon {
                             break;
                         }
                     }
-                    let session_id =
-                        self.db.session(&spec.chat_id, &bot.id, &bot.harness, account).ok().flatten();
+                    let stored = if spec.opts.fresh {
+                        None
+                    } else {
+                        self.db.session_memory(&spec.chat_id, &bot.id, &bot.harness, account).ok().flatten()
+                    };
+                    // The system prompt keeps the memory the session started with, so the
+                    // prompt cache holds; what changed since goes before this turn's words.
+                    let seen = stored
+                        .as_ref()
+                        .and_then(|(_, seen, _)| seen.as_deref().and_then(crate::memory::Snapshot::from_json))
+                        .unwrap_or_else(|| memory_now.clone());
+                    let mut before = vec![];
+                    if !spec.opts.raw {
+                        if let Some((_, _, t)) = &stored {
+                            let last = t
+                                .as_deref()
+                                .and_then(crate::memory::Snapshot::from_json)
+                                .unwrap_or(seen.clone());
+                            before.extend(crate::memory::diff_note(&last, &memory_now));
+                        }
+                        let moved = !spec.opts.fresh
+                            && self.db.session_count(&spec.chat_id, &bot.id).unwrap_or(0) > 0;
+                        if stored.is_none() && group.is_none() && (moved || spec.opts.catch_up) {
+                            before.extend(self.catch_up(&spec.chat_id, &spec.prompt, moved));
+                        }
+                    }
+                    let mut prompt =
+                        group.as_ref().map(|g| g.prompt.clone()).unwrap_or_else(|| spec.prompt.clone());
+                    if !before.is_empty() {
+                        prompt = format!("{}\n---\n{prompt}", before.join("\n\n"));
+                    }
+                    let group_system = group
+                        .as_ref()
+                        .map(|g| {
+                            let mem = seen.group.as_deref().unwrap_or("").trim();
+                            format!(
+                                "{}\n\n## Group memory\n{}",
+                                g.system,
+                                if mem.is_empty() { "(empty)" } else { mem }
+                            )
+                        })
+                        .unwrap_or_default();
+                    let extra = format!(
+                        "{}\n\n{}\n\n{}\n\n{group_system}\n\n{}",
+                        self.project_context(&bot),
+                        self.skills_context(&bot),
+                        self.chat_index(&bot),
+                        spec.extra_system
+                    );
+                    let system_prompt = crate::prompt::system_prompt(&bot, &seen.bot, &extra);
+                    let session_id = stored.map(|(sid, _, _)| sid);
                     let req = TurnRequest {
                         prompt: prompt.clone(),
                         system_prompt: system_prompt.clone(),
@@ -551,9 +685,13 @@ impl Daemon {
                             if local_model {
                                 b.push("WebSearch".into());
                             }
+                            if spec.opts.no_tools {
+                                b.extend(AGENT_TOOLS.iter().map(|t| t.to_string()));
+                            }
                             b
                         },
-                        read_dirs: vec![self.skills_dir(&bot)],
+                        // Its skills, and its memory folder (chat summaries, journal).
+                        read_dirs: vec![self.skills_dir(&bot), self.memory_dir(&bot)],
                         scratch: scratch.clone(),
                         cancel: cancel.clone(),
                         approver: Some(self.approver(&ctx)),
@@ -563,8 +701,18 @@ impl Daemon {
                     let h = harness.clone();
                     let run = tokio::spawn(async move { h.run_turn(req, tx).await });
                     while let Some(event) = rx.recv().await {
-                        if let HarnessEvent::Session(sid) = &event {
-                            let _ = self.db.set_session(&spec.chat_id, &bot.id, &bot.harness, account, sid);
+                        if let HarnessEvent::Session(sid) = &event
+                            && !spec.opts.fresh
+                        {
+                            let _ = self.db.set_session_seen(
+                                &spec.chat_id,
+                                &bot.id,
+                                &bot.harness,
+                                account,
+                                sid,
+                                &seen.to_json(),
+                            );
+                            ran_in = Some(account.clone());
                         }
                         if let HarnessEvent::Limit { used_percent, resets_at } = &event {
                             self.note_limit(AccountLimit {
@@ -616,6 +764,17 @@ impl Daemon {
             }
         }
 
+        // The bot knows its memory as it is now: what it wrote this turn, and the note it got.
+        if let Some(account) = &ran_in {
+            let now = crate::memory::Snapshot {
+                bot: crate::memory::load_capped(&self.memory_read(&bot.id).unwrap_or_default()),
+                group: told.group.as_ref().map(|_| {
+                    crate::memory::load_capped(&self.group_memory_read(&spec.chat_id).unwrap_or_default())
+                }),
+            };
+            let _ = self.db.set_memory_told(&spec.chat_id, &bot.id, &bot.harness, account, &now.to_json());
+        }
+
         // Finish: store the message as it stands and tell everyone.
         let mut done = lock(&self.turns.live).remove(&msg.id).unwrap_or(msg);
         if let Some(Block::Tools { duration_ms, .. }) = done.blocks.first_mut() {
@@ -634,7 +793,13 @@ impl Daemon {
         } else if done.blocks.iter().all(|b| matches!(b, Block::Tools { .. })) {
             done.blocks.push(Block::Text { text: "Done.".into() });
         }
-        let _ = self.db.save_message(&done);
+        if spec.opts.hidden {
+            // Nobody sees it: what it said goes back to the caller only.
+            let _ = self.db.delete_message(&done.id);
+            lock(&self.turns.hidden).remove(&done.id);
+        } else {
+            let _ = self.db.save_message(&done);
+        }
         lock(&self.turns.mcp).remove(&token);
         self.close_turn_cards(&done.id);
         lock(&self.usage.proxy).remove(&token);
@@ -664,11 +829,122 @@ impl Daemon {
             t.model = usage.iter().find_map(|u| u.model.clone());
             t
         });
-        self.hub.chat(&spec.chat_id, ChatEvent::Done { message: done.clone(), usage: total });
+        if !spec.opts.hidden {
+            self.hub.chat(&spec.chat_id, ChatEvent::Done { message: done.clone(), usage: total });
+            if error.is_none() && bot.harness == "claude" {
+                self.compact_when_quiet(&spec.chat_id, &bot.id, &usage);
+            }
+        }
         self.hub.changed(format!("chat:{}", spec.chat_id));
         self.hub.changed("bots");
         self.hub.changed("groups");
         TurnResult { message_id: done.id.clone(), text: message_text(&done.blocks), error }
+    }
+
+    /// The last messages of a chat, for a bot that starts a new session in it (it moved to
+    /// another account or agent, or the chat is being summed up). Owner and bot words only.
+    fn catch_up(&self, chat_id: &str, prompt: &str, moved: bool) -> Option<String> {
+        let mut recent = self.db.messages(chat_id, None, CATCH_UP_MESSAGES + 1).ok()?;
+        recent.retain(|m| m.status != MessageStatus::Streaming && m.role != Role::System);
+        if recent
+            .last()
+            .is_some_and(|m| m.role == Role::User && prompt.starts_with(message_text(&m.blocks).trim()))
+        {
+            recent.pop();
+        }
+        let lines: Vec<String> = recent
+            .iter()
+            .rev()
+            .take(CATCH_UP_MESSAGES as usize)
+            .rev()
+            .filter_map(|m| {
+                let who = if m.role == Role::User { "Owner" } else { "You" };
+                let text = message_text(&m.blocks);
+                let text = text.trim();
+                if text.is_empty() {
+                    return None;
+                }
+                let cut: String = text.chars().take(CATCH_UP_CHARS).collect();
+                let more = if cut.len() < text.len() { "…" } else { "" };
+                Some(format!("{who}: {}{more}", cut.split_whitespace().collect::<Vec<_>>().join(" ")))
+            })
+            .collect();
+        if lines.is_empty() {
+            return None;
+        }
+        let why = if moved {
+            "You now run on another account or agent, so this is a new session"
+        } else {
+            "This is a new session"
+        };
+        Some(format!("[{why}. The last messages of this chat, oldest first:\n{}]", lines.join("\n")))
+    }
+
+    /// After a big turn, compact the session before the prompt cache runs out, so the owner's
+    /// next message does not re-read the whole history at full price. A new turn cancels it.
+    fn compact_when_quiet(self: &Arc<Self>, chat_id: &str, bot_id: &str, usage: &[Usage]) {
+        // The largest single report: Claude Code gives one per model per turn, so this is near
+        // the context the last call used.
+        let context = usage
+            .iter()
+            .map(|u| u.input_tokens + u.cache_read_tokens + u.cache_write_tokens)
+            .max()
+            .unwrap_or(0);
+        if context <= COMPACT_ABOVE_TOKENS {
+            return;
+        }
+        let cancel = CancellationToken::new();
+        if let Some(old) = lock(&self.turns.compacts).insert(chat_id.to_string(), cancel.clone()) {
+            old.cancel();
+        }
+        let (d, chat_id, bot_id) = (self.clone(), chat_id.to_string(), bot_id.to_string());
+        tokio::spawn(async move {
+            tokio::select! {
+                _ = cancel.cancelled() => {}
+                _ = tokio::time::sleep(COMPACT_AFTER) => {
+                    lock(&d.turns.compacts).remove(&chat_id);
+                    let _ = d.compact_bot(&chat_id, &bot_id).await;
+                }
+            }
+        });
+    }
+
+    /// Compact a bot's session in a chat (`/compact`), quietly. For `chat.compact` and the
+    /// idle compaction. Only Claude Code takes it.
+    pub async fn compact_bot(self: &Arc<Self>, chat_id: &str, bot_id: &str) -> RpcResult<bool> {
+        let bot = self.db.bot(bot_id)?;
+        if bot.harness != "claude" {
+            return Ok(false);
+        }
+        let res = self
+            .run_turn(TurnSpec {
+                chat_id: chat_id.to_string(),
+                bot_id: bot.id.clone(),
+                prompt: "/compact".into(),
+                unattended: true,
+                approval_mode: None,
+                extra_system: String::new(),
+                run_id: None,
+                from_owner: false,
+                opts: TurnOpts { hidden: true, raw: true, ..Default::default() },
+            })
+            .await;
+        match res.error {
+            Some(e) => Err(crate::error::RpcErr::refused(e)),
+            None => Ok(true),
+        }
+    }
+
+    /// `chat.compact`: compact every member's session in a chat.
+    pub async fn compact_chat(self: &Arc<Self>, chat_id: &str) -> RpcResult<u32> {
+        let chat = self.db.chat(chat_id)?;
+        let mut n = 0;
+        for bot_id in &chat.bot_ids {
+            if self.db.session_count(chat_id, bot_id)? > 0 && self.compact_bot(chat_id, bot_id).await? {
+                n += 1;
+            }
+        }
+        Ok(n)
     }
 
     /// Store what the harness said one account's run used. Calls that went through the API
@@ -735,6 +1011,11 @@ impl Daemon {
         mentions: &[MentionRef],
     ) -> RpcResult<Message> {
         let chat = self.db.chat(chat_id)?;
+        if self.chat_is_clearing(chat_id) {
+            return Err(crate::error::RpcErr::refused(
+                "This chat is being cleared. Send it again in a moment.",
+            ));
+        }
         let tags = self.resolve_mentions(mentions)?;
         let mut blocks = vec![];
         if !text.trim().is_empty() {
@@ -761,6 +1042,7 @@ impl Daemon {
             .responders(&chat, text)
             .into_iter()
             .map(|bot_id| TurnSpec {
+                opts: Default::default(),
                 chat_id: chat_id.to_string(),
                 extra_system: self
                     .db

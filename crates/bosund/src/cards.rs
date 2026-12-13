@@ -314,6 +314,7 @@ impl Daemon {
                 }
                 let question = card.payload["question"].as_str().unwrap_or("");
                 self.spawn_turn(TurnSpec {
+                    opts: Default::default(),
                     chat_id: card.chat_id.clone(),
                     bot_id: card.bot_id.clone(),
                     prompt: format!("[card answer] You asked: {question}\n---\nThe owner chose: {answer}"),
@@ -363,6 +364,7 @@ impl Daemon {
                         let what = card.payload["intent"].as_str().unwrap_or("your request");
                         let verdict = if matches!(answer, "deny" | "never") { "denied" } else { "approved" };
                         self.spawn_turn(TurnSpec {
+                            opts: Default::default(),
                             chat_id: card.chat_id.clone(),
                             bot_id: card.bot_id.clone(),
                             prompt: format!(

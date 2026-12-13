@@ -22,6 +22,16 @@ pub mod codes {
     pub const REFUSED: i32 = -32010;
 }
 
+fn yes() -> bool {
+    true
+}
+
+impl Default for AppSettings {
+    fn default() -> Self {
+        serde_json::from_str("{}").expect("every field has a default")
+    }
+}
+
 fn default_max_workers() -> u32 {
     3
 }
@@ -507,6 +517,9 @@ proto! {
         /// Skills (by name) the bot is not told about.
         #[serde(default)]
         pub skills_off: Vec<String>,
+        /// Tidy this bot's memory at night (3 to 6 AM) when it changed since the last tidy.
+        #[serde(default = "yes")]
+        pub nightly_tidy: bool,
     }
 
     /// One of a bot's skills: a Markdown file in its skills folder.
@@ -517,6 +530,30 @@ proto! {
     }
 
     /// One of a bot's memory files.
+    /// One saved version of a bot's or group's main memory. `source`: "bot", "owner", "tidy",
+    /// "clear", "restore" or "start" (how it was before history began).
+    pub struct MemoryVersion {
+        pub id: i64,
+        pub at: i64,
+        pub source: String,
+        pub text: String,
+    }
+
+    /// What a memory tidy-up did.
+    pub struct TidyResult {
+        pub merged: u32,
+        pub retired: u32,
+        /// One line for the owner: what changed, or why nothing did.
+        pub note: String,
+    }
+
+    /// Settings the daemon keeps for every app and phone.
+    pub struct AppSettings {
+        /// Ask before clearing a chat.
+        #[serde(default = "yes")]
+        pub confirm_clear_chat: bool,
+    }
+
     pub struct MemoryFile {
         pub name: String,
         /// The file the bot's `memory_write` rewrites and every turn reads.
@@ -826,6 +863,10 @@ proto! {
         /// `kind` is "bot" or "project".
         Mention { kind: String, id: String, name: String, label: String },
         Error { message: String },
+        /// The chat was cleared here: what the bot saved (`summary`, about 300 words, its first
+        /// line is `title`), the file it is in (`path`), and how many messages were archived.
+        /// Shown as a divider; the archived messages are read with `chat.archive`.
+        Cleared { title: String, summary: String, path: String, count: u32 },
     }
 
     #[serde(rename_all = "snake_case")]

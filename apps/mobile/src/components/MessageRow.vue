@@ -6,6 +6,7 @@ import { computed } from 'vue'
 import { type Host, answerCard, app, imageUrl, push } from '../store'
 
 const props = defineProps<{ message: Message; bot: Bot | null; host: Host; showName?: boolean }>()
+defineEmits<{ 'show-earlier': [] }>()
 
 const streaming = computed(() => props.message.status === 'streaming')
 const face = computed(() => {
@@ -37,7 +38,7 @@ function openWorker(id: string, what: 'terminal' | 'diff'): void {
     </div>
   </div>
   <div v-else-if="message.role === 'system'" :data-mid="message.id" class="flex flex-col items-center gap-1 py-2">
-    <BlockView v-for="(b, i) in message.blocks" :key="i" :block="b">
+    <BlockView v-for="(b, i) in message.blocks" :key="i" :block="b" @show-earlier="$emit('show-earlier')">
       <template #text="{ text }"><span class="max-w-full text-center text-[13px] text-muted-foreground [overflow-wrap:anywhere]">{{ text }}</span></template>
     </BlockView>
   </div>

@@ -44,10 +44,37 @@ pub fn tool_defs() -> Vec<Value> {
     vec![
         tool("memory_read", "Read your markdown memory.", json!({}), &[]),
         tool(
+            "memory_add",
+            "Remember one lasting fact: who the owner is, a choice made, how they like things done. Saved as one \
+             dated line. A near-copy of a line already there is refused: change that line with memory_replace.",
+            json!({ "fact": s("The fact, in one short line.") }),
+            &["fact"],
+        ),
+        tool(
+            "memory_replace",
+            "Change one line of your memory: the line that has all of `old`'s words becomes `fact` (dated).",
+            json!({ "old": s("Words of the line to change."), "fact": s("The new line.") }),
+            &["old", "fact"],
+        ),
+        tool(
+            "memory_forget",
+            "Remove the one line of your memory that has all of these words.",
+            json!({ "words": s("Words of the line to remove.") }),
+            &["words"],
+        ),
+        tool(
             "memory_write",
-            "Replace your markdown memory. One fact per line; rewrite rather than append.",
+            "Rewrite your whole memory file (to reorder or regroup it). Lines you leave out are put back: \
+             remove a line with memory_forget. Prefer memory_add, memory_replace and memory_forget.",
             json!({ "text": s("The whole new memory.") }),
             &["text"],
+        ),
+        tool(
+            "chat_search",
+            "Search the archive of cleared chats you were in, for the exact words said. Returns snippets \
+             with the date and who said them.",
+            json!({ "query": s("Words to look for."), "limit": { "type": "number", "description": "At most this many (default 8)." } }),
+            &["query"],
         ),
         tool(
             "item_add",
@@ -293,8 +320,26 @@ pub fn tool_defs() -> Vec<Value> {
             &[],
         ),
         tool(
+            "group_memory_add",
+            "Add one dated fact to the memory your group shares. A near-copy of a line already there is refused.",
+            json!({ "fact": s("The fact, in one short line."), "group": s("Group name. Only needed if you are in several and not answering in one.") }),
+            &["fact"],
+        ),
+        tool(
+            "group_memory_replace",
+            "Change one line of the group memory: the line that has all of `old`'s words becomes `fact`.",
+            json!({ "old": s("Words of the line to change."), "fact": s("The new line."), "group": s("Group name, if you are in several.") }),
+            &["old", "fact"],
+        ),
+        tool(
+            "group_memory_forget",
+            "Remove the one line of the group memory that has all of these words.",
+            json!({ "words": s("Words of the line to remove."), "group": s("Group name, if you are in several.") }),
+            &["words"],
+        ),
+        tool(
             "group_memory_write",
-            "Replace the memory your group shares. One fact per line; keep what the others wrote unless it is wrong.",
+            "Rewrite the whole group memory. Lines you leave out are put back: remove one with group_memory_forget.",
             json!({ "text": s("The whole new group memory."), "group": s("Group name. Only needed if you are in several and not answering in one.") }),
             &["text"],
         ),
@@ -359,6 +404,7 @@ async fn answer(d: Arc<Daemon>, ctx: TurnCtx, body: Value, id: Value) -> Value {
             }))
         }
         "ping" => Ok(json!({})),
+        "tools/list" if ctx.no_tools => Ok(json!({ "tools": [] })),
         "tools/list" => {
             // The tools that manage Bosun itself are shown to the main bot only (and refused to
             // every other bot when called).
@@ -477,6 +523,15 @@ fn find_item(d: &Daemon, bot_id: &str, key: &str) -> Result<Item, String> {
 
 /// Run a tool for the bot behind `ctx`. `Err` is a message the agent sees as a tool error.
 pub async fn call_tool(d: &Arc<Daemon>, ctx: &TurnCtx, name: &str, args: Value) -> Result<String, String> {
+    if ctx.no_tools {
+        if name == "approval_prompt" {
+            return Ok(json!({ "behavior": "deny", "message": "This run has no tools." }).to_string());
+        }
+        return Err("This run has no tools.".into());
+    }
+    let me = || d.db.bot(&ctx.bot_id).map(|b| crate::memory::Owner::Bot(Box::new(b))).map_err(err);
+    let group =
+        |args: &Value| d.group_for(ctx, opt(args, "group")).map(|g| crate::memory::Owner::Group(g.id));
     match name {
         name if crate::manage::is_manage_tool(name) => d.manage_tool(ctx, name, &args).await,
         "computer_exec" => {
@@ -632,15 +687,22 @@ pub async fn call_tool(d: &Arc<Daemon>, ctx: &TurnCtx, name: &str, args: Value) 
             let text = d.group_memory_read(&group.id).map_err(err)?;
             Ok(if text.trim().is_empty() { "(empty)".into() } else { text })
         }
-        "group_memory_write" => {
-            let group = d.group_for(ctx, opt(&args, "group"))?;
-            d.group_memory_write(&group.id, arg(&args, "text")?).map_err(err)?;
-            Ok("Group memory saved.".into())
+        "group_memory_write" => d.memory_put_whole(&group(&args)?, arg(&args, "text")?),
+        "group_memory_add" => d.memory_add(&group(&args)?, arg(&args, "fact")?, None),
+        "group_memory_replace" => {
+            d.memory_replace(&group(&args)?, arg(&args, "old")?, arg(&args, "fact")?, None)
         }
+        "group_memory_forget" => d.memory_forget(&group(&args)?, arg(&args, "words")?),
         "memory_read" => d.memory_read(&ctx.bot_id).map_err(err),
-        "memory_write" => {
-            d.memory_write(&ctx.bot_id, arg(&args, "text")?).map_err(err)?;
-            Ok("Memory saved.".into())
+        "memory_write" => d.memory_put_whole(&me()?, arg(&args, "text")?),
+        "memory_add" => d.memory_add(&me()?, arg(&args, "fact")?, d.provenance(ctx).as_deref()),
+        "memory_replace" => {
+            d.memory_replace(&me()?, arg(&args, "old")?, arg(&args, "fact")?, d.provenance(ctx).as_deref())
+        }
+        "memory_forget" => d.memory_forget(&me()?, arg(&args, "words")?),
+        "chat_search" => {
+            let limit = args.get("limit").and_then(Value::as_i64).unwrap_or(8).clamp(1, 30);
+            d.chat_search(&ctx.bot_id, arg(&args, "query")?, limit)
         }
         "item_add" => {
             let status = match args.get("status") {

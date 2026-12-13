@@ -208,3 +208,14 @@ The "Remove first" pass over the phase 2 screenshots (`m10-*` to `m17-*` in `doc
   added and removed lines in diffs. The usage chart is ink and gray.
 - Not reviewed by eye on a real phone: the phone screens were judged from Playwright at 390×844
   and simulator screenshots only.
+
+## Clear chat (2026-12-13)
+- The chat header has a "More" (…) menu; its one item for now is **Clear chat**. The palette has
+  it too. The dialog says "Bosun will save what matters to <bot's or group's> memory and start a
+  fresh chat." with "Don't show again", Cancel and Clear. While it runs the header status reads
+  "Saving to memory…" and the message box waits.
+- The **divider** is a thin rule with "Chat cleared · saved to memory"; under it the title and
+  "Show earlier messages". Clicking the rule opens the summary and where it was saved. Earlier
+  messages load above it, quieter, with "Show more". The sidebar row reads "Chat cleared · <title>".
+- Settings > Memory gained Tidy up (nightly switch, Tidy now) and History (Restore).
+- Pictures: `screenshots/clear-dialog.png`, `screenshots/clear-divider.png`.

@@ -48,6 +48,15 @@ export type AccountLimit = { harness: string,
  */
 account: string, limited: boolean, used_percent: number | null, resets_at: number | null, note: string, seen_at: number, };
 
+/**
+ * Settings the daemon keeps for every app and phone.
+ */
+export type AppSettings = { 
+/**
+ * Ask before clearing a chat.
+ */
+confirm_clear_chat: boolean, };
+
 export type ApprovalMode = "ask" | "auto" | "never";
 
 /**
@@ -86,7 +95,7 @@ raise_to_usd: number,
 /**
  * "once", "raise", "stop" or "expired" once decided.
  */
-decision: string | null, expires_at: number | null, } | { "type": "vault", card_id: string, entry: string, origin: string, decision: string | null, } | { "type": "code", card_id: string, entry: string, origin: string, page: string, answer: string | null, expires_at: number | null, } | { "type": "item", item_id: string, title: string, status: ItemStatus, } | { "type": "bot_message", direction: string, peer_bot_id: string, peer_name: string, text: string, } | { "type": "routine_event", routine_id: string, name: string, trigger: string, } | { "type": "attachment", name: string, path: string, } | { "type": "mention", kind: string, id: string, name: string, label: string, } | { "type": "error", message: string, };
+decision: string | null, expires_at: number | null, } | { "type": "vault", card_id: string, entry: string, origin: string, decision: string | null, } | { "type": "code", card_id: string, entry: string, origin: string, page: string, answer: string | null, expires_at: number | null, } | { "type": "item", item_id: string, title: string, status: ItemStatus, } | { "type": "bot_message", direction: string, peer_bot_id: string, peer_name: string, text: string, } | { "type": "routine_event", routine_id: string, name: string, trigger: string, } | { "type": "attachment", name: string, path: string, } | { "type": "mention", kind: string, id: string, name: string, label: string, } | { "type": "error", message: string, } | { "type": "cleared", title: string, summary: string, path: string, count: number, };
 
 export type Bot = { id: string, kind: BotKind, name: string, colour: string, instructions: string, harness: string, model: string | null, account: string | null, project_id: string | null, approval_mode: ApprovalMode, settings: BotSettings, 
 /**
@@ -142,7 +151,11 @@ vault_allow: Array<string> | null, mcp_servers: Array<McpServer>,
 /**
  * Skills (by name) the bot is not told about.
  */
-skills_off: Array<string>, };
+skills_off: Array<string>, 
+/**
+ * Tidy this bot's memory at night (3 to 6 AM) when it changed since the last tidy.
+ */
+nightly_tidy: boolean, };
 
 /**
  * What the bot is doing right now. Drives the face.
@@ -559,14 +572,18 @@ export type McpVar = { name: string, value: string,
  */
 vault: string, };
 
-/**
- * One of a bot's memory files.
- */
 export type MemoryFile = { name: string, 
 /**
  * The file the bot's `memory_write` rewrites and every turn reads.
  */
 main: boolean, size: number, updated_at: number, };
+
+/**
+ * One of a bot's memory files.
+ * One saved version of a bot's or group's main memory. `source`: "bot", "owner", "tidy",
+ * "clear", "restore" or "start" (how it was before history began).
+ */
+export type MemoryVersion = { id: number, at: number, source: string, text: string, };
 
 /**
  * A tag the owner picked in the composer, sent with `chat.send`. `label` is the text after
@@ -969,6 +986,15 @@ input: boolean, };
  * One of a bot's skills: a Markdown file in its skills folder.
  */
 export type Skill = { name: string, description: string, enabled: boolean, };
+
+/**
+ * What a memory tidy-up did.
+ */
+export type TidyResult = { merged: number, retired: number, 
+/**
+ * One line for the owner: what changed, or why nothing did.
+ */
+note: string, };
 
 export type ToolStep = { name: string, summary: string, };
 

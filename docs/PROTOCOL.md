@@ -58,7 +58,7 @@ live message as it stands.
 ## Messages and blocks
 A message is a list of typed blocks (`Block` in the proto): `text`, `tools`, `pr`, `worker`, `diff`,
 `table`, `chart`, `image`, `decision`, `approval`, `vault`, `item`, `bot_message`, `routine_event`,
-`attachment`, `error`. Cards (`decision`, `approval`, `vault`) carry a `card_id`; answer with
+`attachment`, `error`, `cleared`. Cards (`decision`, `approval`, `vault`) carry a `card_id`; answer with
 `card.answer {card_id, answer}`. Cards never block the chat. A card that waits for an answer
 (`approval`, `vault`, `budget`) closes as `"gone"` ("No longer waiting") when the bot that
 asked stops waiting (its call was dropped, its turn ended), and when the daemon starts: nothing
@@ -418,6 +418,21 @@ it should show; an app with a real browser draws it.
   manager its lock file names; `cargo run`; `manage.py runserver`), without the ones it has.
   `changed {topic: "commands:<project_id>"}` is now also sent when a running command prints the
   port it listens on.
+
+## Clear chat and memory (cleanup)
+- Block `cleared {title, summary, path, count}`: posted by the host as a system message when a
+  chat is cleared; `count` is how many messages were archived, `path` the summary file.
+- `chat.clear {chat_id}` → the divider `Message`. Refused while a turn runs or a clear is on.
+  `chat.archive {chat_id, before_seq?, limit?}` → archived messages, newest page first (50, at
+  most 500). `chat.compact {chat_id}` → how many bots compacted (Claude Code sessions only).
+- `memory.history {bot_id? | chat_id?}` → `[MemoryVersion {id, at, source, text}]` (a group by its
+  `chat_id`); `memory.restore {bot_id? | chat_id?, id}`; `memory.tidy {bot_id}` →
+  `TidyResult {merged, retired, note}`. `BotSettings.nightly_tidy` (default on).
+- `settings.get` → `AppSettings {confirm_clear_chat}`; `settings.set {…}` sends
+  `changed {topic: "settings"}`.
+- MCP tools: `memory_add {fact}`, `memory_replace {old, fact}`, `memory_forget {words}`,
+  `chat_search {query, limit?}`, and `group_memory_add/replace/forget` in groups. `memory_write` keeps
+  lines it would drop.
 
 ## Writing a client
 What a new client needs, in the order it needs it. The native iOS spike (`apps/ios-native`) was

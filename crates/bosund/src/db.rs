@@ -22,6 +22,7 @@ const MIGRATIONS: &[&str] = &[
     include_str!("../migrations/009_usage.sql"),
     include_str!("../migrations/010_main_bot.sql"),
     include_str!("../migrations/011_account_identity.sql"),
+    include_str!("../migrations/012_memory.sql"),
 ];
 
 pub struct Db {
@@ -142,6 +143,9 @@ fn bot_row(r: &Row) -> rusqlite::Result<Bot> {
         created_at: r.get(11)?,
     })
 }
+
+/// A session id with the memory it started with and was last told (JSON).
+pub type SessionMemory = (String, Option<String>, Option<String>);
 
 fn msg_row(r: &Row) -> rusqlite::Result<Message> {
     Ok(Message {
@@ -723,7 +727,8 @@ impl Db {
             list(
                 c,
                 &format!(
-                    "SELECT {MSG_COLS} FROM messages WHERE chat_id = ?1 AND seq < ?2 ORDER BY seq DESC LIMIT ?3"
+                    "SELECT {MSG_COLS} FROM messages WHERE chat_id = ?1 AND seq < ?2 AND archived_at IS NULL \
+                     ORDER BY seq DESC LIMIT ?3"
                 ),
                 params![chat_id, before_seq.unwrap_or(i64::MAX), limit],
                 msg_row,
@@ -731,6 +736,92 @@ impl Db {
         })?;
         rows.reverse();
         Ok(rows)
+    }
+    /// Archived messages (cleared from the chat), like `messages`.
+    pub fn archived_messages(
+        &self,
+        chat_id: &str,
+        before_seq: Option<i64>,
+        limit: i64,
+    ) -> RpcResult<Vec<Message>> {
+        let mut rows = self.with(|c| {
+            list(
+                c,
+                &format!(
+                    "SELECT {MSG_COLS} FROM messages WHERE chat_id = ?1 AND seq < ?2 AND archived_at IS NOT NULL \
+                     ORDER BY seq DESC LIMIT ?3"
+                ),
+                params![chat_id, before_seq.unwrap_or(i64::MAX), limit],
+                msg_row,
+            )
+        })?;
+        rows.reverse();
+        Ok(rows)
+    }
+    /// Mark one message archived (a turn nobody sees).
+    pub fn archive_message(&self, id: &str, now: i64) -> RpcResult<()> {
+        self.with(|c| c.execute("UPDATE messages SET archived_at = ?2 WHERE id = ?1", params![id, now]))?;
+        Ok(())
+    }
+    pub fn delete_message(&self, id: &str) -> RpcResult<()> {
+        self.with(|c| c.execute("DELETE FROM messages WHERE id = ?1", [id]))?;
+        Ok(())
+    }
+    /// Archive a chat's live messages up to `max_seq` and index them for search. `who` names
+    /// a message's author. Returns how many were archived.
+    pub fn archive_chat(
+        &self,
+        chat_id: &str,
+        max_seq: i64,
+        now: i64,
+        who: &dyn Fn(&Message) -> String,
+    ) -> RpcResult<u32> {
+        let msgs = self.with(|c| {
+            list(
+                c,
+                &format!(
+                    "SELECT {MSG_COLS} FROM messages WHERE chat_id = ?1 AND seq <= ?2 AND archived_at IS NULL ORDER BY seq"
+                ),
+                params![chat_id, max_seq],
+                msg_row,
+            )
+        })?;
+        let rows: Vec<(String, String, String, i64)> = msgs
+            .iter()
+            .map(|m| (m.id.clone(), crate::turns::message_text(&m.blocks), who(m), m.created_at))
+            .collect();
+        self.with(|c| {
+            let tx = c.unchecked_transaction()?;
+            for (id, text, who, at) in &rows {
+                tx.execute("UPDATE messages SET archived_at = ?2 WHERE id = ?1", params![id, now])?;
+                if !text.trim().is_empty() {
+                    tx.execute(
+                        "INSERT INTO archive_fts (text, who, message_id, chat_id, at) VALUES (?1,?2,?3,?4,?5)",
+                        params![text, who, id, chat_id, at],
+                    )?;
+                }
+            }
+            tx.commit()
+        })?;
+        Ok(rows.len() as u32)
+    }
+    /// Search archived messages of the chats a bot is in. `(chat_id, at, who, snippet)`.
+    pub fn search_archive(
+        &self,
+        bot_id: &str,
+        query: &str,
+        limit: i64,
+    ) -> RpcResult<Vec<(String, i64, String, String)>> {
+        self.with(|c| {
+            list(
+                c,
+                "SELECT chat_id, at, who, snippet(archive_fts, 0, '**', '**', '…', 16) FROM archive_fts \
+                 WHERE archive_fts MATCH ?1 AND chat_id IN (SELECT chat_id FROM chat_members WHERE bot_id = ?2) \
+                 ORDER BY rank LIMIT ?3",
+                params![query, bot_id, limit],
+                |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?)),
+            )
+        })
     }
     /// Every message with at least one image block, oldest first.
     pub fn messages_with_images(&self) -> RpcResult<Vec<Message>> {
@@ -786,6 +877,119 @@ impl Db {
                 "INSERT INTO sessions (chat_id, bot_id, harness, account, session_id) VALUES (?1,?2,?3,?4,?5)
                  ON CONFLICT(chat_id, bot_id, harness, account) DO UPDATE SET session_id = ?5",
                 [chat, bot, harness, account, sid],
+            )
+        })?;
+        Ok(())
+    }
+
+    /// A session with the memory it started with and was last told, as stored (JSON).
+    pub fn session_memory(
+        &self,
+        chat: &str,
+        bot: &str,
+        harness: &str,
+        account: &str,
+    ) -> RpcResult<Option<SessionMemory>> {
+        self.with(|c| {
+            c.query_row(
+                "SELECT session_id, memory_seen, memory_told FROM sessions \
+                 WHERE chat_id=?1 AND bot_id=?2 AND harness=?3 AND account=?4",
+                [chat, bot, harness, account],
+                |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)),
+            )
+            .optional()
+        })
+    }
+    /// Store a session id. A new session (another id) starts with `seen` as its memory.
+    pub fn set_session_seen(
+        &self,
+        chat: &str,
+        bot: &str,
+        harness: &str,
+        account: &str,
+        sid: &str,
+        seen: &str,
+    ) -> RpcResult<()> {
+        self.with(|c| {
+            c.execute(
+                "INSERT INTO sessions (chat_id, bot_id, harness, account, session_id, memory_seen, memory_told)
+                 VALUES (?1,?2,?3,?4,?5,?6,?6)
+                 ON CONFLICT(chat_id, bot_id, harness, account) DO UPDATE SET
+                   memory_seen = CASE WHEN session_id = excluded.session_id AND memory_seen IS NOT NULL
+                                      THEN memory_seen ELSE excluded.memory_seen END,
+                   memory_told = CASE WHEN session_id = excluded.session_id AND memory_told IS NOT NULL
+                                      THEN memory_told ELSE excluded.memory_told END,
+                   session_id = excluded.session_id",
+                [chat, bot, harness, account, sid, seen],
+            )
+        })?;
+        Ok(())
+    }
+    pub fn set_memory_told(
+        &self,
+        chat: &str,
+        bot: &str,
+        harness: &str,
+        account: &str,
+        told: &str,
+    ) -> RpcResult<()> {
+        self.with(|c| {
+            c.execute(
+                "UPDATE sessions SET memory_told = ?5 WHERE chat_id=?1 AND bot_id=?2 AND harness=?3 AND account=?4",
+                [chat, bot, harness, account, told],
+            )
+        })?;
+        Ok(())
+    }
+    /// How many sessions a bot has in a chat (any agent or account).
+    pub fn session_count(&self, chat: &str, bot: &str) -> RpcResult<i64> {
+        self.with(|c| {
+            c.query_row("SELECT COUNT(*) FROM sessions WHERE chat_id=?1 AND bot_id=?2", [chat, bot], |r| {
+                r.get(0)
+            })
+        })
+    }
+    pub fn drop_sessions(&self, chat: &str) -> RpcResult<()> {
+        self.with(|c| c.execute("DELETE FROM sessions WHERE chat_id = ?1", [chat]))?;
+        Ok(())
+    }
+
+    // ---- memory history ----
+    pub fn memory_versions(&self, owner: &str) -> RpcResult<Vec<bosun_proto::MemoryVersion>> {
+        self.with(|c| {
+            list(
+                c,
+                "SELECT id, at, source, text FROM memory_versions WHERE owner = ?1 ORDER BY id DESC",
+                [owner],
+                |r| {
+                    Ok(bosun_proto::MemoryVersion {
+                        id: r.get(0)?,
+                        at: r.get(1)?,
+                        source: r.get(2)?,
+                        text: r.get(3)?,
+                    })
+                },
+            )
+        })
+    }
+    /// Save a version and keep the newest `keep`.
+    pub fn add_memory_version(
+        &self,
+        owner: &str,
+        at: i64,
+        source: &str,
+        text: &str,
+        keep: i64,
+    ) -> RpcResult<()> {
+        self.with(|c| {
+            c.execute(
+                "INSERT INTO memory_versions (owner, at, source, text) VALUES (?1,?2,?3,?4)",
+                params![owner, at, source, text],
+            )?;
+            c.execute(
+                "DELETE FROM memory_versions WHERE owner = ?1 AND id NOT IN \
+                 (SELECT id FROM memory_versions WHERE owner = ?1 ORDER BY id DESC LIMIT ?2)",
+                params![owner, keep],
             )
         })?;
         Ok(())

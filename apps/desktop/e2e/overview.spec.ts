@@ -42,7 +42,7 @@ test("a project's Overview: workers, pull requests, run commands, activity and w
     rpc('item.add', { bot_id: added.bot.id, title: 'Cut the release', status: 'in_progress' })
     await page.locator('[data-testid="project-row"][data-project="Harbor"]').click()
     await say(page, '[[do:worker_start {"name":"search","task":"Add a search box to the header. [[write:search.ts one]] [[commit:Add a search box]] [[sleep:60000]]"}]]')
-    await expect(page.getByTestId('panel-worker')).toContainText('bosun/search')
+    await expect(page.getByTestId('overview-worker')).toContainText('bosun/search')
     await page.getByTestId('tab-overview').click()
     const overview = page.getByTestId('project-overview')
 
@@ -97,13 +97,7 @@ test("a project's Overview: workers, pull requests, run commands, activity and w
     await shot(page, 'panel-light-overview.png')
     await page.evaluate(() => (document.documentElement.dataset.theme = 'dark'))
 
-    // The chat's right panel shows the same command running, and can stop it.
-    await page.getByTestId('tab-chat').click()
-    const inPanel = page.locator('[data-testid="panel-command"]').filter({ hasText: 'Dev server' })
-    await expect(inPanel).toHaveAttribute('data-status', 'running')
-    await inPanel.getByTestId('panel-command-stop').click()
-    await expect(inPanel).toHaveAttribute('data-status', 'stopped')
-    await page.getByTestId('tab-overview').click()
+    await command('Dev server').getByTestId('command-stop').click()
     await expect(command('Dev server')).toHaveAttribute('data-status', 'stopped')
     // Started again from the page, then stopped there.
     await command('Dev server').getByTestId('command-start').click()

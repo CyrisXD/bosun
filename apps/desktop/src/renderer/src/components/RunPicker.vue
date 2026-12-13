@@ -7,10 +7,10 @@ import type { Bot } from '@bosun/client'
 import { Bot as BotIcon, Check, ChevronDown, Search } from 'lucide-vue-next'
 import { PopoverContent, PopoverPortal, PopoverRoot, PopoverTrigger } from 'reka-ui'
 import { computed, nextTick, ref, useId, watch } from 'vue'
-import { byEffort, choicesOf, effortLabel, filterModels, servedNote } from '../lib/models'
+import { byEffort, choicesOf, effortLabel, filterModels, resolveRun, servedNote } from '../lib/models'
 import type { HostConn } from '../store'
 
-const props = defineProps<{ host: HostConn; bot: Bot; disabled?: boolean }>()
+const props = withDefaults(defineProps<{ host: HostConn; bot: Bot; disabled?: boolean; side?: 'top' | 'bottom'; testid?: string }>(), { side: 'top', testid: 'quick-run' })
 const emit = defineEmits<{
   save: [patch: { harness: string; account: string; model: string; effort: string }]
   closed: [e: Event]
@@ -24,6 +24,9 @@ const agentName = (h: string): string => AGENT[h] ?? h
 const savedAccount = computed(() =>
   props.host.accounts.find((a) => a.harness === props.bot.harness && (a.id === props.bot.account || a.name === props.bot.account)),
 )
+/** The exact model and level the bot runs, never "the default". */
+const savedList = computed(() => choicesOf(props.host, props.bot.harness, savedAccount.value?.id ?? ''))
+const savedRun = computed(() => resolveRun(savedList.value, props.bot.model ?? '', props.bot.settings.effort))
 
 // ---- what is being tried in the menu ----
 const agent = ref('')
@@ -36,9 +39,10 @@ watch(open, (now) => {
   typed.value = ''
   void nextTick(() => (at.value = Math.max(0, rows.value.findIndex((r) => r.id === modelNow.value))))
 })
-/** The model the menu shows as picked: the bot's own while agent and account are the saved ones. */
+/** The model the menu shows as picked: the bot's own while agent and account are the saved ones,
+ * else what that account runs. */
 const sameRun = computed(() => agent.value === props.bot.harness && account.value === (savedAccount.value?.id ?? ''))
-const modelNow = computed(() => (sameRun.value ? (props.bot.model ?? '') : ''))
+const modelNow = computed(() => (sameRun.value ? savedRun.value.model : resolveRun(found.value, '', '').model))
 
 const agents = computed(() => [...new Set([...props.host.harnesses, props.bot.harness])])
 function pickAgent(h: string): void {
@@ -64,16 +68,13 @@ function pickAccount(id: string): void {
 
 // ---- models of that account ----
 const found = computed(() => choicesOf(props.host, agent.value, account.value))
-const accountModel = computed(() => props.host.accounts.find((a) => a.id === account.value)?.model ?? '')
 type Row = { id: string; label: string; note: string; efforts: string[] | null }
-/** Every level any model here takes: what "Default" and a typed name are offered. */
+/** Every level any model here takes: what a typed name is offered. */
 const anyLevels = computed(() => [...new Set((found.value ?? []).flatMap((m) => m.efforts))].sort(byEffort))
 const rows = computed<Row[]>(() => {
   const text = typed.value.trim()
   const list = (found.value ?? []).map((m) => ({ id: m.id, label: m.name && m.name !== m.id ? m.name : m.id, note: m.name && m.name !== m.id ? m.id : m.note || servedNote(m), efforts: m.efforts }))
-  const own = list.find((m) => m.id === accountModel.value)
   return [
-    ...(text ? [] : [{ id: '', label: 'Default', note: accountModel.value ? accountModel.value : `${agentName(agent.value)}’s own`, efforts: own?.efforts ?? null }]),
     ...filterModels(list, text, 200),
     ...(text && !list.some((m) => m.id === text) ? [{ id: text, label: text, note: 'Use this name', efforts: null }] : []),
   ]
@@ -96,17 +97,17 @@ const efforts = computed<string[]>(() => {
   const levels = row && 'efforts' in row ? row.efforts : null
   return levels ?? anyLevels.value
 })
-const effortNow = computed(() => (efforts.value.includes(props.bot.settings.effort) ? props.bot.settings.effort : ''))
+const effortNow = computed(() =>
+  sameRun.value && chosen.value === null ? savedRun.value.effort : resolveRun(found.value, modelForEffort.value, props.bot.settings.effort).effort,
+)
 
 function save(model: string, effort: string): void {
   emit('save', { harness: agent.value, account: account.value, model, effort })
 }
 function pickModel(id: string): void {
   chosen.value = id
-  const row = rows.value.find((r) => r.id === id)
-  const levels = row?.efforts ?? anyLevels.value
-  // A level this model does not take goes back to the model's own.
-  save(id, levels.includes(props.bot.settings.effort) ? props.bot.settings.effort : '')
+  // A level this model does not take goes to the model's own.
+  save(id, resolveRun(found.value, id, props.bot.settings.effort).effort)
 }
 function pickEffort(e: string): void {
   save(modelForEffort.value, e)
@@ -127,12 +128,8 @@ function onKey(e: KeyboardEvent): void {
 }
 
 // ---- the chip ----
-const chipModel = computed(() => {
-  const id = props.bot.model || savedAccount.value?.model || ''
-  const m = (choicesOf(props.host, props.bot.harness, savedAccount.value?.id ?? '') ?? []).find((x) => x.id === id)
-  return m?.name || id || 'Default'
-})
-const chipEffort = computed(() => (props.bot.settings.effort ? effortLabel(props.bot.settings.effort) : ''))
+const chipModel = computed(() => savedRun.value.known?.name || savedRun.value.model || savedAccount.value?.model || '…')
+const chipEffort = computed(() => (savedRun.value.effort ? effortLabel(savedRun.value.effort) : ''))
 
 const CHIP =
   'flex h-7 min-w-0 cursor-default items-center gap-1.5 rounded-lg px-2 text-[13px] text-muted-foreground outline-none hover:bg-accent hover:text-foreground focus-visible:ring-1 focus-visible:ring-ring disabled:pointer-events-none disabled:opacity-50 data-[state=open]:bg-accent data-[state=open]:text-foreground'
@@ -145,7 +142,7 @@ const ROW = 'flex min-h-8 w-full cursor-default items-center gap-2 rounded-lg px
   <PopoverRoot v-model:open="open">
     <PopoverTrigger
       :class="CHIP" :disabled="disabled" :aria-label="`Runs on ${agentName(bot.harness)}, ${savedAccount?.name ?? 'own sign-in'}, ${chipModel}${chipEffort ? `, thinking ${chipEffort.toLowerCase()}` : ''}`"
-      title="Agent, account, model and thinking" data-testid="quick-run" :data-agent="bot.harness" :data-model="bot.model ?? ''" :data-thinking="bot.settings.effort || 'default'">
+      title="Agent, account, model and thinking"   :data-testid="testid" :data-agent="bot.harness" :data-model="savedRun.model" :data-thinking="savedRun.effort">
       <BotIcon :size="14" :stroke-width="1.75" class="shrink-0" />
       <span class="shrink-0 @max-[380px]:hidden">{{ agentName(bot.harness) }}</span>
       <span class="shrink-0 text-faint-foreground @max-[380px]:hidden">·</span>
@@ -158,9 +155,9 @@ const ROW = 'flex min-h-8 w-full cursor-default items-center gap-2 rounded-lg px
     </PopoverTrigger>
     <PopoverPortal>
       <PopoverContent
-        side="top" align="start" :side-offset="6" :collision-padding="12"
+        :side="side" align="start" :side-offset="6" :collision-padding="12"
         class="no-drag z-50 grid h-[min(360px,calc(100vh-120px))] w-[min(780px,calc(100vw-24px))] grid-cols-[112px_minmax(150px,200px)_minmax(0,1fr)_128px] overflow-hidden rounded-xl border border-border bg-popover text-[13px] outline-none"
-        data-testid="quick-run-menu" data-quick-menu @close-auto-focus="(e: Event) => emit('closed', e)">
+        :data-testid="`${testid}-menu`" data-quick-menu @close-auto-focus="(e: Event) => emit('closed', e)">
         <section :class="COL" data-col="agent" aria-label="Agent">
           <div :class="HEAD">Agent</div>
           <div class="scroll min-h-0 flex-1 overflow-y-auto p-1">
@@ -207,10 +204,6 @@ const ROW = 'flex min-h-8 w-full cursor-default items-center gap-2 rounded-lg px
           <div :class="HEAD">Thinking</div>
           <div class="scroll min-h-0 flex-1 overflow-y-auto p-1">
             <template v-if="efforts.length">
-              <button type="button" :class="ROW" data-effort="default" @click="pickEffort('')">
-                <span class="min-w-0 flex-1 truncate">Default</span>
-                <Check v-if="!effortNow" :size="14" class="shrink-0 text-muted-foreground" />
-              </button>
               <button v-for="e in efforts" :key="e" type="button" :class="ROW" :data-effort="e" @click="pickEffort(e)">
                 <span class="min-w-0 flex-1 truncate">{{ effortLabel(e) }}</span>
                 <Check v-if="e === effortNow" :size="14" class="shrink-0 text-muted-foreground" />

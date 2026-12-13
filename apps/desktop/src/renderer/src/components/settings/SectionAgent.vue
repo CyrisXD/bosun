@@ -1,25 +1,19 @@
 <script setup lang="ts">
 // The coding agent behind the bot: which one, its model and effort, and whose account pays.
 import type { Bot } from '@bosun/client'
-import { computed, ref, watch } from 'vue'
-import { FIELD, LIST, useBotEdit } from '../../lib/botEdit'
+import { computed } from 'vue'
+import { LIST, useBotEdit } from '../../lib/botEdit'
 import type { HostConn } from '../../store'
-import ModelPicker from '../ModelPicker.vue'
+import RunPicker from '../RunPicker.vue'
 import SettingsRow from '../SettingsRow.vue'
-import Segmented from './Segmented.vue'
 
 const props = defineProps<{ host: HostConn; bot: Bot }>()
 const { error, update, set } = useBotEdit(props)
-// A model name belongs to its agent, so a new agent starts on its own default (the message box does the same).
-const model = ref('')
-watch(() => [props.bot.id, props.bot.model], () => (model.value = props.bot.model ?? ''), { immediate: true })
 
-const EFFORTS = [
-  { value: '', label: 'Default' },
-  { value: 'low', label: 'Low' },
-  { value: 'medium', label: 'Medium' },
-  { value: 'high', label: 'High' },
-]
+function saveRun(p: { harness: string; account: string; model: string; effort: string }): void {
+  const same = p.harness === props.bot.harness && p.account === (props.bot.account ?? '') && p.model === (props.bot.model ?? '') && p.effort === props.bot.settings.effort
+  if (!same) void update({ harness: p.harness, account: p.account, model: p.model, settings: { ...props.bot.settings, effort: p.effort } })
+}
 const accounts = computed(() => props.host.accounts.filter((a) => a.harness === props.bot.harness))
 const own = computed(() => accounts.value.find((a) => a.id === props.bot.account || a.name === props.bot.account))
 const others = computed(() => accounts.value.filter((a) => a !== own.value))
@@ -35,24 +29,8 @@ function toggleFallback(name: string, on: boolean): void {
 <template>
   <div>
     <div :class="LIST">
-      <SettingsRow label="Agent">
-        <select :class="FIELD" :value="bot.harness" aria-label="Agent" data-testid="bot-harness" @change="update({ harness: ($event.target as HTMLSelectElement).value, model: '' })">
-          <option v-for="h in host.harnesses" :key="h" :value="h">{{ h }}</option>
-        </select>
-      </SettingsRow>
-      <SettingsRow label="Model">
-        <div class="flex w-full max-w-[280px]"><ModelPicker v-model="model" :host="host" :harness="bot.harness" :provider="own?.provider" :account="own?.id" label="Model" testid="bot-model" @change="(m) => update({ model: m })" /></div>
-      </SettingsRow>
-      <SettingsRow label="Effort" hint="How hard the agent thinks before it answers.">
-        <Segmented
-          :model-value="bot.settings.effort" label="Effort" :options="EFFORTS.map((e) => ({ ...e, attrs: { 'data-effort': e.value || 'default' } }))"
-          @update:model-value="(v) => set({ effort: v })" />
-      </SettingsRow>
-      <SettingsRow label="Account" :hint="accounts.length ? undefined : `No ${bot.harness} accounts added. The agent uses its own sign-in.`">
-        <select v-if="accounts.length" :class="FIELD" :value="own?.id ?? ''" aria-label="Account" data-testid="bot-account" @change="update({ account: ($event.target as HTMLSelectElement).value })">
-          <option value="">Default</option>
-          <option v-for="a in accounts" :key="a.id" :value="a.id">{{ a.name }}</option>
-        </select>
+      <SettingsRow label="Runs on" hint="The agent, the account it runs on, the model and how hard it thinks." stacked>
+        <div class="@container -ml-2 w-full"><RunPicker :host="host" :bot="bot" side="bottom" testid="bot-run" @save="saveRun" /></div>
       </SettingsRow>
       <SettingsRow v-if="others.length" label="Fallback accounts" hint="Used in this order when the account hits a limit. None ticked: all of them." stacked>
         <label v-for="a in others" :key="a.id" class="flex h-7 items-center gap-2.5">

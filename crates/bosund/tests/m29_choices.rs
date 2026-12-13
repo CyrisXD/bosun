@@ -64,11 +64,19 @@ async fn each_agent_and_account_offers_what_it_runs_and_how_it_thinks() {
     assert_eq!(efforts(&own, "fake-deep"), json!(["low", "medium", "high", "max"]));
     assert_eq!(efforts(&own, "fake-quick"), json!([]));
     assert_eq!(own[0]["name"], "Fake Deep");
+    // Exactly one model runs when none is set, the one the agent's own "default" row names, and
+    // every thinking model says the level it runs at.
+    assert_eq!((own[0]["default"].clone(), own[1]["default"].clone()), (json!(true), json!(false)));
+    assert_eq!(
+        (own[0]["default_effort"].clone(), own[1]["default_effort"].clone()),
+        (json!("medium"), json!(""))
+    );
 
     let codex = ask(json!({ "harness": "codex" })).await;
     assert_eq!(codex.as_array().unwrap().len(), 1, "hidden models are left out: {codex}");
     assert_eq!(efforts(&codex, "fake-codex-big"), json!(["low", "medium", "xhigh"]));
     assert_eq!(codex[0]["default_effort"], "medium");
+    assert_eq!(codex[0]["default"], true);
 
     let pi = ask(json!({ "harness": "pi" })).await;
     assert_eq!(efforts(&pi, "fake/fake-pi-1"), json!(["off", "minimal", "low", "medium", "high", "xhigh"]));
@@ -89,7 +97,12 @@ async fn each_agent_and_account_offers_what_it_runs_and_how_it_thinks() {
     assert_eq!(on_mac[0]["id"], "plain:3b");
     assert_eq!(on_mac.as_array().unwrap().len(), 2);
     let router = ask(json!({ "harness": "claude", "provider": "openrouter" })).await;
-    assert_eq!(router[0]["id"], "fable");
+    // With no model on the account, OpenRouter's choice runs, and the list says so.
+    assert_eq!(
+        (router[0]["id"].clone(), router[0]["default"].clone()),
+        (json!("~anthropic/claude-sonnet-latest"), json!(true))
+    );
+    assert!(router.as_array().unwrap().iter().any(|m| m["id"] == "fable"), "{router}");
     assert!(router.as_array().unwrap().iter().any(|m| m["id"].as_str().unwrap().contains('/')), "{router}");
 
     // A server elsewhere: nothing is known about what it runs.

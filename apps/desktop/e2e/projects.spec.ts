@@ -77,7 +77,7 @@ test('add a project, meet its manager, use each tab, change settings and remove 
     await expect(page.getByTestId('project-row')).toHaveCount(1)
     await expect(page.getByTestId('bot-row')).toHaveCount(0)
     await expect(page.getByTestId('messages')).toContainText("Hello. I'm the project manager for Harbor.")
-    await expect(page.getByTestId('tab-chat')).toHaveAttribute('aria-selected', 'true')
+    await expect(page.getByTestId('tab-overview')).toHaveAttribute('aria-expanded', 'true')
     const project = rpc<Project[]>('project.list')[0]!
     expect(project).toMatchObject({ name: 'Harbor', icon: 'anchor', default_branch: 'main', fence: true })
 
@@ -98,7 +98,7 @@ test('add a project, meet its manager, use each tab, change settings and remove 
     await page.getByTestId('tab-overview').click()
     await expect(page.getByTestId('overview-no-workers')).toBeVisible()
     await expect(page.getByTestId('overview-item')).toHaveText([/Approve the release plan/, /the billing page rollout/])
-    await page.getByTestId('tab-chat').click()
+    await page.getByTestId('tab-overview').click()
     await say(page, 'Start a worker to add release notes')
     await expect(page.locator('[data-block="worker"]')).toHaveAttribute('data-status', 'done')
     await page.getByTestId('tab-overview').click()
@@ -165,8 +165,8 @@ test('add a project, meet its manager, use each tab, change settings and remove 
     await openSection(page, 'danger')
     await expect(page.getByTestId('bot-delete')).toBeVisible()
     await expect(page.getByTestId('composer')).toBeVisible()
-    await expect(page.getByTestId('tab-overview')).toHaveCount(0)
-    await page.getByTestId('tab-chat').click()
+    await expect(page.getByTestId('tab-source')).toHaveCount(0)
+    await page.getByTestId('tab-overview').click()
     await expect(page.getByTestId('bot-settings-page')).toHaveCount(0)
 
     // Remove the project: its manager goes, every file stays, its memory is saved first.

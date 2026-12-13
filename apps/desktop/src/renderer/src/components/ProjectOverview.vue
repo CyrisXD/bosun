@@ -5,7 +5,8 @@ import type { ItemStatus, PullRequest, Worker } from '@bosun/client'
 import { UiButton } from '@bosun/ui'
 import { ExternalLink, RefreshCw } from 'lucide-vue-next'
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
-import { commandLog, ctl, loadCommands, loadCommits, loadPulls, startCommand, stopCommand } from '../lib/control'
+import { addCommand, commandLog, ctl, loadCommands, loadCommits, loadPulls, startCommand, stopCommand } from '../lib/control'
+import { openInPane } from '../lib/pane'
 import { reviewWorker } from '../lib/source'
 import { shortTime } from '@bosun/ui/lib/time'
 import { costLine, costShort, live } from '../lib/usage'
@@ -266,9 +267,16 @@ const EMPTY = 'px-2 text-[13px] leading-[18px] text-muted-foreground'
     </PanelSection>
 
     <PanelSection id="commands" title="Run commands" :count="project.run_commands.length">
-      <p v-if="!project.run_commands.length" :class="EMPTY" data-testid="commands-empty">
-        None set. <button type="button" class="text-foreground underline decoration-border underline-offset-2 hover:decoration-foreground" @click="settings">Add one in Settings</button>.
-      </p>
+      <template v-if="!project.run_commands.length">
+        <p :class="EMPTY" data-testid="commands-empty">
+          <template v-if="ctl.suggested.length">This project looks like it runs with:</template>
+          <template v-else>None set. <button type="button" class="text-foreground underline decoration-border underline-offset-2 hover:decoration-foreground" @click="settings">Add one in Settings</button>.</template>
+        </p>
+        <div v-for="s in ctl.suggested" :key="s.command" class="flex items-center gap-2 px-2 py-1" data-testid="panel-command-suggested">
+          <span class="selectable min-w-0 flex-1 truncate font-mono text-xs">{{ s.command }}</span>
+          <UiButton size="xs" data-testid="panel-command-add" @click="addCommand(s)">Add</UiButton>
+        </div>
+      </template>
       <div v-else data-testid="commands">
         <div v-for="c in ctl.commands" :key="c.name" data-testid="command" :data-name="c.name" :data-status="c.status">
           <div class="flex items-center gap-2 px-2 py-2">
@@ -277,7 +285,7 @@ const EMPTY = 'px-2 text-[13px] leading-[18px] text-muted-foreground'
               <span class="flex items-center gap-2">
                 <span class="truncate">{{ c.name }}</span>
                 <span class="shrink-0 text-[13px] text-muted-foreground" data-testid="command-status">{{ c.status === 'running' ? 'Running' : c.status === 'failed' ? `Failed (exit ${c.exit_code})` : c.started_at ? 'Stopped' : 'Not started' }}</span>
-                <button v-for="port in c.ports" :key="port" type="button" class="shrink-0 text-[13px] text-link hover:underline" data-testid="command-port" :title="`Open http://localhost:${port} in the browser`" @click="external(`http://localhost:${port}`)">localhost:{{ port }}</button>
+                <button v-for="port in c.ports" :key="port" type="button" class="shrink-0 text-[13px] text-link hover:underline" data-testid="command-port" :title="`Open localhost:${port} in the Browser section`" @click="host && bot && openInPane(host, bot.id, `localhost:${port}`)">localhost:{{ port }}</button>
               </span>
               <span v-if="c.command !== c.name" class="selectable block truncate font-mono text-xs leading-[18px] text-faint-foreground">{{ c.command }}</span>
             </span>

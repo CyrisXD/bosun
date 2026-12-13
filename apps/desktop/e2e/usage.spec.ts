@@ -117,7 +117,7 @@ test('usage and cost: the Usage page, a budget bar and the over-budget card', as
     await page.getByTestId('budget-daily').blur()
     await expect.poll(() => rpc<{ budget: { daily_usd: number | null } }>('budget.get', { scope: 'bot', scope_id: penny.id }).budget.daily_usd).toBe(1)
     await expect(page.locator('[data-testid="budget-spent"][data-period="This month"]')).toHaveText('$9.00')
-    await page.getByTestId('tab-chat').click()
+    await page.getByTestId('tab-overview').click()
 
     // 85% of it: a quiet warning in the panel, and the turn still runs.
     await say(page, 'Read it aloud [[do:usage_record {"provider":"speechco","what":"speech","quantity":1200,"unit":"characters","cost_usd":0.85}]]')

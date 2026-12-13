@@ -80,6 +80,7 @@ test('settings: the section strip of a narrow panel, the list of a wide one, and
 
     // A project: the project first, then its manager.
     await page.locator('[data-testid="project-row"][data-project="Harbor"]').click()
+    await page.getByTestId('tab-settings').click()
     await openSection(page, 'project')
     await expect(page.getByTestId('project-settings')).toBeVisible()
     await themed(page, 'settings-project')

@@ -24,7 +24,7 @@ test('the message box has quick controls for approvals, and one menu for agent, 
     const approval = page.getByTestId('quick-approval')
     const run = page.getByTestId('quick-run')
     await expect(approval).toHaveText('Ask')
-    await expect(run).toHaveText(/fake.*Default/)
+    await expect(run).toHaveText(/fake.*Fake Deep.*Medium/)
     const field = await page.getByTestId('composer').boundingBox()
     const row = await box.boundingBox()
     expect(row!.y).toBeGreaterThanOrEqual(field!.y + field!.height - 1)
@@ -51,7 +51,11 @@ test('the message box has quick controls for approvals, and one menu for agent, 
     await expect.poll(() => bot().approval_mode).toBe('auto')
     await expect(approval).toHaveText('Auto')
 
-    // What runs it: one menu that opens upward, agent, then account, then model, then thinking.
+    // What runs it, exactly: a new bot shows the model and level its agent runs, never "Default".
+    await expect(run).toHaveText(/fake.*Fake Deep.*Medium/)
+    await expect(run).toHaveAttribute('data-model', 'fake-deep')
+    await expect(run).toHaveAttribute('data-thinking', 'medium')
+    // One menu that opens upward, agent, then account, then model, then thinking.
     await run.click()
     const menu = page.getByTestId('quick-run-menu')
     const at = (await menu.boundingBox())!
@@ -60,11 +64,15 @@ test('the message box has quick controls for approvals, and one menu for agent, 
     await expect(menu.locator('[data-col="account"] [data-account=""]')).toContainText('Own sign-in')
     // The models are the agent's own list, and each one's thinking levels are its own.
     await expect(menu.locator('[data-model="fake-deep"]')).toContainText('Fake Deep')
+    await expect(menu.locator('[data-model="fake-deep"]')).toHaveAttribute('aria-current', 'true')
+    await expect(menu.locator('[data-model=""]')).toHaveCount(0)
     await menu.locator('[data-model="fake-quick"]').click()
     await expect(menu.getByTestId('quick-run-no-thinking')).toBeVisible()
     await expect.poll(() => bot().model).toBe('fake-quick')
     await menu.locator('[data-model="fake-deep"]').click()
-    await expect(menu.locator('[data-col="effort"] [data-effort]')).toHaveText(['Default', 'Low', 'Medium', 'High', 'Max'])
+    // Picking a model saves its level too: the one it runs at.
+    await expect.poll(() => [bot().model, bot().settings.effort]).toEqual(['fake-deep', 'medium'])
+    await expect(menu.locator('[data-col="effort"] [data-effort]')).toHaveText(['Low', 'Medium', 'High', 'Max'])
     await shot(page, 'composer-run.png')
     await page.evaluate(() => document.documentElement.setAttribute('data-theme', 'light'))
     await shot(page, 'composer-run-light.png')
@@ -75,7 +83,7 @@ test('the message box has quick controls for approvals, and one menu for agent, 
     await expect(run).toHaveText(/Fake Deep.*High/)
     await expect(page.getByTestId('composer')).toBeFocused()
 
-    // A model that does not think: the level goes back to the model's own.
+    // A model that does not think: no level.
     await run.click()
     await menu.locator('[data-model="fake-quick"]').click()
     await expect.poll(() => [bot().model, bot().settings.effort]).toEqual(['fake-quick', ''])
@@ -111,35 +119,33 @@ test('the message box has quick controls for approvals, and one menu for agent, 
     await expect(reply).toContainText('--model fake-2')
     await expect(reply).toContainText('--effort high')
 
-    // The settings page shows the same values, and a change there shows here.
+    // The settings page has the same menu, and a change there shows here.
     await page.getByTestId('open-bot-settings').click()
     await openSection(page, 'agent')
-    await expect(page.getByTestId('bot-model')).toHaveValue('fake-2')
-    await expect(page.locator('[data-effort="high"][role="radio"]')).toHaveAttribute('aria-checked', 'true')
-    await page.locator('[data-effort="low"][role="radio"]').click()
+    const runs = page.getByTestId('bot-run')
+    await expect(runs).toHaveAttribute('data-model', 'fake-2')
+    await expect(runs).toHaveAttribute('data-thinking', 'high')
+    await runs.click()
+    await page.getByTestId('bot-run-menu').locator('[data-effort="low"]').click()
     await expect(run).toHaveText(/Low/)
     await openSection(page, 'approvals')
     await expect(page.locator('[data-mode="auto"][role="radio"]')).toHaveAttribute('aria-checked', 'true')
 
-    // Another agent: tried in the menu, saved only when a model is picked, on its own default.
+    // Another agent: tried in the menu, with the model it runs picked, saved only when a model is picked.
     await run.click()
     await menu.locator('[data-agent="codex"]').click()
     await expect(menu.locator('[data-model="fake-codex-big"]')).toContainText('Fake Big')
+    await expect(menu.locator('[data-model="fake-codex-big"]')).toHaveAttribute('aria-current', 'true')
     expect(bot().harness).toBe('fake')
-    await menu.locator('[data-model=""]').click()
-    await expect.poll(() => bot()).toMatchObject({ harness: 'codex', model: null })
+    await menu.locator('[data-model="fake-codex-big"]').click()
+    await expect.poll(() => [bot().harness, bot().model, bot().settings.effort]).toEqual(['codex', 'fake-codex-big', 'low'])
     await page.keyboard.press('Escape')
-    // Settings does the same on an agent change.
-    rpc('bot.update', { id: made.id, model: 'left-over' })
-    await openSection(page, 'agent')
-    await page.getByTestId('bot-harness').selectOption('fake')
-    await expect.poll(() => bot()).toMatchObject({ harness: 'fake', model: null })
-    await expect(run).toHaveAttribute('data-agent', 'fake')
+    await expect(run).toHaveAttribute('data-agent', 'codex')
 
     // Another bot has its own values.
     await page.locator('[data-testid="bot-row"][data-bot="Juno"]').click()
     await expect(approval).toHaveText('Ask')
-    await expect(run).toHaveText(/fake.*Default/)
+    await expect(run).toHaveText(/fake.*Fake Deep.*Medium/)
 
     // In a narrow message box the menu chip keeps the model; nothing spills out.
     await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0]!.setSize(920, 640))
@@ -240,8 +246,9 @@ test('the menu offers the agent’s accounts, and each account only what it runs
     await expect(menu.locator('[data-model="qwen-small"]')).toBeVisible()
     await expect(menu.locator('[data-model="fake-deep"]')).toHaveCount(0)
     expect(bot().account).toBeNull()
-    await menu.locator('[data-model=""]').click()
-    await expect.poll(() => bot().account).toBe(mac.id)
+    await expect(menu.locator('[data-model="qwen-small"]')).toHaveAttribute('aria-current', 'true')
+    await menu.locator('[data-model="qwen-small"]').click()
+    await expect.poll(() => [bot().account, bot().model]).toEqual([mac.id, 'qwen-small'])
     await page.keyboard.press('Escape')
 
     // Back on the agent's own sign-in, its own list again; a model picked there moves the bot.

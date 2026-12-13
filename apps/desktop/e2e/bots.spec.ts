@@ -115,10 +115,12 @@ test('every settings section saves and survives a restart', async () => {
 
     // Agent: model, effort, account and the accounts to fall back to.
     await section('agent')
-    await page.getByTestId('bot-model').fill('fake-2')
-    await page.getByTestId('bot-model').blur()
-    await page.locator('[data-effort="high"]').click()
-    await page.getByTestId('bot-account').selectOption({ label: 'main' })
+    await page.getByTestId('bot-run').click()
+    const runMenu = page.getByTestId('bot-run-menu')
+    await runMenu.locator('[data-col="account"] button').filter({ hasText: 'main' }).click()
+    await runMenu.getByTestId('quick-model-input').fill('fake-2')
+    await page.keyboard.press('Enter')
+    await runMenu.locator('[data-effort="high"]').click()
     await page.locator('[data-testid="fallback-account"][data-account="spare"]').check()
     await expect.poll(() => bot()).toMatchObject({ name: 'Atlas Prime', model: 'fake-2', settings: { effort: 'high', fallback_accounts: ['spare'] } })
 
@@ -278,7 +280,7 @@ test('every settings section saves and survives a restart', async () => {
     await expect.poll(() => pm().settings).toMatchObject({ worker_harness: 'fake', worker_model: 'fake-worker-9', max_workers: 1 })
     await shot(page, 'm11-settings.png')
     // Its next worker uses them, and a second one waits its turn.
-    await page.getByTestId('tab-chat').click()
+    await page.getByTestId('tab-overview').click()
     await say(page, '[[do:worker_start {"name":"probe","task":"hold on [[sleep:6000]]"}]] [[show:worker_start {"name":"second","task":"wait"}]]')
     await expect(page.getByTestId('messages')).toContainText('the owner set the limit to 1')
     const worker = rpc<{ id: string; harness: string }[]>('worker.list', {})
@@ -295,9 +297,9 @@ test('every settings section saves and survives a restart', async () => {
     await expect(page.getByTestId('bot-settings-name')).toHaveValue('Atlas Prime')
     await expect(page.locator('[data-colour="Violet"]')).toHaveAttribute('aria-checked', 'true')
     await section('agent')
-    await expect(page.getByTestId('bot-model')).toHaveValue('fake-2')
-    await expect(page.locator('[data-effort="high"]')).toHaveAttribute('aria-checked', 'true')
-    await expect(page.getByTestId('bot-account')).toHaveValue(/.+/)
+    await expect(page.getByTestId('bot-run')).toHaveAttribute('data-model', 'fake-2')
+    await expect(page.getByTestId('bot-run')).toHaveAttribute('data-thinking', 'high')
+    await expect(page.getByTestId('bot-run')).toHaveAttribute('aria-label', /main/)
     await expect(page.locator('[data-testid="fallback-account"][data-account="spare"]')).toBeChecked()
     await expect(page.locator('[data-testid="fallback-account"][data-account="third"]')).not.toBeChecked()
     await section('instructions')

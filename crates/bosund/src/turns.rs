@@ -410,7 +410,26 @@ impl Daemon {
                     // this turn's token. The key itself stays in the daemon.
                     let mut env = vec![];
                     let mut account_dir = account_dir.clone();
+                    // The exact model and level, as the menu shows them: never left to the agent.
                     let mut model = bot.model.clone();
+                    let mut effort = Some(bot.settings.effort.clone()).filter(|e| !e.is_empty());
+                    let account_key = route.account.as_ref().map(|a| a.id.clone());
+                    // A server that does not answer soon does not hold up the turn.
+                    let listed = tokio::time::timeout(
+                        std::time::Duration::from_secs(5),
+                        self.model_choices(&bot.harness, account_key.as_deref(), None),
+                    )
+                    .await
+                    .ok()
+                    .flatten();
+                    if let Some(list) = listed.filter(|l| !l.is_empty()) {
+                        // A fallback account runs its own model when it does not have the bot's.
+                        let named = model.as_deref().unwrap_or("");
+                        let named = if i > 0 && !list.iter().any(|m| m.id == named) { "" } else { named };
+                        let (m, e) = crate::choices::resolve(&list, named, effort.as_deref().unwrap_or(""));
+                        model = Some(m).filter(|m| !m.is_empty());
+                        effort = Some(e).filter(|e| !e.is_empty());
+                    }
                     let mut local_model = false;
                     let mut pi_api = None;
                     if let Some(a) = route.account.as_ref().filter(|a| a.kind == "api") {
@@ -517,7 +536,7 @@ impl Daemon {
                         system_prompt: system_prompt.clone(),
                         session_id,
                         model: model.clone(),
-                        effort: Some(bot.settings.effort.clone()).filter(|e| !e.is_empty()),
+                        effort: effort.clone(),
                         extra_mcp: self.mcp_for_turn(&bot.settings.mcp_servers, &token),
                         cwd: self.bot_cwd(&bot),
                         account_dir: account_dir.clone(),

@@ -84,7 +84,7 @@ async function showNeed(): Promise<void> {
   const n = barNeed.value ?? need.value
   if (!n) return
   if (n.kind === 'worker' && n.workerId) return openWorker(n.workerId)
-  if (n.kind === 'item') return setView('chat')
+  if (n.kind === 'item') return setView('overview')
   if (!n.cardId) return
   const at = (): number => messages.value.findIndex((m) => m.id === n.messageId)
   // A bot asked in a group chat: the card is there, not in the bot's own chat.

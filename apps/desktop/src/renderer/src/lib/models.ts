@@ -64,3 +64,14 @@ export const byEffort = (a: string, b: string): number => {
   const i = (e: string): number => (EFFORT_ORDER.includes(e) ? EFFORT_ORDER.indexOf(e) : 99)
   return i(a) - i(b)
 }
+
+/** The exact model and level a bot runs, as the daemon works it out at turn time: its own when
+ * set and the model takes it, else the account's (the list's `default`). A level the model does
+ * not take gives way to the model's own; a model that does not think gets none. A model the list
+ * does not know keeps what was set. */
+export function resolveRun(list: ServedModel[] | null | undefined, model: string, effort: string): { model: string; effort: string; known?: ServedModel } {
+  const all = list ?? []
+  const known = model ? all.find((m) => m.id === model) : (all.find((m) => m.default) ?? all[0])
+  if (!known) return { model, effort }
+  return { model: known.id, effort: !known.efforts.length ? '' : known.efforts.includes(effort) ? effort : known.default_effort, known }
+}

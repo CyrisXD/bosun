@@ -46,10 +46,13 @@ test('the chat stays in the middle; the right panel has the tabs; both side colu
     const panel = page.getByTestId('panel')
     const chat = page.getByTestId('chat')
 
-    // A project: five tabs in the panel, and the chat is there under every one of them.
+    // A project: four sections one under the other, the overview open, and the chat is there
+    // beside every one of them.
     await page.locator('[data-testid="project-row"][data-project="Harbor"]').click()
-    await expect(page.getByTestId('panel-tabs').getByRole('tab')).toHaveText(['Info', 'Browser', 'Overview', 'Source', 'Settings'])
-    for (const [tab, kind] of [['browser', 'browser'], ['overview', 'overview'], ['source', 'source'], ['settings', 'settings'], ['chat', 'project']] as const) {
+    await expect(panel.locator('[data-testid^="tab-"]')).toHaveText(['Overview', 'Browser', 'Source control', 'Settings'])
+    await expect(page.getByTestId('tab-overview')).toHaveAttribute('aria-expanded', 'true')
+    await expect(panel).toHaveAttribute('data-kind', 'project')
+    for (const [tab, kind] of [['browser', 'browser'], ['source', 'source'], ['settings', 'settings'], ['overview', 'project']] as const) {
       await page.getByTestId(`tab-${tab}`).click()
       await expect(panel).toHaveAttribute('data-kind', kind)
       await expect(chat).toBeVisible()
@@ -66,14 +69,22 @@ test('the chat stays in the middle; the right panel has the tabs; both side colu
     await expect(panel.getByTestId('project-overview')).toBeVisible()
     await shot(page, 'layout-overview-tab.png')
 
-    // A bot that is not a project has Info and Settings. A tab it lacks falls back to Info; one it has stays.
+    // An open section's header folds it back to the overview.
+    await page.getByTestId('tab-source').click()
+    await page.getByTestId('tab-source').click()
+    await expect(page.getByTestId('tab-overview')).toHaveAttribute('aria-expanded', 'true')
+
+    // A bot that is not a project has Overview and Settings. Opening another chat or project
+    // opens its overview.
     await botRow(page, 'Atlas').click()
-    await expect(page.getByTestId('panel-tabs').getByRole('tab')).toHaveText(['Info', 'Settings'])
+    await expect(panel.locator('[data-testid^="tab-"]')).toHaveText(['Overview', 'Settings'])
     await expect(panel).toHaveAttribute('data-kind', 'personal')
+    await shot(page, 'layout-bot-overview.png')
     await page.getByTestId('tab-settings').click()
     await expect(panel.getByTestId('bot-settings-page')).toBeVisible()
     await page.locator('[data-testid="project-row"][data-project="Harbor"]').click()
-    await expect(panel).toHaveAttribute('data-kind', 'settings')
+    await expect(panel).toHaveAttribute('data-kind', 'project')
+    await page.getByTestId('tab-settings').click()
     await expect(panel.getByTestId('project-settings')).toBeVisible()
     await shot(page, 'layout-settings-tab.png')
 
@@ -87,12 +98,12 @@ test('the chat stays in the middle; the right panel has the tabs; both side colu
 
     // One width for every tab: switching tabs never moves the panel's edge or the chat's.
     const width = async (el: Locator): Promise<number> => Math.round((await el.boundingBox())?.width ?? 0)
-    const tabs = ['chat', 'browser', 'overview', 'source', 'settings'] as const
+    const tabs = ['overview', 'browser', 'source', 'settings'] as const
     const widths = async (): Promise<number[]> => {
       const seen: number[] = []
       for (const tab of tabs) {
         await page.getByTestId(`tab-${tab}`).click()
-        await expect(page.getByTestId(`tab-${tab}`)).toHaveAttribute('aria-selected', 'true')
+        await expect(page.getByTestId(`tab-${tab}`)).toHaveAttribute('aria-expanded', 'true')
         seen.push(await width(panel), await width(chat))
       }
       return seen
@@ -158,7 +169,7 @@ test('the chat stays in the middle; the right panel has the tabs; both side colu
       await shot(page, `panel-narrow-${tab}.png`)
     }
     await pull(-160)
-    await page.getByTestId('tab-chat').click()
+    await page.getByTestId('tab-overview').click()
 
     // The left column drags like the right one: 220 to 440 px.
     const side = page.getByTestId('sidebar')
@@ -332,14 +343,14 @@ test('folders, sorts and right-click menus in the sidebar; a row that needs the 
     await menu(page, 'open-settings').click()
     await expect(page.getByTestId('panel')).toHaveAttribute('data-kind', 'settings')
     await expect(page.getByTestId('chat-title')).toHaveText('Atlas')
-    // "Delete bot…" opens that bot's Danger page; picking another bot does not open on it.
+    // "Delete bot…" opens that bot's Danger page; another bot opens on its overview.
     await botRow(page, 'Zed').click()
     await botRow(page, 'Atlas').click({ button: 'right' })
     await menu(page, 'remove').click()
     await expect(page.getByTestId('chat-title')).toHaveText('Atlas')
     await expect(page.getByTestId('panel').getByTestId('bot-delete')).toBeVisible()
     await botRow(page, 'Juno').click()
-    await expect(page.getByTestId('panel')).toHaveAttribute('data-kind', 'settings')
+    await expect(page.getByTestId('panel')).toHaveAttribute('data-kind', 'personal')
     await expect(page.getByTestId('panel').getByTestId('bot-delete')).toHaveCount(0)
     await botRow(page, 'Atlas').click()
     await say(page, 'copy me')
@@ -462,20 +473,17 @@ test('app settings are a page with tabs; models are searched in a list; fields s
     await expect(page.getByTestId('chat-title')).toHaveText('Nova')
     expect(rpc<{ name: string; model: string | null }[]>('bot.list').find((b) => b.name === 'Nova')?.model).toBe('acme/own-model')
 
-    // The bot's own settings use the same list and save what is picked.
+    // The bot's own settings show exactly what it runs, in the message box's menu, and save what is picked.
     await page.getByTestId('open-bot-settings').click()
     await openSection(page, 'agent')
-    const saved = page.getByTestId('bot-model')
-    await expect(saved).toHaveValue('acme/own-model')
-    // Enter with nothing typed leaves a name the list does not have as it is.
+    const saved = page.getByTestId('bot-run')
+    await expect(saved).toHaveAttribute('data-model', 'acme/own-model')
     await saved.click()
-    await expect(page.getByTestId('model-list')).toBeVisible()
-    await saved.press('Enter')
-    await expect(saved).toHaveValue('acme/own-model')
-    await expect(page.getByTestId('model-list')).toHaveCount(0)
-    await saved.fill('son')
-    await page.getByTestId('model-list').locator('[data-model="sonnet"]').click()
+    await page.getByTestId('bot-run-menu').getByTestId('quick-model-input').fill('son')
+    await page.getByTestId('bot-run-menu').locator('[data-model="sonnet"]').click()
     await expect.poll(() => rpc<{ name: string; model: string | null }[]>('bot.list').find((b) => b.name === 'Nova')?.model).toBe('sonnet')
+    await page.keyboard.press('Escape')
+    await openSection(page, 'approvals')
 
     // ---- every dropdown has the one chevron with room; a field in focus has no outline ----
     const select = page.locator('[data-testid="bot-settings-page"] select').first()
@@ -489,14 +497,6 @@ test('app settings are a page with tabs; models are searched in a list; fields s
     expect(look.right).toBeGreaterThanOrEqual(26)
     await select.focus()
     expect(await select.evaluate((el) => getComputedStyle(el).outlineStyle)).toBe('none')
-    await saved.focus()
-    await page.keyboard.press('Escape')
-    const ring = await saved.evaluate((el) => {
-      const s = getComputedStyle(el)
-      return { outline: s.outlineStyle, shadow: s.boxShadow }
-    })
-    expect(ring.outline).toBe('none')
-    expect(ring.shadow).not.toMatch(/rgb\((\d+), (\d+), (2[0-9]{2})\)/)
   } finally {
     await t.close()
   }

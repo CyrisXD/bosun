@@ -26,6 +26,34 @@ Updated 2026-12-13.
 
 The computer work that was not committed when phase 2 started is on `main`: `8aebffa` (desktops with a live screen, seats and control leases) and `b1fd87d` (M8 follow-up: shell and desktop in separate containers). There is no `wip/computers` branch. Nothing was pushed; the repo has no remote.
 
+## No "Default" in what runs a bot; the right panel is sections (2026-12-13)
+- The message box chip and the menu always show the exact model and thinking level that runs
+  ("Claude Code · Opus · High"); there is no "Default" row. The daemon's `model.choices` marks the
+  one model each list runs when none is set (`default`: the owner's own setting in the agent's
+  settings file, else what the agent calls its default, else the account's model or OpenRouter's
+  default) and the level each thinking model runs at (`default_effort`). Picking a model saves its
+  level too. At turn time the daemon works out the same exact model and level
+  (`choices::resolve`, the app's `resolveRun`) and passes them to the agent, so a level the model
+  does not take is never sent. A bot's settings use the same menu instead of four fields.
+- The right panel has no tabs: Overview, Browser and Source control (projects) and Settings are
+  sections one under the other; one is open and takes the height left, and its header folds it
+  back to the overview. The bot's face, name and status sit at the top. A project's overview is
+  the old Info and Overview together (repo line, usage, workers, pull requests, run commands with
+  suggestions, items, activity, worktrees, routines). Opening another chat or project opens its
+  overview. A running command's port opens in the Browser section.
+- Tests: `m29_choices` (marks and levels), unit tests for `resolve` and the owner's setting,
+  composer/bots/layout/panel/projects/settings e2e updated.
+- At turn time the list is asked for at most 5 s; a fallback account runs its own model when it
+  does not have the bot's. With no model on an Anthropic or OpenAI key the agent's own default is
+  marked; on OpenRouter, OpenRouter's choice. Claude Code not answering gives no list (not the
+  aliases alone), so nothing is guessed.
+- Gaps: the New bot and New project dialogs still leave the model empty (the bot then runs the
+  marked default, and the chip names it); a model typed by hand that the list does not know keeps
+  the level that was set; a model on LM Studio or Splash is offered levels (and gets one) since
+  those servers do not say whether it thinks; a server on this Mac is asked for its list on every
+  turn (not kept). The panel's worker rows lost their right-click menu (the buttons stay), and
+  pull requests come only from GitHub's list, not from workers' links.
+
 ## Pictures and files into a chat (2026-12-13)
 - A picture on the clipboard pastes into the message box (named "Pasted <date time>.png", with a
   small preview); files dragged onto the window are attached wherever they are dropped, and the

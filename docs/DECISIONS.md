@@ -1366,3 +1366,22 @@ that fails to load as "Picture no longer available", so they read the same.
   no settings sources or MCP servers, then stopped; no model is called. Kept five minutes.
 - **The daemon builds the lists** (`model.choices`), not the app, so the phone and CLI can use
   them and the price table, local servers and CLIs are read in one place.
+
+## 2026-12-13 No "Default": the exact model and level, and the right panel as sections
+- **Exact values, worked out in one rule:** an empty model or level meant "whatever the agent
+  does", which the app could not show. The daemon now marks each list's default model and each
+  model's level, and both the daemon (at turn time) and the app apply the same rule: the bot's
+  own model, else the marked default; its level if the model takes it, else the model's own; none
+  for a model that does not think. Stored bots keep empty fields; they resolve the same way.
+- **Whose default:** the owner's own agent settings win (Claude `settings.json` model and
+  effortLevel, Codex `config.toml` model and model_reasoning_effort, Pi `settings.json`
+  defaultProvider/defaultModel/defaultThinkingLevel), because that is what the agent would run;
+  a setting the list lacks ("opus[1m]") is added as a model. The fake agents in tests skip this,
+  so tests never read the owner's files.
+- **Level when no one says:** "high" for Claude Code, else "medium", else the
+  middle level.
+- **Turn cost:** resolving at turn time uses the same cached list as the menu (five minutes);
+  an empty list (not answering, demo) passes the bot's values as they are.
+- **Right panel:** tabs that scrolled sideways are now stacked sections with one open, so every
+  part is one click away at any width and nothing hides past the edge. A project's Info and
+  Overview showed the same workers, items and commands twice; they are one Overview now.

@@ -24,6 +24,60 @@ pub fn served(id: &str) -> ServedModel {
         note: String::new(),
         efforts: vec![],
         default_effort: String::new(),
+        default: false,
+    }
+}
+
+/// The level a model thinks at when the agent did not say: the middle one, Claude's "high".
+fn fallback_effort(harness: &str, efforts: &[String]) -> String {
+    let has = |l: &str| efforts.iter().any(|e| e == l);
+    if harness == "claude" && has("high") {
+        return "high".into();
+    }
+    if has("medium") {
+        return "medium".into();
+    }
+    efforts.get(efforts.len() / 2).cloned().unwrap_or_default()
+}
+
+/// Every list says exactly which model runs when none is set (`prefer`, else the one the agent
+/// marked, else the first) and the level each thinking model runs at.
+fn settle(harness: &str, list: &mut [ServedModel], prefer: Option<&str>) {
+    let pick = prefer
+        .and_then(|p| list.iter().position(|m| m.id == p))
+        .or_else(|| list.iter().position(|m| m.default))
+        .unwrap_or(0);
+    for (i, m) in list.iter_mut().enumerate() {
+        m.default = i == pick;
+        if m.efforts.is_empty() {
+            m.default_effort.clear();
+        } else if !m.efforts.contains(&m.default_effort) {
+            m.default_effort = fallback_effort(harness, &m.efforts);
+        }
+    }
+}
+
+/// The exact model and level a bot runs: its own when set and the model takes it, else the
+/// account's. A level the model does not take gives way to the model's own; a model that does
+/// not think gets none. A model the list does not know keeps what was set.
+pub fn resolve(list: &[ServedModel], model: &str, effort: &str) -> (String, String) {
+    let found = if model.is_empty() {
+        list.iter().find(|m| m.default).or(list.first())
+    } else {
+        list.iter().find(|m| m.id == model)
+    };
+    match found {
+        Some(m) => {
+            let effort = if m.efforts.is_empty() {
+                String::new()
+            } else if m.efforts.iter().any(|e| e == effort) {
+                effort.to_string()
+            } else {
+                m.default_effort.clone()
+            };
+            (m.id.clone(), effort)
+        }
+        None => (model.to_string(), effort.to_string()),
     }
 }
 
@@ -82,7 +136,7 @@ impl Daemon {
         } else {
             self.provider_models(harness, &provider, account.as_ref().map(|a| a.base_url.as_str())).await
         };
-        // The account's own model is always there, first.
+        // The account's own model is always there, first, and runs when the bot names none.
         if !own_model.is_empty() {
             let own = match list.iter().position(|m| m.id == own_model) {
                 Some(i) => list.remove(i),
@@ -96,6 +150,23 @@ impl Daemon {
                 },
             );
         }
+        // What runs when the bot names no model: the account's, OpenRouter's choice, or on an
+        // Anthropic or OpenAI key what the agent itself would run.
+        let prefer = if !own_model.is_empty() {
+            Some(own_model.clone())
+        } else if provider == "openrouter" {
+            Some(crate::openrouter::default_model(harness).to_string())
+        } else if matches!(provider.as_str(), "anthropic" | "openai") {
+            Box::pin(self.agent_models(harness, None))
+                .await
+                .and_then(|l| l.into_iter().find(|m| m.default).map(|m| m.id))
+        } else {
+            None
+        };
+        if let Some(p) = prefer.as_deref().filter(|p| !list.iter().any(|m| m.id == *p)) {
+            list.insert(0, ServedModel { efforts: levels(harness), ..served(p) });
+        }
+        settle(harness, &mut list, prefer.as_deref());
         Some(list)
     }
 
@@ -131,7 +202,8 @@ impl Daemon {
             _ => claude_models(&bin, dir).await.map(|l| {
                 // Claude Code takes these names too, though it lists some by version.
                 let mut l = l;
-                if harness == "fake" {
+                // No answer (it timed out): no list, so nothing is guessed from the aliases alone.
+                if harness == "fake" || l.is_empty() {
                     return l;
                 }
                 for (alias, note) in CLAUDE_ALIASES {
@@ -146,6 +218,15 @@ impl Daemon {
                 l
             }),
         };
+        let list = list.map(|mut l| {
+            // The fake agents (tests) have no settings of the owner's to read.
+            let fake = bin.file_name().is_some_and(|n| n.to_string_lossy().starts_with("bosun-fake"));
+            if harness != "fake" && !fake {
+                let (model, effort) = own_setting(harness, dir);
+                apply_own(harness, &mut l, model, effort);
+            }
+            l
+        });
         *kept = Some((Instant::now(), list.clone()));
         list
     }
@@ -205,6 +286,100 @@ impl Daemon {
     }
 }
 
+/// The model and level the owner set the agent to run when it is not told, in its own settings
+/// (the account's folder, or the agent's home one).
+fn own_setting(harness: &str, dir: Option<&Path>) -> (Option<String>, Option<String>) {
+    let home = || std::env::var_os("HOME").map(PathBuf::from);
+    let env = |var: &str| std::env::var_os(var).filter(|v| !v.is_empty()).map(PathBuf::from);
+    let read_json = |path: PathBuf| -> Value {
+        std::fs::read_to_string(path).ok().and_then(|t| serde_json::from_str(&t).ok()).unwrap_or(Value::Null)
+    };
+    let text = |v: &Value| v.as_str().filter(|s| !s.is_empty()).map(str::to_string);
+    match harness {
+        "claude" => {
+            let Some(dir) = dir
+                .map(Path::to_path_buf)
+                .or_else(|| env("CLAUDE_CONFIG_DIR"))
+                .or_else(|| home().map(|h| h.join(".claude")))
+            else {
+                return (None, None);
+            };
+            let v = read_json(dir.join("settings.json"));
+            (text(&v["model"]), text(&v["effortLevel"]))
+        }
+        "pi" => {
+            let Some(dir) = dir
+                .map(Path::to_path_buf)
+                .or_else(|| env("PI_CODING_AGENT_DIR"))
+                .or_else(|| home().map(|h| h.join(".pi/agent")))
+            else {
+                return (None, None);
+            };
+            let v = read_json(dir.join("settings.json"));
+            let model = match (text(&v["defaultProvider"]), text(&v["defaultModel"])) {
+                (Some(p), Some(m)) => Some(format!("{p}/{m}")),
+                _ => None,
+            };
+            (model, text(&v["defaultThinkingLevel"]))
+        }
+        "codex" => {
+            let Some(dir) = dir
+                .map(Path::to_path_buf)
+                .or_else(|| env("CODEX_HOME"))
+                .or_else(|| home().map(|h| h.join(".codex")))
+            else {
+                return (None, None);
+            };
+            // Only the top of config.toml, before any [table], says what runs.
+            let config = std::fs::read_to_string(dir.join("config.toml")).unwrap_or_default();
+            let mut found = (None, None);
+            for line in config.lines().map(str::trim) {
+                if line.starts_with('[') {
+                    break;
+                }
+                let Some((k, v)) = line.split_once('=') else { continue };
+                let v = v.split('#').next().unwrap_or("").trim().trim_matches('"').to_string();
+                match k.trim() {
+                    "model" if !v.is_empty() => found.0 = Some(v),
+                    "model_reasoning_effort" if !v.is_empty() => found.1 = Some(v),
+                    _ => {}
+                }
+            }
+            found
+        }
+        _ => (None, None),
+    }
+}
+
+/// The owner's own setting wins over what the agent calls its default. A model the list does
+/// not have ("opus[1m]") is added, thinking as the model it names.
+fn apply_own(harness: &str, list: &mut Vec<ServedModel>, model: Option<String>, effort: Option<String>) {
+    if let Some(model) = model {
+        if !list.iter().any(|m| m.id == model) {
+            let base = model.split('[').next().unwrap_or(&model);
+            let like = list.iter().find(|m| m.id == base || m.name.eq_ignore_ascii_case(base)).cloned();
+            let efforts = like.as_ref().map_or_else(|| levels(harness), |m| m.efforts.clone());
+            list.insert(
+                0,
+                ServedModel {
+                    note: "Your setting".into(),
+                    efforts,
+                    images: like.is_some_and(|m| m.images),
+                    ..served(&model)
+                },
+            );
+        }
+        for m in list.iter_mut() {
+            m.default = m.id == model;
+        }
+    }
+    if let Some(effort) = effort {
+        for m in list.iter_mut().filter(|m| m.efforts.contains(&effort)) {
+            m.default_effort = effort.clone();
+        }
+    }
+}
+
 /// Claude Code's models and the effort levels each takes, from its `initialize` answer. It is
 /// started in a temp folder with no hooks, plugins, MCP servers or project files, and stopped
 /// once it answered; no model is called.
@@ -245,6 +420,16 @@ async fn claude_models(bin: &Path, dir: Option<&Path>) -> Option<Vec<ServedModel
     let _ = child.kill().await;
     // It started but did not answer in time: no list, though it is installed.
     let Some(models) = answer else { return Some(vec![]) };
+    // The menu's "default" row names what it runs: that model is the default.
+    let runs = models
+        .as_array()
+        .into_iter()
+        .flatten()
+        .find(|m| m["value"] == "default")
+        .and_then(|m| m["resolvedModel"].as_str())
+        .unwrap_or("")
+        .to_string();
+    let mut marked = false;
     Some(
         models
             .as_array()
@@ -264,11 +449,16 @@ async fn claude_models(bin: &Path, dir: Option<&Path>) -> Option<Vec<ServedModel
                         .map(|a| a.iter().filter_map(|e| e.as_str().map(str::to_string)).collect())
                         .unwrap_or_else(|| levels("claude"))
                 };
+                let default = !marked
+                    && !runs.is_empty()
+                    && (id == runs || m["resolvedModel"].as_str() == Some(runs.as_str()));
+                marked |= default;
                 Some(ServedModel {
                     name: m["displayName"].as_str().unwrap_or("").to_string(),
                     note: m["description"].as_str().unwrap_or("").to_string(),
                     images: true,
                     efforts,
+                    default,
                     ..served(id)
                 })
             })
@@ -344,9 +534,58 @@ async fn codex_models(bin: &Path, dir: Option<&Path>) -> Option<Vec<ServedModel>
                         })
                         .unwrap_or_else(|| levels("codex")),
                     default_effort: m["defaultReasoningEffort"].as_str().unwrap_or("").to_string(),
+                    default: m["isDefault"] == true,
                     ..served(id)
                 })
             })
             .collect(),
     )
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn model(id: &str, efforts: &[&str]) -> ServedModel {
+        ServedModel { efforts: efforts.iter().map(|e| e.to_string()).collect(), ..served(id) }
+    }
+
+    #[test]
+    fn a_bot_runs_an_exact_model_and_level() {
+        let mut list = vec![
+            model("big", &["low", "medium", "high"]),
+            model("plain", &[]),
+            model("deep", &["low", "max"]),
+        ];
+        list[2].default = true;
+        settle("claude", &mut list, None);
+        assert!(list[2].default && !list[0].default, "the agent's own mark stands");
+        assert_eq!(list[0].default_effort, "high", "Claude Code thinks hard unless told");
+        assert_eq!(list[2].default_effort, "max", "else the middle level");
+        assert_eq!(list[1].default_effort, "");
+
+        // Nothing set: the default model at its level.
+        assert_eq!(resolve(&list, "", ""), ("deep".into(), "max".into()));
+        // A level the model takes stands; one it does not gives way; a non-thinker gets none.
+        assert_eq!(resolve(&list, "big", "low"), ("big".into(), "low".into()));
+        assert_eq!(resolve(&list, "big", "max"), ("big".into(), "high".into()));
+        assert_eq!(resolve(&list, "plain", "high"), ("plain".into(), "".into()));
+        // A name typed in by hand keeps what was set.
+        assert_eq!(resolve(&list, "other", "max"), ("other".into(), "max".into()));
+
+        // The account's model wins.
+        settle("claude", &mut list, Some("plain"));
+        assert_eq!(resolve(&list, "", "low"), ("plain".into(), "".into()));
+    }
+
+    #[test]
+    fn the_owners_setting_names_the_default() {
+        let mut list = vec![model("opus", &["low", "high"]), model("sonnet", &["low", "high"])];
+        list[0].default = true;
+        apply_own("claude", &mut list, Some("sonnet[1m]".into()), Some("low".into()));
+        assert_eq!(list[0].id, "sonnet[1m]");
+        assert!(list[0].default && !list[1].default);
+        assert_eq!(list[0].efforts, ["low", "high"]);
+        assert!(list.iter().all(|m| m.default_effort == "low"));
+    }
 }

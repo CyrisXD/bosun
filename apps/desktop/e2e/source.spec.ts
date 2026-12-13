@@ -265,13 +265,13 @@ test('source control: the graph, commit details, diffs, and staging and committi
     expect(execFileSync('git', ['-C', join(tmp, 'remote.git'), 'rev-parse', 'main'], { encoding: 'utf8' }).trim()).toBe(at(0)('rev-parse', 'HEAD'))
 
     // ---- a worker's worktree has the same view ----
-    await page.getByTestId('tab-chat').click()
+    await page.getByTestId('tab-overview').click()
     await say(page, '[[do:worker_start {"name":"notes","task":"add notes [[write:a.txt one]] [[commit:add notes]] [[write:c.txt three]] [[sleep:60000]]"}]]')
-    const worker = page.getByTestId('panel-worker')
+    const worker = page.getByTestId('overview-worker')
     await expect(worker).toContainText('bosun/notes')
-    await expect(worker.getByTestId('worker-diff')).toBeVisible({ timeout: 15_000 })
+    await expect(worker.getByTestId('overview-worker-diff')).toBeVisible({ timeout: 15_000 })
     await worker.hover()
-    await page.getByTestId('worker-review').click()
+    await page.getByTestId('overview-review').click()
     await expect(page.getByTestId('source-control')).toHaveAttribute('data-scope', 'worker')
     await expect(page.getByTestId('source-scope')).toContainText('Worker notes')
     await expect(page.getByTestId('branch-name-fixed')).toHaveText('bosun/notes')
@@ -286,7 +286,7 @@ test('source control: the graph, commit details, diffs, and staging and committi
     await page.getByTestId('tab-overview').click()
     await page.getByTestId('overview-review').click()
     await expect(page.getByTestId('source-control')).toHaveAttribute('data-scope', 'worker')
-    await page.getByTestId('tab-chat').click()
+    await page.getByTestId('tab-overview').click()
     await page.locator('[data-block="worker"] [data-action="review"]').first().click()
     await expect(page.getByTestId('source-scope')).toContainText('Worker notes')
     void added

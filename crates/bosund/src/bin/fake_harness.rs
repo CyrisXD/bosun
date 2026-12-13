@@ -741,7 +741,7 @@ async fn main() {
             // Claude Code's models, with the effort levels each takes.
             emit(
                 json!({ "type": "control_response", "response": { "subtype": "success", "request_id": v["request_id"], "response": { "models": [
-                { "value": "default", "displayName": "Default", "description": "", "supportsEffort": true, "supportedEffortLevels": ["low", "high"] },
+                { "value": "default", "resolvedModel": "fake-deep", "displayName": "Default", "description": "", "supportsEffort": true, "supportedEffortLevels": ["low", "high"] },
                 { "value": "fake-deep", "displayName": "Fake Deep", "description": "Thinks hard", "supportsEffort": true, "supportedEffortLevels": ["low", "medium", "high", "max"] },
                 { "value": "fake-quick", "displayName": "Fake Quick", "description": "No thinking", "supportsEffort": false },
             ] } } }),

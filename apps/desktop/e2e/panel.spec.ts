@@ -62,21 +62,22 @@ test('the right panel follows what is open, folds, resizes and remembers', async
     expect(await sections()).toEqual(['usage', 'routines', 'computer', 'items'])
     await expect(section('routines').getByTestId('routine')).toContainText('Morning builds')
 
-    // A project's chat: the repo's state, then Workers, Pull requests, Items, Run commands, Routines.
+    // A project's overview: the repo's state, then Workers, Pull requests, Run commands, Items,
+    // Activity, Worktrees and Routines.
     await page.locator('[data-testid="project-row"][data-project="Harbor"]').click()
     await expect(panel).toHaveAttribute('data-kind', 'project')
-    expect(await sections()).toEqual(['usage', 'workers', 'pulls', 'items', 'commands', 'routines'])
+    expect(await sections()).toEqual(['usage', 'workers', 'pulls', 'commands', 'items', 'activity', 'worktrees', 'routines'])
     await expect(page.getByTestId('panel-git')).toHaveAttribute('data-branch', 'main')
     await expect(page.getByTestId('git-ahead')).toHaveText('1')
     await expect(page.getByTestId('git-behind')).toHaveText('0')
     await expect(page.getByTestId('git-changed')).toHaveText('1 changed')
-    await expect(section('commands').getByTestId('panel-command')).toContainText('pnpm dev')
-    await expect(section('items').getByTestId('item')).toHaveText('Cut the release')
+    await expect(section('commands').getByTestId('command')).toContainText('pnpm dev')
+    await expect(section('items').getByTestId('overview-item')).toHaveText('Cut the release')
     await say(page, '[[do:worker_start {"name":"notes","task":"add notes [[write:a.txt one]] [[write:b.txt two]] [[commit:add notes]] [[sleep:60000]]"}]]')
-    const worker = section('workers').getByTestId('panel-worker')
+    const worker = section('workers').getByTestId('overview-worker')
     await expect(worker).toContainText('notes')
     await expect(worker).toContainText('bosun/notes')
-    await expect(worker.getByTestId('worker-diff')).toHaveText('+2 −0', { timeout: 15_000 })
+    await expect(worker.getByTestId('overview-worker-diff')).toHaveText('+2 −0', { timeout: 15_000 })
     await expect(page.getByTestId('panel-status')).toHaveText('1 worker running')
     await shot(page, 'm12-panel-project.png')
     // The same in the light theme.
@@ -84,19 +85,16 @@ test('the right panel follows what is open, folds, resizes and remembers', async
     await page.waitForTimeout(400)
     await shot(page, 'panel-light-info.png')
     await page.evaluate(() => (document.documentElement.dataset.theme = 'dark'))
-    // A worker row opens its terminal.
-    await worker.click()
+    // A worker's Terminal button opens its terminal.
+    await worker.getByTestId('overview-terminal').click()
     await expect(page.getByTestId('terminal-drawer')).toBeVisible()
 
-    // The Overview tab: worktrees and what happened lately.
-    await page.getByTestId('tab-overview').click()
-    await expect(panel).toHaveAttribute('data-kind', 'overview')
-    expect(await sections()).toEqual(['workers', 'pulls', 'commands', 'items', 'activity', 'worktrees'])
+    // Worktrees and what happened lately are there too.
     await expect(panel.getByTestId('overview-worktree')).toHaveCount(2)
     await expect(panel.locator('[data-testid="overview-worktree"][data-branch="bosun/notes"]').getByTestId('worktree-diff')).toHaveText('+2 −0')
     await expect(panel.getByTestId('overview-activity').filter({ hasText: 'Worker notes started' })).toHaveCount(1)
     await expect(panel.getByTestId('overview-activity').filter({ hasText: 'Tracking Cut the release' })).toHaveCount(1)
-    // Source control and Settings are tabs of the panel too; the chat stays beside them.
+    // Source control and Settings are sections of the panel too; the chat stays beside them.
     await page.getByTestId('tab-source').click()
     await expect(panel).toHaveAttribute('data-kind', 'source')
     await expect(panel.getByTestId('source-control')).toBeVisible()
@@ -104,7 +102,7 @@ test('the right panel follows what is open, folds, resizes and remembers', async
     await expect(panel).toHaveAttribute('data-kind', 'settings')
     await expect(panel.getByTestId('project-settings')).toBeVisible()
     await expect(page.getByTestId('composer')).toBeVisible()
-    await page.getByTestId('tab-chat').click()
+    await page.getByTestId('tab-overview').click()
 
     // A group: members, the memory they share, their items.
     await page.getByTestId('group-row').click()
@@ -150,7 +148,7 @@ test('the right panel follows what is open, folds, resizes and remembers', async
     expect(await width()).toBe(380)
 
     // The header button and Cmd+. hide and show it.
-    await page.getByTestId('tab-chat').click()
+    await page.getByTestId('tab-overview').click()
     await page.keyboard.press('ControlOrMeta+.')
     await expect(panel).toHaveCount(0)
     await page.keyboard.press('ControlOrMeta+.')

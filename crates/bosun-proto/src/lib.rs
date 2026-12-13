@@ -1086,6 +1086,9 @@ proto! {
         /// The level it thinks at when none is set, when the agent says.
         #[serde(default)]
         pub default_effort: String,
+        /// What the agent runs on this account when it is not told: one per list.
+        #[serde(default)]
+        pub default: bool,
     }
 
     /// A free tool that runs on this machine, which Bosun installs and gives to bots as a skill.

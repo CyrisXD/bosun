@@ -38,7 +38,8 @@ export interface HostConn {
 
 const PAGE = 80
 
-export type MainView = 'chat' | 'browser' | 'overview' | 'source' | 'settings'
+/** The open section of the right panel. */
+export type MainView = 'overview' | 'browser' | 'source' | 'settings'
 
 // Declared before the state below, which reads them as it is made.
 const PANEL_DEFAULT = 420
@@ -62,7 +63,7 @@ export const app = reactive({
   sel: null as { host: string; botId: string; groupId?: string } | null,
   chats: {} as Record<string, ChatState>,
   /** The right panel's tab. The chat itself is always in the middle; `chat` is the Info tab. Projects have all four; other bots Info and Settings. */
-  view: 'chat' as MainView,
+  view: 'overview' as MainView,
   panelOpen: localStorage.getItem('bosun.panel') !== '0',
   /** Width the owner gave the right panel. One width for every tab: a tab never moves the panel's edge. */
   panelWidth: Number(localStorage.getItem('bosun.panelWidth')) || PANEL_DEFAULT,
@@ -142,7 +143,7 @@ export function setShowTools(on: boolean): void {
   localStorage.setItem('bosun.tools', on ? '1' : '0')
 }
 
-/** Open a tab of the right panel (and the panel, if it was closed). */
+/** Open a section of the right panel (and the panel, if it was closed). */
 export function setView(view: MainView): void {
   app.view = view
   if (!app.panelOpen && !selectedGroup.value) togglePanel()
@@ -519,9 +520,9 @@ export async function selectBot(hostKey: string, botId: string): Promise<void> {
   if (!host || !bot) return
   // Another bot never opens on the page that deletes it.
   if (app.sel?.botId !== botId && app.settingsSection === 'danger') app.settingsSection = ''
+  // Another chat or project opens on its overview.
+  if (app.sel?.botId !== botId) app.view = 'overview'
   app.sel = { host: hostKey, botId }
-  // The panel keeps its tab when the next bot has it too.
-  if (!bot.project_id && (app.view === 'overview' || app.view === 'source' || app.view === 'browser')) app.view = 'chat'
   await openChat(host, bot.chat_id)
 }
 
@@ -529,7 +530,7 @@ export async function selectGroup(hostKey: string, groupId: string): Promise<voi
   const host = app.hosts.find((h) => h.key === hostKey)
   if (!host?.groups.some((g) => g.id === groupId)) return
   app.sel = { host: hostKey, botId: '', groupId }
-  app.view = 'chat'
+  app.view = 'overview'
   await openChat(host, groupId)
 }
 

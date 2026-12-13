@@ -57,7 +57,7 @@ test('demo mode shows a full sample setup and leaves the owner’s data alone', 
       await projectRow(page, 'Lumen').click()
       await expect(page.locator('[data-block="decision"]').last()).toBeVisible()
       await expect(page.locator('[data-block="chart"]').first()).toBeVisible()
-      await page.getByTestId('tab-chat').click()
+      await page.getByTestId('tab-overview').click()
       await picture(page, `${theme}-1-project.png`)
       await page.getByTestId('tab-overview').click()
       await expect(page.getByTestId('project-overview')).toBeVisible()
@@ -65,7 +65,7 @@ test('demo mode shows a full sample setup and leaves the owner’s data alone', 
       await page.getByTestId('tab-source').click()
       await expect(page.getByTestId('source-control')).toBeVisible()
       await picture(page, `${theme}-3-source.png`)
-      await page.getByTestId('tab-chat').click()
+      await page.getByTestId('tab-overview').click()
 
       // An approval, a research answer, a budget card, a group, an automation with a picture.
       await projectRow(page, 'Harbor API').click()

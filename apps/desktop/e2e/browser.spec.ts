@@ -88,7 +88,7 @@ createServer((req, res) => {
     await shot(page, 'browser-pane.png')
 
     // With another tab open the page is kept off screen, and the bot can still use it and take its picture.
-    await page.getByTestId('tab-chat').click()
+    await page.getByTestId('tab-overview').click()
     await expect(web).toHaveAttribute('data-shown', 'false')
     const pictures = await page.locator('[data-role="bot"] img').count()
     await say(page, '[[do:browser_click {"target":"Count"}]] [[show:browser_screenshot {}]] [[show:browser_read {}]]')
@@ -130,15 +130,15 @@ createServer((req, res) => {
     await expect(web).toHaveCount(0)
 
     // Info > Run: one click adds what the project looks like it runs with, one starts it, one opens it.
-    await page.getByTestId('tab-chat').click()
+    await page.getByTestId('tab-overview').click()
     const run = page.locator('[data-testid="panel-section"][data-section="commands"]')
     await expect(run.getByTestId('panel-command-suggested')).toContainText('npm run dev')
     await run.getByTestId('panel-command-add').click()
-    const command = run.getByTestId('panel-command')
+    const command = run.getByTestId('command')
     await expect(command).toContainText('npm run dev')
-    await command.getByTestId('panel-command-start').click()
+    await command.getByTestId('command-start').click()
     await expect(command).toHaveAttribute('data-status', 'running')
-    await command.getByTestId('panel-command-open').click({ timeout: 20_000 })
+    await command.getByTestId('command-port').click({ timeout: 20_000 })
     await expect(tab).toBeVisible()
     await expect(address).toHaveValue(`localhost:${port}`)
     await expect(web).toHaveAttribute('data-loading', 'false')

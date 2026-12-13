@@ -881,7 +881,11 @@ efforts: Array<string>,
 /**
  * The level it thinks at when none is set, when the agent says.
  */
-default_effort: string, };
+default_effort: string, 
+/**
+ * What the agent runs on this account when it is not told: one per list.
+ */
+default: boolean, };
 
 /**
  * A sign-in Bosun runs to add a subscription account: the CLI's own login in a folder

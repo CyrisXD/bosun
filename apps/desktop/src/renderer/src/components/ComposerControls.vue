@@ -9,7 +9,7 @@ import {
 } from 'reka-ui'
 import { computed, nextTick, ref, useId, watch } from 'vue'
 import { useBotEdit } from '../lib/botEdit'
-import { filterModels, loadModels, modelsOf } from '../lib/models'
+import { filterModels, loadAgentModels, loadModels, modelsOf } from '../lib/models'
 import type { HostConn } from '../store'
 
 const props = defineProps<{ host: HostConn; bot: Bot }>()
@@ -51,18 +51,36 @@ const rowId = (i: number): string => `${listId}-${i}`
 watch(() => props.host.key, () => loadModels(props.host), { immediate: true })
 const account = computed(() => props.host.accounts.find((a) => a.harness === props.bot.harness && (a.id === props.bot.account || a.name === props.bot.account)))
 const known = computed(() => modelsOf(props.host, props.bot.harness, account.value?.provider ?? ''))
-const rows = computed(() => {
-  const text = typed.value.trim()
+watch(() => [props.host.key, props.bot.harness], () => loadAgentModels(props.host, props.bot.harness), { immediate: true })
+// The accounts this agent can run on (an API key, a model on this Mac, a sign-in): picking one
+// sets the bot's account and its model goes back to the account's own.
+type Row = { id: string; label: string; note: string; account?: string }
+const accountRows = computed<Row[]>(() => {
+  const mine = props.host.accounts.filter((a) => a.harness === props.bot.harness)
+  if (!mine.length) return []
   return [
-    ...(text ? [] : [{ id: '', label: 'Default', note: 'The agent’s own' }]),
+    ...mine.map((a) => ({ id: `account:${a.id}`, label: a.name, note: 'Account', account: a.id })),
+    ...(account.value ? [{ id: 'account:', label: 'Own sign-in', note: `${props.bot.harness}’s own`, account: '' }] : []),
+  ]
+})
+const rows = computed<Row[]>(() => {
+  const text = typed.value.trim()
+  const words = text.toLowerCase().split(/\s+/).filter(Boolean)
+  return [
+    ...accountRows.value.filter((r) => words.every((w) => r.label.toLowerCase().includes(w))),
+    ...(text ? [] : [{ id: '', label: 'Default', note: account.value?.model ? `${account.value.name}’s model` : 'The agent’s own' }]),
     ...filterModels(known.value, text).map((m) => ({ ...m, label: m.id })),
     ...(text && !known.value.some((m) => m.id === text) ? [{ id: text, label: text, note: 'Use this name' }] : []),
   ]
 })
+function isCurrent(r: Row): boolean {
+  if (r.account !== undefined) return r.account === (account.value?.id ?? '') && r.account !== ''
+  return r.id === (props.bot.model ?? '')
+}
 watch(modelOpen, (open) => {
   if (!open) return
   typed.value = ''
-  at.value = Math.max(0, rows.value.findIndex((r) => r.id === (props.bot.model ?? '')))
+  at.value = Math.max(0, rows.value.findIndex((r) => r.account === undefined && r.id === (props.bot.model ?? '')))
   void nextTick(reveal)
 })
 watch(typed, () => (at.value = 0))
@@ -71,6 +89,11 @@ function reveal(): void {
 }
 function pickModel(id: string): void {
   modelOpen.value = false
+  const row = rows.value.find((r) => r.id === id)
+  if (row?.account !== undefined) {
+    if (row.account !== (account.value?.id ?? '')) void update({ account: row.account, model: '' })
+    return
+  }
   if (id !== (props.bot.model ?? '')) void update({ model: id })
 }
 function onModelKey(e: KeyboardEvent): void {
@@ -150,7 +173,7 @@ function closed(e: Event): void {
       <PopoverRoot v-model:open="modelOpen">
         <PopoverTrigger :class="CHIP" :disabled="offline" :aria-label="`Model: ${bot.model || 'default'}`" title="Model" data-testid="quick-model" :data-value="bot.model ?? ''">
           <Box :size="14" :stroke-width="1.75" class="shrink-0" />
-          <span class="max-w-44 min-w-0 truncate">{{ bot.model || 'Model' }}</span>
+          <span class="max-w-44 min-w-0 truncate">{{ bot.model || account?.model || 'Model' }}</span>
           <ChevronDown :size="12" :class="CARET" />
         </PopoverTrigger>
         <PopoverPortal>
@@ -163,11 +186,11 @@ function closed(e: Event): void {
             </label>
             <div :id="listId" ref="list" class="scroll max-h-64 overflow-y-auto" role="listbox" aria-label="Models">
               <button
-                v-for="(r, i) in rows" :key="`${r.id}:${r.note}`" :id="rowId(i)" type="button" role="option" tabindex="-1" :aria-selected="i === at" :aria-current="r.id === (bot.model ?? '') || undefined" :data-at="i === at ? 1 : undefined" :data-model="r.id"
+                v-for="(r, i) in rows" :key="`${r.id}:${r.note}`" :id="rowId(i)" type="button" role="option" tabindex="-1" :aria-selected="i === at" :aria-current="isCurrent(r) || undefined" :data-at="i === at ? 1 : undefined" :data-model="r.id"
                 class="flex min-h-8 w-full cursor-default items-center gap-2 rounded-lg px-2.5 py-1 text-left" :class="i === at && 'bg-accent'" @mousemove="at = i" @click="pickModel(r.id)">
                 <span class="min-w-0 flex-1 truncate">{{ r.label }}</span>
                 <span v-if="r.note" class="shrink-0 text-xs text-faint-foreground">{{ r.note }}</span>
-                <Check v-if="r.id === (bot.model ?? '')" :size="14" class="shrink-0 text-muted-foreground" />
+                <Check v-if="isCurrent(r)" :size="14" class="shrink-0 text-muted-foreground" />
               </button>
             </div>
           </PopoverContent>

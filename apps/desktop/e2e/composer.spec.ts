@@ -203,3 +203,34 @@ test('a message sent while the bot is still replying says it is queued until its
     await t.close()
   }
 })
+
+test('the model list offers the agent’s accounts, so a bot can move to one from the message box', async () => {
+  const t = await launch()
+  const { page, rpc } = t
+  try {
+    const made = rpc<BotRow & { account: string | null }>('bot.create', { name: 'Atlas', colour: '#44e3ff', kind: 'personal' })
+    const work = rpc<{ id: string }>('account.add', { name: 'Work folder', harness: 'fake', kind: 'login', config_dir: '/tmp/bosun-e2e-work-folder' })
+    const bot = () => rpc<(BotRow & { account: string | null })[]>('bot.list').find((b) => b.id === made.id)!
+    await page.locator('[data-testid="bot-row"][data-bot="Atlas"]').click()
+
+    const model = page.getByTestId('quick-model')
+    const models = page.getByTestId('quick-model-menu')
+    await model.click()
+    const row = models.locator(`[data-model="account:${work.id}"]`)
+    await expect(row).toContainText('Work folder')
+    await expect(row).toContainText('Account')
+    // No "own sign-in" row while the bot has no account.
+    await expect(models.locator('[data-model="account:"]')).toHaveCount(0)
+    await shot(page, 'composer-model-accounts.png')
+    await row.click()
+    await expect.poll(() => bot().account).toBe(work.id)
+
+    // Picked: it is ticked, and the agent's own sign-in is one click back.
+    await model.click()
+    await expect(row.locator('svg')).toBeVisible()
+    await models.locator('[data-model="account:"]').click()
+    await expect.poll(() => bot().account).toBeNull()
+  } finally {
+    await t.close()
+  }
+})

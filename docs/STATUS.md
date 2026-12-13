@@ -55,6 +55,9 @@ The computer work that was not committed when phase 2 started is on `main`: `8ae
   and nothing when Pi is not installed. A local model's picture support comes from the server
   (Splash's `/v1/models`, Ollama's `/api/show`, LM Studio's model type); Ollama's and LM Studio's
   were not checked for real (no models downloaded).
+- The message box's model list starts with the bot's agent's accounts (an API key, a model on
+  this Mac, a sign-in folder) and "Own sign-in"; picking one moves the bot to it. Pi bots also
+  get Pi's own model list there. Test: `composer.spec.ts`.
 - Not taken from Orca: one long-running Pi per chat (`--mode rpc`), which gives Orca steering
   mid-turn, rewind and fork. Bosun has none of those for any agent; it runs a Pi per turn and
   resumes its session.

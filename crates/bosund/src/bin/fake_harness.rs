@@ -10,6 +10,7 @@
 //! - `[[permission-quit:TOOL {json}]]`  ask, then hang up after 1.5 s without an answer
 //! - `[[say:TEXT]]`          reply with exactly TEXT instead of the echo
 //! - `[[usage:{json}]]`      put these fields in the result event (`total_cost_usd`, `usage`, `modelUsage`)
+//! - `[[call-context:N]]`    one model call (an assistant event) whose prompt was N tokens
 //! - `[[api:MODEL]]`         make one model call to `$ANTHROPIC_BASE_URL/v1/messages` with
 //!   `$ANTHROPIC_AUTH_TOKEN`, the way Claude Code does on an API-key account, and reply with the answer's text
 //! - `[[env:NAME]]`          reply with that environment variable, or "(unset)"
@@ -383,6 +384,15 @@ async fn turn(args: &Args, sid: &str, prompt: &str, context: &str) {
             "env" => Some(std::env::var(body).unwrap_or_else(|_| "(unset)".into())),
             "api" => Some(api_call(body).await),
             "usage" => None,
+            // `[[call-context:N]]`: one model call whose prompt was N tokens (an assistant event
+            // with `message.usage`, as Claude Code sends after each call).
+            "call-context" => {
+                let n: i64 = body.trim().parse().unwrap_or(0);
+                emit(json!({ "type": "assistant", "session_id": sid, "message": { "role": "assistant",
+                    "content": [{ "type": "tool_use", "id": format!("toolu_ctx_{i}"), "name": "Read", "input": { "file_path": "x" } }],
+                    "usage": { "input_tokens": n / 10, "cache_read_input_tokens": n - n / 10 - 100, "cache_creation_input_tokens": 100, "output_tokens": 20 } } }));
+                None
+            }
             "mcp" => Some(args.mcp_servers.join(" ")),
             // `[[tools]]`: reply with the names of the tools Bosun lists for this turn.
             "tools" => Some(match &args.mcp_url {

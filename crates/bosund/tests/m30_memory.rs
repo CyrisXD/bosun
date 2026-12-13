@@ -125,6 +125,11 @@ async fn a_memory_change_reaches_a_resumed_session_as_a_note_and_the_system_prom
     say(&c, chat, r#"[[do:memory_add {"fact":"ships on Thursdays"}]]"#).await;
     let done = say(&c, chat, "[[context]]").await;
     assert!(!text_of(&done).contains("Memory changed"), "{}", text_of(&done));
+    // A quiet `/compact` is told nothing, so a change before it still reaches the next turn.
+    c.call("memory.write", json!({ "bot_id": bot["id"], "text": "- likes black tea\n" })).await.unwrap();
+    assert_eq!(c.call("chat.compact", json!({ "chat_id": chat })).await.unwrap(), 1);
+    let done = say(&c, chat, "[[context]]").await;
+    assert!(text_of(&done).contains("+ - likes black tea"), "{}", text_of(&done));
     h.stop().await;
 }
 
@@ -385,5 +390,37 @@ async fn a_project_bot_keeps_its_summaries_in_its_own_folder() {
         .status()
         .unwrap();
     assert!(out.success(), "the journal is ignored");
+    h.stop().await;
+}
+
+/// The idle compaction goes by the last call's prompt, not the turn's summed usage: a turn of
+/// many small calls adds up past the line without the session being big.
+#[tokio::test]
+async fn idle_compaction_goes_by_the_last_calls_context() {
+    let home = tempfile::tempdir().unwrap();
+    let h = start(home.path()).await;
+    let c = client(&h).await;
+    let bot = make_bot(&c, "Deck").await;
+    let (chat, id) = (bot["chat_id"].as_str().unwrap(), bot["id"].as_str().unwrap());
+    let summed = r#"[[usage:{"modelUsage":{"m":{"inputTokens":4000,"outputTokens":900,"cacheReadInputTokens":380000,"cacheCreationInputTokens":9000}}}]]"#;
+    let calls = "[[call-context:18000]] ".repeat(20);
+    say(&c, chat, &format!("{calls}{summed}")).await;
+    assert!(!h.daemon.compact_waiting(chat, id), "a many-call turn with a small context");
+    say(&c, chat, "[[call-context:20000]] [[call-context:160000]]").await;
+    assert!(h.daemon.compact_waiting(chat, id), "the session is big now");
+    // The bot's next turn calls it off.
+    say(&c, chat, "[[call-context:1000]]").await;
+    assert!(!h.daemon.compact_waiting(chat, id));
+    // In a group each bot has its own: Beta talking doesn't call off Alpha's.
+    let (alpha, beta) = (make_bot(&c, "Alpha").await, make_bot(&c, "Beta").await);
+    let g = c
+        .call("group.create", json!({ "name": "Launch", "bot_ids": [alpha["id"], beta["id"]] }))
+        .await
+        .unwrap();
+    let g = g["id"].as_str().unwrap();
+    say(&c, g, "@Alpha [[call-context:170000]]").await;
+    say(&c, g, "@Beta [[call-context:170000]]").await;
+    assert!(h.daemon.compact_waiting(g, alpha["id"].as_str().unwrap()));
+    assert!(h.daemon.compact_waiting(g, beta["id"].as_str().unwrap()));
     h.stop().await;
 }

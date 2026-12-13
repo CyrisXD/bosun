@@ -1566,3 +1566,8 @@ that fails to load as "Picture no longer available", so they read the same.
 - **`chat_search` starts when a bot joined.** `chat_members.joined_at` (a group's creation time,
   or when a member was added; members from before the column keep 0 and see what they saw).
   A bot added to a group can't read the archive from before it joined.
+- **Context size = the last call's prompt.** A turn's usage (Claude Code's `modelUsage`) adds up
+  every call, so a 20-call turn at 20k context reads as 400k and nearly every tool-heavy turn
+  scheduled a hidden compaction. The harness now sends `Context(n)` for each top-level assistant
+  event with `message.usage` (input + cache read + cache write; subagents' calls left out) and the
+  last one decides. Without one (another agent) nothing is compacted.

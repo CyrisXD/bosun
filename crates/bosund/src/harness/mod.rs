@@ -88,6 +88,9 @@ pub enum HarnessEvent {
     },
     /// Tokens (and cost, if the CLI knows it) of the turn, or of one model within it.
     Usage(Usage),
+    /// The prompt size of the latest model call (input + cache read + cache write): how big the
+    /// session's context is now. A turn's `Usage` adds up every call, so it can't tell.
+    Context(i64),
     /// What the CLI says about the account's usage limit.
     Limit {
         used_percent: Option<f64>,

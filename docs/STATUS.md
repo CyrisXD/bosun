@@ -81,13 +81,14 @@ The computer work that was not committed when phase 2 started is on `main`: `8ae
 - **Journal**: items done, worker results and failed routine runs add a line to
   `journal/YYYY-MM.md`.
 - **Moving a bot** to another account or agent: the new session gets the last 20 messages.
-- **Idle compaction** (Claude Code only): after a turn above 150k context tokens, a hidden
-  `/compact` runs once the chat has been quiet 270 s; a new turn cancels it. `chat.compact` runs
+- **Idle compaction** (Claude Code only): after a turn whose last model call's prompt was above
+  150k tokens, a hidden `/compact` runs once that bot has been quiet in the chat 270 s; its next
+  turn there cancels it. `chat.compact` runs
   it at once (hook for the coming `/` picker).
 - Tests: `m30_memory` (9), unit tests in `memory.rs` and `clear.rs`, `clear.spec.ts`; pictures
   `clear-dialog.png`, `clear-divider.png`.
 - Gaps: summaries, tidy plans and `/compact` were only run with the fake agent (no real quota);
-  the context size for compaction is the largest usage row of the turn, an estimate; tidy only
+  tidy only
   covers a bot's main memory file; catch-up after a move is not used in groups.
 
 ## No "Default" in what runs a bot; the right panel is sections (2026-12-13)
@@ -907,3 +908,6 @@ Gaps: no confirmation email, so anyone can add someone else's address.
 - A project bot's summaries, journal and archive are in `.bosun/memory/<bot>/` (older shared
   files move in); the journal is gitignored. `chat_search` only finds what a group said after the
   bot joined (migration 014).
+- Idle compaction measures the last model call's prompt (`message.usage` of the last assistant
+  event), not the turn's summed usage, and waits per chat and bot. A quiet `/compact` no longer
+  marks a memory change as told.

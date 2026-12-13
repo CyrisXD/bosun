@@ -131,7 +131,7 @@ pub struct Turns {
     pub waiters: Mutex<HashMap<String, oneshot::Sender<String>>>,
     /// Messages of hidden turns: no events go out for them.
     hidden: Mutex<std::collections::HashSet<String>>,
-    /// A quiet `/compact` waiting to run, by chat. A new turn cancels it.
+    /// A quiet `/compact` waiting to run, by `chat/bot`. A new turn of that bot there cancels it.
     compacts: Mutex<HashMap<String, CancellationToken>>,
     /// Chats being cleared: new messages wait until it is done.
     pub clearing: Mutex<std::collections::HashSet<String>>,
@@ -337,7 +337,7 @@ impl Daemon {
         usage: &mut Vec<Usage>,
     ) {
         match event {
-            HarnessEvent::Session(_) | HarnessEvent::Limit { .. } => {}
+            HarnessEvent::Session(_) | HarnessEvent::Limit { .. } | HarnessEvent::Context(_) => {}
             HarnessEvent::Usage(u) => usage.push(u),
             HarnessEvent::Text(text) => {
                 let text = self.redact(&text);
@@ -386,7 +386,7 @@ impl Daemon {
     pub async fn run_turn_locked(self: &Arc<Self>, spec: TurnSpec) -> TurnResult {
         if !spec.opts.hidden {
             // The chat is busy again: a quiet compaction waiting for it is off.
-            if let Some(c) = lock(&self.turns.compacts).remove(&spec.chat_id) {
+            if let Some(c) = lock(&self.turns.compacts).remove(&format!("{}/{}", spec.chat_id, spec.bot_id)) {
                 c.cancel();
             }
         }
@@ -436,6 +436,8 @@ impl Daemon {
         let started = std::time::Instant::now();
         let scratch = self.config.home.join("run").join(&msg.id);
         let mut usage: Vec<Usage> = vec![];
+        // The prompt size of the turn's last model call (Claude Code), for the idle compaction.
+        let mut context: Option<i64> = None;
         let mut error: Option<String> = None;
         // The session this turn ran in, for what it was told about memory.
         let mut ran_in: Option<String> = None;
@@ -717,6 +719,9 @@ impl Daemon {
                             );
                             ran_in = Some(account.clone());
                         }
+                        if let HarnessEvent::Context(n) = &event {
+                            context = Some(*n);
+                        }
                         if let HarnessEvent::Limit { used_percent, resets_at } = &event {
                             self.note_limit(AccountLimit {
                                 harness: bot.harness.clone(),
@@ -786,7 +791,8 @@ impl Daemon {
         }
 
         // The bot knows its memory as it is now: what it wrote this turn, and the note it got.
-        if let Some(account) = &ran_in {
+        // Not after a raw turn (`/compact`): it was told nothing, so the change waits for the next.
+        if let Some(account) = ran_in.as_ref().filter(|_| !spec.opts.raw) {
             let now = crate::memory::Snapshot {
                 bot: crate::memory::load_capped(&self.memory_read(&bot.id).unwrap_or_default()),
                 group: told.group.as_ref().map(|_| {
@@ -852,8 +858,9 @@ impl Daemon {
         });
         if !spec.opts.hidden {
             self.hub.chat(&spec.chat_id, ChatEvent::Done { message: done.clone(), usage: total });
-            if error.is_none() && bot.harness == "claude" {
-                self.compact_when_quiet(&spec.chat_id, &bot.id, &usage);
+            // The fake agent stands in for Claude Code in tests.
+            if error.is_none() && matches!(bot.harness.as_str(), "claude" | "fake") {
+                self.compact_when_quiet(&spec.chat_id, &bot.id, context);
             }
         }
         self.hub.changed(format!("chat:{}", spec.chat_id));
@@ -903,19 +910,15 @@ impl Daemon {
 
     /// After a big turn, compact the session before the prompt cache runs out, so the owner's
     /// next message does not re-read the whole history at full price. A new turn cancels it.
-    fn compact_when_quiet(self: &Arc<Self>, chat_id: &str, bot_id: &str, usage: &[Usage]) {
-        // The largest single report: Claude Code gives one per model per turn, so this is near
-        // the context the last call used.
-        let context = usage
-            .iter()
-            .map(|u| u.input_tokens + u.cache_read_tokens + u.cache_write_tokens)
-            .max()
-            .unwrap_or(0);
-        if context <= COMPACT_ABOVE_TOKENS {
+    fn compact_when_quiet(self: &Arc<Self>, chat_id: &str, bot_id: &str, context: Option<i64>) {
+        // The last call's prompt is the session's size. Not the turn's usage: that adds up every
+        // call of a many-tool turn and would cross the line on almost any of them.
+        if context.unwrap_or(0) <= COMPACT_ABOVE_TOKENS {
             return;
         }
+        let key = format!("{chat_id}/{bot_id}");
         let cancel = CancellationToken::new();
-        if let Some(old) = lock(&self.turns.compacts).insert(chat_id.to_string(), cancel.clone()) {
+        if let Some(old) = lock(&self.turns.compacts).insert(key.clone(), cancel.clone()) {
             old.cancel();
         }
         let (d, chat_id, bot_id) = (self.clone(), chat_id.to_string(), bot_id.to_string());
@@ -923,18 +926,24 @@ impl Daemon {
             tokio::select! {
                 _ = cancel.cancelled() => {}
                 _ = tokio::time::sleep(COMPACT_AFTER) => {
-                    lock(&d.turns.compacts).remove(&chat_id);
+                    lock(&d.turns.compacts).remove(&key);
                     let _ = d.compact_bot(&chat_id, &bot_id).await;
                 }
             }
         });
     }
 
+    /// Is a quiet compaction waiting for this bot in this chat?
+    pub fn compact_waiting(&self, chat_id: &str, bot_id: &str) -> bool {
+        lock(&self.turns.compacts).contains_key(&format!("{chat_id}/{bot_id}"))
+    }
+
     /// Compact a bot's session in a chat (`/compact`), quietly. For `chat.compact` and the
     /// idle compaction. Only Claude Code takes it.
     pub async fn compact_bot(self: &Arc<Self>, chat_id: &str, bot_id: &str) -> RpcResult<bool> {
         let bot = self.db.bot(bot_id)?;
-        if bot.harness != "claude" {
+        // The fake agent stands in for Claude Code in tests.
+        if !matches!(bot.harness.as_str(), "claude" | "fake") {
             return Ok(false);
         }
         let res = self

@@ -112,10 +112,10 @@ watch(
   },
 )
 
-async function onSend(text: string, files: Attachment[], mentions: MentionRef[]): Promise<void> {
+async function onSend(text: string, files: Attachment[], mentions: MentionRef[], skill?: string): Promise<void> {
   if (!host.value) return
   atBottom = true
-  await send(host.value, props.screen.chatId, text, files, mentions).catch(() => {})
+  await send(host.value, props.screen.chatId, text, files, mentions, skill).catch(() => {})
   await nextTick()
   toBottom()
 }
@@ -158,6 +158,6 @@ function stop(): void {
         <p v-if="clearError" class="py-2 text-center text-[13px] text-destructive">{{ clearError }}</p>
       </div>
     </div>
-    <Composer v-if="host" :host="host" :busy="busy" :placeholder="`Message ${group?.name ?? bot?.name ?? ''}`" :mentions="group ? members : undefined" :self="group ? null : bot" @send="onSend" @stop="stop" />
+    <Composer v-if="host" :host="host" :busy="busy" :placeholder="`Message ${group?.name ?? bot?.name ?? ''}`" :mentions="group ? members : undefined" :self="group ? null : bot" :chat-id="screen.chatId" @send="onSend" @stop="stop" @clear="onClear" />
   </div>
 </template>

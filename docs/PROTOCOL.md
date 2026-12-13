@@ -274,6 +274,8 @@ or none.
   are removed in Settings, Tools (`localtool.remove`), not here.
 - `bot.library {bot_id}` → `BotLibrary {items: [{item, on}], tokens}`: every item and whether the
   bot has it; `tokens` is the total for what it has.
+- `bot.skills {bot_id}` → `[BotSkill {name, description}]`: the skills a bot has (its tools'
+  included), by the name its agent knows them by. What `/` offers in the message box.
 - `library.undo {message_id}`: undoes a "Added X to Y" line (`library_added` block) the main bot
   posted, and marks it `undone`.
 - Turns: a Claude Code bot's skills are a plugin folder of its own (`--plugin-dir`, skills named
@@ -491,6 +493,9 @@ it should show; an app with a real browser draws it.
 - `memory.history {bot_id? | chat_id?}` → `[MemoryVersion {id, at, source, text}]` (a group by its
   `chat_id`); `memory.restore {bot_id? | chat_id?, id}`; `memory.tidy {bot_id}` →
   `TidyResult {merged, retired, note}`. `BotSettings.nightly_tidy` (default on).
+- `memory.add {bot_id? | chat_id?, fact}` → the result in words ("Added."): the owner's
+  `/remember`. One dated line with `· from: owner`, history source `owner`; no turn runs. A
+  near-copy of a line already there, or an empty fact, is refused.
 - `settings.get` → `AppSettings {confirm_clear_chat}`; `settings.set {…}` sends
   `changed {topic: "settings"}`.
 - MCP tools: `memory_add {fact}`, `memory_replace {old, fact}`, `memory_forget {words}`,
@@ -575,7 +580,14 @@ in `type`, in snake_case. Colours are `#rrggbb`.
 4. `chat.send {chat_id, text, attachments?, mentions?}` answers the owner's own message.
    `mentions` is `[{kind: "bot"|"project", id, label}]`: the bots and projects tagged as `@label`
    in the text. Each is checked (unknown ones are refused) and kept as a `mention` block
-   `{kind, id, name, label}` after the text block; draw `@label` in the text as a chip. The bot's reply
+   `{kind, id, name, label}` after the text block; draw `@label` in the text as a chip.
+   `skill` (optional) is a skill the owner picked with `/`: it must be one every bot that answers
+   has (`bot.skills`), or the message is refused. It is kept as a `skill_use {name}` block before
+   the text (text may then be empty); draw it as a `/name` chip at the start of the bubble. The
+   turn's prompt is `/bosun:<name> <text>` on Claude Code (its plugin skill, run natively) and
+   "Use your skill `<name>` (<path to SKILL.md>) for this:" then the text on other agents. Bosun's
+   own commands (`/clear`, `/remember`…) are run by the app with their own methods; any other
+   `/word` is plain text. The bot's reply
    starts with the event `turn_started {message}` (an empty message with status `streaming`).
 5. Apply events to the message they name:
    - `text {message_id, text}`: if the message's last block is a `text` block, append to it;

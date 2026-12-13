@@ -17,6 +17,7 @@ const emit = defineEmits<{
 }>()
 
 const open = ref(false)
+defineExpose({ show: () => (open.value = true) })
 const AGENT: Record<string, string> = { claude: 'Claude Code', codex: 'Codex', pi: 'Pi', fake: 'Fake agent' }
 const agentName = (h: string): string => AGENT[h] ?? h
 

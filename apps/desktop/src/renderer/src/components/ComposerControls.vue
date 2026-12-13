@@ -40,6 +40,16 @@ const BOX = 'no-drag z-50 rounded-xl border border-border bg-popover p-1 text-[1
 const HEAD = 'px-2.5 pt-1.5 pb-1 text-xs text-faint-foreground'
 const ITEM = 'flex min-h-8 cursor-default items-center gap-2 rounded-lg px-2.5 py-1 outline-none data-[highlighted]:bg-accent'
 const root = ref<HTMLElement | null>(null)
+// `/approvals`, `/model` and `/thinking` in the message field open these menus.
+const approvalsOpen = ref(false)
+const run = ref<InstanceType<typeof RunPicker> | null>(null)
+defineExpose({
+  open(which: 'approvals' | 'run'): void {
+    if (offline.value) return
+    if (which === 'approvals') approvalsOpen.value = true
+    else run.value?.show()
+  },
+})
 function closed(e: Event): void {
   e.preventDefault()
   // A click on another field closed the list: that field keeps the keyboard.
@@ -52,7 +62,7 @@ function closed(e: Event): void {
 <template>
   <div ref="root" class="@container min-w-0 flex-1" data-testid="composer-controls">
     <div class="flex h-8 min-w-0 items-center gap-0.5">
-      <DropdownMenuRoot>
+      <DropdownMenuRoot v-model:open="approvalsOpen">
         <DropdownMenuTrigger
           :class="[CHIP, 'shrink-0', mode.value === 'never' && 'text-warning hover:text-warning data-[state=open]:text-warning']" :disabled="offline" :aria-label="`Approvals: ${mode.label}`" title="Approvals"
           data-testid="quick-approval" :data-value="mode.value">
@@ -74,7 +84,7 @@ function closed(e: Event): void {
         </DropdownMenuPortal>
       </DropdownMenuRoot>
 
-      <RunPicker :host="host" :bot="bot" :disabled="offline" @save="saveRun" @closed="closed" />
+      <RunPicker ref="run" :host="host" :bot="bot" :disabled="offline" @save="saveRun" @closed="closed" />
     </div>
     <p v-if="error" class="truncate px-2 pb-0.5 text-xs text-destructive" role="alert" :title="error" data-testid="quick-error">{{ error }}</p>
   </div>

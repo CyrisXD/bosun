@@ -53,6 +53,9 @@ pub struct TurnOpts {
     /// Give a catch-up of the chat when there is no session yet, even if the bot did not move
     /// (a clear's summary of a chat that has none).
     pub catch_up: bool,
+    /// The owner asked for this skill of the bot's with `/name`: the prompt asks the agent to
+    /// use it (see `skill_prompt`).
+    pub skill: Option<String>,
 }
 
 /// Messages a catch-up carries, and characters of each.
@@ -622,6 +625,9 @@ impl Daemon {
                     if !before.is_empty() {
                         prompt = format!("{}\n---\n{prompt}", before.join("\n\n"));
                     }
+                    if let Some(name) = &spec.opts.skill {
+                        prompt = self.skill_prompt(&bot, name, &prompt);
+                    }
                     let group_system = group
                         .as_ref()
                         .map(|g| {
@@ -1024,6 +1030,7 @@ impl Daemon {
         text: &str,
         files: Vec<(String, String)>,
         mentions: &[MentionRef],
+        skill: Option<&str>,
     ) -> RpcResult<Message> {
         let chat = self.db.chat(chat_id)?;
         if self.chat_is_clearing(chat_id) {
@@ -1032,7 +1039,22 @@ impl Daemon {
             ));
         }
         let tags = self.resolve_mentions(mentions)?;
+        let responders = self.responders(&chat, text);
+        // A skill must be one every bot that answers has: they each run it.
+        if let Some(name) = skill {
+            for bot_id in &responders {
+                if !self.bot_skills(bot_id).iter().any(|s| s.name == name) {
+                    let who = self.db.bot(bot_id).map(|b| b.name).unwrap_or_else(|_| "This bot".into());
+                    return Err(crate::error::RpcErr::invalid(format!(
+                        "{who} has no skill called {name:?}."
+                    )));
+                }
+            }
+        }
         let mut blocks = vec![];
+        if let Some(name) = skill {
+            blocks.push(Block::SkillUse { name: name.to_string() });
+        }
         if !text.trim().is_empty() {
             blocks.push(Block::Text { text: text.to_string() });
         }
@@ -1053,11 +1075,10 @@ impl Daemon {
         // Writing below a question answers it in the owner's own words: its buttons go.
         self.skip_open_questions(chat_id)?;
         let msg = self.post_message(chat_id, Role::User, None, blocks)?;
-        let specs = self
-            .responders(&chat, text)
+        let specs = responders
             .into_iter()
             .map(|bot_id| TurnSpec {
-                opts: Default::default(),
+                opts: TurnOpts { skill: skill.map(str::to_string), ..Default::default() },
                 chat_id: chat_id.to_string(),
                 extra_system: self
                     .db
@@ -1077,6 +1098,23 @@ impl Daemon {
             self.hub.changed("groups");
         }
         Ok(msg)
+    }
+
+    /// A turn's prompt when the owner picked a skill. Claude Code runs a plugin skill typed as
+    /// the prompt's first word (`/bosun:<name> …`, documented for `-p` runs), so it gets that;
+    /// every other agent is told the skill's name and file before the owner's words.
+    pub fn skill_prompt(&self, bot: &Bot, name: &str, prompt: &str) -> String {
+        // The fake agent stands in for Claude Code in tests.
+        if matches!(bot.harness.as_str(), "claude" | "fake") {
+            return format!("/{}:{name} {prompt}", crate::library::PLUGIN_NAME);
+        }
+        let file = self
+            .bot_skills(&bot.id)
+            .into_iter()
+            .find(|s| s.name == name)
+            .map(|s| s.file.display().to_string())
+            .unwrap_or_default();
+        format!("Use your skill `{name}` ({file}) for this:\n\n{prompt}")
     }
 
     /// Which bots answer a message in this chat.

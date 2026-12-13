@@ -847,8 +847,7 @@ Gaps: no confirmation email, so anyone can add someone else's address.
 - Tests: `settings-shell.spec.ts` (2), `summaries.test.ts`, `settingsIndex.test.ts`; updated
   bots, projects, settings, layout and hosts specs. Screenshots `docs/screenshots/settings-shell-*`
   and `settings-sheet-*`.
-- Gaps: the right panel's folds (builder A) are not wired to the summaries or the sheet yet; the
-  search index lists app Settings only, not a bot's sections.
+- Gaps: the search index lists app Settings only, not a bot's sections.
 
 ## Right panel modes and Files (2026-12-14, branch `cleanup-dec`)
 - **Modes from header icons**: Overview, Browser, Files and Source control (projects), Terminal,
@@ -874,3 +873,21 @@ Gaps: no confirmation email, so anyone can add someone else's address.
 - Gaps: there is no bot tool to open a file, so Files only gets a dot; a worktree outside the
   project folder sends no `files:` signal; "changed by" names the working worker or bot, a guess;
   a group has no Usage fold; with the panel expanded the mode icons are hidden (⌘1 to ⌘6 still work).
+
+
+## `/` in the message box (2026-12-14)
+- **Picker**: `/` at the start of a line lists the bot's skills (from the Library, `bot.skills`,
+  with descriptions; in a group each member's, by member) and Bosun's commands: `/clear` (the
+  clear dialog), `/compact`, `/model` and `/thinking` (open the run menu), `/approvals` (opens
+  its menu), `/remember <fact>` (`memory.add`, no model call), `/forget` (opens Memory), `/usage`
+  (the bot's spend in one line), `/stop`. Filtered by name, letters in order or description.
+- **Skills**: a picked skill is a chip; `chat.send {skill}` is checked against the bots that
+  answer, stored as a `skill_use` block and drawn as a chip in the bubble. Claude Code gets
+  `/bosun:<name> <text>` as its prompt (documented for `-p`); Pi and Codex are told the skill's
+  name and file first. An unknown `/word` is plain text; `//` sends a literal slash.
+- **Phone**: the same list in its composer (skills, `/clear`, `/compact`, `/remember`, `/usage`,
+  `/stop`).
+- Tests: `m32_slash.rs` (2), `slash.test.ts` (7), `e2e/slash.spec.ts` (2).
+- Gaps: the native `/bosun:<name>` prompt was not run against the real Claude Code (no quota);
+  the phone picker has no e2e test of its own (typecheck and build only); in a group `/usage`
+  opens the Usage page instead of a line.

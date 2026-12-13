@@ -71,6 +71,7 @@ import type {
   LibraryDetail,
   LibraryImport,
   BotLibrary,
+  BotSkill,
   McpServer,
   Trigger,
   VaultAdd,
@@ -263,7 +264,7 @@ export interface Methods {
   'chat.list': [void, Chat[]]
   'chat.get': [{ chat_id: string }, Chat]
   'chat.messages': [{ chat_id: string; before_seq?: number; limit?: number }, Message[]]
-  'chat.send': [{ chat_id: string; text: string; attachments?: Attachment[]; mentions?: MentionRef[] }, Message]
+  'chat.send': [{ chat_id: string; text: string; attachments?: Attachment[]; mentions?: MentionRef[]; skill?: string }, Message]
   'chat.subscribe': [{ chat_id: string }, null]
   'chat.unsubscribe': [{ chat_id: string }, null]
   'chat.cancel': [{ chat_id: string }, boolean]
@@ -289,6 +290,7 @@ export interface Methods {
   'memory.files': [{ bot_id: string }, MemoryFile[]]
   'memory.delete': [{ bot_id: string; name: string }, null]
   'memory.history': [{ bot_id?: string; chat_id?: string }, MemoryVersion[]]
+  'memory.add': [{ bot_id?: string; chat_id?: string; fact: string }, string]
   'memory.restore': [{ bot_id?: string; chat_id?: string; id: number }, null]
   'memory.tidy': [{ bot_id: string }, TidyResult]
   'settings.get': [void, AppSettings]
@@ -304,6 +306,7 @@ export interface Methods {
   'library.toggle': [{ id: string; bot_id: string; on: boolean }, LibraryItem]
   'library.undo': [{ message_id: string }, Message]
   'bot.library': [{ bot_id: string }, BotLibrary]
+  'bot.skills': [{ bot_id: string }, BotSkill[]]
   'mcp.test': [{ id?: string; name?: string; command?: string; url?: string; headers?: McpVar[]; env?: McpVar[] }, McpTest]
   'routine.preview': [{ expr: string; timezone?: string }, CronPreview]
   'routine.list': [{ bot_id?: string }, Routine[]]

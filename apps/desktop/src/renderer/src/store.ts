@@ -657,11 +657,11 @@ export async function createGroup(hostKey: string, name: string, botIds: string[
   await selectGroup(hostKey, group.id)
 }
 
-export async function send(text: string, attachments: Attachment[] = [], mentions: MentionRef[] = []): Promise<void> {
+export async function send(text: string, attachments: Attachment[] = [], mentions: MentionRef[] = [], skill?: string): Promise<void> {
   const host = selectedHost.value
   const chatId = selectedChatId.value
   if (!host || !chatId) return
-  const m = await host.client.call('chat.send', { chat_id: chatId, text, attachments, mentions })
+  const m = await host.client.call('chat.send', { chat_id: chatId, text, attachments, mentions, ...(skill ? { skill } : {}) })
   upsertMessage(chatState(host, chatId), m)
 }
 
@@ -697,6 +697,18 @@ export function stopTurn(): void {
   const host = selectedHost.value
   const chatId = selectedChatId.value
   if (host && chatId) void host.client.call('chat.cancel', { chat_id: chatId })
+}
+
+/** Show the open chat's memory (`/forget`): a bot's memory in the sheet, or a group's Overview, which holds its memory. */
+export function openMemory(): void {
+  const host = selectedHost.value
+  const bot = selectedBot.value
+  if (selectedGroup.value || !host || !bot) {
+    setView('overview')
+    return
+  }
+  // Loaded late: the sheet pulls in settings components that import this file.
+  void import('./lib/sheet').then((m) => m.openMemory(host, bot.id))
 }
 
 // ---- clear chat ----

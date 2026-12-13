@@ -77,6 +77,8 @@ const readSelection = (): void => void (selection.value = window.getSelection()?
           :class="current && 'ring-2 ring-warning/60'"
           style="overflow-wrap: anywhere"
         ><MentionText :text="b.text" :blocks="message.blocks" :colour-of="tagColour" /></div>
+        <!-- A skill asked for with no words: the chip alone in a bubble. With words, the text's bubble has it. -->
+        <div v-else-if="b.type === 'skill_use' && !message.blocks.some((x) => x.type === 'text')" class="rounded-bubble bg-chat-user px-3.5 py-2 text-chat-user-foreground"><MentionText text="" :blocks="message.blocks" /></div>
         <BlockView v-else :block="b.type === 'image' ? { ...b, url: imageUrl(b.url) } : b" />
       </template>
       <span v-if="queued" data-testid="queued" class="flex items-center gap-1 text-xs text-muted-foreground">

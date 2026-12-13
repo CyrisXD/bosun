@@ -657,6 +657,12 @@ proto! {
         pub on: bool,
     }
 
+    /// A skill a bot has, by the name its agent knows it by (`bot.skills`, the `/` picker).
+    pub struct BotSkill {
+        pub name: String,
+        pub description: String,
+    }
+
     pub struct BotLibrary {
         pub items: Vec<BotLibraryItem>,
         /// About how many tokens the items it has add to each turn.
@@ -965,6 +971,9 @@ proto! {
         /// app draws it as a chip; the bot answering gets the id and name in its turn's context.
         /// `kind` is "bot" or "project".
         Mention { kind: String, id: String, name: String, label: String },
+        /// The owner asked for one of the bot's skills with `/name` (`chat.send`'s `skill`). Drawn
+        /// as a chip at the start of the bubble; the text after it is the skill's input.
+        SkillUse { name: String },
         Error { message: String },
         /// The sign-in a turn runs on hit its usage limit. The turn waits and carries on by itself
         /// once it resets (`resets_at`, when the agent said), or when the owner says "now" or

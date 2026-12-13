@@ -219,3 +219,17 @@ The "Remove first" pass over the phase 2 screenshots (`m10-*` to `m17-*` in `doc
   messages load above it, quieter, with "Show more". The sidebar row reads "Chat cleared · <title>".
 - Settings > Memory gained Tidy up (nightly switch, Tidy now) and History (Restore).
 - Pictures: `screenshots/clear-dialog.png`, `screenshots/clear-divider.png`.
+
+## `/` in the message box (2026-12-14)
+- `/` at the start of a line opens a list above the field, drawn like the `@` list (same popover,
+  36 px rows, accent on the picked row, arrows, Enter or Tab, Esc), 360 px wide for the one-line
+  descriptions. Two quiet heads, **Skills** and **Commands**; a skill has a wrench, a command its
+  own icon, a group member's skill that member's face. `/remember` shows its argument ("fact")
+  faint after the name.
+- A picked skill is a chip at the start of the field (`/deploy`, secondary fill); Backspace at the
+  start takes it away. In the sent bubble it is the same chip as an `@` tag, in the bubble's own
+  ink.
+- What a command did is one muted line above the field ("Remembered: …", "Ada has spent …"),
+  gone on the next keystroke.
+- Pictures: `screenshots/slash-picker-*.png`, `slash-chip-*.png`, `slash-sent-*.png`,
+  `slash-remember-*.png` (light and dark).

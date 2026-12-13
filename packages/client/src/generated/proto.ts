@@ -189,7 +189,7 @@ raise_to_usd: number,
 /**
  * "once", "raise", "stop" or "expired" once decided.
  */
-decision: string | null, expires_at: number | null, } | { "type": "vault", card_id: string, entry: string, origin: string, decision: string | null, } | { "type": "code", card_id: string, entry: string, origin: string, page: string, answer: string | null, expires_at: number | null, } | { "type": "item", item_id: string, title: string, status: ItemStatus, } | { "type": "bot_message", direction: string, peer_bot_id: string, peer_name: string, text: string, } | { "type": "routine_event", routine_id: string, name: string, trigger: string, } | { "type": "attachment", name: string, path: string, } | { "type": "mention", kind: string, id: string, name: string, label: string, } | { "type": "error", message: string, } | { "type": "limit", card_id: string, harness: string, 
+decision: string | null, expires_at: number | null, } | { "type": "vault", card_id: string, entry: string, origin: string, decision: string | null, } | { "type": "code", card_id: string, entry: string, origin: string, page: string, answer: string | null, expires_at: number | null, } | { "type": "item", item_id: string, title: string, status: ItemStatus, } | { "type": "bot_message", direction: string, peer_bot_id: string, peer_name: string, text: string, } | { "type": "routine_event", routine_id: string, name: string, trigger: string, } | { "type": "attachment", name: string, path: string, } | { "type": "mention", kind: string, id: string, name: string, label: string, } | { "type": "skill_use", name: string, } | { "type": "error", message: string, } | { "type": "limit", card_id: string, harness: string, 
 /**
  * The sign-in's name; empty for the agent's own.
  */
@@ -297,6 +297,11 @@ skills_off: Array<string>,
  * Tidy this bot's memory at night (3 to 6 AM) when it changed since the last tidy.
  */
 nightly_tidy: boolean, };
+
+/**
+ * A skill a bot has, by the name its agent knows it by (`bot.skills`, the `/` picker).
+ */
+export type BotSkill = { name: string, description: string, };
 
 /**
  * What the bot is doing right now. Drives the face.

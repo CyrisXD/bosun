@@ -1466,3 +1466,26 @@ that fails to load as "Picture no longer available", so they read the same.
   and says so. Tests run a stand-in installer (`BOSUN_AGENT_INSTALLER`, debug builds only).
 - **Pi has no Sign in button**: its sign-ins and keys live in Pi's own setup; the card says to run
   `pi` and `/login`, or add an API key. Pi counts as ready when it lists at least one model.
+
+## `/` in the message box (2026-12-14)
+- **Claude Code runs a picked skill natively**: its headless docs ("Run Claude Code
+  programmatically", `-p` notes) say user-invoked skills work when the prompt starts with
+  `/skill-name`, and plugin skills are named `<plugin>:<skill>`. Bosun already sends `/compact`
+  the same way over stream-json, so a skill turn's prompt is `/bosun:<name> <text>`. Not run
+  against the real CLI (no quota in tests); the fake agent stands in and echoes the prompt.
+  Anything Bosun puts before the owner's words (memory changes, a catch-up, a group's recent
+  messages) comes after the command, as part of the skill's input, so the command stays first.
+- **Other agents** (Pi, Codex) get "Use your skill `<name>` (<SKILL.md path>) for this:" before
+  the prompt. Pi has `/skill:name` in its own UI, but Bosun drives it in JSON mode, where that is
+  not documented.
+- **`skill` is a field, not parsed text**, checked against every bot that answers (in a group,
+  each tagged member). Picking a member's skill in a group tags that member.
+- **Commands run in the app** with methods that already exist (`chat.clear` through the clear
+  dialog, `chat.compact`, `chat.cancel`, `usage.bot`) plus a new `memory.add` for `/remember`.
+  The daemon has no command parser, so an unknown `/word` can never be eaten: it is sent as typed.
+  A command is only one when it is the whole message (`/stop now` is plain text); `//` sends a
+  literal slash.
+- **`/forget` opens Memory** (a bot's Settings → Memory, a group's panel) rather than guessing a
+  line to remove. **`/usage`** is a quiet line under the field for a bot; in a group it opens the
+  Usage page. The phone runs `/clear`, `/compact`, `/remember`, `/usage` and `/stop`; model,
+  approvals and memory stay on the desktop, where their controls are.

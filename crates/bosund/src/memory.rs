@@ -331,6 +331,17 @@ impl Daemon {
 
     /// Add one dated fact. Refuses a near-copy of a line already there.
     pub fn memory_add(&self, owner: &Owner, fact: &str, from: Option<&str>) -> Result<String, String> {
+        self.memory_add_as(owner, fact, from, "bot")
+    }
+
+    /// `memory_add`, with `source` naming who changed it in the history ("bot", "owner").
+    pub fn memory_add_as(
+        &self,
+        owner: &Owner,
+        fact: &str,
+        from: Option<&str>,
+        source: &str,
+    ) -> Result<String, String> {
         let fact = one_line(fact.trim().trim_start_matches("- "));
         if fact.is_empty() {
             return Err("give the fact to remember".into());
@@ -350,7 +361,7 @@ impl Daemon {
         }
         new.push_str(&line);
         new.push('\n');
-        self.mem_save(owner, &new, "bot").map_err(|e| e.message)?;
+        self.mem_save(owner, &new, source).map_err(|e| e.message)?;
         Ok(match over_cap(&new) {
             Some(note) => format!("Added. {note}"),
             None => "Added.".into(),

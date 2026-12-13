@@ -24,6 +24,8 @@ use crate::Daemon;
 use crate::db::new_id;
 use crate::error::{RpcErr, RpcResult};
 
+/// The name of the plugin a Claude Code bot's skills are in: they run as `/bosun:<name>`.
+pub const PLUGIN_NAME: &str = "bosun";
 pub const TOOL_IMAGES: &str = "tool:images";
 /// The skill file Bosun used to write into a bot for image generation.
 pub const OLD_IMAGES_SKILL: &str = "local-image-generation.md";
@@ -981,7 +983,7 @@ impl Daemon {
         }
         let manifest = root.join(".claude-plugin/plugin.json");
         let want = serde_json::json!({
-            "name": "bosun",
+            "name": PLUGIN_NAME,
             "version": "1.0.0",
             "description": "Skills the owner gave this bot in Bosun's library.",
             "author": { "name": "Bosun" },

@@ -566,11 +566,11 @@ export async function createGroup(hostKey: string, name: string, botIds: string[
   await selectGroup(hostKey, group.id)
 }
 
-export async function send(text: string, attachments: Attachment[] = [], mentions: MentionRef[] = []): Promise<void> {
+export async function send(text: string, attachments: Attachment[] = [], mentions: MentionRef[] = [], skill?: string): Promise<void> {
   const host = selectedHost.value
   const chatId = selectedChatId.value
   if (!host || !chatId) return
-  const m = await host.client.call('chat.send', { chat_id: chatId, text, attachments, mentions })
+  const m = await host.client.call('chat.send', { chat_id: chatId, text, attachments, mentions, ...(skill ? { skill } : {}) })
   upsertMessage(chatState(host, chatId), m)
 }
 
@@ -606,6 +606,16 @@ export function stopTurn(): void {
   const host = selectedHost.value
   const chatId = selectedChatId.value
   if (host && chatId) void host.client.call('chat.cancel', { chat_id: chatId })
+}
+
+/** Show the open chat's memory (`/forget`): a bot's Memory settings, or a group's panel, which holds its memory. */
+export function openMemory(): void {
+  if (selectedGroup.value) {
+    if (!app.panelOpen) togglePanel()
+    return
+  }
+  app.settingsSection = 'memory'
+  setView('settings')
 }
 
 // ---- clear chat ----

@@ -33,6 +33,7 @@ function openWorker(id: string, what: 'terminal' | 'diff'): void {
     <div class="flex max-w-[84%] flex-col items-end gap-1.5">
       <template v-for="(b, i) in message.blocks" :key="i">
         <div v-if="b.type === 'text'" class="selectable rounded-bubble bg-chat-user px-3.5 py-2 whitespace-pre-wrap text-chat-user-foreground" style="overflow-wrap: anywhere"><MentionText :text="b.text" :blocks="message.blocks" :colour-of="tagColour" /></div>
+        <div v-else-if="b.type === 'skill_use' && !message.blocks.some((x) => x.type === 'text')" class="rounded-bubble bg-chat-user px-3.5 py-2 text-chat-user-foreground"><MentionText text="" :blocks="message.blocks" /></div>
         <BlockView v-else :block="b.type === 'image' ? { ...b, url: imageUrl(host, b.url) } : b" />
       </template>
     </div>

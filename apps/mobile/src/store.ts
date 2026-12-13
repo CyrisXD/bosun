@@ -296,8 +296,8 @@ export async function loadOlder(host: Host, chatId: string, all = false): Promis
   return added
 }
 
-export async function send(host: Host, chatId: string, text: string, attachments: Attachment[] = [], mentions: MentionRef[] = []): Promise<void> {
-  const m = await host.client.call('chat.send', { chat_id: chatId, text, attachments, mentions })
+export async function send(host: Host, chatId: string, text: string, attachments: Attachment[] = [], mentions: MentionRef[] = [], skill?: string): Promise<void> {
+  const m = await host.client.call('chat.send', { chat_id: chatId, text, attachments, mentions, ...(skill ? { skill } : {}) })
   const chat = app.chats[chatKey(host.key, chatId)]
   if (chat) upsertMessage(chat, m)
 }

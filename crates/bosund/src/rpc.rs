@@ -183,6 +183,7 @@ pub const METHODS: &[&str] = &[
     "memory.delete",
     "memory.history",
     "memory.restore",
+    "memory.add",
     "memory.tidy",
     "settings.get",
     "settings.set",
@@ -197,6 +198,7 @@ pub const METHODS: &[&str] = &[
     "library.toggle",
     "library.undo",
     "bot.library",
+    "bot.skills",
     "mcp.test",
     "routine.preview",
     "routine.list",
@@ -980,18 +982,22 @@ pub async fn dispatch(
                 attachments: Vec<Attachment>,
                 #[serde(default)]
                 mentions: Vec<MentionRef>,
+                /// A skill the owner picked with `/`: the turn is asked to use it.
+                #[serde(default)]
+                skill: Option<String>,
             }
             #[derive(Deserialize)]
             struct Attachment {
                 name: String,
                 path: String,
             }
-            let P { chat_id, text, attachments, mentions } = p(params)?;
-            if text.trim().is_empty() && attachments.is_empty() {
+            let P { chat_id, text, attachments, mentions, skill } = p(params)?;
+            let skill = skill.map(|s| s.trim().trim_start_matches('/').to_string()).filter(|s| !s.is_empty());
+            if text.trim().is_empty() && attachments.is_empty() && skill.is_none() {
                 return Err(RpcErr::invalid("empty message"));
             }
             let files = attachments.into_iter().map(|a| (a.name, a.path)).collect();
-            ok(d.user_message(&chat_id, &text, files, &mentions)?)
+            ok(d.user_message(&chat_id, &text, files, &mentions, skill.as_deref())?)
         }
         "chat.subscribe" => {
             let chat_id = p::<ChatP>(params)?.chat_id;
@@ -1207,6 +1213,18 @@ pub async fn dispatch(
             let P { owner, id } = p(params)?;
             ok(d.memory_restore(&d.owner_for(owner.bot_id.as_deref(), owner.chat_id.as_deref())?, id)?)
         }
+        "memory.add" => {
+            // The owner's `/remember`: one dated line, no model call.
+            #[derive(Deserialize)]
+            struct P {
+                #[serde(flatten)]
+                owner: OwnerP,
+                fact: String,
+            }
+            let P { owner, fact } = p(params)?;
+            let owner = d.owner_for(owner.bot_id.as_deref(), owner.chat_id.as_deref())?;
+            ok(d.memory_add_as(&owner, &fact, Some("owner"), "owner").map_err(RpcErr::invalid)?)
+        }
         "memory.tidy" => ok(d.memory_tidy(&p::<BotP>(params)?.bot_id).await?),
         "memory.delete" => {
             let P { bot_id, name } = p::<NamedP>(params)?;
@@ -1309,6 +1327,14 @@ pub async fn dispatch(
             ok(d.library_undo(&p::<P>(params)?.message_id)?)
         }
         "bot.library" => ok(d.bot_library(&p::<BotP>(params)?.bot_id)?),
+        "bot.skills" => {
+            let id = p::<BotP>(params)?.bot_id;
+            d.db.bot(&id)?;
+            ok(d.bot_skills(&id)
+                .into_iter()
+                .map(|s| BotSkill { name: s.name, description: s.description })
+                .collect::<Vec<_>>())
+        }
         "mcp.test" => {
             // The server as the settings page has it, headers and variables included; values kept
             // in the vault are filled in here and never sent back.

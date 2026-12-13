@@ -1,11 +1,14 @@
 <script setup lang="ts">
-import type { Attachment, Bot } from '@bosun/client'
-import { BotFace, filterMentions, mentionAt, mentionOptions, mentionsIn, openPicture } from '@bosun/ui'
+import type { Attachment, Bot, BotSkill } from '@bosun/client'
+import {
+  BotFace, type SlashCommand, type SlashOption, commandIn, filterMentions, filterSlash, literalSlash, mentionAt, mentionOptions, mentionsIn, openPicture, slashAt, slashOptions, spendLine,
+} from '@bosun/ui'
 import { ArrowUp, Paperclip, Square, UsersRound, X } from 'lucide-vue-next'
 import { projectIcon } from '../lib/icons'
-import { computed, nextTick, onBeforeUnmount, onMounted, ref } from 'vue'
-import { selectedBot, selectedGroup, selectedHost, send, stopTurn } from '../store'
+import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
+import { app, openMemory, requestClear, selectedBot, selectedChatId, selectedGroup, selectedHost, send, stopTurn } from '../store'
 import ComposerControls from './ComposerControls.vue'
+import SlashMenu from './SlashMenu.vue'
 
 /** `mentions`: a group's members, offered first. */
 const props = defineProps<{ busy: boolean; placeholder: string; mentions?: Bot[] }>()
@@ -24,19 +27,42 @@ function grow(): void {
 }
 
 async function submit(): Promise<void> {
-  const body = text.value.trim()
-  if ((!body && !files.value.length) || adding.value) return
+  let body = text.value.trim()
+  const asked = skill.value
+  if ((!body && !files.value.length && !asked) || adding.value) return
+  if (!asked && !files.value.length) {
+    // Bosun's own command, typed whole: run here, never sent to the bot.
+    const cmd = commandIn(body)
+    if (cmd && commands.value.includes(cmd.name)) return command(cmd.name, cmd.arg)
+  }
+  // `//` at the start is a literal slash.
+  if (!asked) body = literalSlash(body)
   const sending = files.value
   const tags = mentionsIn(body, all.value)
   text.value = ''
+  skill.value = ''
   files.value = []
-  for (const url of Object.values(previews.value)) URL.revokeObjectURL(url)
+  const shown = previews.value
   previews.value = {}
   notice.value = ''
+  note.value = ''
   at.value = null
+  slash.value = null
   await nextTick()
   grow()
-  await send(body, sending, tags)
+  try {
+    await send(body, sending, tags, asked || undefined)
+    for (const url of Object.values(shown)) URL.revokeObjectURL(url)
+  } catch (e) {
+    // Not sent (a skill the bot no longer has, say): the message comes back to fix.
+    text.value = body
+    skill.value = asked
+    files.value = sending
+    previews.value = shown
+    notice.value = (e as Error).message
+    await nextTick()
+    grow()
+  }
 }
 
 // ---- @: tag a bot or project (in a group, members first: they pick who answers) ----
@@ -50,7 +76,9 @@ const options = computed(() => (at.value ? filterMentions(all.value, at.value.qu
 function track(): void {
   const el = area.value
   if (!el) return
-  at.value = mentionAt(text.value.slice(0, el.selectionStart))
+  const before = text.value.slice(0, el.selectionStart)
+  slash.value = slashAt(before)
+  at.value = slash.value ? null : mentionAt(before)
   picked.value = 0
 }
 async function insert(h: string): Promise<void> {
@@ -66,7 +94,159 @@ async function insert(h: string): Promise<void> {
   grow()
 }
 
+// ---- /: the bot's skills and Bosun's commands ----
+/** The `/word` being typed at the start of a line. */
+const slash = ref<{ start: number; query: string } | null>(null)
+/** The skill picked for this message: a chip before the text, sent as `chat.send`'s `skill`. */
+const skill = ref('')
+/** A quiet line above the field: what a command did. */
+const note = ref('')
+/** Skills of the bot that answers; in a group, each member's. */
+const skillLists = ref<{ bot?: SlashOption['bot']; skills: BotSkill[] }[]>([])
+const commands = computed<SlashCommand[]>(() =>
+  bot.value ? ['clear', 'compact', 'model', 'thinking', 'approvals', 'remember', 'forget', 'usage', 'stop'] : ['clear', 'compact', 'remember', 'forget', 'usage', 'stop'],
+)
+const slashAll = computed(() => slashOptions({ skills: skillLists.value, commands: commands.value }))
+const slashShown = computed(() => (slash.value ? filterSlash(slashAll.value, slash.value.query) : []))
+let asking = 0
+async function loadSkills(): Promise<void> {
+  const host = selectedHost.value
+  const ask = ++asking
+  const who = bot.value ? [bot.value] : (props.mentions ?? [])
+  if (!host || !who.length) return void (skillLists.value = [])
+  const lists = await Promise.all(
+    who.map(async (b) => {
+      const label = all.value.find((o) => o.kind === 'bot' && o.id === b.id)?.label ?? b.name
+      const skills = await host.client.call('bot.skills', { bot_id: b.id }).catch(() => [] as BotSkill[])
+      return { bot: bot.value ? undefined : { id: b.id, name: b.name, colour: b.colour, label }, skills }
+    }),
+  )
+  if (ask === asking) skillLists.value = lists
+}
+watch(() => [selectedHost.value?.key, bot.value?.id, (props.mentions ?? []).map((b) => b.id).join(), app.libraryTick], loadSkills, { immediate: true })
+// Another chat: a picked skill and a command's line were for this one.
+watch(selectedChatId, () => {
+  skill.value = ''
+  note.value = ''
+})
+
+const controls = ref<InstanceType<typeof ComposerControls> | null>(null)
+async function setText(value: string, caret: number): Promise<void> {
+  text.value = value
+  slash.value = null
+  await nextTick()
+  area.value?.focus()
+  area.value?.setSelectionRange(caret, caret)
+  grow()
+}
+async function pickSlash(o: SlashOption): Promise<void> {
+  const el = area.value
+  if (!el || !slash.value) return
+  const head = text.value.slice(0, slash.value.start)
+  const tail = text.value.slice(el.selectionStart).replace(/^ /, '')
+  if (o.kind === 'skill') {
+    skill.value = o.name
+    // In a group the member who has it is tagged, so they answer.
+    const tag = o.bot && !mentionsIn(text.value, all.value).some((m) => m.id === o.bot!.id) ? `@${o.bot.label} ` : ''
+    return setText(tag + head + tail, tag.length + head.length)
+  }
+  if (o.arg) return setText(`${head}/${o.name} ${tail}`, head.length + o.name.length + 2)
+  await setText(head + tail, head.length)
+  await command(o.name as SlashCommand, '', false)
+}
+/** Run one of Bosun's commands. None of them is a model call. `typed`: the message was the
+ * command, so it goes once it ran (a command picked from the list was never in the text). */
+async function command(name: SlashCommand, arg: string, typed = true): Promise<void> {
+  const host = selectedHost.value
+  const chatId = selectedChatId.value
+  if (!host || !chatId) return
+  const done = (): void => {
+    if (!typed) return
+    text.value = ''
+    slash.value = null
+    void nextTick(grow)
+  }
+  note.value = ''
+  notice.value = ''
+  try {
+    switch (name) {
+      case 'clear':
+        done()
+        return requestClear()
+      case 'stop':
+        done()
+        if (!props.busy) note.value = 'Nothing is running.'
+        return stopTurn()
+      case 'model':
+      case 'thinking':
+        done()
+        return controls.value?.open('run')
+      case 'approvals':
+        done()
+        return controls.value?.open('approvals')
+      case 'forget':
+        done()
+        return openMemory()
+      case 'remember': {
+        if (!arg) {
+          note.value = 'Write the fact after /remember.'
+          return
+        }
+        await host.client.call('memory.add', bot.value ? { bot_id: bot.value.id, fact: arg } : { chat_id: chatId, fact: arg })
+        done()
+        note.value = `Remembered: ${arg}`
+        return
+      }
+      case 'compact': {
+        done()
+        note.value = 'Compacting…'
+        const n = await host.client.call('chat.compact', { chat_id: chatId })
+        note.value = n ? 'Compacted.' : 'Nothing to compact yet.'
+        return
+      }
+      case 'usage': {
+        done()
+        if (!bot.value) {
+          app.usageOpen = true
+          return
+        }
+        const u = await host.client.call('usage.bot', { id: bot.value.id })
+        note.value = spendLine(bot.value.name, u.bot)
+        return
+      }
+    }
+  } catch (e) {
+    note.value = ''
+    notice.value = (e as Error).message
+  }
+}
+
 function onKey(e: KeyboardEvent): void {
+  if (slashShown.value.length) {
+    if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
+      e.preventDefault()
+      const n = slashShown.value.length
+      picked.value = (picked.value + (e.key === 'ArrowDown' ? 1 : n - 1)) % n
+      return
+    }
+    if ((e.key === 'Enter' || e.key === 'Tab') && !e.isComposing) {
+      e.preventDefault()
+      void pickSlash(slashShown.value[picked.value]!)
+      return
+    }
+    if (e.key === 'Escape') {
+      e.preventDefault()
+      slash.value = null
+      return
+    }
+  }
+  // Backspace at the very start takes the skill chip away.
+  const el = area.value
+  if (e.key === 'Backspace' && skill.value && el && el.selectionStart === 0 && el.selectionEnd === 0) {
+    e.preventDefault()
+    skill.value = ''
+    return
+  }
   if (options.value.length) {
     if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
       e.preventDefault()
@@ -197,7 +377,8 @@ defineExpose({ focus: () => area.value?.focus() })
 
 <template>
   <div class="relative mx-auto w-full max-w-3xl px-6 pb-5">
-    <ul v-if="options.length" class="absolute bottom-full left-6 z-10 mb-1 w-[280px] overflow-hidden rounded-xl border border-border bg-popover p-1 shadow-lg" role="listbox" aria-label="Tag a bot or project" data-testid="mention-list">
+    <SlashMenu v-if="slashShown.length" :options="slashShown" :picked="picked" @pick="pickSlash" @hover="(i) => (picked = i)" />
+    <ul v-else-if="options.length" class="absolute bottom-full left-6 z-10 mb-1 w-[280px] overflow-hidden rounded-xl border border-border bg-popover p-1 shadow-lg" role="listbox" aria-label="Tag a bot or project" data-testid="mention-list">
       <li
         v-for="(o, i) in options" :key="o.kind + o.id" role="option" :aria-selected="i === picked" data-testid="mention-option" :data-label="o.label" :data-kind="o.kind"
         class="flex h-9 cursor-default items-center gap-2.5 rounded-lg px-2" :class="i === picked && 'bg-accent'" @mousedown.prevent="insert(o.label)" @mousemove="picked = i">
@@ -226,23 +407,29 @@ defineExpose({ focus: () => area.value?.focus() })
         <span v-if="adding" class="text-xs text-faint-foreground" data-testid="attaching">Attaching…</span>
       </div>
       <p v-if="notice" class="px-2 pt-1 text-xs text-destructive" role="alert" data-testid="attach-error">{{ notice }}</p>
-      <textarea
-        ref="area" v-model="text" rows="1" data-testid="composer" :placeholder="placeholder"
-        class="selectable block max-h-[200px] min-h-8 w-full resize-none bg-transparent px-2 py-1.5 leading-5 outline-none placeholder:text-faint-foreground"
-        @input="(grow(), track())" @keydown="onKey" @paste="onPaste" @click="track" @keyup.left="track" @keyup.right="track" @blur="at = null" />
+      <p v-if="note" class="px-2 pt-1 text-xs text-muted-foreground" role="status" data-testid="composer-note">{{ note }}</p>
+      <div class="flex items-start">
+        <span
+          v-if="skill" class="mt-[5px] ml-2 inline-flex h-[22px] shrink-0 items-center rounded-md bg-secondary px-1.5 text-[13px] font-medium" :title="`Skill ${skill}. Backspace at the start takes it away.`"
+          data-testid="composer-skill" :data-name="skill">/{{ skill }}</span>
+        <textarea
+          ref="area" v-model="text" rows="1" data-testid="composer" :placeholder="skill ? 'Add what it is for, or send as it is' : placeholder"
+          class="selectable block max-h-[200px] min-h-8 w-full min-w-0 resize-none bg-transparent px-2 py-1.5 leading-5 outline-none placeholder:text-faint-foreground"
+          @input="(grow(), track(), (note = ''))" @keydown="onKey" @paste="onPaste" @click="track" @keyup.left="track" @keyup.right="track" @blur="((at = null), (slash = null))" />
+      </div>
       <div class="flex items-start gap-1">
         <button v-if="selectedHost?.local" type="button" class="grid size-8 shrink-0 place-items-center rounded-full text-muted-foreground hover:bg-accent hover:text-foreground" aria-label="Attach files" @click="attach">
           <Paperclip :size="16" :stroke-width="1.75" />
         </button>
-        <ComposerControls v-if="bot && selectedHost" :host="selectedHost" :bot="bot" @done="area?.focus()" />
+        <ComposerControls v-if="bot && selectedHost" ref="controls" :host="selectedHost" :bot="bot" @done="area?.focus()" />
         <span v-else class="flex-1" />
         <button
-          v-if="busy && !text.trim()" type="button" data-testid="stop"
+          v-if="busy && !text.trim() && !skill" type="button" data-testid="stop"
           class="grid size-8 shrink-0 place-items-center rounded-full bg-secondary hover:bg-accent" aria-label="Stop" @click="stopTurn">
           <Square :size="12" fill="currentColor" />
         </button>
         <button
-          v-else type="button" data-testid="send" :disabled="(!text.trim() && !files.length) || adding > 0"
+          v-else type="button" data-testid="send" :disabled="(!text.trim() && !files.length && !skill) || adding > 0"
           class="grid size-8 shrink-0 place-items-center rounded-full bg-primary text-primary-foreground transition-opacity disabled:opacity-25" aria-label="Send" @click="submit">
           <ArrowUp :size="16" :stroke-width="2" />
         </button>

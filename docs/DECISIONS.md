@@ -1189,3 +1189,45 @@ that fails to load as "Picture no longer available", so they read the same.
   `--add-dir`, which would also allow writing there.
 - **Left as is:** mflux and the model are not pinned to a version (the same trust as running the
   commands by hand). Any paired device may install or remove, as it may change skills.
+
+## 2026-12-13 Local tools hold several models; the owner picks the one bots use
+
+- **What:** image generation offers FLUX.2 Klein 4B (16 GB, fast, edits), Z-Image Turbo (33 GB,
+  photographic) and Qwen-Image 2512 (58 GB, text and layouts). All Apache 2.0 and ungated on
+  Hugging Face, all run by mflux 0.19 (`-m <id>` names them). Sizes are the files mflux fetches
+  (transformer, text encoder, VAE, tokenizer), summed from Hugging Face's API on 2026-12-13.
+- **Left out:** FLUX.2 Klein 9B and Krea 2 are gated (a Hugging Face sign-in and licence click),
+  which breaks one-click.
+- **How:** a download is the same install job with a model; when it finishes that model is picked.
+  `<home>/tools/images.json` keeps the pick and every folder Bosun downloaded; Delete removes only
+  those. Picking or deleting rewrites the skill of every bot that has the tool.
+
+## 2026-12-13 Every feature that needs software on the Mac sets itself up with one click
+
+- **Rule:** a feature that needs a program or model installs it from the app: a card in Settings >
+  Local tools with what it installs, about how much it downloads, progress, Cancel, and a failure
+  that says why. Only what Bosun cannot install (Xcode, Homebrew) is a sentence that says so.
+- **Simulators (like Orca's):** iOS lists, boots and screenshots with `xcrun simctl` (Xcode). Touch,
+  typing, buttons and a live MJPEG stream come from serve-sim (Apache 2.0, what Orca bundles),
+  which setup installs with npm into `<home>/tools/serve-sim` (Node from Homebrew if missing).
+  Android setup installs the command-line tools with Homebrew (and OpenJDK), then platform tools,
+  the emulator and an Android 15 arm64 image into `~/Library/Android/sdk`, and makes `Bosun_Pixel`.
+  It runs `sdkmanager --licenses`, so the card says setting up accepts the Android SDK licence.
+  Emulators run with `-no-window`; the app shows them with screenshots and drives them with
+  `adb shell input`. Coordinates are 0..1 on both.
+- **Bots:** MCP tools `sim_list`, `sim_boot`, `sim_shutdown`, `sim_screenshot` (a picture),
+  `sim_act` (tap, swipe, type, button, wait), `sim_install`, `sim_launch`. The owner sees the same
+  device in the Devices view.
+- **Left as is:** the stream is served on the host's 127.0.0.1, so a remote host's devices show as
+  screenshots. Gestures go through `serve-sim gesture` (Orca sends them over serve-sim's WebSocket).
+
+## 2026-12-13 Small things from first use
+
+- **The Default account:** the agents' own sign-in (what a bot without an account uses) is listed
+  at the top of Accounts as "Default", read from `claude auth status` and Codex's `auth.json`
+  (`account.defaults`), so "this account is already here" makes sense.
+- **Usage by account:** `usage.summary` and `usage.list` take an `account` (a name; empty is the
+  default sign-in), and the summary has a By account table.
+- **The last chat:** the app keeps what was open in `localStorage` (`bosun.last`) and opens it on
+  start, waiting up to 4 s for its host's list.
+- **Pictures:** a picture in a chat opens full size on a click; Escape or a click outside closes it.

@@ -1,6 +1,6 @@
 # Bosun status
 
-Updated 2026-12-12.
+Updated 2026-12-13.
 
 | Milestone | Status | Notes |
 |---|---|---|
@@ -61,6 +61,27 @@ Found by using the app with a real project, a real Claude Code worker and a real
   Gaps: a real sign-in needs the owner in the browser; the sign-in page must open on the machine
   the daemon runs on (its CLI waits for the browser on localhost); no plan usage per account yet;
   an API key or hooks in the owner's shared `settings.json` apply to every signed-in account.
+- **Second round from first use (2026-12-13):**
+  - **Simulators, like Orca's.** A Devices view (phone button in the sidebar, or the palette)
+    lists iOS simulators and Android emulators, starts and shuts them down, shows the screen live
+    (serve-sim's MJPEG stream for iOS, screenshots for Android) and takes clicks as taps, drags as
+    swipes, typing, Home, Back and Lock. Bots get `sim_*` tools for the same devices
+    (`crates/bosund/src/simulators.rs`, `sim.*` RPCs, tests `m22_simulators.rs` with fake
+    `xcrun`, serve-sim, npm, Homebrew, sdkmanager, avdmanager, adb and emulator; e2e
+    `devices.spec.ts`; `docs/screenshots/devices-ios.png`). Checked for real on this Mac: listing,
+    booting and a screenshot of a real iPhone simulator through the daemon. Gaps: serve-sim was
+    never installed or run for real here (taps, typing and the stream are proven against fakes
+    only); the Android setup was never run for real (3 GB, needs the owner's go); no
+    accessibility tree for bots yet; a remote host's devices are screenshots only.
+  - **One-click setup for features.** Settings > Local tools now has iOS Simulator and Android
+    Emulator cards beside image generation: what is missing, what setup installs and its size,
+    progress, Cancel and why it failed. The rule is in DECISIONS.
+  - **Image models.** Image generation can download Z-Image Turbo and Qwen-Image 2512 besides
+    FLUX.2 Klein 4B, pick the one bots use (their skill follows) and delete the ones Bosun
+    downloaded (`m21_localtools.rs`, `settings.spec.ts`, `local-tools-models-*.png`).
+  - **Accounts** shows the agents' own sign-in as the Default account, so adding it again is
+    explained. **Usage** filters by account and has a By account table. **The app reopens the last
+    chat** after a restart. **Pictures in a chat open full size** on a click.
 - **The Bosun bot could not add skills** (or change most settings). It has 21 more tools now
   (`crates/bosund/src/manage_fleet.rs`): skills (list, read, write, on/off, delete), bot
   effort, account, approval mode, MCP servers and tool rules, any bot's routines (list, change,

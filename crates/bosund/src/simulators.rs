@@ -607,8 +607,11 @@ impl Daemon {
         let out = self.sim_run("adb", &["-s", serial, "shell", "wm", "size"]).await?;
         let text = String::from_utf8_lossy(&out);
         // "Physical size: 1080x2400" (an "Override size" line wins when there is one).
-        let size =
-            text.lines().filter_map(|l| l.rsplit(':').next()).filter_map(|s| s.trim().split_once('x')).next_back();
+        let size = text
+            .lines()
+            .filter_map(|l| l.rsplit(':').next())
+            .filter_map(|s| s.trim().split_once('x'))
+            .next_back();
         size.and_then(|(w, h)| Some((w.parse().ok()?, h.parse().ok()?)))
             .ok_or_else(|| "could not read the screen size".into())
     }
@@ -783,7 +786,9 @@ impl Daemon {
                 match booted.as_slice() {
                     [one] => Some(*one),
                     [] => {
-                        return Err("no device is booted: boot one with sim_boot (sim_list shows them)".into());
+                        return Err(
+                            "no device is booted: boot one with sim_boot (sim_list shows them)".into()
+                        );
                     }
                     _ => return Err("several devices are booted: name one".into()),
                 }

@@ -7,6 +7,7 @@ const bucket = (key: string, cost: number, included = 0): UsageBucket => ({
 })
 const summary = (days: UsageBucket[], bots: UsageBucket[]): UsageSummary => ({
   from: 1, to: 2, total: bucket('', days.reduce((n, d) => n + d.cost_usd, 0)), days, bots, projects: [], models: [], providers: [],
+  accounts: [],
 })
 
 describe('cost wording', () => {

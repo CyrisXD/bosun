@@ -15,6 +15,8 @@ const shell = {
   pickFiles: () => ipcRenderer.invoke('bosun:pick-files') as Promise<{ name: string; path: string }[]>,
   /** Save text as a file. Returns where it went, or null if the owner cancelled. */
   saveText: (name: string, text: string) => ipcRenderer.invoke('bosun:save-text', name, text) as Promise<string | null>,
+  /** The pairing link on the clipboard, or null when the clipboard holds anything else. */
+  copiedPairLink: () => ipcRenderer.invoke('bosun:copied-pair-link') as Promise<string | null>,
   openExternal: (url: string) => ipcRenderer.invoke('bosun:open-external', url) as Promise<void>,
   /** A picture of a browser pane's page (base64 PNG), by its web contents id. */
   paneShot: (id: number) => ipcRenderer.invoke('bosun:pane-shot', id) as Promise<string | null>,

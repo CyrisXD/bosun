@@ -22,6 +22,7 @@ pub mod localtools;
 pub mod manage;
 pub mod mcp;
 pub mod mentions;
+pub mod network;
 pub mod ops;
 pub mod pane;
 pub mod prompt;
@@ -96,6 +97,8 @@ pub struct Daemon {
     pub localtools: localtools::LocalTools,
     /// Simulator setups and live views.
     pub sims: simulators::Sims,
+    /// The listener for other devices, on an address the owner picked.
+    pub network: network::Network,
     pub addr: std::sync::OnceLock<SocketAddr>,
     pub shutdown: CancellationToken,
 }
@@ -234,6 +237,7 @@ pub async fn start(config: Config) -> anyhow::Result<Handle> {
         signins: signin::SignIns::default(),
         localtools: localtools::LocalTools::default(),
         sims: simulators::Sims::default(),
+        network: network::Network::default(),
         addr: std::sync::OnceLock::new(),
         shutdown: CancellationToken::new(),
     });
@@ -251,6 +255,9 @@ pub async fn start(config: Config) -> anyhow::Result<Handle> {
     daemon.close_stale_worker_cards();
     daemon.close_stale_waiting_cards();
     let _ = daemon.addr.set(addr);
+    if !config.demo {
+        daemon.open_kept_network().await;
+    }
     // Only the daemon that got the port rewrites old messages.
     tokio::spawn(daemon.clone().repair_pictures());
     let live_workers =

@@ -20,6 +20,7 @@ import type {
   PaneRequest,
   RunCommand,
   Device,
+  NetworkStatus,
   GitCommitDetail,
   GitDiff,
   GitLog,
@@ -93,6 +94,8 @@ export interface Methods {
   'device.leave': [void, Record<string, never>]
   'host.info': [void, HostInfo]
   'host.rename': [{ name: string; tag: string }, HostInfo]
+  'host.network': [void, NetworkStatus]
+  'host.listen': [{ ip: string | null }, NetworkStatus]
   'host.pair_link': [{ address?: string } | void, { link: string; loopback_only: boolean; expires_at: number }]
   'project.list': [void, Project[]]
   'project.get': [{ id: string }, Project]

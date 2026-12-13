@@ -49,7 +49,7 @@ impl Daemon {
     /// `address` is the name or IP this machine is reached at (a Tailscale name, say), with or
     /// without a port.
     pub fn pair_link(&self, address: Option<&str>) -> RpcResult<Value> {
-        let loopback = self.config.bind.is_loopback();
+        let loopback = self.config.bind.is_loopback() && lock(&self.network.open).is_none();
         let address = match address.map(str::trim).filter(|a| !a.is_empty()) {
             Some(a) => a.to_string(),
             None if self.config.bind.is_unspecified() => crate::machine_name(),

@@ -84,6 +84,8 @@ pub struct Config {
     /// `sdkmanager`, `avdmanager`, `brew`): only this folder when set (tests, demos), else the
     /// usual places. `BOSUN_SIM_BIN`.
     pub sim_bin: Option<PathBuf>,
+    /// A folder of stand-in `tailscale`, `route` and `ipconfig` programs, for tests.
+    pub net_bin: Option<PathBuf>,
     /// Hugging Face's model cache. `None` = `HF_HUB_CACHE`, `HF_HOME/hub` or `~/.cache/huggingface/hub`.
     pub hf_hub: Option<PathBuf>,
     /// What opens a sign-in page in the browser (`open` on macOS). `None` = never open one:
@@ -131,6 +133,7 @@ impl Config {
             codex_home: None,
             uv_bin: None,
             sim_bin: None,
+            net_bin: None,
             hf_hub: None,
             open_bin: None,
             vault_key: VaultKey::File,
@@ -196,6 +199,10 @@ impl Config {
         c.codex_home = std::env::var_os("CODEX_HOME").filter(|d| !d.is_empty()).map(PathBuf::from);
         c.uv_bin = std::env::var_os("BOSUN_UV").filter(|v| !v.is_empty()).map(PathBuf::from);
         c.sim_bin = std::env::var_os("BOSUN_SIM_BIN").filter(|v| !v.is_empty()).map(PathBuf::from);
+        // Stand-ins for finding addresses are for tests only: a release build always asks the real ones.
+        if cfg!(debug_assertions) {
+            c.net_bin = std::env::var_os("BOSUN_NET_BIN").filter(|v| !v.is_empty()).map(PathBuf::from);
+        }
         c.open_bin = match std::env::var("BOSUN_OPEN") {
             Ok(v) if v == "off" || v.is_empty() => None,
             Ok(v) => Some(PathBuf::from(v)),
@@ -212,6 +219,7 @@ impl Config {
             // Nothing is installed or downloaded from a demo.
             c.uv_bin = Some(PathBuf::from("false"));
             c.sim_bin = Some(c.home.join("no-sim"));
+            c.net_bin = Some(c.home.join("no-net"));
             c.hf_hub = Some(c.home.join("hf"));
             c.gh_bin = PathBuf::from("false");
             // No computers (Docker) and no cookie import from the owner's browsers.

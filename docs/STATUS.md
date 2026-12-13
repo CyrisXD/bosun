@@ -26,6 +26,14 @@ Updated 2026-12-13.
 
 The computer work that was not committed when phase 2 started is on `main`: `8aebffa` (desktops with a live screen, seats and control leases) and `b1fd87d` (M8 follow-up: shell and desktop in separate containers). There is no `wip/computers` branch. Nothing was pushed; the repo has no remote.
 
+## Pairing without typing (2026-12-13)
+- Settings, Hosts: "Pair a phone or another computer" offers this Mac's Tailscale and local-network
+  addresses as choices; one click listens there (only there, without this Mac's own agent routes)
+  and shows the QR code. Stop closes it. Adding another host is "Add copied host" (clipboard).
+  Tests: `m23_network.rs`, `hosts.spec.ts`; screenshots `pair-options.png`, `pair-code.png`.
+  Checked for real on this Mac: found its Tailscale name and Wi-Fi IP, listened on the Tailscale
+  IP, `/mcp` answered 404 there. Not yet checked: a real iPhone pairing through it.
+
 ## After phase 2: first real use (2026-12-12)
 Found by using the app with a real project, a real Claude Code worker and a real iPhone:
 - **Bots see what each skill is for.** The skills list in a bot's prompt now carries each skill's `description:` line, so a bot told "you have a new tool" finds it. The list is rebuilt every turn: a skill given mid-chat shows on the next message, no new session needed.

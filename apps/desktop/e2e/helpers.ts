@@ -42,6 +42,8 @@ export async function launch(extraEnv: Record<string, string> = {}, sameHome?: s
     // Sign-ins never open the owner's browser.
     BOSUN_OPEN: 'off',
     BOSUN_SAVE_DIR: join(home, 'saved'),
+    // No real tailscale, route or ipconfig: a test that needs addresses brings its own.
+    BOSUN_NET_BIN: join(home, 'no-net'),
     ...extraEnv,
   }
   delete (env as Record<string, string | undefined>).BOSUN_URL

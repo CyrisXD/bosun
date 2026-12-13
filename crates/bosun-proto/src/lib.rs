@@ -940,6 +940,30 @@ proto! {
         pub path: String,
     }
 
+    /// How other devices can reach this host, and where it listens for them.
+    pub struct NetworkStatus {
+        /// The address it listens on besides loopback; "all" when started with `BOSUN_BIND=0.0.0.0`.
+        pub listening: Option<String>,
+        /// Why the kept choice could not be opened, if it could not.
+        pub error: String,
+        /// "running", "stopped" or "missing".
+        pub tailscale: String,
+        pub options: Vec<NetworkOption>,
+    }
+
+    /// One way to reach this host.
+    pub struct NetworkOption {
+        /// "tailscale" or "lan".
+        pub kind: String,
+        pub label: String,
+        /// What goes in the pairing link: a Tailscale name, or the IP.
+        pub address: String,
+        /// What the host listens on.
+        pub ip: String,
+        /// The phone app can connect this way (it only allows plain connections inside Tailscale).
+        pub phone: bool,
+    }
+
     /// A client paired with this host: another machine's app, a phone, a CLI.
     pub struct Device {
         pub id: String,

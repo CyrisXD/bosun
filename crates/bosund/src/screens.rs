@@ -187,7 +187,10 @@ async fn screen_ws(
     ws: WebSocketUpgrade,
     State(d): State<Arc<Daemon>>,
     UrlPath(key): UrlPath<String>,
+    net: Option<axum::Extension<crate::network::NetStop>>,
 ) -> Response {
+    // A screen opened through the network listener ends when it stops.
+    let net = net.map(|axum::Extension(n)| n.0).unwrap_or_default();
     // The address works once. An unknown, used or late one gets no socket at all.
     let found = lock(&d.screens.keys).remove(&key);
     let Some(found) = found.filter(|k| k.expires_at > d.now() && !k.stop.is_cancelled()) else {
@@ -200,11 +203,11 @@ async fn screen_ws(
             _ => return (StatusCode::NOT_FOUND, "this screen address is not valid").into_response(),
         }
     }
-    ws.protocols(["binary"]).on_upgrade(move |socket| carry(socket, d, found))
+    ws.protocols(["binary"]).on_upgrade(move |socket| carry(socket, d, found, net))
 }
 
 /// Carry bytes between the app's socket and the seat's screen socket until either side ends.
-async fn carry(socket: WebSocket, d: Arc<Daemon>, key: Key) {
+async fn carry(socket: WebSocket, d: Arc<Daemon>, key: Key, net: tokio_util::sync::CancellationToken) {
     let control = key.lease.is_some();
     let stream = async {
         let seat = d.seat(&key.bot_id)?.ok_or("the computer is gone")?;
@@ -220,6 +223,7 @@ async fn carry(socket: WebSocket, d: Arc<Daemon>, key: Key) {
             loop {
                 tokio::select! {
                     _ = key.stop.cancelled() => break,
+                    _ = net.cancelled() => break,
                     _ = keep_awake.tick() => {
                         // A screen the owner is driving is in use.
                         if control {

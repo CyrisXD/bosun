@@ -32,6 +32,8 @@ pub const METHODS: &[&str] = &[
     "host.info",
     "host.rename",
     "host.pair_link",
+    "host.network",
+    "host.listen",
     "pair",
     "device.list",
     "device.revoke",
@@ -208,9 +210,11 @@ async fn ws_handler(
     State(d): State<Arc<Daemon>>,
     ConnectInfo(peer): ConnectInfo<SocketAddr>,
     headers: HeaderMap,
+    net: Option<axum::Extension<crate::network::NetStop>>,
 ) -> Response {
     let who = bearer_who(&d, &headers, &peer);
-    ws.on_upgrade(move |socket| connection(socket, d, who, peer.ip().is_loopback()))
+    let stop = net.map(|axum::Extension(n)| n.0);
+    ws.on_upgrade(move |socket| connection(socket, d, who, peer.ip().is_loopback(), stop))
 }
 
 enum Out {
@@ -258,7 +262,15 @@ impl Conn {
     }
 }
 
-async fn connection(socket: WebSocket, d: Arc<Daemon>, who: Option<Who>, local_peer: bool) {
+/// `net_stop` is set for a connection that came in on the network listener: it closes when the
+/// owner stops listening there.
+async fn connection(
+    socket: WebSocket,
+    d: Arc<Daemon>,
+    who: Option<Who>,
+    local_peer: bool,
+    net_stop: Option<CancellationToken>,
+) {
     let (mut sink, mut stream) = socket.split();
     let (out, mut out_rx) = mpsc::unbounded_channel();
     let conn = Arc::new(Conn {
@@ -271,6 +283,15 @@ async fn connection(socket: WebSocket, d: Arc<Daemon>, who: Option<Who>, local_p
     });
     if let Some(who) = &who {
         conn.admit(&d, who);
+    }
+    if let Some(stop) = net_stop {
+        let kick = conn.kick.clone();
+        tokio::spawn(async move {
+            tokio::select! {
+                _ = stop.cancelled() => kick.cancel(),
+                _ = kick.cancelled() => {}
+            }
+        });
     }
 
     let writer = tokio::spawn(async move {
@@ -445,6 +466,19 @@ pub async fn dispatch(
             }
             let P { address } = if params.is_null() { P::default() } else { p(params)? };
             ok(d.pair_link(address.as_deref())?)
+        }
+        "host.network" => ok(d.network_status().await),
+        // Where this Mac listens is the owner's call on the Mac itself, not a paired device's.
+        "host.listen" => {
+            if conn.is_some_and(|c| c.device_id().is_some()) {
+                return Err(RpcErr::refused("only this Mac can change where it listens"));
+            }
+            #[derive(Deserialize)]
+            struct P {
+                ip: Option<String>,
+            }
+            let P { ip } = p(params)?;
+            ok(d.network_listen(ip.as_deref()).await?)
         }
         "pair" => Err(RpcErr::refused("this connection is already paired")),
         "device.list" => ok(d.devices()?),

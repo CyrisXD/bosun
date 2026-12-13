@@ -5,6 +5,8 @@ export const METHODS = [
   'host.info',
   'host.rename',
   'host.pair_link',
+  'host.network',
+  'host.listen',
   'pair',
   'device.list',
   'device.revoke',

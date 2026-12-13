@@ -1,4 +1,4 @@
-import { app, BrowserWindow, dialog, ipcMain, Menu, type MenuItemConstructorOptions, nativeTheme, session, shell, webContents } from 'electron'
+import { app, BrowserWindow, clipboard, dialog, ipcMain, Menu, type MenuItemConstructorOptions, nativeTheme, session, shell, webContents } from 'electron'
 import { mkdirSync, writeFileSync } from 'node:fs'
 import { basename, join } from 'node:path'
 import icon from '../../resources/icon.png?asset'
@@ -97,6 +97,11 @@ ipcMain.handle('bosun:save-text', async (_e, name: string, text: string) => {
   if (!path) return null
   writeFileSync(path, String(text))
   return path
+})
+// Only a pairing link leaves the clipboard: the rest of it stays out of the page.
+ipcMain.handle('bosun:copied-pair-link', async () => {
+  const text = (await clipboard.readText()).trim()
+  return /^bosun:\/\/pair\/\S+$/.test(text) ? text : null
 })
 ipcMain.handle('bosun:open-external', (_e, url: string) => {
   if (/^https?:/.test(url)) void shell.openExternal(url)

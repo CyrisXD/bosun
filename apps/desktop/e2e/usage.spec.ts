@@ -157,7 +157,7 @@ test('usage and cost: the Usage page, a budget bar and the over-budget card', as
 
     // ---- the other host joins ----
     await page.locator('[data-settings-tab="hosts"]').click()
-    await page.getByTestId('host-link').fill(mini.link())
+    await t.app.evaluate(({ clipboard }, text) => clipboard.writeText(text), mini.link())
     await page.getByTestId('host-add').click()
     await expect(page.locator('[data-testid="host-row"][data-host="Mini"]')).toContainText('Online')
     await page.keyboard.press('Escape')

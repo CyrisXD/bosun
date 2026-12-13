@@ -1231,3 +1231,26 @@ that fails to load as "Picture no longer available", so they read the same.
 - **The last chat:** the app keeps what was open in `localStorage` (`bosun.last`) and opens it on
   start, waiting up to 4 s for its host's list.
 - **Pictures:** a picture in a chat opens full size on a click; Escape or a click outside closes it.
+
+## 2026-12-13 Pairing is a choice of address, and the daemon listens only there
+
+- **Choice:** Settings, Hosts lists how other devices can reach this Mac (`host.network`): its
+  Tailscale address (from `tailscale status --json`, shown by its MagicDNS name) and its address on
+  the network of the default route (`route -n get default`, `ipconfig getifaddr`). The owner picks
+  one and clicks "Show pairing code": the daemon opens a second listener on exactly that IP and the
+  same port (`host.listen`), then makes the link. No text box, no restart, no `BOSUN_BIND`.
+- **Why one address, not 0.0.0.0:** loopback stays the only way in for this Mac's own app, agents,
+  hooks and model proxy. The extra listener refuses `/mcp/`, `/worker-hook/` and `/proxy/` with a
+  404; everything else still needs a device token. Stop closes the listener and the RPC sockets
+  that came through it.
+- **Only this Mac moves it:** a paired device cannot call `host.listen`. The choice is kept in the
+  key-value table and opened again at start; if the address is gone (Tailscale off), the status
+  says why and the choice waits.
+- **The phone app needs Tailscale:** its iOS rules allow plain connections only to `100.64.0.0/10`
+  and `*.ts.net`, so "This network" is labelled for another computer. Without Tailscale the card
+  says so with Get Tailscale and Check again.
+- **Adding a host takes the copied link:** "Add copied host" asks the main process for the
+  clipboard, which hands back only text that is a `bosun://pair/` link.
+- **Tests:** `BOSUN_NET_BIN` names stand-in `tailscale`, `route` and `ipconfig`; the stand-in
+  Tailscale address is `::1`, which a test can listen on beside 127.0.0.1. e2e tests get an empty
+  folder by default so none calls the real programs.

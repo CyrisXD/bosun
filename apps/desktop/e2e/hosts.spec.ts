@@ -1,6 +1,6 @@
 import { expect, test } from '@playwright/test'
 import { type ChildProcess, execFileSync, spawn } from 'node:child_process'
-import { existsSync, mkdtempSync, readFileSync, rmSync, statSync } from 'node:fs'
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import jsQR from 'jsqr'
@@ -42,7 +42,9 @@ async function secondDaemon(name: string): Promise<{ home: string; rpc: <T>(m: s
 test('a second host is added with a pairing link and both hosts chat', async () => {
   const t = await launch()
   const mini = await secondDaemon('Mini')
-  const { page, rpc } = t
+  const { app, page, rpc } = t
+  /** What the owner copied on the other machine. */
+  const copy = (text: string) => app.evaluate(({ clipboard }, text) => clipboard.writeText(text), text)
   try {
     rpc('bot.create', { name: 'Ada', colour: '#44e3ff', kind: 'personal' })
     mini.rpc('bot.create', { name: 'Brook', colour: '#ffb86b', kind: 'personal' })
@@ -54,17 +56,21 @@ test('a second host is added with a pairing link and both hosts chat', async () 
 
     // A link whose code is wrong is refused and nothing is added. So is a link from before
     // devices had their own tokens, with words that say what to do.
+    // Nothing to type: the button takes the link the owner copied, and says so when there is none.
     const link = mini.link()
-    await page.getByTestId('host-link').fill(link.replace(/code=.*/, `code=${'0'.repeat(64)}`))
+    await copy('some other text')
+    await page.getByTestId('host-add').click()
+    await expect(page.getByTestId('host-error')).toContainText('No pairing link is copied')
+    await copy(link.replace(/code=.*/, `code=${'0'.repeat(64)}`))
     await page.getByTestId('host-add').click()
     await expect(page.getByTestId('host-error')).toContainText('refused')
-    await page.getByTestId('host-link').fill(link.replace(/\?code=.*/, `#${'0'.repeat(64)}`))
+    await copy(link.replace(/\?code=.*/, `#${'0'.repeat(64)}`))
     await page.getByTestId('host-add').click()
     await expect(page.getByTestId('host-error')).toContainText('older Bosun')
     await expect(page.getByTestId('host-row')).toHaveCount(1)
 
     // The real link adds the host. The link is never shown.
-    await page.getByTestId('host-link').fill(link)
+    await copy(link)
     await page.getByTestId('host-add').click()
     await expect(page.getByTestId('host-row')).toHaveCount(2)
     await expect(page.locator('[data-testid="host-row"][data-host="Mini"]')).toContainText('Online')
@@ -147,8 +153,24 @@ const opened = (url: string): Promise<WebSocket> =>
     ws.addEventListener('error', () => reject(new Error('could not connect')))
   })
 
+/** Stand-in `tailscale`, `route` and `ipconfig`: Tailscale is on, at `::1` (an address a test can
+ * listen on), and the local network is 10.255.255.254. */
+function netFakes(): string {
+  const dir = mkdtempSync(join(tmpdir(), 'bosun-e2e-net-'))
+  const put = (name: string, body: string) => {
+    writeFileSync(join(dir, name), `#!/bin/sh\n${body}\n`)
+    chmodSync(join(dir, name), 0o755)
+  }
+  mkdirSync(dir, { recursive: true })
+  put('tailscale', `echo '{"BackendState":"Running","Self":{"DNSName":"","TailscaleIPs":["::1"]}}'`)
+  put('route', `echo '  interface: en9'`)
+  put('ipconfig', 'echo 10.255.255.254')
+  return dir
+}
+
 test('a device pairs with this Mac from the QR code, and revoking it drops its connection', async () => {
-  const t = await launch()
+  const net = netFakes()
+  const t = await launch({ BOSUN_NET_BIN: net })
   const { page, rpc } = t
   try {
     rpc('bot.create', { name: 'Ada', colour: '#44e3ff', kind: 'personal' })
@@ -156,13 +178,30 @@ test('a device pairs with this Mac from the QR code, and revoking it drops its c
     await page.getByTestId('open-settings').click()
     await page.locator('[data-settings-tab="hosts"]').click()
     await expect(page.getByTestId('devices-empty')).toBeVisible()
+
+    // Choices, not a text box: Tailscale is picked first since the phone app can use it.
+    await expect(page.getByTestId('hosts').locator('input')).toHaveCount(0)
+    const options = page.getByTestId('pair-option')
+    await expect(options).toHaveCount(2)
+    await expect(options.nth(0)).toHaveAttribute('data-kind', 'tailscale')
+    await expect(options.nth(0)).toHaveAttribute('aria-checked', 'true')
+    await expect(options.nth(0)).toContainText('Phone app')
+    await expect(options.nth(1)).toContainText('10.255.255.254')
+    await expect(options.nth(1)).toContainText('The phone app needs Tailscale')
+    await expect(page.getByTestId('pair-listening')).toHaveCount(0)
+    await shot(page, 'pair-options.png')
+
+    // One click: this Mac listens there, and the code shows.
     await page.getByTestId('pair-make').click()
     await expect(page.getByTestId('pair-expires')).toContainText('once, for the next 15 minutes')
+    await expect(page.getByTestId('pair-listening')).toContainText('[::1]')
+    await expect(options.nth(0).getByTestId('pair-option-listening')).toBeVisible()
+    await shot(page, 'pair-code.png')
 
     // Read the QR code as a camera would: from its pixels.
     const png = PNG.sync.read(await page.getByTestId('pair-qr').screenshot())
     const read = jsQR(new Uint8ClampedArray(png.data), png.width, png.height)
-    expect(read?.data).toMatch(/^bosun:\/\/pair\/127\.0\.0\.1:\d+\?code=[0-9a-f]{64}$/)
+    expect(read?.data).toMatch(/^bosun:\/\/pair\/\[::1\]:\d+\?code=[0-9a-f]{64}$/)
     const [, authority, code] = /^bosun:\/\/pair\/(.+)\?code=(.+)$/.exec(read!.data)!
 
     // A phone pairs with the code and gets its own token.
@@ -191,7 +230,14 @@ test('a device pairs with this Mac from the QR code, and revoking it drops its c
     const back = await opened(`ws://${authority}/rpc`)
     expect((await ask(back, 1, 'auth', { token })).error?.message).toContain('revoked')
     expect(rpc<unknown[]>('device.list')).toHaveLength(0)
+
+    // Stop: nothing listens there any more.
+    await page.getByTestId('pair-stop').click()
+    await expect(page.getByTestId('pair-listening')).toHaveCount(0)
+    await expect(page.getByTestId('pair-card')).toHaveCount(0)
+    await expect(opened(`ws://${authority}/rpc`)).rejects.toThrow('could not connect')
   } finally {
     await t.close()
+    rmSync(net, { recursive: true, force: true })
   }
 })

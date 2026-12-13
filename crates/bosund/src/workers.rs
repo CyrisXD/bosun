@@ -1274,9 +1274,11 @@ async fn term_ws(
     UrlPath(id): UrlPath<String>,
     axum::extract::ConnectInfo(peer): axum::extract::ConnectInfo<std::net::SocketAddr>,
     headers: HeaderMap,
+    net: Option<axum::Extension<crate::network::NetStop>>,
 ) -> Response {
     let who = crate::rpc::bearer_who(&d, &headers, &peer);
-    ws.on_upgrade(move |socket| term_socket(socket, d, id, who, peer.ip().is_loopback()))
+    let net = net.map(|axum::Extension(n)| n.0);
+    ws.on_upgrade(move |socket| term_socket(socket, d, id, who, peer.ip().is_loopback(), net))
 }
 
 fn data_frame(kind: u8, seq: u64, bytes: &[u8]) -> WsMessage {
@@ -1296,6 +1298,7 @@ async fn term_socket(
     id: String,
     mut who: Option<crate::devices::Who>,
     local_peer: bool,
+    net: Option<tokio_util::sync::CancellationToken>,
 ) {
     // The first message may also carry the client's size, so the snapshot fits its screen.
     let mut size: Option<(u16, u16)> = None;
@@ -1317,7 +1320,17 @@ async fn term_socket(
         crate::devices::Who::Device(device) => Some((device.clone(), d.device_joined(device))),
         crate::devices::Who::Local => None,
     };
-    let revoked = device.as_ref().map(|(_, kick)| kick.clone()).unwrap_or_default();
+    // It also ends when the network listener it came through stops.
+    let revoked = tokio_util::sync::CancellationToken::new();
+    for cause in device.as_ref().map(|(_, kick)| kick.clone()).into_iter().chain(net) {
+        let ended = revoked.clone();
+        tokio::spawn(async move {
+            tokio::select! {
+                _ = cause.cancelled() => ended.cancel(),
+                _ = ended.cancelled() => {}
+            }
+        });
+    }
     term_stream(&mut socket, &d, &id, size, &revoked).await;
     if let Some((device, kick)) = device {
         d.device_left(&device, &kick);

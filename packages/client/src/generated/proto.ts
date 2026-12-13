@@ -533,6 +533,44 @@ export type Message = { id: string, chat_id: string, seq: number, role: Role, bo
 export type MessageStatus = "streaming" | "done" | "error";
 
 /**
+ * One way to reach this host.
+ */
+export type NetworkOption = { 
+/**
+ * "tailscale" or "lan".
+ */
+kind: string, label: string, 
+/**
+ * What goes in the pairing link: a Tailscale name, or the IP.
+ */
+address: string, 
+/**
+ * What the host listens on.
+ */
+ip: string, 
+/**
+ * The phone app can connect this way (it only allows plain connections inside Tailscale).
+ */
+phone: boolean, };
+
+/**
+ * How other devices can reach this host, and where it listens for them.
+ */
+export type NetworkStatus = { 
+/**
+ * The address it listens on besides loopback; "all" when started with `BOSUN_BIND=0.0.0.0`.
+ */
+listening: string | null, 
+/**
+ * Why the kept choice could not be opened, if it could not.
+ */
+error: string, 
+/**
+ * "running", "stopped" or "missing".
+ */
+tailscale: string, options: Array<NetworkOption>, };
+
+/**
  * A project bot's browser pane: the page the owner's app shows beside its chat.
  */
 export type Pane = { bot_id: string, open: boolean, 

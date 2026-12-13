@@ -1,29 +1,31 @@
 <script setup lang="ts">
-// Hosts: the machines this app talks to. This Mac is always there; others are added with a pairing
-// link. Below: a link (and QR code) that pairs another device with this Mac, and the devices that
-// have paired, each with its own access that can be taken away.
-import type { Device } from '@bosun/client'
+// Hosts: the machines this app talks to. This Mac is always there; others are added from a pairing
+// link copied on that machine. Below: pairing a phone or another computer with this Mac, by picking
+// how it reaches this Mac (Tailscale, or this network), and the devices that have paired, each with
+// its own access that can be taken away. Nothing is typed.
+import type { Device, NetworkOption, NetworkStatus } from '@bosun/client'
 import { UiButton } from '@bosun/ui'
-import { X } from 'lucide-vue-next'
-import { computed, onBeforeUnmount, ref } from 'vue'
+import { Check, ClipboardPaste, LoaderCircle, Smartphone, X } from 'lucide-vue-next'
+import { computed, onBeforeUnmount, ref, watch } from 'vue'
 import { qr } from '../lib/qr'
 import { shortTime } from '@bosun/ui/lib/time'
 import { EMPTY, ICON, LIST, ROW } from '../lib/botEdit'
-import { app, forgetHost, pairHost } from '../store'
+import { app, forgetHost, onChanged, pairHost } from '../store'
 import SettingsGroup from './settings/SettingsGroup.vue'
 
-const link = ref('')
 const error = ref('')
 const busy = ref(false)
 const local = computed(() => app.hosts.find((h) => h.local) ?? null)
 const STATE: Record<string, string> = { open: 'Online', connecting: 'Connecting', closed: 'Offline', unauthorized: 'Access was revoked there' }
 
+/** Add the host whose pairing link is on the clipboard (copied on that machine). */
 async function add(): Promise<void> {
   error.value = ''
   busy.value = true
   try {
-    await pairHost(link.value)
-    link.value = ''
+    const link = await window.bosunShell.copiedPairLink()
+    if (!link) throw new Error('No pairing link is copied. On the other machine: Settings, Hosts, pick how to reach it, then Copy link.')
+    await pairHost(link)
   } catch (e) {
     error.value = (e as Error).message
   } finally {
@@ -31,8 +33,34 @@ async function add(): Promise<void> {
   }
 }
 
+// ---- how other devices reach this Mac ----
+const net = ref<NetworkStatus | null>(null)
+const choice = ref('')
+const chosen = computed(() => net.value?.options.find((o) => o.ip === choice.value) ?? null)
+async function loadNet(): Promise<void> {
+  if (!local.value) return
+  net.value = await local.value.client.call('host.network').catch(() => null)
+  const opts = net.value?.options ?? []
+  // Keep the pick; else where it listens now; else the first way a phone can use.
+  if (!opts.some((o) => o.ip === choice.value)) choice.value = (opts.find((o) => o.ip === net.value?.listening) ?? opts.find((o) => o.phone) ?? opts[0])?.ip ?? ''
+}
+watch(() => local.value?.key, () => void loadNet(), { immediate: true })
+const stopWatch = onChanged((key, topic) => {
+  if (key === local.value?.key && (topic === 'network' || topic === '*')) void loadNet()
+})
+onBeforeUnmount(stopWatch)
+const describe = (o: NetworkOption): string =>
+  o.kind === 'tailscale' ? 'Phone or computer, from anywhere on your tailnet.' : 'Another computer on the same Wi-Fi. The phone app needs Tailscale.'
+const listeningHere = computed(() => !!net.value && (net.value.listening === 'all' || net.value.listening === choice.value))
+const listeningOn = computed(() => net.value?.options.find((o) => o.ip === net.value?.listening) ?? null)
+const openTailscale = (): void => void window.bosunShell.openExternal('https://tailscale.com/download')
+async function stopListening(): Promise<void> {
+  made.value = null
+  net.value = (await local.value?.client.call('host.listen', { ip: null }).catch((e: Error) => ((note.value = e.message), null))) ?? net.value
+}
+
 // ---- a link for this Mac: works once, for 15 minutes ----
-const address = ref('')
+const making = ref(false)
 const note = ref('')
 const made = ref<{ link: string; expires_at: number; loopback_only: boolean } | null>(null)
 const code = computed(() => (made.value ? qr(made.value.link) : null))
@@ -43,16 +71,24 @@ const clock = window.setInterval(() => {
 }, 1000)
 onBeforeUnmount(() => window.clearInterval(clock))
 const minutesLeft = computed(() => (made.value ? Math.max(1, Math.ceil((made.value.expires_at - now.value) / 60_000)) : 0))
+/** Listen on the picked address (if it does not already), then make a link to it. */
 async function makeLink(): Promise<void> {
   note.value = ''
-  if (!local.value) return
+  const o = chosen.value
+  if (!local.value || !o) return
+  making.value = true
   try {
-    made.value = await local.value.client.call('host.pair_link', address.value.trim() ? { address: address.value.trim() } : undefined)
+    if (!listeningHere.value) net.value = await local.value.client.call('host.listen', { ip: o.ip })
+    made.value = await local.value.client.call('host.pair_link', { address: o.address })
   } catch (e) {
     made.value = null
     note.value = (e as Error).message
+  } finally {
+    making.value = false
   }
 }
+// A link is for one address: picking another one needs a new link.
+watch(choice, () => (made.value = null))
 async function copyLink(): Promise<void> {
   if (!made.value) return
   await navigator.clipboard.writeText(made.value.link)
@@ -71,7 +107,6 @@ async function revoke(d: Device): Promise<void> {
   revoking.value = ''
   await local.value?.client.call('device.revoke', { id: d.id }).catch((e: unknown) => (note.value = (e as Error).message))
 }
-const field = 'selectable h-8 min-w-0 flex-1 rounded-lg border border-input bg-transparent px-2.5 outline-none placeholder:text-faint-foreground focus:border-ring'
 </script>
 
 <template>
@@ -85,15 +120,17 @@ const field = 'selectable h-8 min-w-0 flex-1 rounded-lg border border-input bg-t
         <button v-if="!h.local" type="button" :class="ICON" :aria-label="`Remove ${h.info?.name ?? 'host'}`" @click="forgetHost(h.key)"><X :size="14" /></button>
       </div>
     </div>
-    <form class="flex gap-2 pt-3" @submit.prevent="add">
-      <input v-model="link" type="password" :class="field" placeholder="Paste a pairing link from another machine" aria-label="Pairing link" autocomplete="off" data-testid="host-link" />
-      <UiButton variant="primary" type="submit" :disabled="!link.trim() || busy" data-testid="host-add">Add host</UiButton>
-    </form>
+    <div class="flex items-center gap-3 pt-3">
+      <UiButton :disabled="busy" data-testid="host-add" @click="add">
+        <LoaderCircle v-if="busy" :size="14" class="animate-spin motion-reduce:animate-none" /><ClipboardPaste v-else :size="14" />Add copied host
+      </UiButton>
+      <span class="text-[13px] text-muted-foreground">Copy a pairing link on the other machine first.</span>
+    </div>
     <p v-if="error" class="mt-2 text-[13px] text-destructive" data-testid="host-error">{{ error }}</p>
   </SettingsGroup>
 
     <SettingsGroup v-if="local" title="Devices paired with this Mac" hint="Other machines and phones that can use this Mac's bots. Each has its own access; revoking one leaves the others alone.">
-      <p v-if="!devices.length" :class="EMPTY" data-testid="devices-empty">None yet. Make a pairing link below.</p>
+      <p v-if="!devices.length" :class="EMPTY" data-testid="devices-empty">None yet. Pair one below.</p>
       <div v-else :class="LIST" data-testid="devices">
         <div v-for="d in devices" :key="d.id" :class="ROW" data-testid="device-row" :data-device="d.name" :data-online="d.online">
           <i class="size-1.5 shrink-0 rounded-full" :class="d.online ? 'bg-success' : 'bg-faint-foreground'" />
@@ -102,19 +139,54 @@ const field = 'selectable h-8 min-w-0 flex-1 rounded-lg border border-input bg-t
           <UiButton size="xs" :variant="revoking === d.id ? 'destructive' : 'ghost'" data-testid="device-revoke" @click="revoke(d)" @blur="revoking = ''">{{ revoking === d.id ? 'Take its access away?' : 'Revoke' }}</UiButton>
         </div>
       </div>
-      <form class="flex gap-2 pt-3" @submit.prevent="makeLink">
-        <input v-model="address" :class="field" placeholder="This Mac&#39;s address for others, like its Tailscale name" aria-label="This Mac&#39;s address" data-testid="host-address" />
-        <UiButton type="submit" data-testid="pair-make">{{ made ? 'Make another link' : 'Make a pairing link' }}</UiButton>
-      </form>
+    </SettingsGroup>
+
+    <SettingsGroup v-if="local" title="Pair a phone or another computer" hint="Pick how it will reach this Mac. Bosun listens there for paired devices only.">
+      <div v-if="net" class="flex flex-col gap-2" role="radiogroup" aria-label="How it reaches this Mac" data-testid="pair-options">
+        <button
+          v-for="o in net.options" :key="o.ip" type="button" role="radio" :aria-checked="o.ip === choice" data-testid="pair-option" :data-kind="o.kind"
+          class="flex items-start gap-3 rounded-xl border px-3.5 py-3 text-left transition-colors" :class="o.ip === choice ? 'border-ring bg-accent' : 'border-border hover:bg-accent/50'"
+          @click="choice = o.ip">
+          <span class="mt-0.5 grid size-4 shrink-0 place-items-center rounded-full border" :class="o.ip === choice ? 'border-primary bg-primary text-primary-foreground' : 'border-input'">
+            <Check v-if="o.ip === choice" :size="11" :stroke-width="3" />
+          </span>
+          <span class="min-w-0 flex-1">
+            <span class="flex items-center gap-2">
+              <span class="font-medium">{{ o.label }}</span>
+              <span v-if="o.phone" class="inline-flex items-center gap-1 rounded-full bg-muted px-1.5 text-xs text-muted-foreground"><Smartphone :size="11" />Phone app</span>
+              <span v-if="net.listening === o.ip" class="text-xs text-success" data-testid="pair-option-listening">Listening</span>
+            </span>
+            <span class="block truncate text-[13px] text-muted-foreground">{{ o.address }}</span>
+            <span class="block text-[13px] text-faint-foreground">{{ describe(o) }}</span>
+          </span>
+        </button>
+        <!-- Tailscale is what the phone app needs: say how to get it when it is not there. -->
+        <div v-if="net.tailscale !== 'running'" class="flex items-center gap-3 rounded-xl border border-dashed border-border px-3.5 py-3 text-[13px]" data-testid="pair-tailscale" :data-state="net.tailscale">
+          <span class="min-w-0 flex-1 text-muted-foreground">
+            {{ net.tailscale === 'missing' ? 'Tailscale is not installed. The phone app connects through it, from anywhere, privately.' : 'Tailscale is off. Turn it on, signed in, to pair the phone app.' }}
+          </span>
+          <UiButton v-if="net.tailscale === 'missing'" size="sm" @click="openTailscale">Get Tailscale</UiButton>
+          <UiButton size="sm" variant="ghost" data-testid="pair-recheck" @click="loadNet">Check again</UiButton>
+        </div>
+        <p v-if="!net.options.length && net.tailscale === 'running'" :class="EMPTY">This Mac has no address other devices can reach right now.</p>
+        <p v-if="net.error" class="text-[13px] text-destructive" data-testid="pair-net-error">{{ net.error }}</p>
+        <div class="flex items-center gap-3 pt-1">
+          <UiButton variant="primary" :disabled="!chosen || making" data-testid="pair-make" @click="makeLink">
+            <LoaderCircle v-if="making" :size="14" class="animate-spin motion-reduce:animate-none" />{{ made ? 'Make a new code' : 'Show pairing code' }}
+          </UiButton>
+          <span v-if="listeningOn" class="min-w-0 flex-1 truncate text-[13px] text-muted-foreground" data-testid="pair-listening">Paired devices reach this Mac at {{ listeningOn.address }}.</span>
+          <UiButton v-if="listeningOn" size="sm" variant="ghost" data-testid="pair-stop" @click="stopListening">Stop</UiButton>
+        </div>
+      </div>
+      <p v-else :class="EMPTY">Looking for this Mac's addresses…</p>
       <div v-if="made && code" class="mt-3 flex items-start gap-4 rounded-xl border border-border p-4" data-testid="pair-card">
         <svg :viewBox="`0 0 ${code.size} ${code.size}`" class="size-40 shrink-0 rounded-md" shape-rendering="crispEdges" role="img" aria-label="QR code of the pairing link" data-testid="pair-qr">
           <rect :width="code.size" :height="code.size" fill="#fff" />
           <path :d="code.path" fill="#000" />
         </svg>
         <div class="min-w-0 text-[13px] leading-[18px] text-muted-foreground">
-          <p class="text-foreground">Scan this with the phone app, or copy the link into Bosun on another machine.</p>
+          <p class="text-foreground">{{ chosen?.phone ? 'Scan this with the Bosun phone app, or copy the link for Bosun on another computer.' : 'Copy the link, then on the other computer: Settings, Hosts, Add copied host.' }}</p>
           <p class="mt-1" data-testid="pair-expires">It works once, for the next {{ minutesLeft }} {{ minutesLeft === 1 ? 'minute' : 'minutes' }}. The device that uses it gets its own access, which you can revoke above.</p>
-          <p v-if="made.loopback_only" class="mt-1" data-testid="pair-loopback">This Mac only listens to itself right now: start bosund with BOSUN_BIND=0.0.0.0 before other devices can reach it.</p>
           <UiButton class="mt-2.5" size="sm" data-testid="pair-copy" @click="copyLink">Copy link</UiButton>
         </div>
       </div>

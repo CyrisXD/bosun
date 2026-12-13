@@ -90,6 +90,10 @@ fn main() {
     if let Some(cmd @ ("login" | "logout")) = args.first().map(String::as_str) {
         std::process::exit(fake_login(cmd));
     }
+    if args.first().map(String::as_str) == Some("--version") {
+        println!("codex-cli 0.99.0");
+        return;
+    }
     if args.first().map(String::as_str) != Some("app-server") {
         eprintln!("fake codex: only `app-server` is played here");
         std::process::exit(2);

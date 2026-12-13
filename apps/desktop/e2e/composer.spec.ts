@@ -1,5 +1,5 @@
 import { expect, test } from '@playwright/test'
-import { launch, openSection, say, shot } from './helpers'
+import { launch, openSection, say, shot, openMode } from './helpers'
 
 interface BotRow {
   id: string
@@ -10,7 +10,7 @@ interface BotRow {
   settings: { effort: string }
 }
 
-test('the message box has quick controls for approvals, and one menu for agent, account, model and thinking', async () => {
+test('the message box has quick controls for approvals, and one menu for agent, model and thinking', async () => {
   const t = await launch()
   const { page, rpc, app } = t
   try {
@@ -24,7 +24,7 @@ test('the message box has quick controls for approvals, and one menu for agent, 
     const approval = page.getByTestId('quick-approval')
     const run = page.getByTestId('quick-run')
     await expect(approval).toHaveText('Ask')
-    await expect(run).toHaveText(/fake.*Fake Deep.*Medium/)
+    await expect(run).toHaveText(/Fake agent.*Fake Deep.*Medium/)
     const field = await page.getByTestId('composer').boundingBox()
     const row = await box.boundingBox()
     expect(row!.y).toBeGreaterThanOrEqual(field!.y + field!.height - 1)
@@ -52,16 +52,16 @@ test('the message box has quick controls for approvals, and one menu for agent, 
     await expect(approval).toHaveText('Auto')
 
     // What runs it, exactly: a new bot shows the model and level its agent runs, never "Default".
-    await expect(run).toHaveText(/fake.*Fake Deep.*Medium/)
+    await expect(run).toHaveText(/Fake agent.*Fake Deep.*Medium/)
     await expect(run).toHaveAttribute('data-model', 'fake-deep')
     await expect(run).toHaveAttribute('data-thinking', 'medium')
-    // One menu that opens upward, agent, then account, then model, then thinking.
+    // One menu that opens upward: agent, then model (by where it runs), then thinking.
     await run.click()
     const menu = page.getByTestId('quick-run-menu')
     const at = (await menu.boundingBox())!
     expect(at.y + at.height).toBeLessThanOrEqual((await run.boundingBox())!.y + 1)
     await expect(menu.locator('[data-col="agent"] [data-agent="fake"]')).toHaveAttribute('aria-pressed', 'true')
-    await expect(menu.locator('[data-col="account"] [data-account=""]')).toContainText('Own sign-in')
+    await expect(menu.getByTestId('quick-model-group')).toHaveText(['Claude subscription'])
     // The models are the agent's own list, and each one's thinking levels are its own.
     await expect(menu.locator('[data-model="fake-deep"]')).toContainText('Fake Deep')
     await expect(menu.locator('[data-model="fake-deep"]')).toHaveAttribute('aria-current', 'true')
@@ -75,6 +75,7 @@ test('the message box has quick controls for approvals, and one menu for agent, 
     await expect(menu.locator('[data-col="effort"] [data-effort]')).toHaveText(['Low', 'Medium', 'High', 'Max'])
     await shot(page, 'composer-run.png')
     await page.evaluate(() => document.documentElement.setAttribute('data-theme', 'light'))
+    await page.waitForTimeout(300)
     await shot(page, 'composer-run-light.png')
     await page.evaluate(() => document.documentElement.setAttribute('data-theme', 'dark'))
     await menu.locator('[data-effort="high"]').click()
@@ -120,7 +121,6 @@ test('the message box has quick controls for approvals, and one menu for agent, 
     await expect(reply).toContainText('--effort high')
 
     // The settings page has the same menu, and a change there shows here.
-    await page.getByTestId('open-bot-settings').click()
     await openSection(page, 'agent')
     const runs = page.getByTestId('bot-run')
     await expect(runs).toHaveAttribute('data-model', 'fake-2')
@@ -145,12 +145,12 @@ test('the message box has quick controls for approvals, and one menu for agent, 
     // Another bot has its own values.
     await page.locator('[data-testid="bot-row"][data-bot="Juno"]').click()
     await expect(approval).toHaveText('Ask')
-    await expect(run).toHaveText(/fake.*Fake Deep.*Medium/)
+    await expect(run).toHaveText(/Fake agent.*Fake Deep.*Medium/)
 
     // In a narrow message box the menu chip keeps the model; nothing spills out.
     await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0]!.setSize(920, 640))
     await page.locator('[data-testid="bot-row"][data-bot="Atlas"]').click()
-    if ((await page.getByTestId('toggle-panel').getAttribute('aria-pressed')) !== 'true') await page.getByTestId('toggle-panel').click()
+    await openMode(page, 'overview')
     await expect.poll(async () => (await box.boundingBox())!.width).toBeLessThan(380)
     // A long model name is cut short; it does not push the others out.
     rpc('bot.update', { id: made.id, model: 'anthropic/claude-opus-4-5-20251101-with-a-very-long-name' })
@@ -223,47 +223,34 @@ test('a message sent while the bot is still replying says it is queued until its
   }
 })
 
-test('the menu offers the agent’s accounts, and each account only what it runs', async () => {
+test('the menu groups models by where they run, and a model from an API key runs there', async () => {
   const t = await launch()
   const { page, rpc } = t
   try {
-    const made = rpc<BotRow & { account: string | null }>('bot.create', { name: 'Atlas', colour: '#44e3ff', kind: 'personal' })
-    const work = rpc<{ id: string }>('account.add', { name: 'Work folder', harness: 'fake', kind: 'login', config_dir: '/tmp/bosun-e2e-work-folder' })
-    const mac = rpc<{ id: string }>('account.add', { name: 'Splash here', harness: 'fake', kind: 'api', provider: 'splash', base_url: 'http://127.0.0.1:9', model: 'qwen-small' })
-    const bot = () => rpc<(BotRow & { account: string | null })[]>('bot.list').find((b) => b.id === made.id)!
+    const made = rpc<BotRow & { source: string | null }>('bot.create', { name: 'Atlas', colour: '#44e3ff', kind: 'personal' })
+    const key = rpc<{ id: string }>('vault.add', { kind: 'api_key', name: 'Work key', origin: 'https://api.anthropic.com', secret: 'fake-secret' })
+    const source = rpc<{ id: string }>('source.add_key', { provider: 'anthropic', vault_key: key.id })
+    const bot = () => rpc<(BotRow & { source: string | null })[]>('bot.list').find((b) => b.id === made.id)!
     await page.locator('[data-testid="bot-row"][data-bot="Atlas"]').click()
 
     const run = page.getByTestId('quick-run')
     const menu = page.getByTestId('quick-run-menu')
     await run.click()
-    const accounts = menu.locator('[data-col="account"]')
-    await expect(accounts.locator(`[data-account="${work.id}"]`)).toContainText('Work folder')
-    await expect(accounts.locator(`[data-account="${mac.id}"]`)).toContainText('This Mac')
-    await shot(page, 'composer-model-accounts.png')
+    await expect(menu.getByTestId('quick-model-group')).toHaveText(['Claude subscription', 'Anthropic API key'])
+    await shot(page, 'run-picker-sources.png')
 
-    // A server on this Mac runs only its own model: not the agent's list, not every model there is.
-    await accounts.locator(`[data-account="${mac.id}"]`).click()
-    await expect(menu.locator('[data-model="qwen-small"]')).toBeVisible()
-    await expect(menu.locator('[data-model="fake-deep"]')).toHaveCount(0)
-    expect(bot().account).toBeNull()
-    await expect(menu.locator('[data-model="qwen-small"]')).toHaveAttribute('aria-current', 'true')
-    await menu.locator('[data-model="qwen-small"]').click()
-    await expect.poll(() => [bot().account, bot().model]).toEqual([mac.id, 'qwen-small'])
+    // A model under the key: the bot runs on the key, not the sign-in.
+    await menu.locator(`[data-source="${source.id}"][data-model="sonnet"]`).click()
+    await expect.poll(() => [bot().source, bot().model]).toEqual([source.id, 'sonnet'])
+    await expect(run).toHaveAttribute('data-source', source.id)
+    await expect(run).toHaveAttribute('aria-label', /from Anthropic API key/)
     await page.keyboard.press('Escape')
 
-    // Back on the agent's own sign-in, its own list again; a model picked there moves the bot.
+    // Back on the agent's own sign-in.
     await run.click()
-    await expect(accounts.locator(`[data-account="${mac.id}"] svg`)).toBeVisible()
-    await accounts.locator('[data-account=""]').click()
-    await menu.locator('[data-model="fake-deep"]').click()
-    await expect.poll(() => [bot().account, bot().model]).toEqual([null, 'fake-deep'])
-    await page.keyboard.press('Escape')
-
-    // A sign-in folder is the agent's own list too.
-    await run.click()
-    await accounts.locator(`[data-account="${work.id}"]`).click()
-    await menu.locator('[data-model="fake-quick"]').click()
-    await expect.poll(() => [bot().account, bot().model]).toEqual([work.id, 'fake-quick'])
+    await menu.locator('[data-source=""][data-model="fake-deep"]').click()
+    await expect.poll(() => [bot().source ?? '', bot().model]).toEqual(['', 'fake-deep'])
+    await expect(run).toHaveAttribute('data-source', '')
   } finally {
     await t.close()
   }

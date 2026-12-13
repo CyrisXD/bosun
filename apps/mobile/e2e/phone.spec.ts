@@ -222,6 +222,15 @@ test('the phone pairs, shows what needs the owner, chats, answers cards, follows
     await expect(diff.getByTestId('screen-subtitle')).toHaveText('1 file · +1 −0')
     await shot(page, 'm17-diff.png')
     await diff.getByTestId('back').tap()
+    // The desktop panel's modes, as a strip: Files reads the project, Terminal lists the workers'.
+    await project.locator('[data-testid="project-modes"] [data-mode="files"]').tap()
+    await project.locator('[data-testid="file-entry"][data-path="README.md"]').tap()
+    await expect(project.getByTestId('file-text')).toContainText('# harbor')
+    await shot(page, 'phone-project-files.png')
+    await project.getByTestId('files-up').tap()
+    await project.locator('[data-testid="project-modes"] [data-mode="terminal"]').tap()
+    await expect(project.getByTestId('terminal-row')).toContainText('add release notes')
+    await project.locator('[data-testid="project-modes"] [data-mode="overview"]').tap()
     await project.getByTestId('back').tap()
     await expect(home).toBeVisible()
 

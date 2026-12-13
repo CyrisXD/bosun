@@ -48,6 +48,109 @@ export type AccountLimit = { harness: string,
  */
 account: string, limited: boolean, used_percent: number | null, resets_at: number | null, note: string, seen_at: number, };
 
+export type AgentJob = { 
+/**
+ * "install", "update" or "signin".
+ */
+action: string, 
+/**
+ * "running", "done" or "failed".
+ */
+state: string, 
+/**
+ * The last lines it printed.
+ */
+log: string, error: string, started_at: number, };
+
+export type AgentSignIn = { 
+/**
+ * The account id; empty for the agent's own sign-in.
+ */
+id: string, 
+/**
+ * "System default" or the account's name.
+ */
+name: string, 
+/**
+ * Who is signed in; empty when not signed in (or not known).
+ */
+email: string, plan: string, 
+/**
+ * Bots on this agent use it (unless pinned to another).
+ */
+in_use: boolean, 
+/**
+ * Bots pinned to it, by name.
+ */
+pinned: Array<string>, 
+/**
+ * What the agent last said about its usage limit.
+ */
+limit: AccountLimit | null, };
+
+/**
+ * One coding agent on this machine: whether it is there, its version, its sign-ins.
+ */
+export type AgentStatus = { 
+/**
+ * "claude", "codex", "pi" (or "fake" in tests).
+ */
+harness: string, 
+/**
+ * "Claude Code", "Codex", "Pi".
+ */
+name: string, 
+/**
+ * "missing" (not installed), "old" (too old for Bosun), "signin" (needs a sign-in) or "ready".
+ */
+state: string, 
+/**
+ * The installed version, like "2.1.3". Empty when missing.
+ */
+version: string, 
+/**
+ * The newest version, when it could be found out. Empty when not known.
+ */
+latest: string, 
+/**
+ * A newer version than the installed one is out.
+ */
+update: boolean, 
+/**
+ * The oldest version Bosun works with.
+ */
+min_version: string, 
+/**
+ * Bosun can install and update it with one click.
+ */
+can_install: boolean, 
+/**
+ * Bosun can run its sign-in and add more sign-ins.
+ */
+can_sign_in: boolean, 
+/**
+ * Its sign-ins: the agent's own ("System default", id "") first, then the ones Bosun
+ * added. Exactly one is `in_use`.
+ */
+signins: Array<AgentSignIn>, 
+/**
+ * An install, update or sign-in running or just failed.
+ */
+job: AgentJob | null, 
+/**
+ * What to do next, in plain words, when there is something. Empty when ready.
+ */
+hint: string, };
+
+/**
+ * Settings the daemon keeps for every app and phone.
+ */
+export type AppSettings = { 
+/**
+ * Ask before clearing a chat.
+ */
+confirm_clear_chat: boolean, };
+
 export type ApprovalMode = "ask" | "auto" | "never";
 
 /**
@@ -86,15 +189,49 @@ raise_to_usd: number,
 /**
  * "once", "raise", "stop" or "expired" once decided.
  */
-decision: string | null, expires_at: number | null, } | { "type": "vault", card_id: string, entry: string, origin: string, decision: string | null, } | { "type": "code", card_id: string, entry: string, origin: string, page: string, answer: string | null, expires_at: number | null, } | { "type": "item", item_id: string, title: string, status: ItemStatus, } | { "type": "bot_message", direction: string, peer_bot_id: string, peer_name: string, text: string, } | { "type": "routine_event", routine_id: string, name: string, trigger: string, } | { "type": "attachment", name: string, path: string, } | { "type": "mention", kind: string, id: string, name: string, label: string, } | { "type": "error", message: string, };
+decision: string | null, expires_at: number | null, } | { "type": "vault", card_id: string, entry: string, origin: string, decision: string | null, } | { "type": "code", card_id: string, entry: string, origin: string, page: string, answer: string | null, expires_at: number | null, } | { "type": "item", item_id: string, title: string, status: ItemStatus, } | { "type": "bot_message", direction: string, peer_bot_id: string, peer_name: string, text: string, } | { "type": "routine_event", routine_id: string, name: string, trigger: string, } | { "type": "attachment", name: string, path: string, } | { "type": "mention", kind: string, id: string, name: string, label: string, } | { "type": "skill_use", name: string, } | { "type": "error", message: string, } | { "type": "limit", card_id: string, harness: string, 
+/**
+ * The sign-in's name; empty for the agent's own.
+ */
+signin: string, resets_at: number | null, answer: string | null, } | { "type": "sign_in", card_id: string, harness: string, 
+/**
+ * The sign-in's account id; empty for the agent's own.
+ */
+signin_id: string, 
+/**
+ * The sign-in's name; empty for the agent's own.
+ */
+name: string, answer: string | null, } | { "type": "cleared", title: string, summary: string, path: string, count: number, } | { "type": "library_added", item_id: string, 
+/**
+ * "skill", "mcp" or "tool".
+ */
+kind: string, name: string, bot_id: string, bot_name: string, undone: boolean, };
 
-export type Bot = { id: string, kind: BotKind, name: string, colour: string, instructions: string, harness: string, model: string | null, account: string | null, project_id: string | null, approval_mode: ApprovalMode, settings: BotSettings, 
+export type Bot = { id: string, kind: BotKind, name: string, colour: string, instructions: string, harness: string, model: string | null, 
+/**
+ * A sign-in this bot is pinned to ("Use a specific sign-in"), by account id. `null`: the
+ * sign-in in use for its agent.
+ */
+account: string | null, 
+/**
+ * Where its model runs when not on the agent's sign-in: a server on this Mac ("ollama",
+ * "splash", "lmstudio") or an API-key source's id (see [`ModelGroup`]). `null`: the sign-in.
+ */
+source: string | null, project_id: string | null, approval_mode: ApprovalMode, settings: BotSettings, 
 /**
  * The bot's own continuous chat.
  */
-chat_id: string, status: BotStatus, last_message: string | null, last_message_at: number | null, created_at: number, };
+chat_id: string, status: BotStatus, last_message: string | null, last_message_at: number | null, created_at: number, 
+/**
+ * A turn waits for its sign-in's usage limit to reset, then carries on by itself.
+ */
+limited: boolean, 
+/**
+ * When that limit resets, when the agent said.
+ */
+limit_resets_at: number | null, };
 
-export type BotCreate = { name: string, colour: string, kind: BotKind, instructions: string | null, harness: string | null, model: string | null, account: string | null, project_id: string | null, 
+export type BotCreate = { name: string, colour: string, kind: BotKind, instructions: string | null, harness: string | null, model: string | null, account: string | null, source: string | null, project_id: string | null, 
 /**
  * "researcher", "assistant", "watcher" or "daily-report": instructions and routines to start with.
  */
@@ -111,6 +248,21 @@ hello: boolean | null, };
  */
 export type BotKind = "project" | "personal" | "automation" | "main";
 
+export type BotLibrary = { items: Array<BotLibraryItem>, 
+/**
+ * About how many tokens the items it has add to each turn.
+ */
+tokens: number, 
+/**
+ * The bot's own MCP servers that could not move into the library, and why.
+ */
+kept: Array<KeptMcp>, };
+
+/**
+ * A bot's side of the library: every item, and whether this bot has it.
+ */
+export type BotLibraryItem = { item: LibraryItem, on: boolean, };
+
 /**
  * What a bot is set up with beyond its core fields.
  */
@@ -119,10 +271,6 @@ export type BotSettings = {
  * Thinking effort for the agent: "", "low", "medium" or "high".
  */
 effort: string, 
-/**
- * Accounts to fall back to, in order, when the bot's own hits a limit. Empty: all of them.
- */
-fallback_accounts: Array<string>, 
 /**
  * Project managers: the agent and model workers get unless a start names another.
  */
@@ -138,11 +286,31 @@ workers_open_prs: boolean,
 /**
  * Vault entries (by id) this bot may ask for. `null`: any.
  */
-vault_allow: Array<string> | null, mcp_servers: Array<McpServer>, 
+vault_allow: Array<string> | null, 
 /**
- * Skills (by name) the bot is not told about.
+ * Old: MCP servers kept in the bot itself. Moved into the library on first start (and
+ * when an old client sends some); always empty after that.
  */
-skills_off: Array<string>, };
+mcp_servers: Array<McpServer>, 
+/**
+ * Old: skill files (by name) the bot was not told about. Read once, by the move into the
+ * library.
+ */
+skills_off: Array<string>, 
+/**
+ * Bosun's own tool groups this bot goes without (`browser`, `computer`, `workers`,
+ * `vault`, `messaging`): their MCP tools are not offered to it. Empty: it has them all.
+ */
+builtin_off: Array<string>, 
+/**
+ * Tidy this bot's memory at night (3 to 6 AM) when it changed since the last tidy.
+ */
+nightly_tidy: boolean, };
+
+/**
+ * A skill a bot has, by the name its agent knows it by (`bot.skills`, the `/` picker).
+ */
+export type BotSkill = { name: string, description: string, };
 
 /**
  * What the bot is doing right now. Drives the face.
@@ -150,10 +318,11 @@ skills_off: Array<string>, };
 export type BotStatus = "idle" | "thinking" | "working" | "coding" | "waiting" | "error";
 
 /**
- * Fields left out stay as they are. `model` and `account` accept an empty string to clear the
- * value. A bot's project cannot be changed.
+ * Fields left out stay as they are. `model`, `account` and `source` accept an empty string to
+ * clear the value. A bot's project cannot be changed. An `account` that names an API-key or
+ * local account is taken as that `source`.
  */
-export type BotUpdate = { id: string, name: string | null, colour: string | null, instructions: string | null, harness: string | null, model: string | null, account: string | null, project_id: string | null, approval_mode: ApprovalMode | null, 
+export type BotUpdate = { id: string, name: string | null, colour: string | null, instructions: string | null, harness: string | null, model: string | null, account: string | null, source: string | null, project_id: string | null, approval_mode: ApprovalMode | null, 
 /**
  * Replaces all of the bot's settings.
  */
@@ -260,6 +429,21 @@ last_seen: number,
 online: boolean, };
 
 export type DiffFile = { path: string, added: number, removed: number, };
+
+/**
+ * One entry of a project folder, as `file.tree` lists it.
+ */
+export type FileEntry = { name: string, 
+/**
+ * From the folder's root, with `/` between parts.
+ */
+path: string, dir: boolean, };
+
+/**
+ * A file as `file.read` and `file.write` give it back. `text` is empty when the file is
+ * binary or too large to edit here; `hash` says which version this is (for `base_hash`).
+ */
+export type FileText = { path: string, text: string, binary: boolean, too_large: boolean, size: number, mtime: number, hash: string, };
 
 export type GitBranch = { name: string, remote: boolean, head: string, upstream: string | null, ahead: number, behind: number, current: boolean, worker_id: string | null, };
 
@@ -388,6 +572,15 @@ export type ItemComment = { at: number, text: string, };
 export type ItemStatus = "needs_you" | "in_progress" | "waiting" | "done";
 
 /**
+ * One of a bot's own MCP servers left out of the library (it still works for the bot).
+ */
+export type KeptMcp = { name: string, 
+/**
+ * Why the library refused it; empty when it would pass now ("Move to Library").
+ */
+reason: string, };
+
+/**
  * What an OpenRouter key has used and may still use.
  */
 export type KeyBalance = { account_id: string, label: string, usage_usd: number, limit_usd: number | null, remaining_usd: number | null, is_free_tier: boolean, checked_at: number, 
@@ -395,6 +588,78 @@ export type KeyBalance = { account_id: string, label: string, usage_usd: number,
  * Why the balance could not be read, if it could not.
  */
 error: string, };
+
+/**
+ * A library item with what it holds: a skill's SKILL.md and the other files beside it.
+ */
+export type LibraryDetail = { item: LibraryItem, text: string, 
+/**
+ * Paths of the other files, relative to the skill's folder.
+ */
+files: Array<string>, 
+/**
+ * What Bosun leaves out when it gives the skill to a bot: front-matter keys (like
+ * `allowed-tools` or `hooks`; the bot still asks before using a tool) and files past
+ * the size a skill may have ("data.bin (past the 5 MB a skill may have)").
+ */
+ignored: Array<string>, };
+
+/**
+ * What an import brought in, and what it left out and why.
+ */
+export type LibraryImport = { added: Array<LibraryItem>, skipped: Array<string>, };
+
+/**
+ * One thing in the library: a skill, an MCP server or a local tool. Bots are given items by
+ * id; nothing is copied into a bot.
+ */
+export type LibraryItem = { 
+/**
+ * Stable: `skill_…`, `mcp_…`, `proj_…` (a project's skill) or `tool:<id>`.
+ */
+id: string, 
+/**
+ * "skill", "mcp" or "tool".
+ */
+kind: string, name: string, 
+/**
+ * One line on what it is for.
+ */
+description: string, 
+/**
+ * "library", or "project" for a skill that lives in a repo's `.bosun/skills`.
+ */
+source: string, 
+/**
+ * The project a project skill is in.
+ */
+project_id: string | null, project_name: string, 
+/**
+ * Who has it: "all" (new bots too), "some" (`bot_ids`) or "none".
+ */
+assign: string, bot_ids: Array<string>, 
+/**
+ * About how many tokens it adds to every turn of a bot that has it: an MCP server's tool
+ * schemas (measured when it was last tested; 0 before), a skill's name and description.
+ */
+tokens: number, 
+/**
+ * "ok", "failing" or "" (not tested) for an MCP server; "installed", "needs_model",
+ * "missing" or "unsupported" for a tool; "" for a skill.
+ */
+health: string, health_note: string, 
+/**
+ * When an MCP server was last tested.
+ */
+checked_at: number | null, 
+/**
+ * An MCP server's setup. Secrets are vault entries; their values never come back.
+ */
+mcp: McpServer | null, 
+/**
+ * A skill's folder (or a project's old `.md` file) on the host.
+ */
+path: string, updated_at: number, };
 
 /**
  * A model a local tool can run.
@@ -547,7 +812,11 @@ env: Array<McpVar>, };
 /**
  * The outcome of trying an MCP server.
  */
-export type McpTest = { ok: boolean, server: string, tools: Array<string>, error: string, };
+export type McpTest = { ok: boolean, server: string, tools: Array<string>, error: string, 
+/**
+ * About how many tokens its tool schemas add to every turn (characters / 4).
+ */
+tokens: number, };
 
 /**
  * A header or environment variable of an MCP server: a plain value, or a vault entry
@@ -559,14 +828,18 @@ export type McpVar = { name: string, value: string,
  */
 vault: string, };
 
-/**
- * One of a bot's memory files.
- */
 export type MemoryFile = { name: string, 
 /**
  * The file the bot's `memory_write` rewrites and every turn reads.
  */
 main: boolean, size: number, updated_at: number, };
+
+/**
+ * One of a bot's memory files.
+ * One saved version of a bot's or group's main memory. `source`: "bot", "owner", "tidy",
+ * "clear", "restore" or "start" (how it was before history began).
+ */
+export type MemoryVersion = { id: number, at: number, source: string, text: string, };
 
 /**
  * A tag the owner picked in the composer, sent with `chat.send`. `label` is the text after
@@ -581,6 +854,59 @@ kind: string, id: string, label: string, };
 export type Message = { id: string, chat_id: string, seq: number, role: Role, bot_id: string | null, blocks: Array<Block>, status: MessageStatus, created_at: number, };
 
 export type MessageStatus = "streaming" | "done" | "error";
+
+/**
+ * The models an agent can run from one place: its sign-in, a server on this Mac, OpenRouter
+ * or an API key. Picking a model from a group picks its `source` too.
+ */
+export type ModelGroup = { 
+/**
+ * "" (the agent's sign-in), a local server's kind ("ollama", "splash", "lmstudio"), or
+ * an API-key source's id.
+ */
+source: string, 
+/**
+ * "signin", "local", "openrouter" or "key".
+ */
+kind: string, 
+/**
+ * "Claude subscription", "On this Mac · Ollama", "OpenRouter", "Anthropic API key".
+ */
+label: string, models: Array<ServedModel>, };
+
+/**
+ * A place models run from other than an agent's sign-in, for Settings: a server on this Mac
+ * (found by itself), OpenRouter or an API key.
+ */
+export type ModelSource = { 
+/**
+ * As [`ModelGroup::source`].
+ */
+id: string, 
+/**
+ * "local", "openrouter" or "key".
+ */
+kind: string, 
+/**
+ * "Ollama", "OpenRouter", "Anthropic API key".
+ */
+name: string, 
+/**
+ * "anthropic", "openai", "openrouter", "compatible", "ollama", "splash" or "lmstudio".
+ */
+provider: string, 
+/**
+ * One line: "Running · 3 models", "Not running", "key: Work key".
+ */
+detail: string, 
+/**
+ * A local server answers; an API source has its key.
+ */
+ready: boolean, 
+/**
+ * Bots that run on it, by name.
+ */
+bots: Array<string>, };
 
 /**
  * One way to reach this host.
@@ -966,9 +1292,13 @@ stream_url: string,
 input: boolean, };
 
 /**
- * One of a bot's skills: a Markdown file in its skills folder.
+ * What a memory tidy-up did.
  */
-export type Skill = { name: string, description: string, enabled: boolean, };
+export type TidyResult = { merged: number, retired: number, 
+/**
+ * One line for the owner: what changed, or why nothing did.
+ */
+note: string, };
 
 export type ToolStep = { name: string, summary: string, };
 

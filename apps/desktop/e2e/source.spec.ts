@@ -3,7 +3,7 @@ import { execFileSync } from 'node:child_process'
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { launch, say, shot } from './helpers'
+import { launch, say, shot, openMode } from './helpers'
 
 /** Run git in a folder, at a time some hours ago (so the history has a known order). */
 function gitIn(dir: string, hoursAgo = 0): (...args: string[]) => string {
@@ -75,7 +75,7 @@ test('source control: the graph, commit details, diffs, and staging and committi
     const { page, rpc } = t
     const added = rpc<{ project: { id: string } }>('project.add', { path: repo, name: 'Harbor', colour: '#3d8bff', hello: false })
     await page.locator('[data-testid="project-row"][data-project="Harbor"]').click()
-    await page.getByTestId('tab-source').click()
+    await openMode(page, 'source')
     const row = (subject: string) => page.locator('[data-testid="commit-row"]').filter({ hasText: subject })
     const subjects = () => page.getByTestId('commit-subject').allTextContents()
     const change = (path: string, area: string) => page.locator(`[data-testid="change-row"][data-path="${path}"][data-area="${area}"]`)
@@ -84,6 +84,12 @@ test('source control: the graph, commit details, diffs, and staging and committi
     await expect(page.getByTestId('commit-row')).toHaveCount(8)
     expect(await subjects()).toEqual(['Export as CSV', 'Bump the version', 'Fix a typo', 'Merge feature/search', 'Tune the readme', 'Index titles', 'Add a search box', 'Start the project'])
     await expect(page.getByTestId('history-count')).toHaveText('8 commits')
+    // The first lane sits on the panel's 20 px edge, like every other line of text in it.
+    const dotEdge = await page.getByTestId('history-rows').evaluate((list) => {
+      const dot = list.querySelector('[data-testid="commit-row"][data-lane="0"] circle')!.getBoundingClientRect()
+      return Math.round(dot.left + dot.width / 2 - list.getBoundingClientRect().left)
+    })
+    expect(dotEdge).toBe(20)
     // The merge has a line to each parent; its feature branch runs in its own lane beside main.
     await expect(row('Merge feature/search').locator('[data-line="out"]')).toHaveCount(2)
     const lanes = await page.getByTestId('commit-row').evaluateAll((els) => els.map((e) => Number(e.getAttribute('data-lane'))))
@@ -96,7 +102,7 @@ test('source control: the graph, commit details, diffs, and staging and committi
     await expect(row('Fix a typo').locator('[data-testid="ref-pill"][data-worktree="1"]')).toHaveText('fix/typo')
 
     // ---- one commit in the right panel ----
-    await expect(page.getByTestId('panel')).toHaveAttribute('data-kind', 'source')
+    await expect(page.getByTestId('panel')).toHaveAttribute('data-mode', 'source')
     await expect(page.getByTestId('panel-source-empty')).toBeVisible()
     await row('Merge feature/search').click()
     await expect(page.getByTestId('panel-commit-subject')).toHaveText('Merge feature/search')
@@ -265,7 +271,7 @@ test('source control: the graph, commit details, diffs, and staging and committi
     expect(execFileSync('git', ['-C', join(tmp, 'remote.git'), 'rev-parse', 'main'], { encoding: 'utf8' }).trim()).toBe(at(0)('rev-parse', 'HEAD'))
 
     // ---- a worker's worktree has the same view ----
-    await page.getByTestId('tab-overview').click()
+    await openMode(page, 'overview')
     await say(page, '[[do:worker_start {"name":"notes","task":"add notes [[write:a.txt one]] [[commit:add notes]] [[write:c.txt three]] [[sleep:60000]]"}]]')
     const worker = page.getByTestId('overview-worker')
     await expect(worker).toContainText('bosun/notes')
@@ -283,10 +289,10 @@ test('source control: the graph, commit details, diffs, and staging and committi
     await expect(page.getByTestId('branch-select')).toHaveValue('main')
     await expect(row('add notes').locator('[data-testid="ref-pill"][data-worker="1"]')).toHaveText('bosun/notes')
     // The Overview's worker list and the worker's card in chat open the same view.
-    await page.getByTestId('tab-overview').click()
+    await openMode(page, 'overview')
     await page.getByTestId('overview-review').click()
     await expect(page.getByTestId('source-control')).toHaveAttribute('data-scope', 'worker')
-    await page.getByTestId('tab-overview').click()
+    await openMode(page, 'overview')
     await page.locator('[data-block="worker"] [data-action="review"]').first().click()
     await expect(page.getByTestId('source-scope')).toContainText('Worker notes')
     void added
@@ -337,7 +343,7 @@ test('source control stays quick on a history of 10,000 commits', async () => {
     await page.locator('[data-testid="project-row"][data-project="Big"]').click()
     // First paint: from the click on the tab to the first row of the history.
     const from = Date.now()
-    await page.getByTestId('tab-source').click()
+    await openMode(page, 'source')
     await page.getByTestId('commit-row').first().waitFor()
     const firstPaintMs = Date.now() - from
     await expect(page.getByTestId('history-count')).toHaveText('10,000 commits')

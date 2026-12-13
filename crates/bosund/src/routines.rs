@@ -291,6 +291,7 @@ impl Daemon {
             prompt.push_str(&format!("\n\nWhat happened ({}):\n{}", ev.trigger, ev.text));
         }
         let spec = TurnSpec {
+            opts: Default::default(),
             chat_id,
             bot_id: bot.id.clone(),
             prompt,
@@ -303,6 +304,7 @@ impl Daemon {
             from_owner: false,
         };
         let (d, run_id) = (self.clone(), run.id.clone());
+        let (bot_id, name) = (bot.id.clone(), r.name.clone());
         let done = self.start_turn(spec);
         tokio::spawn(async move {
             let (status, summary) = match done.await {
@@ -313,6 +315,10 @@ impl Daemon {
                 Err(_) => ("error", "the turn was dropped".to_string()),
             };
             let _ = d.db.finish_run(&run_id, status, &summary, d.now());
+            if status == "error" {
+                let first: String = summary.lines().next().unwrap_or("").chars().take(200).collect();
+                d.journal(&bot_id, "routine", "failed", "", &format!("{name}: {first}"));
+            }
             d.hub.changed("runs");
         });
         Ok(run)

@@ -4,7 +4,7 @@ import { mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { createServer } from 'node:net'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { launch, say, shot } from './helpers'
+import { launch, openMode, openSection, say, shot } from './helpers'
 
 /** A port nothing listens on right now. */
 function freePort(): Promise<number> {
@@ -57,7 +57,7 @@ createServer((req, res) => {
     const lastReply = page.locator('[data-role="bot"][data-status="done"]').last()
 
     // The header's globe opens the Browser tab. Nothing is open: it says how to get something.
-    await page.getByTestId('open-browser').click()
+    await openMode(page, 'browser')
     await expect(tab).toHaveAttribute('data-open', 'false')
     await expect(page.getByTestId('browser-empty')).toContainText('Nothing open')
     await expect(page.getByTestId('browser-suggested')).toContainText('npm run dev')
@@ -88,7 +88,7 @@ createServer((req, res) => {
     await shot(page, 'browser-pane.png')
 
     // With another tab open the page is kept off screen, and the bot can still use it and take its picture.
-    await page.getByTestId('tab-overview').click()
+    await openMode(page, 'overview')
     await expect(web).toHaveAttribute('data-shown', 'false')
     const pictures = await page.locator('[data-role="bot"] img').count()
     await say(page, '[[do:browser_click {"target":"Count"}]] [[show:browser_screenshot {}]] [[show:browser_read {}]]')
@@ -106,6 +106,23 @@ createServer((req, res) => {
     await expect(address).toHaveValue('about.html')
     // Back goes to the page before.
     await page.getByTestId('browser-back').click()
+    await expect(address).toHaveValue('index.html')
+
+    // Busy in another mode, a page the bot opens only puts a dot on the Browser icon.
+    await openMode(page, 'source')
+    await say(page, '[[show:browser_open {"url":"about.html"}]]')
+    await expect(lastReply).toContainText('About this demo')
+    await expect(page.getByTestId('panel')).toHaveAttribute('data-mode', 'source')
+    await expect(page.getByTestId('mode-browser')).toHaveAttribute('data-dot', 'true')
+    await openMode(page, 'browser')
+    await expect(page.getByTestId('mode-browser')).not.toHaveAttribute('data-dot', 'true')
+    await expect(address).toHaveValue('about.html')
+    // With the panel hidden, the page comes on screen, marked with who opened it.
+    await page.keyboard.press('Meta+Period')
+    await expect(page.getByTestId('panel')).toHaveCount(0)
+    await say(page, '[[show:browser_open {"url":"index.html"}]]')
+    await expect(page.getByTestId('panel')).toHaveAttribute('data-mode', 'browser')
+    await expect(page.getByTestId('opened-by')).toContainText('Opened by')
     await expect(address).toHaveValue('index.html')
 
     // Not a file of the project: neither the owner nor the bot gets a hidden file.
@@ -130,7 +147,7 @@ createServer((req, res) => {
     await expect(web).toHaveCount(0)
 
     // Info > Run: one click adds what the project looks like it runs with, one starts it, one opens it.
-    await page.getByTestId('tab-overview').click()
+    await openSection(page, 'commands')
     const run = page.locator('[data-testid="panel-section"][data-section="commands"]')
     await expect(run.getByTestId('panel-command-suggested')).toContainText('npm run dev')
     await run.getByTestId('panel-command-add').click()

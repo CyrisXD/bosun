@@ -1,7 +1,8 @@
 <script setup lang="ts">
-import { BotFace, UiButton } from '@bosun/ui'
+import { BotFace, ImageViewer, UiButton, setImageActions } from '@bosun/ui'
 import { onBeforeUnmount, onMounted, ref } from 'vue'
 import ChatView from './components/ChatView.vue'
+import ClearChatDialog from './components/ClearChatDialog.vue'
 import CommandPalette from './components/CommandPalette.vue'
 import CreateBotDialog from './components/CreateBotDialog.vue'
 import CreateGroupDialog from './components/CreateGroupDialog.vue'
@@ -12,9 +13,24 @@ import RightPanel from './components/RightPanel.vue'
 import ComputersOverlay from './components/ComputersOverlay.vue'
 import DevicesView from './components/DevicesView.vue'
 import SettingsDialog from './components/SettingsDialog.vue'
+import SettingsSheet from './components/settings/SettingsSheet.vue'
 import Sidebar from './components/Sidebar.vue'
 import UsageView from './components/UsageView.vue'
-import { MAIN_BOT, allBots, app, selectedBot, selectedGroup, setDemo, startMain, togglePanel } from './store'
+import { MAIN_BOT, allBots, app, modes, selectedBot, selectedGroup, setDemo, setView, startMain, toggleExpanded, togglePanel } from './store'
+import ChatStrip from './components/panel/ChatStrip.vue'
+import { sheet } from './lib/sheet'
+
+// The picture viewer's Save and Open: the bytes go to the main process, which writes them.
+async function pictureBytes(url: string): Promise<ArrayBuffer> {
+  return await (await fetch(url)).arrayBuffer()
+}
+setImageActions({
+  save: async (p) => {
+    const path = await window.bosunShell.saveImage(p.alt || 'picture', await pictureBytes(p.url))
+    return path ? 'Saved to Downloads' : null
+  },
+  open: async (p) => window.bosunShell.openImage(p.alt || 'picture', await pictureBytes(p.url)),
+})
 
 // First run: the main bot is one way in. It is made when asked for.
 const mainWrong = ref('')
@@ -28,13 +44,30 @@ async function beginWithMain(): Promise<void> {
 }
 
 function onKey(e: KeyboardEvent): void {
-  if (!e.metaKey && !e.ctrlKey) return
+  // Something on the page took the key already (the Files editor's own find, a field's own keys).
+  if ((!e.metaKey && !e.ctrlKey) || e.defaultPrevented) return
   const key = e.key.toLowerCase()
+  const at = e.target instanceof Element ? e.target : null
+  // Settings, a sheet, a dialog, the palette or (while typing in it) the chat's find bar has the
+  // keys: the panel's would act behind it.
+  const covered =
+    app.settingsOpen || app.paletteOpen || !!sheet.spec || app.createOpen || app.projectOpen || app.groupOpen || (app.findOpen && !!at?.closest('[data-testid="find-bar"]'))
+  const panelKey = key === '>' || key === '.' || (/^[1-6]$/.test(e.key) && !e.altKey)
+  if (covered && panelKey) return
   if (key === 'k') app.paletteOpen = !app.paletteOpen
-  else if (key === 'f' && (selectedBot.value || selectedGroup.value)) app.findOpen = true
-  else if (key === 'n') app.createOpen = true
+  else if (key === 'f') {
+    // In the Files editor ⌘F is CodeMirror's own find; in the Overview it filters the folds.
+    if (covered || at?.closest('.cm-editor')) return
+    if (at?.closest('[data-testid="panel-overview"], [data-testid="panel-filter"]')) app.panelFilter = app.panelFilter ?? ''
+    else if (selectedBot.value || selectedGroup.value) app.findOpen = true
+    else return
+  } else if (key === 'n') app.createOpen = true
   else if (key === ',') app.settingsOpen = true
+  // ⌘⇧. (the key reads ">" with Shift held): the panel takes the whole window, or gives it back.
+  else if (key === '>' || (key === '.' && e.shiftKey)) toggleExpanded()
   else if (key === '.') togglePanel()
+  // ⌘1 to ⌘6: the panel's modes, in the order their icons sit.
+  else if (/^[1-6]$/.test(e.key) && !e.shiftKey && !e.altKey && modes.value[Number(e.key) - 1]) setView(modes.value[Number(e.key) - 1]!)
   else return
   e.preventDefault()
 }
@@ -56,7 +89,8 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onKey))
         <Sidebar />
         <!-- The chat is always the middle. Everything else about what is open is a tab of the right panel. -->
         <main v-if="!selectedBot && !selectedGroup" class="flex-1" />
-        <ChatView v-else />
+        <ChatView v-else v-show="!app.panelExpanded || !app.panelOpen" />
+        <ChatStrip v-if="app.panelExpanded && app.panelOpen && (selectedBot || selectedGroup)" />
         <GroupPanel v-if="app.panelOpen && selectedGroup" />
         <RightPanel v-else-if="app.panelOpen && selectedBot" />
       </template>
@@ -76,11 +110,14 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onKey))
       </main>
     </template>
     <PaneLayer />
+    <ImageViewer />
     <CreateBotDialog />
     <NewProjectDialog />
     <CreateGroupDialog />
     <CommandPalette />
+    <ClearChatDialog />
     <SettingsDialog />
+    <SettingsSheet />
     <ComputersOverlay />
     <UsageView />
     <DevicesView />

@@ -1,8 +1,8 @@
-// What a bot can run, for the model menus: per agent and account, the models it runs and the
-// thinking levels each takes, as the daemon finds them (the agent's own list, OpenRouter's, a
-// server on this Mac). The list is a help, never a limit: any name can still be typed.
+// What a bot can run, for the model menus: per agent, the models it runs grouped by where they
+// run (its sign-in, a server on this Mac, OpenRouter, an API key) and the thinking levels each
+// takes, as the daemon finds them. The list is a help, never a limit: any name can still be typed.
 import { reactive } from 'vue'
-import type { ServedModel } from '@bosun/client'
+import type { ModelGroup, ServedModel } from '@bosun/client'
 import type { HostConn } from '../store'
 
 export interface ModelChoice {
@@ -11,30 +11,42 @@ export interface ModelChoice {
   efforts: string[]
 }
 
-/** `undefined`: not asked yet. `null`: the agent is not installed on that host. */
-const choices = reactive<Record<string, ServedModel[] | null | undefined>>({})
+/** Per host and agent, its models grouped by where they run (its sign-in first). `undefined`:
+ * not asked yet. `null`: the agent is not installed on that host. */
+const groups = reactive<Record<string, ModelGroup[] | null | undefined>>({})
 const askedAt = new Map<string, number>()
-const keyOf = (host: HostConn, harness: string, account: string, provider: string): string =>
-  `${host.key}|${harness}|${account ? `a:${account}` : `p:${provider}`}`
+const keyOf = (host: HostConn, harness: string): string => `${host.key}|${harness}`
 
-/** Ask a host what `harness` runs on `account` (or on an account on `provider` not made yet, or
- * on the agent's own sign-in). Asked again after a minute, so a new sign-in or model shows up. */
-export function loadChoices(host: HostConn | null | undefined, harness: string, account = '', provider = ''): void {
+/** Ask a host what `harness` can run. Asked again after a minute (or when `force`), so a new
+ * sign-in, key or server that started shows up. */
+export function loadChoices(host: HostConn | null | undefined, harness: string, force = false): void {
   if (!host || !harness) return
-  const key = keyOf(host, harness, account, provider)
-  if (Date.now() - (askedAt.get(key) ?? 0) < 60_000) return
+  const key = keyOf(host, harness)
+  if (!force && Date.now() - (askedAt.get(key) ?? 0) < 60_000) return
   askedAt.set(key, Date.now())
   void host.client
-    .call('model.choices', { harness, ...(account ? { account } : {}), ...(provider ? { provider } : {}) })
-    .then((list) => (choices[key] = list))
+    .call('model.choices', { harness })
+    .then((list) => (groups[key] = list))
     .catch(() => askedAt.delete(key))
 }
 
-/** What was found, loading it the first time. `null`: the agent is not installed. */
-export function choicesOf(host: HostConn | null | undefined, harness: string, account = '', provider = ''): ServedModel[] | null | undefined {
+/** Ask again for every agent already asked about on this host: a sign-in, key or server changed. */
+export function refreshChoices(host: HostConn): void {
+  for (const key of Object.keys(groups)) if (key.startsWith(`${host.key}|`)) loadChoices(host, key.slice(host.key.length + 1), true)
+}
+
+/** The groups found, loading them the first time. `null`: the agent is not installed. */
+export function groupsOf(host: HostConn | null | undefined, harness: string): ModelGroup[] | null | undefined {
   if (!host || !harness) return []
-  loadChoices(host, harness, account, provider)
-  return choices[keyOf(host, harness, account, provider)]
+  loadChoices(host, harness)
+  return groups[keyOf(host, harness)]
+}
+
+/** The models of one source (`''`: the agent's sign-in). */
+export function choicesOf(host: HostConn | null | undefined, harness: string, source = ''): ServedModel[] | null | undefined {
+  const all = groupsOf(host, harness)
+  if (!all) return all
+  return all.find((g) => g.source === source)?.models ?? []
 }
 
 /** "262K context · pictures" */
@@ -45,9 +57,9 @@ export function servedNote(m: ServedModel): string {
   return parts.join(' · ')
 }
 
-/** The models to offer, each with a short note. */
-export function modelsOf(host: HostConn | null | undefined, harness: string, provider: string, account = ''): ModelChoice[] {
-  return (choicesOf(host, harness, account, provider) ?? []).map((m) => ({ id: m.id, note: m.name && m.name !== m.id ? m.name : m.note || servedNote(m), efforts: m.efforts }))
+/** The models of the agent's sign-in to offer, each with a short note. */
+export function modelsOf(host: HostConn | null | undefined, harness: string): ModelChoice[] {
+  return (choicesOf(host, harness) ?? []).map((m) => ({ id: m.id, note: m.name && m.name !== m.id ? m.name : m.note || servedNote(m), efforts: m.efforts }))
 }
 
 /** Choices that match what was typed: every word must be in the id or the note. */

@@ -115,6 +115,14 @@ pub struct Config {
     pub price_url: Option<String>,
     /// OpenRouter, for signing in (`BOSUN_OPENROUTER_URL` in debug builds, for tests).
     pub openrouter_url: String,
+    /// GitHub's API, where a skill imported from a GitHub link is downloaded from (tests serve
+    /// their own).
+    pub github_api: String,
+    /// Where the newest versions of the agents are looked up (the npm registry). `None` = never.
+    pub npm_registry: Option<String>,
+    /// Tests only (`BOSUN_AGENT_INSTALLER` in debug builds): a program run as
+    /// `<program> install|update <harness>` instead of the agents' own installers.
+    pub agent_installer: Option<PathBuf>,
     /// How often a tool call that is still running sends a line to say so (`BOSUN_MCP_KEEPALIVE_MS`).
     /// 0 turns this off: every answer is plain JSON, and a call no one answers for five minutes is lost.
     pub mcp_keepalive_ms: u64,
@@ -150,6 +158,8 @@ impl Config {
             suggest_home: None,
             hf_hub: None,
             open_bin: None,
+            npm_registry: None,
+            agent_installer: None,
             vault_key: VaultKey::File,
             docker_bin: PathBuf::from("docker"),
             computer_idle_ms: 10 * 60 * 1000,
@@ -161,6 +171,7 @@ impl Config {
             safe_storage_password: None,
             price_url: None,
             openrouter_url: "https://openrouter.ai".into(),
+            github_api: "https://api.github.com".into(),
             mcp_keepalive_ms: 15_000,
             pane_take_ms: 6_000,
         }
@@ -207,6 +218,7 @@ impl Config {
             // 0 turns the stream off. Anything else is kept between a second and five minutes.
             c.mcp_keepalive_ms = if ms == 0 { 0 } else { ms.clamp(1_000, 300_000) };
         }
+        c.npm_registry = Some("https://registry.npmjs.org".into());
         c.price_url = match std::env::var("BOSUN_PRICE_URL") {
             Ok(v) if v == "off" || v.is_empty() => None,
             Ok(v) => Some(v),
@@ -233,6 +245,11 @@ impl Config {
                 ),
                 Err(_) => None,
             };
+            c.agent_installer =
+                std::env::var_os("BOSUN_AGENT_INSTALLER").filter(|v| !v.is_empty()).map(PathBuf::from);
+            if let Ok(url) = std::env::var("BOSUN_NPM_REGISTRY") {
+                c.npm_registry = Some(url).filter(|u| !u.is_empty() && u != "off");
+            }
             c.net_bin = std::env::var_os("BOSUN_NET_BIN").filter(|v| !v.is_empty()).map(PathBuf::from);
             c.suggest_home =
                 std::env::var_os("BOSUN_SUGGEST_HOME").filter(|v| !v.is_empty()).map(PathBuf::from);
@@ -261,6 +278,7 @@ impl Config {
             c.docker_bin = PathBuf::from("false");
             c.browser_root = c.home.join("no-browsers");
             c.price_url = None;
+            c.npm_registry = None;
             c.vault_key = VaultKey::File;
             if let Some(fake) = &c.fake_harness {
                 c.claude_bin = fake.clone();

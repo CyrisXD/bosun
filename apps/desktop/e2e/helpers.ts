@@ -1,6 +1,6 @@
 import { type ElectronApplication, type Page, _electron as electron } from '@playwright/test'
 import { execFileSync } from 'node:child_process'
-import { mkdtempSync, rmSync } from 'node:fs'
+import { chmodSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 
@@ -24,6 +24,10 @@ export interface Launched {
 /** Start the app against a fresh home and the fake agent. Nothing touches the owner's real data. */
 export async function launch(extraEnv: Record<string, string> = {}, sameHome?: string): Promise<Launched> {
   const home = sameHome ?? mkdtempSync(join(tmpdir(), 'bosun-e2e-'))
+  // Never the real gh: a stand-in with no open pull requests (a test that wants some brings one).
+  const gh = join(home, 'gh')
+  writeFileSync(gh, '#!/bin/sh\nif [ "$1 $2" = "pr list" ]; then echo "[]"; else exit 1; fi\n')
+  chmodSync(gh, 0o755)
   const env = {
     ...(process.env as Record<string, string>),
     BOSUN_E2E: '1',
@@ -54,9 +58,13 @@ export async function launch(extraEnv: Record<string, string> = {}, sameHome?: s
     BOSUN_LOCAL_MODELS: 'off',
     // Never the real OpenRouter: a test that signs in brings a stand-in.
     BOSUN_OPENROUTER_URL: 'http://127.0.0.1:9',
-    // Never the owner's own Claude Code or Codex sign-in: the Accounts page would show it.
+    // Never npm for the agents' latest versions, and never a real install: a test brings its own.
+    BOSUN_NPM_REGISTRY: 'off',
+    BOSUN_AGENT_INSTALLER: join(home, 'no-installer'),
+    // Never the owner's own Claude Code or Codex sign-in: the Agents page would show it.
     CLAUDE_CONFIG_DIR: join(home, 'claude-own'),
     CODEX_HOME: join(home, 'codex-own'),
+    BOSUN_GH: gh,
     ...extraEnv,
   }
   delete (env as Record<string, string | undefined>).BOSUN_URL
@@ -88,12 +96,21 @@ export async function launch(extraEnv: Record<string, string> = {}, sameHome?: s
   }
 }
 
-/** Open a section of the panel's Settings tab: by the strip of tabs in a narrow panel, by the list in a wide one. */
+/** Show a mode of the right panel (Overview, Browser, Files, Source control, Terminal, Computer). */
+export async function openMode(page: Page, mode: string): Promise<void> {
+  const panel = page.getByTestId('panel')
+  if ((await panel.count()) && (await panel.getAttribute('data-mode')) === mode) return
+  await page.getByTestId(`mode-${mode}`).click()
+  await panel.and(page.locator(`[data-mode="${mode}"]`)).waitFor()
+}
+
+/** Open a fold of the panel's Overview (a settings part or a list), leaving it open if it is. */
 export async function openSection(page: Page, id: string): Promise<void> {
-  const strip = page.getByTestId('settings-picker')
-  await strip.waitFor({ state: 'attached' })
-  const list = (await strip.isVisible()) ? strip : page.getByTestId('settings-nav')
-  await list.locator(`[data-section="${id}"]`).click()
+  await openMode(page, 'overview')
+  const fold = page.locator(`[data-testid="panel-section"][data-section="${id}"]`)
+  await fold.waitFor()
+  if ((await fold.getAttribute('data-collapsed')) === 'true') await fold.getByTestId('panel-section-toggle').click()
+  await fold.getByTestId('fold-body').waitFor()
 }
 
 /** Screenshots are only written on request, so a plain test run leaves the repo clean. */

@@ -1,5 +1,5 @@
 import { expect, test } from '@playwright/test'
-import { launch, shot } from './helpers'
+import { launch, openSection, shot } from './helpers'
 
 test('a group chat routes by mention and shares a memory', async () => {
   const t = await launch()
@@ -66,6 +66,7 @@ test('a group chat routes by mention and shares a memory', async () => {
     await box.press('Enter')
     await expect(replies).toHaveCount(3)
     await expect(replies.nth(2).locator('[data-block="bot_message"]')).toContainText('Messaged Juno')
+    await openSection(page, 'memory')
     await expect(page.getByTestId('group-memory')).toHaveValue('Release day is Friday.')
     await shot(page, 'm6-group.png')
   } finally {

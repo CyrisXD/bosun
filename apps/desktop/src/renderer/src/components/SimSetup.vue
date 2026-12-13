@@ -1,6 +1,6 @@
 <script setup lang="ts">
 // What one platform (iOS or Android) still needs, and the one click that installs it: in the
-// Devices view (compact) and in Settings, Local tools.
+// Devices view (compact) and in Settings, Tools.
 import type { SimPlatform } from '@bosun/client'
 import { UiButton } from '@bosun/ui'
 import { LoaderCircle } from 'lucide-vue-next'

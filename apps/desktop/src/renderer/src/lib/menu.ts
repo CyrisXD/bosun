@@ -1,7 +1,7 @@
 // What right-click menus hold, and the menus several places share.
 import type { Worker } from '@bosun/client'
 import { reviewWorker } from './source'
-import { type HostConn, app, moveSideRow, openWorker, selectBot, setView } from '../store'
+import { type HostConn, app, moveSideRow, openFold, openWorker, selectBot, setView } from '../store'
 import { type SideSort, SORTS } from './side'
 
 export interface MenuEntry {
@@ -59,8 +59,7 @@ export function sortMenu(pick: (s: SideSort) => void): MenuEntry {
   return { label: 'Sort by', id: 'sort-by', children: SORTS.map((s) => ({ label: s.label, id: `sort-${s.id}`, checked: app.side.sort === s.id, run: () => pick(s.id) })) }
 }
 
-/** Open a settings section of the selected bot in the right panel. */
+/** Open a settings part of the selected bot: its fold on the panel's Overview. */
 export function openSection(section: string): void {
-  app.settingsSection = section
-  setView('settings')
+  openFold(section)
 }

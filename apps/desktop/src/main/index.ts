@@ -1,5 +1,6 @@
 import { app, BrowserWindow, clipboard, dialog, ipcMain, Menu, type MenuItemConstructorOptions, nativeTheme, session, shell, webContents } from 'electron'
-import { mkdirSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
 import { basename, join } from 'node:path'
 import icon from '../../resources/icon.png?asset'
 import { bosunHome, daemonBinary, ensureLocalDaemon, stopDemoDaemon, demoWasUsed, stopOwnDaemon } from './daemon'
@@ -84,6 +85,43 @@ ipcMain.handle('bosun:pick-files', async () => {
   return r.canceled ? [] : r.filePaths.map((path) => ({ name: basename(path), path }))
 })
 // Save text the app made (an export) where the owner chooses. Tests name a folder instead.
+/** The file type of picture bytes, from their first bytes (the viewer's pictures are PNG, JPEG, GIF or WebP). */
+function pictureExt(b: Buffer): string {
+  if (b[0] === 0xff && b[1] === 0xd8) return 'jpg'
+  if (b.subarray(0, 4).toString('latin1') === 'GIF8') return 'gif'
+  if (b.subarray(8, 12).toString('latin1') === 'WEBP') return 'webp'
+  return 'png'
+}
+/** A file name from a picture's description: short, safe, and not taken in `dir`. */
+function pictureName(dir: string, name: string, ext: string): string {
+  const stem = basename(String(name)).replace(/\.[a-z0-9]{2,4}$/i, '').replace(/[^A-Za-z0-9_ -]+/g, '').trim().slice(0, 60) || 'picture'
+  for (let i = 1; ; i++) {
+    const file = join(dir, i === 1 ? `${stem}.${ext}` : `${stem} ${i}.${ext}`)
+    if (!existsSync(file)) return file
+  }
+}
+ipcMain.handle('bosun:save-image', (_e, name: string, bytes: ArrayBuffer) => {
+  const b = Buffer.from(bytes)
+  if (b.length > 50 * 1024 * 1024) return null
+  const dir = process.env.BOSUN_SAVE_DIR || app.getPath('downloads')
+  mkdirSync(dir, { recursive: true })
+  const path = pictureName(dir, name, pictureExt(b))
+  writeFileSync(path, b)
+  return path
+})
+ipcMain.handle('bosun:open-image', async (_e, name: string, bytes: ArrayBuffer) => {
+  const b = Buffer.from(bytes)
+  if (b.length > 50 * 1024 * 1024) return
+  const dir = join(tmpdir(), 'bosun-pictures')
+  mkdirSync(dir, { recursive: true })
+  const path = pictureName(dir, name, pictureExt(b))
+  writeFileSync(path, b)
+  if (process.env.BOSUN_E2E) {
+    ;((globalThis as { bosunOpened?: string[] }).bosunOpened ??= []).push(path)
+    return
+  }
+  await shell.openPath(path)
+})
 ipcMain.handle('bosun:save-text', async (_e, name: string, text: string) => {
   const safe = basename(String(name)).replace(/[^A-Za-z0-9_.-]+/g, '-') || 'export.txt'
   let path: string | undefined

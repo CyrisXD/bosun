@@ -285,6 +285,10 @@ impl Harness for PiHarness {
                 "builtin:mcp",
             ]);
         }
+        // The bot's skills (these load even with `--no-skills`, which only stops discovery).
+        for skill in &req.skills {
+            cmd.arg("--skill").arg(skill);
+        }
         if let Some(dir) = &req.account_dir {
             cmd.arg("--agent-dir").arg(dir);
         }

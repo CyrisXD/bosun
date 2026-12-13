@@ -11,7 +11,7 @@ import { answerCard, app, imageUrl, selectedHost } from '../store'
 import RowMenu from './RowMenu.vue'
 
 const props = defineProps<{ message: Message; bot: Bot | null; showName?: boolean; find?: string; current?: boolean; usage?: UsageTotal; queued?: boolean }>()
-defineEmits<{ 'open-worker': [workerId: string] }>()
+defineEmits<{ 'open-worker': [workerId: string]; 'show-earlier': [] }>()
 
 const streaming = computed(() => props.message.status === 'streaming')
 const face = computed(() => {
@@ -77,7 +77,9 @@ const readSelection = (): void => void (selection.value = window.getSelection()?
           :class="current && 'ring-2 ring-warning/60'"
           style="overflow-wrap: anywhere"
         ><MentionText :text="b.text" :blocks="message.blocks" :colour-of="tagColour" /></div>
-        <BlockView v-else :block="b" />
+        <!-- A skill asked for with no words: the chip alone in a bubble. With words, the text's bubble has it. -->
+        <div v-else-if="b.type === 'skill_use' && !message.blocks.some((x) => x.type === 'text')" class="rounded-bubble bg-chat-user px-3.5 py-2 text-chat-user-foreground"><MentionText text="" :blocks="message.blocks" /></div>
+        <BlockView v-else :block="b.type === 'image' ? { ...b, url: imageUrl(b.url) } : b" />
       </template>
       <span v-if="queued" data-testid="queued" class="flex items-center gap-1 text-xs text-muted-foreground">
         <Clock :size="12" :stroke-width="1.75" aria-hidden="true" />Queued · after the current reply
@@ -87,7 +89,7 @@ const readSelection = (): void => void (selection.value = window.getSelection()?
   </RowMenu>
   <!-- System notes: one quiet line. -->
   <div v-else-if="message.role === 'system'" :data-mid="message.id" class="flex flex-col items-center gap-1 py-2">
-    <BlockView v-for="(b, i) in message.blocks" :key="i" :block="b">
+    <BlockView v-for="(b, i) in message.blocks" :key="i" :block="b" @show-earlier="$emit('show-earlier')" @library-undo="selectedHost?.client.call('library.undo', { message_id: message.id }).catch(() => undefined)">
       <template #text="{ text }"><span class="max-w-full text-center text-[13px] text-muted-foreground [overflow-wrap:anywhere]">{{ text }}</span></template>
     </BlockView>
   </div>

@@ -25,3 +25,12 @@ export function untilTime(ms: number | null | undefined, now = Date.now()): stri
   if (diff < 6 * 86_400_000) return d.toLocaleString(undefined, { weekday: 'short', hour: '2-digit', minute: '2-digit' })
   return d.toLocaleDateString(undefined, { day: 'numeric', month: 'short' })
 }
+
+/** When a limit resets, as a clock time: "15:40" today, "Tue 09:00" later on. */
+export function resetsAt(ms: number, now = Date.now()): string {
+  const d = new Date(ms)
+  const time = d.toLocaleTimeString(undefined, { hour: '2-digit', minute: '2-digit' })
+  if (d.toDateString() === new Date(now).toDateString()) return time
+  if (ms - now < 6 * 86_400_000) return `${d.toLocaleDateString(undefined, { weekday: 'short' })} ${time}`
+  return `${d.toLocaleDateString(undefined, { day: 'numeric', month: 'short' })} ${time}`
+}

@@ -65,6 +65,15 @@ impl StreamParser {
                 }
             }
             "assistant" => {
+                // A subagent's calls have their own context; only the session's own count.
+                let u = &v["message"]["usage"];
+                if u.is_object() && v["parent_tool_use_id"].is_null() {
+                    out.push(HarnessEvent::Context(
+                        u["input_tokens"].as_i64().unwrap_or(0)
+                            + u["cache_read_input_tokens"].as_i64().unwrap_or(0)
+                            + u["cache_creation_input_tokens"].as_i64().unwrap_or(0),
+                    ));
+                }
                 for part in v["message"]["content"].as_array().into_iter().flatten() {
                     match part["type"].as_str().unwrap_or("") {
                         "text" if !self.saw_delta => {
@@ -216,6 +225,10 @@ impl Harness for ClaudeHarness {
         if let Some(effort) = &req.effort {
             cmd.args(["--effort", effort]);
         }
+        // The bot's skills, as a plugin for this run only: the owner's own config is untouched.
+        if let Some(dir) = &req.skills_plugin {
+            cmd.arg("--plugin-dir").arg(dir);
+        }
         if req.auto_review {
             cmd.args(["--permission-mode", "auto"]);
         }
@@ -352,6 +365,24 @@ mod tests {
             (found[0].input_tokens, found[0].cache_read_tokens, found[0].cost_usd),
             (842, 15200, Some(0.031))
         );
+    }
+
+    #[test]
+    fn context_is_the_last_calls_prompt_not_the_turns_sum() {
+        let mut p = StreamParser::default();
+        let mut seen = vec![];
+        for line in [
+            r#"{"type":"assistant","message":{"content":[],"usage":{"input_tokens":5,"cache_read_input_tokens":20000,"cache_creation_input_tokens":300}}}"#,
+            r#"{"type":"assistant","parent_tool_use_id":"t1","message":{"content":[],"usage":{"input_tokens":90000}}}"#,
+            r#"{"type":"assistant","message":{"content":[{"type":"text","text":"x"}]}}"#,
+        ] {
+            for e in p.line(line) {
+                if let HarnessEvent::Context(n) = e {
+                    seen.push(n);
+                }
+            }
+        }
+        assert_eq!(seen, vec![20305]);
     }
 
     #[test]

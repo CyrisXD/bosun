@@ -60,5 +60,7 @@ function rawCardText(card: PendingCard): string {
   if (b.type === 'vault') return `Use ${b.entry} on ${b.origin}`
   if (b.type === 'code') return `Sign-in code for ${b.origin.replace(/^https:\/\//, '')}`
   if (b.type === 'budget') return `Over budget: ${b.name} has spent $${b.spent_usd.toFixed(2)} of $${b.limit_usd.toFixed(2)}`
+  if (b.type === 'limit') return `${b.signin || 'The agent'} hit its usage limit`
+  if (b.type === 'sign_in') return `Sign in again: ${b.name || 'the agent'} is signed out`
   return 'Asks for you'
 }

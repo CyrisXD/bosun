@@ -81,6 +81,54 @@ pub fn resolve(list: &[ServedModel], model: &str, effort: &str) -> (String, Stri
     }
 }
 
+/// A model's maker and list price, from the price table: by id, else by its plain key; a bare
+/// Claude alias ("haiku") is the newest priced model of that name.
+fn priced(id: &str, prices: &crate::usage::Prices) -> Option<(String, f64)> {
+    let maker = |key: &str| key.split_once('/').map(|(p, _)| p.to_string()).unwrap_or_default();
+    let key = crate::usage::model_key(id);
+    // An exact id first, then a plain entry over a `:free` (or other `:`) variant of it.
+    let rank = |name: &str| (name == id, !name.contains(':'), name.to_string());
+    let hit = prices
+        .models
+        .iter()
+        .filter(|(name, _)| name.as_str() == id || (!key.is_empty() && crate::usage::model_key(name) == key))
+        .max_by_key(|(name, _)| rank(name))
+        .or_else(|| {
+            let alias = ["haiku", "sonnet", "opus", "fable"].into_iter().find(|a| *a == id)?;
+            prices
+                .models
+                .iter()
+                .filter(|(name, _)| name.contains(&format!("claude-{alias}")))
+                .max_by_key(|(name, _)| rank(name))
+        })?;
+    let total = hit.1.input + hit.1.output;
+    Some((maker(hit.0), total))
+}
+
+/// The cheapest model in a list and its lowest thinking level, for side work (the memory
+/// tidy-up): only models with a list price above nothing, from the same maker as `own` (the
+/// bot's model) and cheaper than it. `None` keeps the bot's own model: an unpriced, free or
+/// local model is never picked, nor one from another maker.
+pub fn cheapest(list: &[ServedModel], own: &str, prices: &crate::usage::Prices) -> Option<(String, String)> {
+    let (maker, own_price) = priced(own, prices)?;
+    if maker.is_empty() {
+        return None;
+    }
+    let best = list
+        .iter()
+        .filter_map(|m| priced(&m.id, prices).map(|(mk, p)| (m, mk, p)))
+        .filter(|(_, mk, p)| *mk == maker && *p > 0.0 && *p < own_price)
+        .min_by(|a, b| a.2.total_cmp(&b.2))?
+        .0;
+    let effort = ["off", "none", "minimal", "low"]
+        .iter()
+        .find(|e| best.efforts.iter().any(|x| x == *e))
+        .map(|e| e.to_string())
+        .or_else(|| best.efforts.first().cloned())
+        .unwrap_or_default();
+    Some((best.id.clone(), effort))
+}
+
 /// The thinking levels an agent takes, as it spells them.
 pub fn levels(harness: &str) -> Vec<String> {
     let l: &[&str] = match harness {
@@ -120,7 +168,8 @@ impl Daemon {
                 .accounts()
                 .unwrap_or_default()
                 .into_iter()
-                .find(|a| a.harness == harness && (a.id == key || a.name == key))
+                // A model source serves every agent; a sign-in only its own.
+                .find(|a| (a.harness == harness || a.kind == "api") && (a.id == key || a.name == key))
         });
         let (provider, own_model, dir) = match &account {
             Some(a) if a.kind == "api" => (a.provider.clone(), a.model.clone(), None),
@@ -176,9 +225,7 @@ impl Daemon {
             return Some(vec![]);
         }
         let bin = match harness {
-            "claude" => self.config.claude_bin.clone(),
-            "codex" => self.config.codex_bin.clone(),
-            "pi" => self.config.pi_bin.clone(),
+            "claude" | "codex" | "pi" => self.agent_bin(harness),
             "fake" => self.config.fake_harness.clone()?,
             _ => return Some(vec![]),
         };
@@ -540,6 +587,54 @@ async fn codex_models(bin: &Path, dir: Option<&Path>) -> Option<Vec<ServedModel>
             })
             .collect(),
     )
+}
+
+#[cfg(test)]
+mod cheap_tests {
+    use super::*;
+
+    #[test]
+    fn side_work_runs_the_cheapest_model_at_its_lowest_level() {
+        let mut prices = crate::usage::Prices::default();
+        let p = |i: f64, o: f64| crate::usage::Price {
+            input: i,
+            output: o,
+            cache_read: 0.0,
+            cache_write: 0.0,
+            reasoning: None,
+            context: None,
+            images: None,
+        };
+        prices.models.insert("openai/gpt-big".into(), p(5.0, 20.0));
+        prices.models.insert("openai/gpt-small".into(), p(0.2, 0.8));
+        prices.models.insert("meta/llama-free".into(), p(0.0, 0.0));
+        prices.models.insert("qwen/qwen-tiny".into(), p(0.01, 0.02));
+        prices.models.insert("openai/gpt-zero".into(), p(0.0, 0.0));
+        prices.models.insert("anthropic/claude-opus-4.5".into(), p(5.0, 25.0));
+        prices.models.insert("anthropic/claude-haiku-4.5".into(), p(1.0, 5.0));
+        // A free variant of the bot's own model doesn't make it look free.
+        prices.models.insert("openai/gpt-big:free".into(), p(0.0, 0.0));
+        let m = |id: &str, efforts: &[&str]| ServedModel {
+            efforts: efforts.iter().map(|e| e.to_string()).collect(),
+            ..served(id)
+        };
+        let list = [
+            m("gpt-big", &["low", "medium", "high"]),
+            m("gpt-small", &["minimal", "low", "high"]),
+            m("gpt-zero", &[]),
+            m("llama-free", &[]),
+            m("qwen-tiny", &[]),
+        ];
+        // Same maker, priced above nothing: not the free one, not another maker's tiny one.
+        assert_eq!(cheapest(&list, "gpt-big", &prices), Some(("gpt-small".into(), "minimal".into())));
+        // Claude Code's aliases go by the newest priced model of that name.
+        let list = [m("opus", &["low"]), m("haiku", &["low", "high"]), m("qwen-local", &["off", "low"])];
+        assert_eq!(cheapest(&list, "opus", &prices), Some(("haiku".into(), "low".into())));
+        // Already the cheapest, an unknown model, or a local one: keep the bot's own.
+        assert_eq!(cheapest(&list, "haiku", &prices), None);
+        assert_eq!(cheapest(&list, "qwen-local", &prices), None);
+        assert_eq!(cheapest(&[m("qwen", &[])], "qwen", &prices), None);
+    }
 }
 
 #[cfg(test)]

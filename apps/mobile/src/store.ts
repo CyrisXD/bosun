@@ -3,7 +3,7 @@
 // a reply streams come from @bosun/client.
 import {
   type Attachment, BosunClient, type Bot, type ChatEvent, type ChatState, type ConnState, type Group, type HostInfo, type Item, type MentionRef, type PendingCard, type Project,
-  type Routine, RpcError, UNAUTHORIZED, type Worker, chatEvents, isOldPairLink, parsePairLink, upsertMessage,
+  type Routine, RpcError, UNAUTHORIZED, type Worker, chatEvents, isOldPairLink, mergeFresh, parsePairLink, upsertMessage,
 } from '@bosun/client'
 import { cardFailed, cardText, pictureUrl } from '@bosun/ui'
 import { type Raw, computed, markRaw, reactive } from 'vue'
@@ -140,7 +140,7 @@ async function refresh(host: Host, topic: string): Promise<void> {
     if (all || topic === 'cards') noteCards(host, await c.call('card.pending'), !host.loaded)
     if (all || topic === 'host') host.info = await c.call('host.info')
     if (all || topic === 'usage') app.usageTick++
-    if (all || topic === 'workers' || topic.startsWith('git:')) app.gitTick++
+    if (all || topic === 'workers' || topic.startsWith('git:') || topic.startsWith('files:')) app.gitTick++
     if (topic.startsWith('chat:')) await reloadChat(host, topic.slice(5))
     if (all) {
       for (const key of Object.keys(app.chats)) if (key.startsWith(`${host.key}:`)) await reloadChat(host, key.slice(host.key.length + 1))
@@ -248,7 +248,21 @@ async function reloadChat(host: Host, chatId: string): Promise<void> {
     chat.loaded = true
     return
   }
-  for (const m of fresh) upsertMessage(chat, m)
+  mergeFresh(chat, fresh, PAGE)
+}
+
+/**
+ * Clear a chat: the bot saves what matters to memory and the chat starts fresh. Asks first
+ * unless the owner said not to (the daemon keeps that, for the desktop too).
+ * Returns false when the owner said no.
+ */
+export async function clearChat(host: Host, chatId: string, ask: (q: string) => boolean): Promise<boolean> {
+  const settings = await host.client.call('settings.get').catch(() => null)
+  if (settings?.confirm_clear_chat !== false && !ask('Clear chat? Bosun will save what matters to memory and start a fresh chat.')) return false
+  const divider = await host.client.call('chat.clear', { chat_id: chatId })
+  const chat = app.chats[chatKey(host.key, chatId)]
+  if (chat) mergeFresh(chat, [divider], PAGE)
+  return true
 }
 
 function onChatEvent(host: Host, chatId: string, e: ChatEvent): void {
@@ -282,8 +296,8 @@ export async function loadOlder(host: Host, chatId: string, all = false): Promis
   return added
 }
 
-export async function send(host: Host, chatId: string, text: string, attachments: Attachment[] = [], mentions: MentionRef[] = []): Promise<void> {
-  const m = await host.client.call('chat.send', { chat_id: chatId, text, attachments, mentions })
+export async function send(host: Host, chatId: string, text: string, attachments: Attachment[] = [], mentions: MentionRef[] = [], skill?: string): Promise<void> {
+  const m = await host.client.call('chat.send', { chat_id: chatId, text, attachments, mentions, ...(skill ? { skill } : {}) })
   const chat = app.chats[chatKey(host.key, chatId)]
   if (chat) upsertMessage(chat, m)
 }

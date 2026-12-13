@@ -263,7 +263,7 @@ async fn pull_requests_come_from_recorded_gh_output() {
     std::fs::write(&fail, "").unwrap();
     let got = c.call("project.pulls", json!({ "id": pid, "refresh": true })).await.unwrap();
     assert_eq!(got["pulls"], json!([]));
-    assert!(got["error"].as_str().unwrap().contains("gh auth login"), "{got}");
+    assert_eq!(got["error"], "Not signed in to GitHub: run gh auth login on this host.");
     h.stop().await;
 
     // No gh at all.

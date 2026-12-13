@@ -6,6 +6,7 @@ import { computed } from 'vue'
 import { type Host, answerCard, app, imageUrl, push } from '../store'
 
 const props = defineProps<{ message: Message; bot: Bot | null; host: Host; showName?: boolean }>()
+defineEmits<{ 'show-earlier': [] }>()
 
 const streaming = computed(() => props.message.status === 'streaming')
 const face = computed(() => {
@@ -32,12 +33,13 @@ function openWorker(id: string, what: 'terminal' | 'diff'): void {
     <div class="flex max-w-[84%] flex-col items-end gap-1.5">
       <template v-for="(b, i) in message.blocks" :key="i">
         <div v-if="b.type === 'text'" class="selectable rounded-bubble bg-chat-user px-3.5 py-2 whitespace-pre-wrap text-chat-user-foreground" style="overflow-wrap: anywhere"><MentionText :text="b.text" :blocks="message.blocks" :colour-of="tagColour" /></div>
-        <BlockView v-else :block="b" />
+        <div v-else-if="b.type === 'skill_use' && !message.blocks.some((x) => x.type === 'text')" class="rounded-bubble bg-chat-user px-3.5 py-2 text-chat-user-foreground"><MentionText text="" :blocks="message.blocks" /></div>
+        <BlockView v-else :block="b.type === 'image' ? { ...b, url: imageUrl(host, b.url) } : b" />
       </template>
     </div>
   </div>
   <div v-else-if="message.role === 'system'" :data-mid="message.id" class="flex flex-col items-center gap-1 py-2">
-    <BlockView v-for="(b, i) in message.blocks" :key="i" :block="b">
+    <BlockView v-for="(b, i) in message.blocks" :key="i" :block="b" @show-earlier="$emit('show-earlier')" @library-undo="host.client.call('library.undo', { message_id: message.id }).catch(() => undefined)">
       <template #text="{ text }"><span class="max-w-full text-center text-[13px] text-muted-foreground [overflow-wrap:anywhere]">{{ text }}</span></template>
     </BlockView>
   </div>

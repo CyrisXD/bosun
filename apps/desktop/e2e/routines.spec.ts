@@ -1,5 +1,5 @@
 import { expect, test } from '@playwright/test'
-import { launch, shot } from './helpers'
+import { launch, openSection, shot } from './helpers'
 
 test('an automation bot shows its routines and run history', async () => {
   const t = await launch()
@@ -14,6 +14,7 @@ test('an automation bot shows its routines and run history', async () => {
       bot_id: bot.id, name: 'Deploy hook', prompt: 'Say what was deployed.', triggers: [{ type: 'webhook', secret: '' }], filters: ['deploy'],
     })
     await page.locator('[data-testid="bot-row"][data-bot="Nightwatch"]').click()
+    await openSection(page, 'routines')
 
     const routine = page.getByTestId('routine').filter({ hasText: 'Morning builds' })
     await expect(routine.getByTestId('routine-when')).not.toBeEmpty()

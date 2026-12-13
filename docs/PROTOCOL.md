@@ -43,7 +43,7 @@ re-read what they show:
 ```
 Topics: `bots`, `groups`, `projects`, `accounts`, `host`, `items`, `cards`, `chat:<chat id>`,
 `memory:<bot id>`, `routines`, `runs`, `workers`, `vault`, `approvals`, `computers`, `devices`,
-`usage`, `git:<project id>`. Topic `*` means "you missed signals, re-read everything". Reconnect is
+`usage`, `git:<project id>`, `library`. Topic `*` means "you missed signals, re-read everything". Reconnect is
 the catch-up: after connecting, read once.
 
 Live chat turns stream as events to clients that called `chat.subscribe {chat_id}`:
@@ -58,7 +58,8 @@ live message as it stands.
 ## Messages and blocks
 A message is a list of typed blocks (`Block` in the proto): `text`, `tools`, `pr`, `worker`, `diff`,
 `table`, `chart`, `image`, `decision`, `approval`, `vault`, `item`, `bot_message`, `routine_event`,
-`attachment`, `error`. Cards (`decision`, `approval`, `vault`) carry a `card_id`; answer with
+`attachment`, `error`, `cleared`, `library_added` (`{item_id, kind, name, bot_id, bot_name,
+undone}`: the main bot gave an item; Undo is `library.undo`). Cards (`decision`, `approval`, `vault`) carry a `card_id`; answer with
 `card.answer {card_id, answer}`. Cards never block the chat. A card that waits for an answer
 (`approval`, `vault`, `budget`) closes as `"gone"` ("No longer waiting") when the bot that
 asked stops waiting (its call was dropped, its turn ended), and when the daemon starts: nothing
@@ -228,22 +229,70 @@ run_commands?, env_files?, fence?}`, `project.remove {id}`.
   `project_id`; `bot.update` refuses a change of project; `bot.delete` refuses a project manager.
 
 ## Bots: settings, skills, memory files (M11)
-- `Bot.settings` (`BotSettings`): `effort` ("", low, medium, high), `fallback_accounts`,
+- `Bot.settings` (`BotSettings`): `effort` ("", low, medium, high),
   `worker_harness`, `worker_model`, `max_workers` (1..10, default 3), `workers_open_prs`,
-  `vault_allow` (`null` or entry ids), `mcp_servers` (`{name, command, url, enabled}`),
-  `skills_off`. `bot.update {id, settings}` replaces all of it and refuses bad values.
+  `vault_allow` (`null` or entry ids), `mcp_servers` and `skills_off`. `bot.update {id, settings}`
+  replaces all of it and refuses bad values. `mcp_servers` and `skills_off` are old: skills and
+  servers live in the Library (below); servers an old client still sends in `mcp_servers` are moved
+  into the Library and the list is emptied.
 - `bot.create` also takes `template` (researcher, assistant, watcher, daily-report),
   `approval_mode` and `hello` (start a first turn in which the bot greets the owner).
-- `skill.list {bot_id}` → `Skill[]`; `skill.read {bot_id, name}`; `skill.write {bot_id, name, text}`;
-  `skill.set {bot_id, name, enabled}`. Names are plain `*.md` file names.
 - `memory.files {bot_id}` → `MemoryFile[]` (main file first); `memory.read` and `memory.write`
   take an optional `name`; `memory.delete {bot_id, name}` (not the main file).
-- `mcp.test {command?, url?}` → `McpTest {ok, server, tools, error}`: starts the command (stdio)
-  or calls the URL, shakes hands and lists tools; eight seconds at most.
+- `mcp.test {id?, name?, command?, url?, headers?, env?}` → `McpTest {ok, server, tools, error,
+  tokens}`: starts the command (stdio) or calls the URL, shakes hands and lists tools; eight
+  seconds at most. `tokens` is about what the tool list costs a turn. With `id` (a Library server)
+  the result is stored on the item as its health and cost.
 - `routine.preview {expr, timezone?}` → `CronPreview {valid, words, next}` (3 run times, ms).
 - `Routine.approval_mode` (`null`: the bot's own); `routine.create` and `routine.update` take it,
   `routine.update {approval_mode: null}` clears it.
 - Change signals: `memory:<bot>`, `skills:<bot>`.
+
+## The Library (cleanup)
+One place for skills, MCP servers and tools; each item is given to all bots (new ones too), some
+or none.
+- `LibraryItem {id, kind, name, description, source, project_id, project_name, assign, bot_ids,
+  tokens, health, health_note, checked_at, mcp, path, updated_at}`. `kind`: `skill`, `mcp`,
+  `tool`. `source`: `library`, or `project` for a skill from a repo's `.bosun/skills` (it stays in
+  the repo; id `proj_…`). `assign`: `all`, `some` (`bot_ids`), `none`. `tokens`: a skill's
+  name and description (what an agent loads until the skill is used), a server's tool list (from
+  its last test). `health`: `ok`/`failing` (servers, from a test), `installed`/`needs_model`/
+  `missing`/`unsupported` (tools), or empty. Tool ids are `tool:<name>` (`tool:images`).
+  Bosun's own tool groups are tools too: id `builtin:<group>` (`browser`, `computer`, `workers`,
+  `vault`, `messaging`, `run`, `devices`), `source: "builtin"`, `tokens` from their tool schemas; `assign` is worked
+  out from the bots' `settings.builtin_off` (`all` while no bot has it off). `library.assign` and
+  `library.toggle` set `builtin_off`; a new bot has them all; the main bot keeps `messaging` and
+  `vault` (refused). They can't be deleted. `library.get` lists a built-in's tool names in `files`.
+- `library.list {kind?}` → `LibraryItem[]`; `library.get {id}` → `LibraryDetail {item, text,
+  files, ignored}` (a skill's or tool's SKILL.md and the files beside it).
+- `library.skill.write {id?, name?, text, files?}` → `LibraryItem`: changes a skill, or makes one
+  (name: lower-case letters, digits, `-`). `library.skill.import {source}` → `LibraryImport {added,
+  skipped}`: `source` is a folder (one skill or a folder of them), a `.zip`, an `https://github.com/`
+  link (repo, `tree/<ref>/<path>` or `blob/…/SKILL.md`), or `claude` for `~/.claude/skills`. A skill
+  with the same text as one in the Library is skipped; a taken name gets `-2`. Links inside, paths
+  out of the folder and oversized files are refused.
+- `library.mcp.add {server, bot_ids?}`, `library.mcp.update {id, server}` → `LibraryItem`. A server
+  set up the same way as one in the Library (name aside) is reused.
+- `library.assign {id, mode, bot_ids?}`, `library.toggle {id, bot_id, on}` → `LibraryItem`.
+  `toggle` off on an `all` item makes it `some` without that bot.
+- `library.delete {id}`: a skill's folder (a project skill's file in the repo) or a server. Tools
+  are removed in Settings, Tools (`localtool.remove`), not here.
+- `bot.library {bot_id}` → `BotLibrary {items: [{item, on}], tokens, kept: [{name, reason}]}`:
+  every item and whether the bot has it; `tokens` is the total for what it has; `kept` is the
+  bot's own MCP servers that could not move into the library (`reason` empty: it would pass now).
+  They still work, and `bot.update` takes them back unchanged without checking them again.
+- `library.take_mcp {bot_id}` → `BotLibrary`: tries the bot's kept servers again (Move to
+  Library); the ones that still fail stay kept. Remove one with `bot.update` settings without it.
+- `bot.skills {bot_id}` → `[BotSkill {name, description}]`: the skills a bot has (its tools'
+  included), by the name its agent knows them by. What `/` offers in the message box.
+- `library.undo {message_id}`: undoes a "Added X to Y" line (`library_added` block) the main bot
+  posted, and marks it `undone`.
+- Turns: a Claude Code bot's skills are a plugin folder of its own (`--plugin-dir`, skills named
+  `bosun:<name>`; each a copy whose front matter keeps only harmless keys, `library.get`'s
+  `ignored` lists the ones left out), Pi gets `--skill <dir>` each; both load them natively, so the system prompt has
+  no skill index for them. Other agents (Codex) get a short index of names and paths to read.
+  A bot's MCP servers are the Library's servers it has.
+- Change signal: `library`.
 
 ## Project git state (M12)
 - `project.status {id}` → `ProjectStatus {branch, upstream, ahead, behind, changed, worktrees}`.
@@ -273,6 +322,25 @@ Every call takes `{project_id, worker_id?}`: the project's folder, or that worke
   refusal carries git's own words.
 - `changed {topic: "git:<project_id>"}` is sent after every write and when files in the
   project's folder change.
+
+## Files (cleanup)
+The right panel's Files mode. Every call takes `{project_id | bot_id, worker_id?}`: a project's
+folder (by its id or its bot's), or that worker's worktree. A path is relative to that folder,
+with `/` between parts. Each path is checked by its words (no `..`, nothing absolute or under
+`~`, nothing in `.git`) and by where it really leads, links followed: it must still be inside
+the folder. A link is never written through.
+- `file.tree {path?}` → `FileEntry[] {name, path, dir}`: one folder's entries, folders first. In a
+  git repo the list is what git tracks plus new files it does not ignore, so `.gitignore` holds;
+  elsewhere `.git`, `node_modules` and `target` are skipped.
+- `file.read {path}` → `FileText {path, text, binary, too_large, size, mtime, hash}`. A file over
+  2 MB is `too_large` and a file with a NUL byte or bytes that are not UTF-8 is `binary`; both
+  come with empty `text`.
+- `file.write {path, text, base_hash?}` → `FileText`. The file's folder must exist. With
+  `base_hash`, a file that changed on disk since that version is refused and left as it is.
+- `file.find {query, limit? (50)}` → paths whose letters match `query` in order, best first (a
+  match in the file's own name and at word starts ranks higher).
+- `changed {topic: "files:<project_id>"}` is sent after `file.write` and when a file in the
+  project's folder (outside `.git`) changes, from the same watcher as `git:<project_id>`.
 
 ## Pairing and devices (M15)
 - `host.pair_link {address?}` → `{link, loopback_only, expires_at}`. The link is
@@ -306,7 +374,9 @@ Every call takes `{project_id, worker_id?}`: the project's folder, or that worke
 - `project.pulls {id, refresh?}` → `{pulls[{number, title, branch, author, url, draft,
   checks[{name, state: pass|fail|pending|skipped, url}], checks_state: passing|failing|pending|
   none, review: approved|changes_requested|review_required|"", mergeable: yes|conflicts|unknown,
-  updated_at, worker_id}], fetched_at, error}`. Cached for five minutes unless `refresh`.
+  updated_at, worker_id}], fetched_at, error}`. Cached for five minutes unless `refresh`. `error`
+  is "This project has no GitHub remote.", "Not signed in to GitHub: run gh auth login on this
+  host.", "The gh program is not installed on this host." or gh's own first line.
 - `project.worktrees.prune {id}` → how many stale worktrees were forgotten. `project.status`
   lists stale worktrees with `stale: true`.
 - A worker carries `task`, the text it was started with.
@@ -373,9 +443,16 @@ remembered); on `allow` the daemon makes the change the card describes and tells
 turn. A card is answered once: a second answer is refused. Clients
 need nothing new to show or answer them.
 
+Library tools of the main bot: `library_list` (read), `library_skill_add`, `library_mcp_add`,
+`library_give` and `library_delete`. Adding a skill, or giving an item to a bot that is not
+working, happens without a card and leaves an "Added X to Y · Undo" line (`library_added`) in its
+chat; giving an MCP server, adding a server and deleting always ask with a card.
+
 ## The browser pane (M20)
 
-Every project bot has one browser pane: a page the app shows beside its chat. The host holds what
+Every bot has one browser pane: a page the app shows beside its chat. Only a project bot's
+pane opens the project's files and is driven by the bot's `browser_*` tools; for other bots it
+is the owner's own browsing. The host holds what
 it should show; an app with a real browser draws it.
 
 - `Pane {bot_id, open, url, src, title, rev}`. `url` is the address as the owner reads it
@@ -418,6 +495,60 @@ it should show; an app with a real browser draws it.
   manager its lock file names; `cargo run`; `manage.py runserver`), without the ones it has.
   `changed {topic: "commands:<project_id>"}` is now also sent when a running command prints the
   port it listens on.
+
+## Clear chat and memory (cleanup)
+- Block `cleared {title, summary, path, count}`: posted by the host as a system message when a
+  chat is cleared; `count` is how many messages were archived, `path` the summary file.
+- `chat.clear {chat_id}` → the divider `Message`. Refused while a turn runs or a clear is on.
+  `chat.archive {chat_id, before_seq?, limit?}` → archived messages, newest page first (50, at
+  most 500). `chat.compact {chat_id}` → how many bots compacted (Claude Code sessions only).
+- `memory.history {bot_id? | chat_id?}` → `[MemoryVersion {id, at, source, text}]` (a group by its
+  `chat_id`); `memory.restore {bot_id? | chat_id?, id}`; `memory.tidy {bot_id}` →
+  `TidyResult {merged, retired, note}`. `BotSettings.nightly_tidy` (default on).
+- `memory.add {bot_id? | chat_id?, fact}` → the result in words ("Added."): the owner's
+  `/remember`. One dated line with `· from: owner`, history source `owner`; no turn runs. A
+  near-copy of a line already there, or an empty fact, is refused.
+- `settings.get` → `AppSettings {confirm_clear_chat}`; `settings.set {…}` sends
+  `changed {topic: "settings"}`.
+- MCP tools: `memory_add {fact}`, `memory_replace {old, fact}`, `memory_forget {words}`,
+  `chat_search {query, limit?}` (archives of the bot's chats, from when it joined), and
+  `group_memory_add/replace/forget` in groups. `memory_write` keeps
+  lines it would drop.
+
+## Agents instead of accounts (cleanup)
+- A bot's pick is `harness` + `model` + `source` + `settings.effort`. `Bot.source` is null (the
+  agent's sign-in), a local server kind (`ollama`, `splash`, `lmstudio`) or the id of an API-key
+  source (an `api` account row). `Bot.account` is now only an optional pin to one of the agent's
+  sign-ins ("Use a specific sign-in"). `bot.create` and `bot.update` take `source`; an API-key
+  account passed as `account` is stored as the source. `BotSettings.fallback_accounts` is gone.
+- `Bot.limited` and `Bot.limit_resets_at` (ms): the bot is waiting out a usage limit.
+- `agent.list` → `AgentStatus[]` {harness, name, state (`missing`|`old`|`signin`|`ready`),
+  version, latest, update, min_version, can_install, can_sign_in, signins: `AgentSignIn[]`
+  {id ("" = System default, the CLI's own sign-in), name, email, plan, in_use, pinned (bot
+  names), limit}, job: `AgentJob|null` {action, state, log (last lines), error, started_at}, hint}.
+  Signal: `agents` (also `accounts`).
+- `agent.signin.add {harness}` → `SignIn` (the agent's own login in a new folder);
+  `agent.signin.again {harness, id}` → `SignIn` (logs the same folder in again; nothing is
+  signed out or deleted if it fails); `agent.signin.use {harness, id}` marks one in use for every
+  bot on that agent that is not pinned (`id` "" = System default; a turn waiting on a limit for
+  that agent goes on with it); `agent.signin.remove {id}` (bots pinned to it are unpinned).
+- `agent.install {harness}` / `agent.update {harness}` → `AgentJob`. No `sudo`: Claude Code uses
+  its own installer and `claude update`; Codex and Pi use `npm install -g <pkg>@latest` (Codex by
+  `brew upgrade` when Homebrew installed it). Progress comes as `changed {topic: "agents"}`.
+- `model.choices {harness}` → `ModelGroup[]` {source, kind (`signin`|`local`|`openrouter`|`key`),
+  label, models: `ServedModel[]`}: the agent's sign-in first, then running servers on this Mac,
+  then OpenRouter and API keys the agent can speak to. `null` when the agent is not installed.
+- `source.list` → `ModelSource[]` {id, kind, name, provider, detail, ready, bots};
+  `source.add_key {provider: anthropic|openai|compatible, vault_key, base_url?, name?}` →
+  `Account` (machine-wide, `harness` ""); `source.remove {id}` (its bots go back to the
+  sign-in); `source.openrouter.signin {paste?}` → `SignIn`.
+- Blocks `limit {card_id, harness, signin, resets_at|null, answer}` and
+  `sign_in {card_id, harness, signin_id, name, answer}`: a turn whose sign-in hit its usage limit
+  waits (no automatic switch) and goes on by itself a few seconds after `resets_at` (or after
+  15 minutes when unknown); `card.answer` `now`, `stop` (or `switched`, sent by
+  `agent.signin.use`). A signed-out sign-in posts `sign_in`; `card.answer` `signin` runs the
+  agent's login again and the turn goes on once it worked, `stop` ends it. Answers shown after:
+  `resumed`, `signed_in`, `failed`, `expired`, `gone`.
 
 ## Writing a client
 What a new client needs, in the order it needs it. The native iOS spike (`apps/ios-native`) was
@@ -462,7 +593,14 @@ in `type`, in snake_case. Colours are `#rrggbb`.
 4. `chat.send {chat_id, text, attachments?, mentions?}` answers the owner's own message.
    `mentions` is `[{kind: "bot"|"project", id, label}]`: the bots and projects tagged as `@label`
    in the text. Each is checked (unknown ones are refused) and kept as a `mention` block
-   `{kind, id, name, label}` after the text block; draw `@label` in the text as a chip. The bot's reply
+   `{kind, id, name, label}` after the text block; draw `@label` in the text as a chip.
+   `skill` (optional) is a skill the owner picked with `/`: it must be one every bot that answers
+   has (`bot.skills`), or the message is refused. It is kept as a `skill_use {name}` block before
+   the text (text may then be empty); draw it as a `/name` chip at the start of the bubble. The
+   turn's prompt is `/bosun:<name> <text>` on Claude Code (its plugin skill, run natively) and
+   "Use your skill `<name>` (<path to SKILL.md>) for this:" then the text on other agents. Bosun's
+   own commands (`/clear`, `/remember`…) are run by the app with their own methods; any other
+   `/word` is plain text. The bot's reply
    starts with the event `turn_started {message}` (an empty message with status `streaming`).
 5. Apply events to the message they name:
    - `text {message_id, text}`: if the message's last block is a `text` block, append to it;

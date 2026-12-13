@@ -8,7 +8,8 @@
 //!
 //! Several models can be downloaded (`MODELS`); the owner picks the one bots use.
 //!
-//! A bot gets the tool as a skill file (`local-image-generation.md`) that says how to call it.
+//! The tool is a library item (`tool:images`); a bot that has it gets its skill
+//! (`<home>/library/tools/images/SKILL.md`), which says how to call it on this machine.
 
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
@@ -26,8 +27,6 @@ use crate::Daemon;
 use crate::error::{RpcErr, RpcResult};
 
 pub const IMAGES: &str = "images";
-/// The skill file a bot gets.
-pub const IMAGES_SKILL: &str = "local-image-generation.md";
 /// Every model comes with mflux; this program is there when mflux is.
 const PROGRAM: &str = "mflux-generate-flux2";
 
@@ -330,15 +329,9 @@ impl Daemon {
         );
     }
 
-    /// Bots whose skills folder has the tool's skill.
+    /// Bots that have the tool.
     fn bots_with_skill(&self) -> RpcResult<Vec<String>> {
-        Ok(self
-            .db
-            .bots()?
-            .into_iter()
-            .filter(|b| self.skills_dir(b).join(IMAGES_SKILL).is_file())
-            .map(|b| b.id)
-            .collect())
+        self.tool_bots(IMAGES)
     }
 
     fn unsupported(&self) -> String {
@@ -477,9 +470,10 @@ impl Daemon {
             };
             match result {
                 Ok(()) => {
-                    lock(&d.localtools.jobs).remove(&id);
-                    // The model just fetched is the one wanted: bots use it from now on.
+                    // The model just fetched is the one wanted: bots use it from now on. Picked
+                    // before the job goes, so nobody sees a finished install with no model.
                     let _ = d.local_tool_select(&id, m.id).await;
+                    lock(&d.localtools.jobs).remove(&id);
                     d.hub.changed("localtools");
                 }
                 Err(e) if e == "cancelled" => {
@@ -650,29 +644,24 @@ impl Daemon {
             return Err(RpcErr::refused(format!("download {} first", m.name)));
         }
         self.note_installed(id, |i| i.model = Some(m.id.into()));
-        self.refresh_skills().await?;
+        self.refresh_tool_skill().await?;
         self.hub.changed("localtools");
         Ok(())
     }
 
-    /// Rewrite the skill of every bot that has it, for the model in use; with none ready, take it.
-    async fn refresh_skills(&self) -> RpcResult<()> {
-        let bots = self.bots_with_skill()?;
-        if bots.is_empty() {
-            return Ok(());
-        }
+    /// Rewrite the tool's skill for the model in use; with none ready, take it away.
+    pub async fn refresh_tool_skill(&self) -> RpcResult<()> {
+        let file = self.tool_skill_file(crate::library::TOOL_IMAGES);
         match self.images_skill().await {
             Ok(text) => {
-                for bot in bots {
-                    self.skill_write(&bot, IMAGES_SKILL, &text)?;
-                }
+                std::fs::create_dir_all(file.parent().unwrap_or(&file))?;
+                std::fs::write(&file, text)?;
             }
             Err(_) => {
-                for bot in bots {
-                    let _ = self.skill_delete(&bot, IMAGES_SKILL);
-                }
+                let _ = std::fs::remove_file(&file);
             }
         }
+        self.hub.changed("library");
         Ok(())
     }
 
@@ -704,7 +693,7 @@ impl Daemon {
                 i.model = None;
             }
         });
-        self.refresh_skills().await?;
+        self.refresh_tool_skill().await?;
         self.hub.changed("localtools");
         Ok(())
     }
@@ -740,7 +729,7 @@ It keeps the look of the image it is given. Up to a few images can go after `--i
             None => format!(
                 "## Change an image
 {name} makes new images only. To change an image, ask the owner to pick FLUX.2 Klein 4B in
-Settings → Local tools.
+Settings → Tools.
 "
             ),
         };
@@ -753,7 +742,7 @@ description: Make images on this Mac, free and offline, with {name} (mflux): con
 # Image generation on this Mac
 
 Runs on this Mac with mflux (Apple MLX) and the {name} model. No account, no cost, no
-network. Installed by Bosun (Settings → Local tools), where the owner picks the model. The model
+network. Installed by Bosun (Settings → Tools), where the owner picks the model. The model
 is downloaded and ready: no need to check it (its files sit behind links, so a size check shows
 only a few MB).
 
@@ -783,7 +772,7 @@ An image you open stays in your chat and makes every later turn slower. Look at 
         ))
     }
 
-    /// Give a bot the tool's skill, or take it away.
+    /// Give a bot the tool, or take it away.
     pub async fn local_tool_give(&self, id: &str, bot_id: &str, on: bool) -> RpcResult<()> {
         Self::check_tool(id)?;
         if on {
@@ -791,10 +780,9 @@ An image you open stays in your chat and makes every later turn slower. Look at 
             if !ready {
                 return Err(RpcErr::refused("install image generation first"));
             }
-            self.skill_write(bot_id, IMAGES_SKILL, &self.images_skill().await?)?;
-        } else if self.skill_read(bot_id, IMAGES_SKILL).is_ok() {
-            self.skill_delete(bot_id, IMAGES_SKILL)?;
+            self.refresh_tool_skill().await?;
         }
+        self.library_toggle(crate::library::TOOL_IMAGES, bot_id, on)?;
         self.hub.changed("localtools");
         Ok(())
     }
@@ -805,9 +793,8 @@ An image you open stays in your chat and makes every later turn slower. Look at 
         if lock(&self.localtools.jobs).get(id).is_some_and(|(j, _)| j.state == "running") {
             return Err(RpcErr::refused("it is installing: cancel that first"));
         }
-        for bot in self.bots_with_skill()? {
-            let _ = self.skill_delete(&bot, IMAGES_SKILL);
-        }
+        self.library_assign(crate::library::TOOL_IMAGES, "none", &[])?;
+        let _ = std::fs::remove_file(self.tool_skill_file(crate::library::TOOL_IMAGES));
         let installed = self.installed(id);
         if installed.program
             && let Some(uv) = self.uv()

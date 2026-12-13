@@ -132,9 +132,9 @@ async fn image_generation_installs_with_one_click_and_goes_to_bots_as_a_skill() 
 
     // A bot gets a skill that calls this machine's program.
     c.call("localtool.give", json!({ "id": "images", "bot_id": bot_id, "on": true })).await.unwrap();
-    let skill =
-        c.call("skill.read", json!({ "bot_id": bot_id, "name": "local-image-generation.md" })).await.unwrap();
-    let text = skill.as_str().unwrap();
+    let skill = c.call("library.get", json!({ "id": "tool:images" })).await.unwrap();
+    let text = skill["text"].as_str().unwrap();
+    assert_eq!(skill["item"]["bot_ids"], json!([bot_id]));
     assert!(text.contains(&f.bin().join("mflux-generate-flux2").display().to_string()), "{text}");
     assert!(text.contains("-m flux2-klein-4b"));
     assert_eq!(tool(&c).await["bots"], json!([bot_id]));
@@ -239,9 +239,7 @@ async fn a_second_model_downloads_is_picked_for_bots_and_can_be_deleted() {
     assert_eq!(model(&t, "z-image-turbo")["managed"], true);
     assert_eq!(t["model"], "Z-Image Turbo");
     let skill = || async {
-        c.call("skill.read", json!({ "bot_id": bot_id, "name": "local-image-generation.md" }))
-            .await
-            .unwrap()
+        c.call("library.get", json!({ "id": "tool:images" })).await.unwrap()["text"]
             .as_str()
             .unwrap()
             .to_string()

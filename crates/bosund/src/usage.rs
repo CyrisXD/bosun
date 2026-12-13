@@ -872,7 +872,9 @@ impl Daemon {
             }
             "api" => {
                 let local = crate::localmodels::is_local(&a.provider);
+                // No agent: a model source for every agent it fits.
                 let fits = local
+                    || a.harness.is_empty()
                     || a.harness == "pi"
                     || matches!(
                         (a.harness.as_str(), a.provider.as_str()),
@@ -1119,6 +1121,16 @@ impl Daemon {
                 .collect()
         })?;
         Ok(rows.iter().filter_map(|t| serde_json::from_str(t).ok()).collect())
+    }
+
+    /// When a sign-in's limit resets, as last noted.
+    pub fn limit_resets_at(&self, harness: &str, account: &str) -> Option<i64> {
+        self.db
+            .kv_get(&format!("limit:{harness}:{account}"))
+            .ok()
+            .flatten()
+            .and_then(|t| serde_json::from_str::<AccountLimit>(&t).ok())
+            .and_then(|l| l.resets_at)
     }
 
     /// A usage-limit error from a CLI. Claude Code's ends in `|<unix seconds>`: when it resets.

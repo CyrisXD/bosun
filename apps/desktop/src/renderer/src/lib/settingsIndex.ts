@@ -1,0 +1,76 @@
+// The app Settings' pages, in the order and groups the nav shows them, and an index of the
+// settings on them that the search field finds by name. A row is found on its page by its
+// `data-setting` key, which SettingsRow and SettingsGroup set from their label.
+import { BookOpen, Bot, KeyRound, type LucideIcon, Palette, Plug, Server, Settings2, Smartphone, Wallet, Wrench } from 'lucide-vue-next'
+
+export interface SettingsPage {
+  id: string
+  label: string
+  icon: LucideIcon
+  /** The heading this page sits under in the nav. */
+  group: string
+  /** A list with its open item beside it: the page column is up to 1100 px, not 720. */
+  wide?: boolean
+  /** Not a page here: opens another view (Usage). */
+  link?: boolean
+}
+
+export const PAGES: SettingsPage[] = [
+  { id: 'general', label: 'General', icon: Settings2, group: 'App' },
+  { id: 'appearance', label: 'Appearance', icon: Palette, group: 'App' },
+  { id: 'skills', label: 'Skills', icon: BookOpen, group: 'Library', wide: true },
+  { id: 'mcp', label: 'MCP servers', icon: Plug, group: 'Library', wide: true },
+  { id: 'tools', label: 'Tools', icon: Wrench, group: 'Library', wide: true },
+  { id: 'agents', label: 'Agents', icon: Bot, group: 'Models' },
+  { id: 'vault', label: 'Vault', icon: KeyRound, group: 'Security' },
+  { id: 'hosts', label: 'Hosts', icon: Server, group: 'Machines' },
+  { id: 'devices', label: 'Devices', icon: Smartphone, group: 'Machines' },
+  { id: 'usage', label: 'Usage and budgets', icon: Wallet, group: '', link: true },
+]
+
+/** The key a row or group is found by: its label in lower case, words joined by -. */
+export function settingKey(label: string): string {
+  return label.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '')
+}
+
+export interface SettingEntry {
+  page: string
+  label: string
+  /** Other words it is found by. */
+  words?: string
+  /** The row's key on the page, when it is not `settingKey(label)`; `''` opens the page only. */
+  anchor?: string
+}
+
+export const INDEX: SettingEntry[] = [
+  { page: 'general', label: 'Show tool steps in chat', words: 'tools steps' },
+  { page: 'general', label: 'Ask before clearing a chat', words: 'clear confirm' },
+  { page: 'general', label: 'Start Bosun at login', words: 'login startup service launch' },
+  { page: 'general', label: 'Demo mode', words: 'sample' },
+  { page: 'appearance', label: 'Theme', words: 'dark light colour color' },
+  { page: 'skills', label: 'Import skills', words: 'claude skills folder zip github', anchor: '' },
+  { page: 'mcp', label: 'Add an MCP server', words: 'mcp server paste', anchor: '' },
+  { page: 'tools', label: 'Image generation', words: 'flux images pictures mflux' },
+  { page: 'tools', label: 'iOS Simulator', words: 'iphone ipad xcode' },
+  { page: 'tools', label: 'Android Emulator', words: 'android' },
+  { page: 'agents', label: 'Coding agents', words: 'claude code codex pi install update sign in accounts' },
+  { page: 'agents', label: 'Model sources', words: 'local models ollama lm studio openrouter api key' },
+  { page: 'vault', label: 'Vault entries', words: 'secrets api keys logins passwords cookies 2fa', anchor: '' },
+  { page: 'hosts', label: 'Add a host', words: 'machines remote pairing link', anchor: '' },
+  { page: 'devices', label: 'Devices paired with this Mac', words: 'phone revoke' },
+  { page: 'devices', label: 'Pair a phone or another computer', words: 'qr code tailscale pairing' },
+  { page: 'usage', label: 'Usage and budgets', words: 'cost spend money', anchor: '' },
+]
+
+/** Pages and settings whose name (or other words) has every word typed, pages first. */
+export function searchSettings(query: string): { page: SettingsPage; entry: SettingEntry | null }[] {
+  const words = query.toLowerCase().split(/\s+/).filter(Boolean)
+  if (!words.length) return []
+  const hit = (text: string): boolean => words.every((w) => text.toLowerCase().includes(w))
+  const pages = PAGES.filter((p) => hit(`${p.label} ${p.group}`)).map((page) => ({ page, entry: null }))
+  const rows = INDEX.filter((e) => hit(`${e.label} ${e.words ?? ''}`)).flatMap((entry) => {
+    const page = PAGES.find((p) => p.id === entry.page)
+    return page ? [{ page, entry }] : []
+  })
+  return [...pages, ...rows]
+}

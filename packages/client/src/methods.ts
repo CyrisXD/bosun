@@ -1,6 +1,10 @@
 import type {
   Account,
   AccountLimit,
+  AgentJob,
+  AgentStatus,
+  ModelGroup,
+  ModelSource,
   BotUsage,
   BudgetState,
   KeyBalance,
@@ -31,6 +35,8 @@ import type {
   GitRefs,
   GitStash,
   GitStatus,
+  FileEntry,
+  FileText,
   Group,
   HostInfo,
   Item,
@@ -39,6 +45,9 @@ import type {
   McpTest,
   McpVar,
   MemoryFile,
+  MemoryVersion,
+  TidyResult,
+  AppSettings,
   MentionRef,
   Message,
   Project,
@@ -58,7 +67,12 @@ import type {
   SimStatus,
   SimView,
   DefaultAccount,
-  Skill,
+  LibraryItem,
+  LibraryDetail,
+  LibraryImport,
+  BotLibrary,
+  BotSkill,
+  McpServer,
   Trigger,
   VaultAdd,
   VaultEntry,
@@ -78,6 +92,13 @@ export interface GitScope {
 }
 
 /** A time range in ms since the epoch. Left out: from the start of this month until now. */
+/** Which folder a `file.*` call is about: a project's (by its id or its bot's), or a worker's worktree. */
+export interface FileScope {
+  project_id?: string
+  bot_id?: string
+  worker_id?: string
+}
+
 export interface UsageRange {
   from?: number
   to?: number
@@ -142,6 +163,10 @@ export interface Methods {
   'git.stash.push': [GitScope & { message?: string }, null]
   'git.stash.pop': [GitScope & { index?: number }, null]
   'git.push': [GitScope, string]
+  'file.tree': [FileScope & { path?: string }, FileEntry[]]
+  'file.read': [FileScope & { path: string }, FileText]
+  'file.write': [FileScope & { path: string; text: string; base_hash?: string }, FileText]
+  'file.find': [FileScope & { query: string; limit?: number }, string[]]
   'account.list': [void, Account[]]
   'account.add': [
     {
@@ -196,7 +221,21 @@ export interface Methods {
   'prices.info': [void, PriceInfo]
   'prices.refresh': [void, PriceInfo]
   'model.list': [void, string[]]
-  'model.choices': [{ harness: string; account?: string; provider?: string }, ServedModel[] | null]
+  /** What an agent runs, grouped by where it runs (its sign-in first). `null`: not installed. */
+  'model.choices': [{ harness: string }, ModelGroup[] | null]
+  'agent.list': [void, AgentStatus[]]
+  'agent.signin.add': [{ harness: string }, SignIn]
+  /** Sign a sign-in in again in its own folder; `id` empty: the agent's own. */
+  'agent.signin.again': [{ harness: string; id?: string }, SignIn]
+  /** `id` empty: the agent's own sign-in ("System default"). */
+  'agent.signin.use': [{ harness: string; id: string }, null]
+  'agent.signin.remove': [{ id: string }, null]
+  'agent.install': [{ harness: string }, AgentJob]
+  'agent.update': [{ harness: string }, AgentJob]
+  'source.list': [void, ModelSource[]]
+  'source.add_key': [{ provider: 'anthropic' | 'openai' | 'compatible'; vault_key: string; base_url?: string; name?: string }, Account]
+  'source.remove': [{ id: string }, null]
+  'source.openrouter.signin': [{ paste?: boolean }, SignIn]
   'bot.list': [void, Bot[]]
   'bot.get': [{ id: string }, Bot]
   'bot.create': [Loose<BotCreate>, Bot]
@@ -225,10 +264,13 @@ export interface Methods {
   'chat.list': [void, Chat[]]
   'chat.get': [{ chat_id: string }, Chat]
   'chat.messages': [{ chat_id: string; before_seq?: number; limit?: number }, Message[]]
-  'chat.send': [{ chat_id: string; text: string; attachments?: Attachment[]; mentions?: MentionRef[] }, Message]
+  'chat.send': [{ chat_id: string; text: string; attachments?: Attachment[]; mentions?: MentionRef[]; skill?: string }, Message]
   'chat.subscribe': [{ chat_id: string }, null]
   'chat.unsubscribe': [{ chat_id: string }, null]
   'chat.cancel': [{ chat_id: string }, boolean]
+  'chat.clear': [{ chat_id: string }, Message]
+  'chat.archive': [{ chat_id: string; before_seq?: number; limit?: number }, Message[]]
+  'chat.compact': [{ chat_id: string }, number]
   'chat.seed': [{ chat_id: string; count: number; rich?: boolean }, number]
   'card.answer': [{ card_id: string; answer: string }, null]
   'card.pending': [void, PendingCard[]]
@@ -247,12 +289,26 @@ export interface Methods {
   'memory.write': [{ bot_id: string; name?: string; text: string }, null]
   'memory.files': [{ bot_id: string }, MemoryFile[]]
   'memory.delete': [{ bot_id: string; name: string }, null]
-  'skill.list': [{ bot_id: string }, Skill[]]
-  'skill.read': [{ bot_id: string; name: string }, string]
-  'skill.write': [{ bot_id: string; name: string; text: string }, null]
-  'skill.set': [{ bot_id: string; name: string; enabled: boolean }, Skill[]]
-  'skill.delete': [{ bot_id: string; name: string }, Skill[]]
-  'mcp.test': [{ name?: string; command?: string; url?: string; headers?: McpVar[]; env?: McpVar[] }, McpTest]
+  'memory.history': [{ bot_id?: string; chat_id?: string }, MemoryVersion[]]
+  'memory.add': [{ bot_id?: string; chat_id?: string; fact: string }, string]
+  'memory.restore': [{ bot_id?: string; chat_id?: string; id: number }, null]
+  'memory.tidy': [{ bot_id: string }, TidyResult]
+  'settings.get': [void, AppSettings]
+  'settings.set': [Partial<AppSettings>, AppSettings]
+  'library.list': [{ kind?: 'skill' | 'mcp' | 'tool' } | undefined, LibraryItem[]]
+  'library.get': [{ id: string }, LibraryDetail]
+  'library.skill.write': [{ id?: string; name?: string; text: string; files?: { path: string; text: string }[] }, LibraryItem]
+  'library.skill.import': [{ source: string }, LibraryImport]
+  'library.mcp.add': [{ server: McpServer; bot_ids?: string[] }, LibraryItem]
+  'library.mcp.update': [{ id: string; server: McpServer }, LibraryItem]
+  'library.delete': [{ id: string }, Record<string, never>]
+  'library.assign': [{ id: string; mode: 'all' | 'some' | 'none'; bot_ids?: string[] }, LibraryItem]
+  'library.toggle': [{ id: string; bot_id: string; on: boolean }, LibraryItem]
+  'library.undo': [{ message_id: string }, Message]
+  'library.take_mcp': [{ bot_id: string }, BotLibrary]
+  'bot.library': [{ bot_id: string }, BotLibrary]
+  'bot.skills': [{ bot_id: string }, BotSkill[]]
+  'mcp.test': [{ id?: string; name?: string; command?: string; url?: string; headers?: McpVar[]; env?: McpVar[] }, McpTest]
   'routine.preview': [{ expr: string; timezone?: string }, CronPreview]
   'routine.list': [{ bot_id?: string }, Routine[]]
   'routine.create': [Loose<RoutineCreate>, Routine]

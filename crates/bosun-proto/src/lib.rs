@@ -22,6 +22,16 @@ pub mod codes {
     pub const REFUSED: i32 = -32010;
 }
 
+fn yes() -> bool {
+    true
+}
+
+impl Default for AppSettings {
+    fn default() -> Self {
+        serde_json::from_str("{}").expect("every field has a default")
+    }
+}
+
 fn default_max_workers() -> u32 {
     3
 }
@@ -276,6 +286,26 @@ proto! {
         pub conflicted: bool,
     }
 
+    /// One entry of a project folder, as `file.tree` lists it.
+    pub struct FileEntry {
+        pub name: String,
+        /// From the folder's root, with `/` between parts.
+        pub path: String,
+        pub dir: bool,
+    }
+
+    /// A file as `file.read` and `file.write` give it back. `text` is empty when the file is
+    /// binary or too large to edit here; `hash` says which version this is (for `base_hash`).
+    pub struct FileText {
+        pub path: String,
+        pub text: String,
+        pub binary: bool,
+        pub too_large: bool,
+        pub size: u64,
+        pub mtime: i64,
+        pub hash: String,
+    }
+
     pub struct GitStatus {
         pub branch: String,
         pub upstream: Option<String>,
@@ -485,9 +515,6 @@ proto! {
         /// Thinking effort for the agent: "", "low", "medium" or "high".
         #[serde(default)]
         pub effort: String,
-        /// Accounts to fall back to, in order, when the bot's own hits a limit. Empty: all of them.
-        #[serde(default)]
-        pub fallback_accounts: Vec<String>,
         /// Project managers: the agent and model workers get unless a start names another.
         #[serde(default)]
         pub worker_harness: String,
@@ -502,21 +529,48 @@ proto! {
         /// Vault entries (by id) this bot may ask for. `null`: any.
         #[serde(default)]
         pub vault_allow: Option<Vec<String>>,
+        /// Old: MCP servers kept in the bot itself. Moved into the library on first start (and
+        /// when an old client sends some); always empty after that.
         #[serde(default)]
         pub mcp_servers: Vec<McpServer>,
-        /// Skills (by name) the bot is not told about.
+        /// Old: skill files (by name) the bot was not told about. Read once, by the move into the
+        /// library.
         #[serde(default)]
         pub skills_off: Vec<String>,
-    }
-
-    /// One of a bot's skills: a Markdown file in its skills folder.
-    pub struct Skill {
-        pub name: String,
-        pub description: String,
-        pub enabled: bool,
+        /// Bosun's own tool groups this bot goes without (`browser`, `computer`, `workers`,
+        /// `vault`, `messaging`): their MCP tools are not offered to it. Empty: it has them all.
+        #[serde(default)]
+        pub builtin_off: Vec<String>,
+        /// Tidy this bot's memory at night (3 to 6 AM) when it changed since the last tidy.
+        #[serde(default = "yes")]
+        pub nightly_tidy: bool,
     }
 
     /// One of a bot's memory files.
+    /// One saved version of a bot's or group's main memory. `source`: "bot", "owner", "tidy",
+    /// "clear", "restore" or "start" (how it was before history began).
+    pub struct MemoryVersion {
+        pub id: i64,
+        pub at: i64,
+        pub source: String,
+        pub text: String,
+    }
+
+    /// What a memory tidy-up did.
+    pub struct TidyResult {
+        pub merged: u32,
+        pub retired: u32,
+        /// One line for the owner: what changed, or why nothing did.
+        pub note: String,
+    }
+
+    /// Settings the daemon keeps for every app and phone.
+    pub struct AppSettings {
+        /// Ask before clearing a chat.
+        #[serde(default = "yes")]
+        pub confirm_clear_chat: bool,
+    }
+
     pub struct MemoryFile {
         pub name: String,
         /// The file the bot's `memory_write` rewrites and every turn reads.
@@ -539,6 +593,99 @@ proto! {
         pub server: String,
         pub tools: Vec<String>,
         pub error: String,
+        /// About how many tokens its tool schemas add to every turn (characters / 4).
+        #[serde(default)]
+        pub tokens: u32,
+    }
+
+    /// One thing in the library: a skill, an MCP server or a local tool. Bots are given items by
+    /// id; nothing is copied into a bot.
+    pub struct LibraryItem {
+        /// Stable: `skill_…`, `mcp_…`, `proj_…` (a project's skill) or `tool:<id>`.
+        pub id: String,
+        /// "skill", "mcp" or "tool".
+        pub kind: String,
+        pub name: String,
+        /// One line on what it is for.
+        pub description: String,
+        /// "library", or "project" for a skill that lives in a repo's `.bosun/skills`.
+        pub source: String,
+        /// The project a project skill is in.
+        #[serde(default)]
+        pub project_id: Option<String>,
+        #[serde(default)]
+        pub project_name: String,
+        /// Who has it: "all" (new bots too), "some" (`bot_ids`) or "none".
+        pub assign: String,
+        #[serde(default)]
+        pub bot_ids: Vec<String>,
+        /// About how many tokens it adds to every turn of a bot that has it: an MCP server's tool
+        /// schemas (measured when it was last tested; 0 before), a skill's name and description.
+        pub tokens: u32,
+        /// "ok", "failing" or "" (not tested) for an MCP server; "installed", "needs_model",
+        /// "missing" or "unsupported" for a tool; "" for a skill.
+        pub health: String,
+        #[serde(default)]
+        pub health_note: String,
+        /// When an MCP server was last tested.
+        #[serde(default)]
+        pub checked_at: Option<i64>,
+        /// An MCP server's setup. Secrets are vault entries; their values never come back.
+        #[serde(default)]
+        pub mcp: Option<McpServer>,
+        /// A skill's folder (or a project's old `.md` file) on the host.
+        #[serde(default)]
+        pub path: String,
+        pub updated_at: i64,
+    }
+
+    /// A library item with what it holds: a skill's SKILL.md and the other files beside it.
+    pub struct LibraryDetail {
+        pub item: LibraryItem,
+        #[serde(default)]
+        pub text: String,
+        /// Paths of the other files, relative to the skill's folder.
+        #[serde(default)]
+        pub files: Vec<String>,
+        /// What Bosun leaves out when it gives the skill to a bot: front-matter keys (like
+        /// `allowed-tools` or `hooks`; the bot still asks before using a tool) and files past
+        /// the size a skill may have ("data.bin (past the 5 MB a skill may have)").
+        #[serde(default)]
+        pub ignored: Vec<String>,
+    }
+
+    /// What an import brought in, and what it left out and why.
+    pub struct LibraryImport {
+        pub added: Vec<LibraryItem>,
+        pub skipped: Vec<String>,
+    }
+
+    /// A bot's side of the library: every item, and whether this bot has it.
+    pub struct BotLibraryItem {
+        pub item: LibraryItem,
+        pub on: bool,
+    }
+
+    /// A skill a bot has, by the name its agent knows it by (`bot.skills`, the `/` picker).
+    pub struct BotSkill {
+        pub name: String,
+        pub description: String,
+    }
+
+    pub struct BotLibrary {
+        pub items: Vec<BotLibraryItem>,
+        /// About how many tokens the items it has add to each turn.
+        pub tokens: u32,
+        /// The bot's own MCP servers that could not move into the library, and why.
+        #[serde(default)]
+        pub kept: Vec<KeptMcp>,
+    }
+
+    /// One of a bot's own MCP servers left out of the library (it still works for the bot).
+    pub struct KeptMcp {
+        pub name: String,
+        /// Why the library refused it; empty when it would pass now ("Move to Library").
+        pub reason: String,
     }
 
     pub struct Bot {
@@ -549,7 +696,13 @@ proto! {
         pub instructions: String,
         pub harness: String,
         pub model: Option<String>,
+        /// A sign-in this bot is pinned to ("Use a specific sign-in"), by account id. `null`: the
+        /// sign-in in use for its agent.
         pub account: Option<String>,
+        /// Where its model runs when not on the agent's sign-in: a server on this Mac ("ollama",
+        /// "splash", "lmstudio") or an API-key source's id (see [`ModelGroup`]). `null`: the sign-in.
+        #[serde(default)]
+        pub source: Option<String>,
         pub project_id: Option<String>,
         pub approval_mode: ApprovalMode,
         #[serde(default)]
@@ -560,6 +713,13 @@ proto! {
         pub last_message: Option<String>,
         pub last_message_at: Option<i64>,
         pub created_at: i64,
+        /// A turn waits for its sign-in's usage limit to reset, then carries on by itself.
+        #[serde(default)]
+        pub limited: bool,
+        /// When that limit resets, when the agent said.
+        #[serde(default)]
+        #[ts(type = "number | null")]
+        pub limit_resets_at: Option<i64>,
     }
 
     pub struct BotCreate {
@@ -575,6 +735,8 @@ proto! {
         #[serde(default)]
         pub account: Option<String>,
         #[serde(default)]
+        pub source: Option<String>,
+        #[serde(default)]
         pub project_id: Option<String>,
         /// "researcher", "assistant", "watcher" or "daily-report": instructions and routines to start with.
         #[serde(default)]
@@ -586,8 +748,9 @@ proto! {
         pub hello: Option<bool>,
     }
 
-    /// Fields left out stay as they are. `model` and `account` accept an empty string to clear the
-    /// value. A bot's project cannot be changed.
+    /// Fields left out stay as they are. `model`, `account` and `source` accept an empty string to
+    /// clear the value. A bot's project cannot be changed. An `account` that names an API-key or
+    /// local account is taken as that `source`.
     pub struct BotUpdate {
         pub id: String,
         #[serde(default)]
@@ -602,6 +765,8 @@ proto! {
         pub model: Option<String>,
         #[serde(default)]
         pub account: Option<String>,
+        #[serde(default)]
+        pub source: Option<String>,
         #[serde(default)]
         pub project_id: Option<String>,
         #[serde(default)]
@@ -825,7 +990,50 @@ proto! {
         /// app draws it as a chip; the bot answering gets the id and name in its turn's context.
         /// `kind` is "bot" or "project".
         Mention { kind: String, id: String, name: String, label: String },
+        /// The owner asked for one of the bot's skills with `/name` (`chat.send`'s `skill`). Drawn
+        /// as a chip at the start of the bubble; the text after it is the skill's input.
+        SkillUse { name: String },
         Error { message: String },
+        /// The sign-in a turn runs on hit its usage limit. The turn waits and carries on by itself
+        /// once it resets (`resets_at`, when the agent said), or when the owner says "now" or
+        /// switches sign-ins. `answer`: "now", "switched", "stop", "resumed" or "gone" once closed.
+        Limit {
+            card_id: String,
+            harness: String,
+            /// The sign-in's name; empty for the agent's own.
+            signin: String,
+            #[ts(type = "number | null")]
+            resets_at: Option<i64>,
+            answer: Option<String>,
+        },
+        /// The sign-in a turn runs on is signed out or expired. "Sign in again" runs the agent's
+        /// own login for it; the turn then carries on. `answer`: "signin" (started), "signed_in",
+        /// "failed", "stop", "expired" or "gone" once closed.
+        SignIn {
+            card_id: String,
+            harness: String,
+            /// The sign-in's account id; empty for the agent's own.
+            signin_id: String,
+            /// The sign-in's name; empty for the agent's own.
+            name: String,
+            answer: Option<String>,
+        },
+        /// The chat was cleared here: what the bot saved (`summary`, about 300 words, its first
+        /// line is `title`), the file it is in (`path`), and how many messages were archived.
+        /// Shown as a divider; the archived messages are read with `chat.archive`.
+        Cleared { title: String, summary: String, path: String, count: u32 },
+        /// Bosun gave a bot a library item: "Added GitHub MCP to Researcher · Undo". `undone` once
+        /// the owner pressed Undo (`library.undo`).
+        LibraryAdded {
+            item_id: String,
+            /// "skill", "mcp" or "tool".
+            kind: String,
+            name: String,
+            bot_id: String,
+            bot_name: String,
+            #[serde(default)]
+            undone: bool,
+        },
     }
 
     #[serde(rename_all = "snake_case")]
@@ -1153,6 +1361,94 @@ proto! {
         pub done_bytes: i64,
         pub total_bytes: i64,
         pub error: String,
+    }
+
+    /// One coding agent on this machine: whether it is there, its version, its sign-ins.
+    pub struct AgentStatus {
+        /// "claude", "codex", "pi" (or "fake" in tests).
+        pub harness: String,
+        /// "Claude Code", "Codex", "Pi".
+        pub name: String,
+        /// "missing" (not installed), "old" (too old for Bosun), "signin" (needs a sign-in) or "ready".
+        pub state: String,
+        /// The installed version, like "2.1.3". Empty when missing.
+        pub version: String,
+        /// The newest version, when it could be found out. Empty when not known.
+        pub latest: String,
+        /// A newer version than the installed one is out.
+        pub update: bool,
+        /// The oldest version Bosun works with.
+        pub min_version: String,
+        /// Bosun can install and update it with one click.
+        pub can_install: bool,
+        /// Bosun can run its sign-in and add more sign-ins.
+        pub can_sign_in: bool,
+        /// Its sign-ins: the agent's own ("System default", id "") first, then the ones Bosun
+        /// added. Exactly one is `in_use`.
+        pub signins: Vec<AgentSignIn>,
+        /// An install, update or sign-in running or just failed.
+        pub job: Option<AgentJob>,
+        /// What to do next, in plain words, when there is something. Empty when ready.
+        pub hint: String,
+    }
+
+    pub struct AgentSignIn {
+        /// The account id; empty for the agent's own sign-in.
+        pub id: String,
+        /// "System default" or the account's name.
+        pub name: String,
+        /// Who is signed in; empty when not signed in (or not known).
+        pub email: String,
+        pub plan: String,
+        /// Bots on this agent use it (unless pinned to another).
+        pub in_use: bool,
+        /// Bots pinned to it, by name.
+        pub pinned: Vec<String>,
+        /// What the agent last said about its usage limit.
+        pub limit: Option<AccountLimit>,
+    }
+
+    pub struct AgentJob {
+        /// "install", "update" or "signin".
+        pub action: String,
+        /// "running", "done" or "failed".
+        pub state: String,
+        /// The last lines it printed.
+        pub log: String,
+        pub error: String,
+        pub started_at: i64,
+    }
+
+    /// The models an agent can run from one place: its sign-in, a server on this Mac, OpenRouter
+    /// or an API key. Picking a model from a group picks its `source` too.
+    pub struct ModelGroup {
+        /// "" (the agent's sign-in), a local server's kind ("ollama", "splash", "lmstudio"), or
+        /// an API-key source's id.
+        pub source: String,
+        /// "signin", "local", "openrouter" or "key".
+        pub kind: String,
+        /// "Claude subscription", "On this Mac · Ollama", "OpenRouter", "Anthropic API key".
+        pub label: String,
+        pub models: Vec<ServedModel>,
+    }
+
+    /// A place models run from other than an agent's sign-in, for Settings: a server on this Mac
+    /// (found by itself), OpenRouter or an API key.
+    pub struct ModelSource {
+        /// As [`ModelGroup::source`].
+        pub id: String,
+        /// "local", "openrouter" or "key".
+        pub kind: String,
+        /// "Ollama", "OpenRouter", "Anthropic API key".
+        pub name: String,
+        /// "anthropic", "openai", "openrouter", "compatible", "ollama", "splash" or "lmstudio".
+        pub provider: String,
+        /// One line: "Running · 3 models", "Not running", "key: Work key".
+        pub detail: String,
+        /// A local server answers; an API source has its key.
+        pub ready: bool,
+        /// Bots that run on it, by name.
+        pub bots: Vec<String>,
     }
 
     /// The sign-in an agent uses when a bot has no account: the owner's own, outside Bosun.

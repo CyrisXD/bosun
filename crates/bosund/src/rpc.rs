@@ -78,6 +78,10 @@ pub const METHODS: &[&str] = &[
     "git.stash.push",
     "git.stash.pop",
     "git.push",
+    "file.tree",
+    "file.read",
+    "file.write",
+    "file.find",
     "account.list",
     "account.defaults",
     "account.add",
@@ -87,6 +91,17 @@ pub const METHODS: &[&str] = &[
     "account.signin.cancel",
     "account.signin.code",
     "account.balance",
+    "agent.list",
+    "agent.signin.add",
+    "agent.signin.again",
+    "agent.signin.use",
+    "agent.signin.remove",
+    "agent.install",
+    "agent.update",
+    "source.list",
+    "source.add_key",
+    "source.remove",
+    "source.openrouter.signin",
     "localtool.list",
     "localmodel.servers",
     "localmodel.start",
@@ -150,6 +165,9 @@ pub const METHODS: &[&str] = &[
     "chat.subscribe",
     "chat.unsubscribe",
     "chat.cancel",
+    "chat.clear",
+    "chat.archive",
+    "chat.compact",
     "chat.seed",
     "card.answer",
     "card.pending",
@@ -167,11 +185,25 @@ pub const METHODS: &[&str] = &[
     "memory.write",
     "memory.files",
     "memory.delete",
-    "skill.list",
-    "skill.read",
-    "skill.write",
-    "skill.set",
-    "skill.delete",
+    "memory.history",
+    "memory.restore",
+    "memory.add",
+    "memory.tidy",
+    "settings.get",
+    "settings.set",
+    "library.list",
+    "library.get",
+    "library.skill.write",
+    "library.skill.import",
+    "library.mcp.add",
+    "library.mcp.update",
+    "library.delete",
+    "library.assign",
+    "library.toggle",
+    "library.undo",
+    "library.take_mcp",
+    "bot.library",
+    "bot.skills",
     "mcp.test",
     "routine.preview",
     "routine.list",
@@ -436,6 +468,10 @@ struct IdP {
     id: String,
 }
 #[derive(Deserialize)]
+struct HarnessP {
+    harness: String,
+}
+#[derive(Deserialize)]
 struct ProjectP {
     project_id: String,
 }
@@ -454,6 +490,14 @@ struct NamedP {
 struct OptBotP {
     #[serde(default)]
     bot_id: Option<String>,
+}
+/// A bot's memory (`bot_id`) or a group's (`chat_id`).
+#[derive(Deserialize)]
+struct OwnerP {
+    #[serde(default)]
+    bot_id: Option<String>,
+    #[serde(default)]
+    chat_id: Option<String>,
 }
 #[derive(Deserialize)]
 struct ChatP {
@@ -586,6 +630,10 @@ pub async fn dispatch(
         "git.stash.push" => ok(d.git_stash_push(p(params)?).await?),
         "git.stash.pop" => ok(d.git_stash_pop(p(params)?).await?),
         "git.push" => ok(d.git_push(p(params)?).await?),
+        "file.tree" => ok(d.file_tree(p(params)?).await?),
+        "file.read" => ok(d.file_read(p(params)?).await?),
+        "file.write" => ok(d.file_write(p(params)?).await?),
+        "file.find" => ok(d.file_find(p(params)?).await?),
         "project.remove" => {
             let id = p::<IdP>(params)?.id;
             // The manager's computer and its disk go with it.
@@ -742,17 +790,54 @@ pub async fn dispatch(
         "prices.info" => ok(d.price_info()),
         "prices.refresh" => ok(d.refresh_prices().await?),
         "model.list" => ok(d.model_ids()),
-        "model.choices" => {
+        "model.choices" => ok(d.model_groups(&p::<HarnessP>(params)?.harness).await),
+        "agent.list" => ok(d.agent_list().await?),
+        "agent.signin.add" => ok(d.signin_start(&p::<HarnessP>(params)?.harness)?),
+        "agent.signin.again" => {
             #[derive(Deserialize)]
             struct P {
                 harness: String,
                 #[serde(default)]
-                account: Option<String>,
-                #[serde(default)]
-                provider: Option<String>,
+                id: String,
             }
-            let p: P = p(params)?;
-            ok(d.model_choices(&p.harness, p.account.as_deref(), p.provider.as_deref()).await)
+            let P { harness, id } = p(params)?;
+            ok(d.signin_again(&harness, &id)?)
+        }
+        "agent.signin.use" => {
+            #[derive(Deserialize)]
+            struct P {
+                harness: String,
+                #[serde(default)]
+                id: String,
+            }
+            let P { harness, id } = p(params)?;
+            ok(d.use_signin(&harness, &id)?)
+        }
+        "agent.signin.remove" => ok(d.remove_signin(&p::<IdP>(params)?.id).await?),
+        "agent.install" => ok(d.agent_job(&p::<HarnessP>(params)?.harness, "install")?),
+        "agent.update" => ok(d.agent_job(&p::<HarnessP>(params)?.harness, "update")?),
+        "source.list" => ok(d.model_sources().await?),
+        "source.add_key" => {
+            #[derive(Deserialize)]
+            struct P {
+                provider: String,
+                vault_key: String,
+                #[serde(default)]
+                base_url: String,
+                #[serde(default)]
+                name: String,
+            }
+            let P { provider, vault_key, base_url, name } = p(params)?;
+            ok(d.add_key_source(&provider, &vault_key, &base_url, &name)?)
+        }
+        "source.remove" => ok(d.remove_source(&p::<IdP>(params)?.id)?),
+        "source.openrouter.signin" => {
+            #[derive(Deserialize)]
+            struct P {
+                #[serde(default)]
+                paste: bool,
+            }
+            ok(d.openrouter_signin_start("", "", p::<P>(params)?.paste)?)
         }
         "account.remove" => ok(d.remove_account(&p::<IdP>(params)?.id).await?),
         "account.signin.start" => {
@@ -906,18 +991,22 @@ pub async fn dispatch(
                 attachments: Vec<Attachment>,
                 #[serde(default)]
                 mentions: Vec<MentionRef>,
+                /// A skill the owner picked with `/`: the turn is asked to use it.
+                #[serde(default)]
+                skill: Option<String>,
             }
             #[derive(Deserialize)]
             struct Attachment {
                 name: String,
                 path: String,
             }
-            let P { chat_id, text, attachments, mentions } = p(params)?;
-            if text.trim().is_empty() && attachments.is_empty() {
+            let P { chat_id, text, attachments, mentions, skill } = p(params)?;
+            let skill = skill.map(|s| s.trim().trim_start_matches('/').to_string()).filter(|s| !s.is_empty());
+            if text.trim().is_empty() && attachments.is_empty() && skill.is_none() {
                 return Err(RpcErr::invalid("empty message"));
             }
             let files = attachments.into_iter().map(|a| (a.name, a.path)).collect();
-            ok(d.user_message(&chat_id, &text, files, &mentions)?)
+            ok(d.user_message(&chat_id, &text, files, &mentions, skill.as_deref())?)
         }
         "chat.subscribe" => {
             let chat_id = p::<ChatP>(params)?.chat_id;
@@ -998,6 +1087,22 @@ pub async fn dispatch(
             ok(count)
         }
         "chat.cancel" => ok(d.cancel_turn(&p::<ChatP>(params)?.chat_id)),
+        "chat.clear" => ok(d.clear_chat(&p::<ChatP>(params)?.chat_id).await?),
+        "chat.archive" => {
+            #[derive(Deserialize)]
+            struct P {
+                chat_id: String,
+                #[serde(default)]
+                before_seq: Option<i64>,
+                #[serde(default)]
+                limit: Option<i64>,
+            }
+            let P { chat_id, before_seq, limit } = p(params)?;
+            ok(d.db.archived_messages(&chat_id, before_seq, limit.unwrap_or(50).clamp(1, 500))?)
+        }
+        "chat.compact" => ok(d.compact_chat(&p::<ChatP>(params)?.chat_id).await?),
+        "settings.get" => ok(d.app_settings()),
+        "settings.set" => ok(d.set_app_settings(params)?),
         "card.answer" => {
             #[derive(Deserialize)]
             struct P {
@@ -1103,44 +1208,156 @@ pub async fn dispatch(
             ok(d.memory_file_write(&bot_id, name.as_deref(), &text)?)
         }
         "memory.files" => ok(d.memory_files(&p::<BotP>(params)?.bot_id)?),
+        "memory.history" => {
+            let o: OwnerP = p(params)?;
+            ok(d.memory_history(&d.owner_for(o.bot_id.as_deref(), o.chat_id.as_deref())?)?)
+        }
+        "memory.restore" => {
+            #[derive(Deserialize)]
+            struct P {
+                #[serde(flatten)]
+                owner: OwnerP,
+                id: i64,
+            }
+            let P { owner, id } = p(params)?;
+            ok(d.memory_restore(&d.owner_for(owner.bot_id.as_deref(), owner.chat_id.as_deref())?, id)?)
+        }
+        "memory.add" => {
+            // The owner's `/remember`: one dated line, no model call.
+            #[derive(Deserialize)]
+            struct P {
+                #[serde(flatten)]
+                owner: OwnerP,
+                fact: String,
+            }
+            let P { owner, fact } = p(params)?;
+            let owner = d.owner_for(owner.bot_id.as_deref(), owner.chat_id.as_deref())?;
+            ok(d.memory_add_as(&owner, &fact, Some("owner"), "owner").map_err(RpcErr::invalid)?)
+        }
+        "memory.tidy" => ok(d.memory_tidy(&p::<BotP>(params)?.bot_id).await?),
         "memory.delete" => {
             let P { bot_id, name } = p::<NamedP>(params)?;
             ok(d.memory_file_delete(&bot_id, &name.unwrap_or_default())?)
         }
-        "skill.list" => ok(d.skills(&p::<BotP>(params)?.bot_id)?),
-        "skill.read" => {
-            let P { bot_id, name } = p::<NamedP>(params)?;
-            ok(d.skill_read(&bot_id, &name.unwrap_or_default())?)
-        }
-        "skill.write" => {
-            #[derive(Deserialize)]
+        "library.list" => {
+            #[derive(Deserialize, Default)]
             struct P {
-                bot_id: String,
-                name: String,
+                #[serde(default)]
+                kind: Option<String>,
+            }
+            let P { kind } = if params.is_null() { P::default() } else { p(params)? };
+            ok(d.library_list(kind.as_deref()).await?)
+        }
+        "library.get" => ok(d.library_get(&p::<IdP>(params)?.id)?),
+        "library.skill.write" => {
+            #[derive(Deserialize)]
+            struct F {
+                path: String,
                 text: String,
             }
-            let P { bot_id, name, text } = p(params)?;
-            ok(d.skill_write(&bot_id, &name, &text)?)
-        }
-        "skill.set" => {
             #[derive(Deserialize)]
             struct P {
-                bot_id: String,
-                name: String,
-                enabled: bool,
+                #[serde(default)]
+                id: Option<String>,
+                #[serde(default)]
+                name: Option<String>,
+                text: String,
+                #[serde(default)]
+                files: Vec<F>,
             }
-            let P { bot_id, name, enabled } = p(params)?;
-            ok(d.skill_set(&bot_id, &name, enabled)?)
+            let P { id, name, text, files } = p(params)?;
+            let files: Vec<(String, String)> = files.into_iter().map(|f| (f.path, f.text)).collect();
+            ok(d.library_skill_write(id.as_deref(), name.as_deref(), &text, &files)?)
         }
-        "skill.delete" => {
-            let P { bot_id, name } = p::<NamedP>(params)?;
-            ok(d.skill_delete(&bot_id, &name.unwrap_or_default())?)
+        "library.skill.import" => {
+            #[derive(Deserialize)]
+            struct P {
+                source: String,
+            }
+            ok(d.library_skill_import(&p::<P>(params)?.source).await?)
+        }
+        "library.mcp.add" => {
+            #[derive(Deserialize)]
+            struct P {
+                server: McpServer,
+                #[serde(default)]
+                bot_ids: Vec<String>,
+            }
+            let P { server, bot_ids } = p(params)?;
+            ok(d.library_mcp_add(server, &bot_ids, false)?.0)
+        }
+        "library.mcp.update" => {
+            #[derive(Deserialize)]
+            struct P {
+                id: String,
+                server: McpServer,
+            }
+            let P { id, server } = p(params)?;
+            ok(d.library_mcp_update(&id, server)?)
+        }
+        "library.delete" => {
+            d.library_delete(&p::<IdP>(params)?.id)?;
+            ok(json!({}))
+        }
+        "library.assign" => {
+            #[derive(Deserialize)]
+            struct P {
+                id: String,
+                mode: String,
+                #[serde(default)]
+                bot_ids: Vec<String>,
+            }
+            let P { id, mode, bot_ids } = p(params)?;
+            let item = d.library_assign(&id, &mode, &bot_ids)?;
+            if id.starts_with("tool:") && mode != "none" {
+                let _ = d.refresh_tool_skill().await;
+            }
+            ok(item)
+        }
+        "library.toggle" => {
+            #[derive(Deserialize)]
+            struct P {
+                id: String,
+                bot_id: String,
+                on: bool,
+            }
+            let P { id, bot_id, on } = p(params)?;
+            let item = d.library_toggle(&id, &bot_id, on)?;
+            if id.starts_with("tool:") && on {
+                let _ = d.refresh_tool_skill().await;
+            }
+            ok(item)
+        }
+        "library.undo" => {
+            #[derive(Deserialize)]
+            struct P {
+                message_id: String,
+            }
+            ok(d.library_undo(&p::<P>(params)?.message_id)?)
+        }
+        "library.take_mcp" => {
+            // Try a bot's kept servers again (Move to Library); the ones that still fail stay.
+            let id = p::<BotP>(params)?.bot_id;
+            d.library_take_mcp(&id)?;
+            ok(d.bot_library(&id)?)
+        }
+        "bot.library" => ok(d.bot_library(&p::<BotP>(params)?.bot_id)?),
+        "bot.skills" => {
+            let id = p::<BotP>(params)?.bot_id;
+            d.db.bot(&id)?;
+            ok(d.bot_skills(&id)
+                .into_iter()
+                .map(|s| BotSkill { name: s.name, description: s.description })
+                .collect::<Vec<_>>())
         }
         "mcp.test" => {
             // The server as the settings page has it, headers and variables included; values kept
             // in the vault are filled in here and never sent back.
             #[derive(Deserialize)]
             struct P {
+                /// A library server: test it as stored, and keep the result.
+                #[serde(default)]
+                id: Option<String>,
                 #[serde(default)]
                 name: String,
                 #[serde(default)]
@@ -1152,7 +1369,10 @@ pub async fn dispatch(
                 #[serde(default)]
                 env: Vec<bosun_proto::McpVar>,
             }
-            let P { name, command, url, headers, env } = p(params)?;
+            let P { id, name, command, url, headers, env } = p(params)?;
+            if let Some(id) = id.filter(|i| !i.is_empty()) {
+                return ok(d.library_mcp_test(&id).await?);
+            }
             // The name matters to a variable kept in the vault: only its own server may use it.
             let name = if name.is_empty() { "test".into() } else { name };
             let server = bosun_proto::McpServer { name, command, url, enabled: true, headers, env };

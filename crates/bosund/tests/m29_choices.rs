@@ -52,13 +52,21 @@ async fn each_agent_and_account_offers_what_it_runs_and_how_it_thinks() {
     })
     .await;
     let c = client(&h).await;
+    // The menu's groups; the first is the agent's own sign-in.
     let ask = |p: Value| {
         let c = &c;
         async move { c.call("model.choices", p).await.unwrap() }
     };
+    let own_of = |groups: Value| groups[0]["models"].clone();
+    // What one account or provider offers, as a turn sees it.
+    let d = h.daemon.clone();
+    let direct = |harness: &'static str, account: Option<&'static str>, provider: Option<&'static str>| {
+        let d = d.clone();
+        async move { serde_json::to_value(d.model_choices(harness, account, provider).await.unwrap()).unwrap() }
+    };
 
     // The agent's own sign-in: what the agent says, with each model's own levels.
-    let own = ask(json!({ "harness": "fake" })).await;
+    let own = own_of(ask(json!({ "harness": "fake" })).await);
     let ids: Vec<&str> = own.as_array().unwrap().iter().map(|m| m["id"].as_str().unwrap()).collect();
     assert_eq!(ids, ["fake-deep", "fake-quick"], "the agent's default is the menu's own row");
     assert_eq!(efforts(&own, "fake-deep"), json!(["low", "medium", "high", "max"]));
@@ -72,18 +80,23 @@ async fn each_agent_and_account_offers_what_it_runs_and_how_it_thinks() {
         (json!("medium"), json!(""))
     );
 
-    let codex = ask(json!({ "harness": "codex" })).await;
+    let codex = own_of(ask(json!({ "harness": "codex" })).await);
     assert_eq!(codex.as_array().unwrap().len(), 1, "hidden models are left out: {codex}");
     assert_eq!(efforts(&codex, "fake-codex-big"), json!(["low", "medium", "xhigh"]));
     assert_eq!(codex[0]["default_effort"], "medium");
     assert_eq!(codex[0]["default"], true);
 
-    let pi = ask(json!({ "harness": "pi" })).await;
+    let groups = ask(json!({ "harness": "pi" })).await;
+    let pi = own_of(groups.clone());
     assert_eq!(efforts(&pi, "fake/fake-pi-1"), json!(["off", "minimal", "low", "medium", "high", "xhigh"]));
     assert_eq!(efforts(&pi, "fake/fake-pi-mini"), json!([]));
 
     // A server on this Mac: only what it serves, and only a thinking model has levels.
-    let local = ask(json!({ "harness": "pi", "provider": "ollama" })).await;
+    assert_eq!(
+        (groups[1]["source"].as_str(), groups[1]["label"].as_str()),
+        (Some("ollama"), Some("On this Mac · Ollama"))
+    );
+    let local = groups[1]["models"].clone();
     let ids: Vec<&str> = local.as_array().unwrap().iter().map(|m| m["id"].as_str().unwrap()).collect();
     assert_eq!(ids, ["thinker:8b", "plain:3b"]);
     assert_eq!(efforts(&local, "thinker:8b"), json!(["off", "minimal", "low", "medium", "high", "xhigh"]));
@@ -93,10 +106,10 @@ async fn each_agent_and_account_offers_what_it_runs_and_how_it_thinks() {
     c.call("account.add", json!({ "name": "Mac", "harness": "pi", "kind": "api", "provider": "ollama", "base_url": base, "model": "plain:3b" }))
         .await
         .unwrap();
-    let on_mac = ask(json!({ "harness": "pi", "account": "Mac" })).await;
+    let on_mac = direct("pi", Some("Mac"), None).await;
     assert_eq!(on_mac[0]["id"], "plain:3b");
     assert_eq!(on_mac.as_array().unwrap().len(), 2);
-    let router = ask(json!({ "harness": "claude", "provider": "openrouter" })).await;
+    let router = direct("claude", None, Some("openrouter")).await;
     // With no model on the account, OpenRouter's choice runs, and the list says so.
     assert_eq!(
         (router[0]["id"].clone(), router[0]["default"].clone()),
@@ -106,7 +119,7 @@ async fn each_agent_and_account_offers_what_it_runs_and_how_it_thinks() {
     assert!(router.as_array().unwrap().iter().any(|m| m["id"].as_str().unwrap().contains('/')), "{router}");
 
     // A server elsewhere: nothing is known about what it runs.
-    assert_eq!(ask(json!({ "harness": "pi", "provider": "compatible" })).await, json!([]));
+    assert_eq!(direct("pi", None, Some("compatible")).await, json!([]));
     // An agent that is not installed.
     let h2 = tempfile::tempdir().unwrap();
     let gone = start_with(h2.path(), |c| c.codex_bin = "/nowhere/codex".into()).await;

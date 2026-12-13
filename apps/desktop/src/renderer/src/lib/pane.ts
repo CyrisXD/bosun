@@ -6,7 +6,7 @@
 // takes it, carries it out in the pane's browser and answers.
 import type { Pane, PaneRequest } from '@bosun/client'
 import { reactive } from 'vue'
-import { type HostConn, app, onChanged, selectedBot, selectedHost, setView } from '../store'
+import { type HostConn, app, attention, onChanged, selectedBot, selectedHost, setView } from '../store'
 import { shown, toHost, toLoad } from './paneUrl'
 
 export { shown, toHost, toLoad }
@@ -71,9 +71,11 @@ export async function syncPane(host: HostConn, botId: string, follow = false): P
   const pane = await host.client.call('pane.get', { bot_id: botId }).catch(() => null)
   if (!pane) return
   place(host, pane)
-  // Not out from under an owner who is in the middle of Settings or Source control.
-  const busy = app.panelOpen && (app.view === 'settings' || app.view === 'source')
-  if (follow && !busy && pane.open && pane.rev !== before && selectedHost.value === host && selectedBot.value?.id === botId) setView('browser')
+  // The bot opened a page: the panel goes there unless the owner is busy in another mode.
+  if (follow && pane.open && pane.rev !== before) {
+    const bot = host.bots.find((b) => b.id === botId)
+    attention('browser', `${host.key}:${botId}`, bot?.name ?? 'the bot')
+  }
 }
 
 /** The owner opens a page: an address, or a file of the project. Gives back what went wrong, if anything. */

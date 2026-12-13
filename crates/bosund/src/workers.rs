@@ -39,8 +39,12 @@ const PROJECT_GITIGNORE: &str = "\
 # Bosun project data. Memory and skills are meant to be committed; these are private.
 worktrees/
 chats/
+memory/**/journal/
 *.local.*
 ";
+
+/// Lines a `.bosun/.gitignore` written by an older Bosun gets added.
+const GITIGNORE_ADDED: &[&str] = &["memory/**/journal/"];
 
 /// How long a worker's permission request may wait for the owner, in seconds. After that Claude
 /// Code drops the hook and only its own dialog in the terminal is left.
@@ -229,8 +233,16 @@ pub fn ensure_project_dir(repo: &Path) -> std::io::Result<PathBuf> {
     let dir = repo.join(".bosun");
     std::fs::create_dir_all(dir.join("memory"))?;
     let ignore = dir.join(".gitignore");
-    if !ignore.exists() {
-        std::fs::write(ignore, PROJECT_GITIGNORE)?;
+    match std::fs::read_to_string(&ignore) {
+        Ok(text) => {
+            let missing: Vec<&str> =
+                GITIGNORE_ADDED.iter().copied().filter(|l| !text.lines().any(|t| t.trim() == *l)).collect();
+            if !missing.is_empty() {
+                let sep = if text.is_empty() || text.ends_with('\n') { "" } else { "\n" };
+                std::fs::write(&ignore, format!("{text}{sep}{}\n", missing.join("\n")))?;
+            }
+        }
+        Err(_) => std::fs::write(&ignore, PROJECT_GITIGNORE)?,
     }
     Ok(dir)
 }
@@ -758,6 +770,7 @@ impl Daemon {
         // Decided as the turn that started the worker would be: its approval mode (a routine may
         // set a stricter one than the bot's).
         let ctx = TurnCtx {
+            no_tools: false,
             bot_id: bot.id.clone(),
             chat_id: r.chat_id.clone(),
             message_id: r.message_id.clone(),
@@ -899,7 +912,10 @@ impl Daemon {
             other => other,
         };
         let summary = if r.w.summary.trim().is_empty() { "(no output)" } else { r.w.summary.trim() };
+        let link = r.w.pr_url.clone().unwrap_or_else(|| r.w.branch.clone());
+        self.journal(&r.w.bot_id, "worker", &r.w.status, &link, &r.w.name);
         self.spawn_turn(TurnSpec {
+            opts: Default::default(),
             chat_id: r.chat_id.clone(),
             bot_id: r.w.bot_id.clone(),
             prompt: format!(

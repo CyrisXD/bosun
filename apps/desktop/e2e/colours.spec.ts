@@ -49,7 +49,6 @@ test('a custom colour is picked, shown on the bot and kept after a restart', asy
     await painted(page.locator('[data-testid="bot-row"][data-bot="Ember"] svg').first()).toBe('rgb(255,136,0)')
 
     // Profile: the custom circle is the picked one; a new pick moves the face at once and is saved once it rests.
-    await page.getByTestId('open-bot-settings').click()
     await openSection(page, 'profile')
     const profileCustom = page.locator('[data-colour="Custom"]')
     await expect(profileCustom).toHaveAttribute('aria-checked', 'true')
@@ -69,7 +68,6 @@ test('a custom colour is picked, shown on the bot and kept after a restart', asy
     ;({ page, rpc } = t)
     await painted(page.locator('[data-testid="bot-row"][data-bot="Ember"] svg').first()).toBe('rgb(224,69,123)')
     await page.locator('[data-testid="bot-row"][data-bot="Ember"]').click()
-    await page.getByTestId('open-bot-settings').click()
     await openSection(page, 'profile')
     await expect(page.locator('[data-colour="Custom"]')).toHaveAttribute('aria-checked', 'true')
     await expect(page.getByTestId('colour-custom-dot')).toHaveCSS('background-color', 'rgb(224, 69, 123)')
@@ -89,7 +87,6 @@ test('a custom colour is picked, shown on the bot and kept after a restart', asy
     await expect.poll(() => rpc<Row[]>('project.list')[0]?.colour).toBe('#33aa77')
 
     // Project settings: a custom pick there is saved too, and the manager follows it.
-    await page.getByTestId('tab-settings').click()
     await openSection(page, 'project')
     await expect(page.locator('[data-colour="Custom"]')).toHaveAttribute('aria-checked', 'true')
     await pickCustom(page, '#5566dd')

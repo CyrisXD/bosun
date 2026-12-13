@@ -33,7 +33,55 @@ pub struct TurnSpec {
     /// asked. A routine, a worker's report or another bot's hand-off did not. The main bot's
     /// tools ask before they change anything in a turn the owner did not start.
     pub from_owner: bool,
+    pub opts: TurnOpts,
 }
+
+/// Rarer ways to run a turn. The default is an ordinary turn.
+#[derive(Debug, Clone, Default)]
+pub struct TurnOpts {
+    /// Nobody sees this turn: no chat events, its message is never listed and is deleted when it
+    /// ends (a clear's summary, a tidy-up, a `/compact`).
+    pub hidden: bool,
+    /// Start a new session and keep none (a one-off run).
+    pub fresh: bool,
+    /// Send the prompt as it is: no memory note, catch-up or group context (`/compact`).
+    pub raw: bool,
+    /// No tools: Bosun's are refused and the agent's own are blocked.
+    pub no_tools: bool,
+    /// Run this model instead of the bot's.
+    pub model: Option<String>,
+    /// Run the cheapest model the bot's route lists, at its lowest thinking level (a tidy-up).
+    pub cheap: bool,
+    /// Give a catch-up of the chat when there is no session yet, even if the bot did not move
+    /// (a clear's summary of a chat that has none).
+    pub catch_up: bool,
+    /// The owner asked for this skill of the bot's with `/name`: the prompt asks the agent to
+    /// use it (see `skill_prompt`).
+    pub skill: Option<String>,
+}
+
+/// Messages a catch-up carries, and characters of each.
+const CATCH_UP_MESSAGES: i64 = 20;
+const CATCH_UP_CHARS: usize = 600;
+/// A turn that ended with more context than this is compacted when the chat goes quiet.
+const COMPACT_ABOVE_TOKENS: i64 = 150_000;
+/// How long a chat must be quiet before that compaction: under the prompt cache's five minutes.
+const COMPACT_AFTER: std::time::Duration = std::time::Duration::from_secs(270);
+
+/// Agent tools blocked in a run with no tools.
+const AGENT_TOOLS: &[&str] = &[
+    "Bash",
+    "Edit",
+    "Write",
+    "Read",
+    "Glob",
+    "Grep",
+    "WebFetch",
+    "WebSearch",
+    "Task",
+    "NotebookEdit",
+    "TodoWrite",
+];
 
 #[derive(Debug, Clone)]
 pub struct TurnResult {
@@ -41,6 +89,9 @@ pub struct TurnResult {
     /// The reply's plain text.
     pub text: String,
     pub error: Option<String>,
+    /// A hidden unattended turn that did not run because it would have had to wait on a card
+    /// nobody sees (over budget, a usage limit, signed out). `error` says which.
+    pub held: bool,
 }
 
 /// Who an MCP call belongs to. Looked up by the token in the MCP URL.
@@ -54,6 +105,8 @@ pub struct TurnCtx {
     pub run_id: Option<String>,
     /// See [`TurnSpec::from_owner`].
     pub from_owner: bool,
+    /// A run with no tools: Bosun's MCP tools are refused.
+    pub no_tools: bool,
 }
 
 /// One account a turn may run on.
@@ -81,6 +134,12 @@ pub struct Turns {
     cancels: Mutex<HashMap<String, CancellationToken>>,
     /// Approval cards a harness is waiting on, by card id.
     pub waiters: Mutex<HashMap<String, oneshot::Sender<String>>>,
+    /// Messages of hidden turns: no events go out for them.
+    hidden: Mutex<std::collections::HashSet<String>>,
+    /// A quiet `/compact` waiting to run, by `chat/bot`. A new turn of that bot there cancels it.
+    compacts: Mutex<HashMap<String, CancellationToken>>,
+    /// Chats being cleared: new messages wait until it is done.
+    pub clearing: Mutex<std::collections::HashSet<String>>,
 }
 
 pub fn message_text(blocks: &[Block]) -> String {
@@ -132,41 +191,6 @@ impl Daemon {
         dir
     }
 
-    /// Accounts to try, in order: the bot's own (or the user's default), then the fallback list.
-    pub fn account_chain(&self, bot: &Bot) -> Vec<(String, Option<PathBuf>)> {
-        self.account_routes(bot).into_iter().map(|r| (r.name, r.dir)).collect()
-    }
-
-    /// The same list with each account's row, so a turn knows which are API-key accounts.
-    pub fn account_routes(&self, bot: &Bot) -> Vec<Route> {
-        let accounts: Vec<Account> =
-            self.db.accounts().unwrap_or_default().into_iter().filter(|a| a.harness == bot.harness).collect();
-        let route = |a: &Account| Route {
-            name: a.name.clone(),
-            dir: (!a.config_dir.is_empty()).then(|| PathBuf::from(&a.config_dir)),
-            account: Some(a.clone()),
-        };
-        let own =
-            bot.account.as_ref().and_then(|key| accounts.iter().find(|a| &a.id == key || &a.name == key));
-        let mut chain = match own {
-            Some(a) => vec![route(a)],
-            None => vec![Route { name: String::new(), dir: None, account: None }],
-        };
-        // Then the fallbacks: the ones this bot names, in its order, or else every account.
-        let named = &bot.settings.fallback_accounts;
-        let fallbacks: Vec<&Account> = if named.is_empty() {
-            accounts.iter().collect()
-        } else {
-            named.iter().filter_map(|key| accounts.iter().find(|a| &a.id == key || &a.name == key)).collect()
-        };
-        for a in fallbacks {
-            if !chain.iter().any(|r| r.name == a.name) {
-                chain.push(route(a));
-            }
-        }
-        chain
-    }
-
     /// How a harness that asks for approval over its own protocol reaches the owner: the bot's
     /// rules and approval mode first, then a card in the chat.
     pub fn approver(self: &Arc<Self>, ctx: &TurnCtx) -> crate::harness::Approver {
@@ -181,11 +205,18 @@ impl Daemon {
         }))
     }
 
+    /// Send a chat event, unless it is about a hidden turn's message.
+    fn chat_event(&self, chat_id: &str, message_id: &str, event: ChatEvent) {
+        if !lock(&self.turns.hidden).contains(message_id) {
+            self.hub.chat(chat_id, event);
+        }
+    }
+
     pub fn mcp_url(&self, token: &str) -> String {
         format!("http://{}/mcp/{token}", self.local_addr())
     }
 
-    fn chat_lock(&self, chat_id: &str) -> Arc<tokio::sync::Mutex<()>> {
+    pub(crate) fn chat_lock(&self, chat_id: &str) -> Arc<tokio::sync::Mutex<()>> {
         lock(&self.turns.chat_locks).entry(chat_id.to_string()).or_default().clone()
     }
 
@@ -229,8 +260,9 @@ impl Daemon {
         match live {
             Some((index, snapshot)) => {
                 self.db.save_message(&snapshot)?;
-                self.hub.chat(
+                self.chat_event(
                     chat_id,
+                    message_id,
                     ChatEvent::Block { message_id: message_id.to_string(), index: index as u32, block },
                 );
             }
@@ -267,8 +299,9 @@ impl Daemon {
             Some((m, changed)) => {
                 self.db.save_message(&m)?;
                 for (index, block) in changed {
-                    self.hub.chat(
+                    self.chat_event(
                         chat_id,
+                        message_id,
                         ChatEvent::Block { message_id: message_id.to_string(), index: index as u32, block },
                     );
                 }
@@ -309,7 +342,7 @@ impl Daemon {
         usage: &mut Vec<Usage>,
     ) {
         match event {
-            HarnessEvent::Session(_) | HarnessEvent::Limit { .. } => {}
+            HarnessEvent::Session(_) | HarnessEvent::Limit { .. } | HarnessEvent::Context(_) => {}
             HarnessEvent::Usage(u) => usage.push(u),
             HarnessEvent::Text(text) => {
                 let text = self.redact(&text);
@@ -320,7 +353,11 @@ impl Daemon {
                     }
                 }
                 self.set_working(bot_id);
-                self.hub.chat(chat_id, ChatEvent::Text { message_id: message_id.to_string(), text });
+                self.chat_event(
+                    chat_id,
+                    message_id,
+                    ChatEvent::Text { message_id: message_id.to_string(), text },
+                );
             }
             HarnessEvent::ToolStep { name, summary } => {
                 let step = ToolStep { name, summary };
@@ -334,7 +371,11 @@ impl Daemon {
                     }
                 }
                 self.set_working(bot_id);
-                self.hub.chat(chat_id, ChatEvent::ToolStep { message_id: message_id.to_string(), step });
+                self.chat_event(
+                    chat_id,
+                    message_id,
+                    ChatEvent::ToolStep { message_id: message_id.to_string(), step },
+                );
             }
         }
     }
@@ -343,7 +384,23 @@ impl Daemon {
     pub async fn run_turn(self: &Arc<Self>, spec: TurnSpec) -> TurnResult {
         let chat_lock = self.chat_lock(&spec.chat_id);
         let _guard = chat_lock.lock().await;
-        let fail = |e: String| TurnResult { message_id: String::new(), text: String::new(), error: Some(e) };
+        self.run_turn_locked(spec).await
+    }
+
+    /// Run one turn; the caller holds the chat's lock.
+    pub async fn run_turn_locked(self: &Arc<Self>, spec: TurnSpec) -> TurnResult {
+        if !spec.opts.hidden {
+            // The chat is busy again: a quiet compaction waiting for it is off.
+            if let Some(c) = lock(&self.turns.compacts).remove(&format!("{}/{}", spec.chat_id, spec.bot_id)) {
+                c.cancel();
+            }
+        }
+        let fail = |e: String| TurnResult {
+            message_id: String::new(),
+            text: String::new(),
+            error: Some(e),
+            held: false,
+        };
         let bot = match self.db.bot(&spec.bot_id) {
             Ok(b) => b,
             Err(e) => return fail(e.message),
@@ -358,11 +415,17 @@ impl Daemon {
             status: MessageStatus::Streaming,
             created_at: self.now(),
         };
+        if spec.opts.hidden {
+            lock(&self.turns.hidden).insert(msg.id.clone());
+        }
         if let Err(e) = self.db.insert_message(&mut msg) {
             return fail(e.message);
         }
+        if spec.opts.hidden {
+            let _ = self.db.archive_message(&msg.id, self.now());
+        }
         lock(&self.turns.live).insert(msg.id.clone(), msg.clone());
-        self.hub.chat(&spec.chat_id, ChatEvent::TurnStarted { message: msg.clone() });
+        self.chat_event(&spec.chat_id, &msg.id, ChatEvent::TurnStarted { message: msg.clone() });
         self.hub.changed(format!("chat:{}", spec.chat_id));
         self.set_going(&bot.id, BotStatus::Thinking);
 
@@ -375,6 +438,7 @@ impl Daemon {
             approval_mode: spec.approval_mode.clone(),
             run_id: spec.run_id.clone(),
             from_owner: spec.from_owner,
+            no_tools: spec.opts.no_tools,
         };
         lock(&self.turns.mcp).insert(token.clone(), ctx.clone());
         let cancel = CancellationToken::new();
@@ -382,28 +446,56 @@ impl Daemon {
         let started = std::time::Instant::now();
         let scratch = self.config.home.join("run").join(&msg.id);
         let mut usage: Vec<Usage> = vec![];
+        // The prompt size of the turn's last model call (Claude Code), for the idle compaction.
+        let mut context: Option<i64> = None;
         let mut error: Option<String> = None;
+        // The session this turn ran in, for what it was told about memory.
+        let mut ran_in: Option<String> = None;
+        let mut told = crate::memory::Snapshot::default();
 
+        // A hidden unattended turn (tidy, idle compaction, a clear's summary) never waits on a
+        // card: nobody sees it, and the nightly pass would stop behind it.
+        let quiet = spec.opts.hidden && spec.unattended;
+        let mut held = false;
         // A bot or project that has spent its budget waits here for the owner.
-        let held = self.budget_gate(&ctx, &bot).await.err();
+        let over = if quiet {
+            self.over_budget(&bot).map(|o| {
+                format!("Over budget: {} has spent ${:.2} of ${:.2}. Not run.", o.name, o.spent, o.limit)
+            })
+        } else {
+            self.budget_gate(&ctx, &bot).await.err()
+        };
+        held |= quiet && over.is_some();
         match self.harness(&bot.harness) {
-            _ if held.is_some() => error = held,
+            _ if over.is_some() => error = over,
             Err(e) => error = Some(e.message),
             Ok(harness) => {
-                let memory = self.memory_read(&bot.id).unwrap_or_default();
                 // In a group: who else is here, the shared memory, and what this bot missed.
-                let (group_system, prompt) = self
-                    .group_turn(&spec.chat_id, &bot, &spec.prompt)
-                    .unwrap_or_else(|| (String::new(), spec.prompt.clone()));
-                let extra = format!(
-                    "{}\n\n{}\n\n{group_system}\n\n{}",
-                    self.project_context(&bot),
-                    self.skills_context(&bot),
-                    spec.extra_system
-                );
-                let system_prompt = crate::prompt::system_prompt(&bot, &memory, &extra);
-                let chain = self.account_routes(&bot);
-                for (i, route) in chain.iter().enumerate() {
+                let group =
+                    if spec.opts.raw { None } else { self.group_turn(&spec.chat_id, &bot, &spec.prompt) };
+                let memory_now = crate::memory::Snapshot {
+                    bot: crate::memory::load_capped(&self.memory_read(&bot.id).unwrap_or_default()),
+                    group: group.as_ref().map(|g| crate::memory::load_capped(&g.memory)),
+                    chats: Some(self.chat_index(&bot)),
+                    skills: Some(self.skills_context(&bot)),
+                };
+                told = memory_now.clone();
+                // One route, no fallback: a limit waits for its reset, a lost sign-in asks to sign
+                // in again. Each try reads the bot and its route afresh, so a sign-in the owner
+                // switched to in the meantime is the one used.
+                let mut bot = bot.clone();
+                loop {
+                    if let Ok(b) = self.db.bot(&bot.id) {
+                        bot = b;
+                    }
+                    let route = match self.route_for(&bot) {
+                        Ok(r) => r,
+                        Err(e) => {
+                            error = Some(e);
+                            break;
+                        }
+                    };
+                    let route = &route;
                     let (account, account_dir) = (&route.name, &route.dir);
                     usage.clear();
                     // An API-key account: the agent's model calls go through Bosun's proxy with
@@ -411,7 +503,7 @@ impl Daemon {
                     let mut env = vec![];
                     let mut account_dir = account_dir.clone();
                     // The exact model and level, as the menu shows them: never left to the agent.
-                    let mut model = bot.model.clone();
+                    let mut model = spec.opts.model.clone().or_else(|| bot.model.clone());
                     let mut effort = Some(bot.settings.effort.clone()).filter(|e| !e.is_empty());
                     let account_key = route.account.as_ref().map(|a| a.id.clone());
                     // A server that does not answer soon does not hold up the turn.
@@ -423,12 +515,18 @@ impl Daemon {
                     .ok()
                     .flatten();
                     if let Some(list) = listed.filter(|l| !l.is_empty()) {
-                        // A fallback account runs its own model when it does not have the bot's.
                         let named = model.as_deref().unwrap_or("");
-                        let named = if i > 0 && !list.iter().any(|m| m.id == named) { "" } else { named };
                         let (m, e) = crate::choices::resolve(&list, named, effort.as_deref().unwrap_or(""));
                         model = Some(m).filter(|m| !m.is_empty());
                         effort = Some(e).filter(|e| !e.is_empty());
+                        if spec.opts.cheap
+                            && let Some(own) = model.clone()
+                            && let Some((m, e)) =
+                                crate::choices::cheapest(&list, &own, &lock(&self.usage.prices))
+                        {
+                            model = Some(m);
+                            effort = Some(e).filter(|e| !e.is_empty());
+                        }
                     }
                     let mut local_model = false;
                     let mut pi_api = None;
@@ -529,15 +627,100 @@ impl Daemon {
                             break;
                         }
                     }
-                    let session_id =
-                        self.db.session(&spec.chat_id, &bot.id, &bot.harness, account).ok().flatten();
+                    let stored = if spec.opts.fresh {
+                        None
+                    } else {
+                        self.db.session_memory(&spec.chat_id, &bot.id, &bot.harness, account).ok().flatten()
+                    };
+                    // The system prompt keeps the memory the session started with, so the
+                    // prompt cache holds; what changed since goes before this turn's words.
+                    let stored_seen = stored.as_ref().and_then(|(_, seen, _)| {
+                        seen.as_deref().and_then(crate::memory::Snapshot::from_json)
+                    });
+                    let seen = stored_seen
+                        .clone()
+                        .map(|s| s.filled(&memory_now))
+                        .unwrap_or_else(|| memory_now.clone());
+                    // A session from before the snapshot kept the chats and skills: fill it once
+                    // and keep that, so later turns don't take today's and break the cache.
+                    if stored_seen.is_some_and(|s| s != seen) {
+                        let _ = self.db.set_memory_seen(
+                            &spec.chat_id,
+                            &bot.id,
+                            &bot.harness,
+                            account,
+                            &seen.to_json(),
+                        );
+                    }
+                    let mut before = vec![];
+                    if !spec.opts.raw {
+                        if let Some((_, _, t)) = &stored {
+                            let last = t
+                                .as_deref()
+                                .and_then(crate::memory::Snapshot::from_json)
+                                .map(|s| s.filled(&memory_now))
+                                .unwrap_or(seen.clone());
+                            before.extend(crate::memory::diff_note(&last, &memory_now));
+                        }
+                        let moved = !spec.opts.fresh
+                            && self.db.session_count(&spec.chat_id, &bot.id).unwrap_or(0) > 0;
+                        if stored.is_none() && group.is_none() && (moved || spec.opts.catch_up) {
+                            before.extend(self.catch_up(&spec.chat_id, &spec.prompt, moved));
+                        }
+                    }
+                    let mut prompt =
+                        group.as_ref().map(|g| g.prompt.clone()).unwrap_or_else(|| spec.prompt.clone());
+                    if !before.is_empty() {
+                        prompt = format!("{}\n---\n{prompt}", before.join("\n\n"));
+                    }
+                    if let Some(name) = &spec.opts.skill {
+                        prompt = self.skill_prompt(&bot, name, &prompt);
+                    }
+                    let group_system = group
+                        .as_ref()
+                        .map(|g| {
+                            let mem = seen.group.as_deref().unwrap_or("").trim();
+                            format!(
+                                "{}\n\n## Group memory\n{}",
+                                g.system,
+                                if mem.is_empty() { "(empty)" } else { mem }
+                            )
+                        })
+                        .unwrap_or_default();
+                    let extra = format!(
+                        "{}\n\n{}\n\n{}\n\n{group_system}\n\n{}",
+                        self.project_context(&bot),
+                        seen.skills.as_deref().unwrap_or(""),
+                        seen.chats.as_deref().unwrap_or(""),
+                        spec.extra_system
+                    );
+                    let system_prompt = crate::prompt::system_prompt(&bot, &seen.bot, &extra);
+                    let session_id = stored.map(|(sid, _, _)| sid);
+                    // Its library skills, where its agent loads them.
+                    let laid_out = match self.lay_out_skills(&bot) {
+                        Ok(l) => l,
+                        Err(e) => {
+                            tracing::warn!("skills of {} not laid out: {}", bot.name, e.message);
+                            None
+                        }
+                    };
+                    let mut read_dirs = vec![self.memory_dir(&bot)];
+                    let (skills_plugin, skills) = match laid_out {
+                        Some((root, list)) => {
+                            read_dirs.push(root.clone());
+                            read_dirs.extend(list.iter().filter_map(|s| s.dir.clone()));
+                            let dirs = list.iter().map(|s| root.join("skills").join(&s.name)).collect();
+                            (Some(root), dirs)
+                        }
+                        None => (None, vec![]),
+                    };
                     let req = TurnRequest {
                         prompt: prompt.clone(),
                         system_prompt: system_prompt.clone(),
                         session_id,
                         model: model.clone(),
                         effort: effort.clone(),
-                        extra_mcp: self.mcp_for_turn(&bot.settings.mcp_servers, &token),
+                        extra_mcp: self.mcp_for_turn(&self.bot_mcp(&bot.id), &token),
                         cwd: self.bot_cwd(&bot),
                         account_dir: account_dir.clone(),
                         env,
@@ -551,9 +734,15 @@ impl Daemon {
                             if local_model {
                                 b.push("WebSearch".into());
                             }
+                            if spec.opts.no_tools {
+                                b.extend(AGENT_TOOLS.iter().map(|t| t.to_string()));
+                            }
                             b
                         },
-                        read_dirs: vec![self.skills_dir(&bot)],
+                        // Its skills, and its memory folder (chat summaries, journal).
+                        read_dirs,
+                        skills_plugin,
+                        skills,
                         scratch: scratch.clone(),
                         cancel: cancel.clone(),
                         approver: Some(self.approver(&ctx)),
@@ -563,8 +752,21 @@ impl Daemon {
                     let h = harness.clone();
                     let run = tokio::spawn(async move { h.run_turn(req, tx).await });
                     while let Some(event) = rx.recv().await {
-                        if let HarnessEvent::Session(sid) = &event {
-                            let _ = self.db.set_session(&spec.chat_id, &bot.id, &bot.harness, account, sid);
+                        if let HarnessEvent::Session(sid) = &event
+                            && !spec.opts.fresh
+                        {
+                            let _ = self.db.set_session_seen(
+                                &spec.chat_id,
+                                &bot.id,
+                                &bot.harness,
+                                account,
+                                sid,
+                                &seen.to_json(),
+                            );
+                            ran_in = Some(account.clone());
+                        }
+                        if let HarnessEvent::Context(n) = &event {
+                            context = Some(*n);
                         }
                         if let HarnessEvent::Limit { used_percent, resets_at } = &event {
                             self.note_limit(AccountLimit {
@@ -584,21 +786,52 @@ impl Daemon {
                     match result {
                         Ok(Ok(())) => {
                             self.clear_limit(&bot.harness, account);
-                            error = None;
                             break;
                         }
                         Ok(Err(e)) => {
-                            if e.kind == FailKind::UsageLimit {
+                            // A sign-in's usage limit: wait for the reset, then go again. An API
+                            // key's rate limit is not a sign-in's and ends the turn as it says.
+                            if e.kind == FailKind::UsageLimit && !route.is_api() {
                                 self.note_limit_error(&bot.harness, account, &e.message);
+                                let resets_at = self.limit_resets_at(&bot.harness, account);
+                                if quiet {
+                                    held = true;
+                                    error = Some("Hit the usage limit. Not run.".into());
+                                    break;
+                                }
+                                match self.wait_for_limit(&ctx, &bot, route, resets_at).await {
+                                    crate::agents::After::Again => continue,
+                                    crate::agents::After::Stop(why) => {
+                                        error = Some(why);
+                                        break;
+                                    }
+                                }
                             }
-                            if e.kind == FailKind::UsageLimit && i + 1 < chain.len() {
-                                tracing::info!(
-                                    "account {account:?} hit its usage limit; trying the next one"
-                                );
-                                continue;
+                            // Signed out: a card to sign in again, not a failed turn.
+                            if e.kind == FailKind::Auth && !route.is_api() && !cancel.is_cancelled() {
+                                if quiet {
+                                    held = true;
+                                    error = Some(format!(
+                                        "{} is not signed in. Not run.",
+                                        crate::agents::agent_name(&bot.harness)
+                                    ));
+                                    break;
+                                }
+                                match self.wait_for_signin(&ctx, &bot, route).await {
+                                    crate::agents::After::Again => continue,
+                                    crate::agents::After::Stop(why) => {
+                                        error = Some(why);
+                                        break;
+                                    }
+                                }
                             }
                             error = Some(match e.kind {
-                                FailKind::Missing => format!("The {} CLI is not installed.", bot.harness),
+                                FailKind::Missing => {
+                                    format!(
+                                        "{} is not installed. Install it in Settings → Agents.",
+                                        crate::agents::agent_name(&bot.harness)
+                                    )
+                                }
                                 FailKind::Auth => {
                                     format!("The {} CLI is not signed in. {}", bot.harness, e.message)
                                 }
@@ -614,6 +847,20 @@ impl Daemon {
                     }
                 }
             }
+        }
+
+        // The bot knows its memory as it is now: what it wrote this turn, and the note it got.
+        // Not after a raw turn (`/compact`): it was told nothing, so the change waits for the next.
+        if let Some(account) = ran_in.as_ref().filter(|_| !spec.opts.raw) {
+            let now = crate::memory::Snapshot {
+                bot: crate::memory::load_capped(&self.memory_read(&bot.id).unwrap_or_default()),
+                group: told.group.as_ref().map(|_| {
+                    crate::memory::load_capped(&self.group_memory_read(&spec.chat_id).unwrap_or_default())
+                }),
+                chats: Some(self.chat_index(&bot)),
+                skills: Some(self.skills_context(&bot)),
+            };
+            let _ = self.db.set_memory_told(&spec.chat_id, &bot.id, &bot.harness, account, &now.to_json());
         }
 
         // Finish: store the message as it stands and tell everyone.
@@ -634,7 +881,13 @@ impl Daemon {
         } else if done.blocks.iter().all(|b| matches!(b, Block::Tools { .. })) {
             done.blocks.push(Block::Text { text: "Done.".into() });
         }
-        let _ = self.db.save_message(&done);
+        if spec.opts.hidden {
+            // Nobody sees it: what it said goes back to the caller only.
+            let _ = self.db.delete_message(&done.id);
+            lock(&self.turns.hidden).remove(&done.id);
+        } else {
+            let _ = self.db.save_message(&done);
+        }
         lock(&self.turns.mcp).remove(&token);
         self.close_turn_cards(&done.id);
         lock(&self.usage.proxy).remove(&token);
@@ -664,11 +917,125 @@ impl Daemon {
             t.model = usage.iter().find_map(|u| u.model.clone());
             t
         });
-        self.hub.chat(&spec.chat_id, ChatEvent::Done { message: done.clone(), usage: total });
+        if !spec.opts.hidden {
+            self.hub.chat(&spec.chat_id, ChatEvent::Done { message: done.clone(), usage: total });
+            // The fake agent stands in for Claude Code in tests.
+            if error.is_none() && matches!(bot.harness.as_str(), "claude" | "fake") {
+                self.compact_when_quiet(&spec.chat_id, &bot.id, context);
+            }
+        }
         self.hub.changed(format!("chat:{}", spec.chat_id));
         self.hub.changed("bots");
         self.hub.changed("groups");
-        TurnResult { message_id: done.id.clone(), text: message_text(&done.blocks), error }
+        TurnResult { message_id: done.id.clone(), text: message_text(&done.blocks), error, held }
+    }
+
+    /// The last messages of a chat, for a bot that starts a new session in it (it moved to
+    /// another account or agent, or the chat is being summed up). Owner and bot words only.
+    fn catch_up(&self, chat_id: &str, prompt: &str, moved: bool) -> Option<String> {
+        let mut recent = self.db.messages(chat_id, None, CATCH_UP_MESSAGES + 1).ok()?;
+        recent.retain(|m| m.status != MessageStatus::Streaming && m.role != Role::System);
+        if recent
+            .last()
+            .is_some_and(|m| m.role == Role::User && prompt.starts_with(message_text(&m.blocks).trim()))
+        {
+            recent.pop();
+        }
+        let lines: Vec<String> = recent
+            .iter()
+            .rev()
+            .take(CATCH_UP_MESSAGES as usize)
+            .rev()
+            .filter_map(|m| {
+                let who = if m.role == Role::User { "Owner" } else { "You" };
+                let text = message_text(&m.blocks);
+                let text = text.trim();
+                if text.is_empty() {
+                    return None;
+                }
+                let cut: String = text.chars().take(CATCH_UP_CHARS).collect();
+                let more = if cut.len() < text.len() { "…" } else { "" };
+                Some(format!("{who}: {}{more}", cut.split_whitespace().collect::<Vec<_>>().join(" ")))
+            })
+            .collect();
+        if lines.is_empty() {
+            return None;
+        }
+        let why = if moved {
+            "You now run on another account or agent, so this is a new session"
+        } else {
+            "This is a new session"
+        };
+        Some(format!("[{why}. The last messages of this chat, oldest first:\n{}]", lines.join("\n")))
+    }
+
+    /// After a big turn, compact the session before the prompt cache runs out, so the owner's
+    /// next message does not re-read the whole history at full price. A new turn cancels it.
+    fn compact_when_quiet(self: &Arc<Self>, chat_id: &str, bot_id: &str, context: Option<i64>) {
+        // The last call's prompt is the session's size. Not the turn's usage: that adds up every
+        // call of a many-tool turn and would cross the line on almost any of them.
+        if context.unwrap_or(0) <= COMPACT_ABOVE_TOKENS {
+            return;
+        }
+        let key = format!("{chat_id}/{bot_id}");
+        let cancel = CancellationToken::new();
+        if let Some(old) = lock(&self.turns.compacts).insert(key.clone(), cancel.clone()) {
+            old.cancel();
+        }
+        let (d, chat_id, bot_id) = (self.clone(), chat_id.to_string(), bot_id.to_string());
+        tokio::spawn(async move {
+            tokio::select! {
+                _ = cancel.cancelled() => {}
+                _ = tokio::time::sleep(COMPACT_AFTER) => {
+                    lock(&d.turns.compacts).remove(&key);
+                    let _ = d.compact_bot(&chat_id, &bot_id).await;
+                }
+            }
+        });
+    }
+
+    /// Is a quiet compaction waiting for this bot in this chat?
+    pub fn compact_waiting(&self, chat_id: &str, bot_id: &str) -> bool {
+        lock(&self.turns.compacts).contains_key(&format!("{chat_id}/{bot_id}"))
+    }
+
+    /// Compact a bot's session in a chat (`/compact`), quietly. For `chat.compact` and the
+    /// idle compaction. Only Claude Code takes it.
+    pub async fn compact_bot(self: &Arc<Self>, chat_id: &str, bot_id: &str) -> RpcResult<bool> {
+        let bot = self.db.bot(bot_id)?;
+        // The fake agent stands in for Claude Code in tests.
+        if !matches!(bot.harness.as_str(), "claude" | "fake") {
+            return Ok(false);
+        }
+        let res = self
+            .run_turn(TurnSpec {
+                chat_id: chat_id.to_string(),
+                bot_id: bot.id.clone(),
+                prompt: "/compact".into(),
+                unattended: true,
+                approval_mode: None,
+                extra_system: String::new(),
+                run_id: None,
+                from_owner: false,
+                opts: TurnOpts { hidden: true, raw: true, ..Default::default() },
+            })
+            .await;
+        match res.error {
+            Some(e) => Err(crate::error::RpcErr::refused(e)),
+            None => Ok(true),
+        }
+    }
+
+    /// `chat.compact`: compact every member's session in a chat.
+    pub async fn compact_chat(self: &Arc<Self>, chat_id: &str) -> RpcResult<u32> {
+        let chat = self.db.chat(chat_id)?;
+        let mut n = 0;
+        for bot_id in &chat.bot_ids {
+            if self.db.session_count(chat_id, bot_id)? > 0 && self.compact_bot(chat_id, bot_id).await? {
+                n += 1;
+            }
+        }
+        Ok(n)
     }
 
     /// Store what the harness said one account's run used. Calls that went through the API
@@ -733,10 +1100,31 @@ impl Daemon {
         text: &str,
         files: Vec<(String, String)>,
         mentions: &[MentionRef],
+        skill: Option<&str>,
     ) -> RpcResult<Message> {
         let chat = self.db.chat(chat_id)?;
+        if self.chat_is_clearing(chat_id) {
+            return Err(crate::error::RpcErr::refused(
+                "This chat is being cleared. Send it again in a moment.",
+            ));
+        }
         let tags = self.resolve_mentions(mentions)?;
+        let responders = self.responders(&chat, text);
+        // A skill must be one every bot that answers has: they each run it.
+        if let Some(name) = skill {
+            for bot_id in &responders {
+                if !self.bot_skills(bot_id).iter().any(|s| s.name == name) {
+                    let who = self.db.bot(bot_id).map(|b| b.name).unwrap_or_else(|_| "This bot".into());
+                    return Err(crate::error::RpcErr::invalid(format!(
+                        "{who} has no skill called {name:?}."
+                    )));
+                }
+            }
+        }
         let mut blocks = vec![];
+        if let Some(name) = skill {
+            blocks.push(Block::SkillUse { name: name.to_string() });
+        }
         if !text.trim().is_empty() {
             blocks.push(Block::Text { text: text.to_string() });
         }
@@ -747,15 +1135,20 @@ impl Daemon {
         }
         for (name, path) in files {
             prompt.push_str(&format!("\n- {path}"));
-            blocks.push(Block::Attachment { name, path });
+            // A picture the owner attached shows as a picture (opened in the same viewer as the
+            // bot's); the agent still gets its path. Anything else stays a file chip.
+            match self.attached_picture(&path) {
+                Some(url) => blocks.push(Block::Image { url, alt: name }),
+                None => blocks.push(Block::Attachment { name, path }),
+            }
         }
         // Writing below a question answers it in the owner's own words: its buttons go.
         self.skip_open_questions(chat_id)?;
         let msg = self.post_message(chat_id, Role::User, None, blocks)?;
-        let specs = self
-            .responders(&chat, text)
+        let specs = responders
             .into_iter()
             .map(|bot_id| TurnSpec {
+                opts: TurnOpts { skill: skill.map(str::to_string), ..Default::default() },
                 chat_id: chat_id.to_string(),
                 extra_system: self
                     .db
@@ -775,6 +1168,23 @@ impl Daemon {
             self.hub.changed("groups");
         }
         Ok(msg)
+    }
+
+    /// A turn's prompt when the owner picked a skill. Claude Code runs a plugin skill typed as
+    /// the prompt's first word (`/bosun:<name> …`, documented for `-p` runs), so it gets that;
+    /// every other agent is told the skill's name and file before the owner's words.
+    pub fn skill_prompt(&self, bot: &Bot, name: &str, prompt: &str) -> String {
+        // The fake agent stands in for Claude Code in tests.
+        if matches!(bot.harness.as_str(), "claude" | "fake") {
+            return format!("/{}:{name} {prompt}", crate::library::PLUGIN_NAME);
+        }
+        let file = self
+            .bot_skills(&bot.id)
+            .into_iter()
+            .find(|s| s.name == name)
+            .map(|s| s.file.display().to_string())
+            .unwrap_or_default();
+        format!("Use your skill `{name}` ({file}) for this:\n\n{prompt}")
     }
 
     /// Which bots answer a message in this chat.

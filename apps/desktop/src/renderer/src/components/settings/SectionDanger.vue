@@ -1,5 +1,6 @@
 <script setup lang="ts">
-// Deleting: a bot with its chat, or a project with its manager.
+// Deleting: a bot with its chat, or a project with its manager. Asked in place: the first press
+// turns the row into the question, with Cancel and the same button that now says what goes.
 import type { Bot, Project } from '@bosun/client'
 import { UiButton } from '@bosun/ui'
 import { ref, watch } from 'vue'
@@ -27,13 +28,19 @@ async function remove(): Promise<void> {
 
 <template>
   <div>
-    <div class="flex flex-wrap items-center gap-x-4 gap-y-3 rounded-xl border border-border px-4 py-3">
-      <p v-if="project" class="min-w-0 flex-1 text-[13px] leading-[18px] text-muted-foreground">
-        Deletes the project here and its manager with its chat. The folder and everything in it stay. The manager's memory is saved in <span class="font-mono">.bosun/</span> first.
+    <div class="flex flex-wrap items-center gap-x-4 gap-y-3 rounded-xl border px-4 py-3" :class="confirm ? 'border-destructive/50' : 'border-border'" :role="confirm ? 'alertdialog' : undefined">
+      <p class="min-w-0 flex-1 basis-[200px] text-[13px] leading-[18px]" :class="confirm ? 'text-foreground' : 'text-muted-foreground'">
+        <template v-if="project">
+          {{ confirm ? `Delete ${project.name} and its manager's chat?` : 'Deletes the project here and its manager with its chat.' }}
+          The folder stays; the manager's memory is saved in <span class="font-mono">.bosun/</span> first.
+        </template>
+        <template v-else>{{ confirm ? `Delete ${bot.name}?` : `Deletes ${bot.name}` }} with its chat, memory and routines. This cannot be undone.</template>
       </p>
-      <p v-else class="min-w-0 flex-1 text-[13px] leading-[18px] text-muted-foreground">Deletes {{ bot.name }} with its chat, memory and routines. This cannot be undone.</p>
-      <UiButton v-if="project" variant="destructive" size="sm" data-testid="project-delete" @click="remove">{{ confirm ? 'Delete project and manager' : 'Delete project' }}</UiButton>
-      <UiButton v-else variant="destructive" size="sm" data-testid="bot-delete" @click="remove">{{ confirm ? 'Delete this bot and its chat' : 'Delete bot' }}</UiButton>
+      <div class="flex shrink-0 gap-1.5">
+        <UiButton v-if="confirm" variant="ghost" size="sm" data-testid="danger-cancel" @click="confirm = false">Cancel</UiButton>
+        <UiButton v-if="project" variant="destructive" size="sm" data-testid="project-delete" @click="remove">{{ confirm ? 'Delete project and manager' : 'Delete project' }}</UiButton>
+        <UiButton v-else variant="destructive" size="sm" data-testid="bot-delete" @click="remove">{{ confirm ? 'Delete this bot and its chat' : 'Delete bot' }}</UiButton>
+      </div>
     </div>
     <p v-if="error" class="mt-2 text-[13px] text-destructive">{{ error }}</p>
   </div>

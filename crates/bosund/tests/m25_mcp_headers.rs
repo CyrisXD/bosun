@@ -71,12 +71,16 @@ async fn a_token_from_the_vault_is_added_by_bosun_not_given_to_the_agent() {
         "{t}"
     );
 
-    let saved = c
-        .call("bot.update", json!({ "id": bot["id"], "settings": { "mcp_servers": [nurb] } }))
-        .await
-        .unwrap();
-    let stored = saved["settings"]["mcp_servers"][0].to_string();
-    assert!(!stored.contains("good-token"), "the secret is in the bot's settings: {stored}");
+    // Into the library, given to the bot. A test of the stored server keeps its health and size.
+    let saved = c.call("library.mcp.add", json!({ "server": nurb, "bot_ids": [bot["id"]] })).await.unwrap();
+    let stored = saved["mcp"].to_string();
+    assert!(!stored.contains("good-token"), "the secret is in the library: {stored}");
+    assert_eq!(saved["bot_ids"], json!([bot["id"]]));
+    let t = c.call("mcp.test", json!({ "id": saved["id"] })).await.unwrap();
+    assert_eq!(t["ok"], true, "{t}");
+    let after = c.call("library.list", json!({ "kind": "mcp" })).await.unwrap()[0].clone();
+    assert_eq!(after["health"], "ok");
+    assert!(after["tokens"].as_u64().unwrap() > 5 && after["checked_at"].is_number(), "{after}");
 
     // A bad header name, or headers on a command server, are refused.
     for (bad, why) in [
@@ -93,10 +97,7 @@ async fn a_token_from_the_vault_is_added_by_bosun_not_given_to_the_agent() {
             "variable name",
         ),
     ] {
-        let e = c
-            .call("bot.update", json!({ "id": bot["id"], "settings": { "mcp_servers": [bad] } }))
-            .await
-            .unwrap_err();
+        let e = c.call("library.mcp.add", json!({ "server": bad })).await.unwrap_err();
         assert!(e.message.contains(why), "{e:?}");
     }
 
@@ -110,9 +111,8 @@ async fn a_token_from_the_vault_is_added_by_bosun_not_given_to_the_agent() {
     assert!(e.message.contains("kept for https://api.example.com"), "{e:?}");
     let e = c
         .call(
-            "bot.update",
-            json!({ "id": bot["id"], "settings": { "mcp_servers": [{ "name": "x", "enabled": true, "url": url,
-            "headers": [{ "name": "X-Key", "vault": other["id"] }] }] } }),
+            "library.mcp.add",
+            json!({ "server": { "name": "x", "enabled": true, "url": url, "headers": [{ "name": "X-Key", "vault": other["id"] }] } }),
         )
         .await
         .unwrap_err();
@@ -123,26 +123,16 @@ async fn a_token_from_the_vault_is_added_by_bosun_not_given_to_the_agent() {
         .await
         .unwrap();
     let with_env = |name: &str| json!({ "name": name, "command": "true", "enabled": true, "env": [{ "name": "T", "vault": env_key["id"] }] });
-    c.call(
-        "bot.update",
-        json!({ "id": bot["id"], "settings": { "mcp_servers": [nurb.clone(), with_env("notes")] } }),
-    )
-    .await
-    .unwrap();
-    let e = c
-        .call(
-            "bot.update",
-            json!({ "id": bot["id"], "settings": { "mcp_servers": [nurb.clone(), with_env("other")] } }),
-        )
-        .await
-        .unwrap_err();
+    c.call("library.mcp.add", json!({ "server": with_env("notes"), "bot_ids": [bot["id"]] })).await.unwrap();
+    let e = c.call("library.mcp.add", json!({ "server": with_env("other") })).await.unwrap_err();
     assert!(e.message.contains("not for this server"), "{e:?}");
 
     // What a turn's agent gets: an address on this daemon, no header, no secret.
     let d = &h.daemon;
-    let servers: Vec<bosun_proto::McpServer> =
-        serde_json::from_value(saved["settings"]["mcp_servers"].clone()).unwrap();
-    let given = d.mcp_for_turn(&servers, "turn-tok");
+    let servers = d.bot_mcp(bot["id"].as_str().unwrap());
+    assert_eq!(servers.len(), 2);
+    let mut given = d.mcp_for_turn(&servers, "turn-tok");
+    given.retain(|m| m.name == "nurb");
     assert_eq!(given[0].url, format!("http://{}/mcp-ext/turn-tok/nurb", h.addr));
     assert!(given[0].headers.is_empty());
 
@@ -150,6 +140,7 @@ async fn a_token_from_the_vault_is_added_by_bosun_not_given_to_the_agent() {
     bosund::lock(&d.turns.mcp).insert(
         "turn-tok".into(),
         bosund::turns::TurnCtx {
+            no_tools: false,
             bot_id: bot["id"].as_str().unwrap().into(),
             chat_id: bot["chat_id"].as_str().unwrap().into(),
             message_id: String::new(),

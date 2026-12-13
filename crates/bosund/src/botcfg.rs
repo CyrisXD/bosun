@@ -1,5 +1,5 @@
-//! What a bot is set up with beyond its core fields: its skills folder, its memory files, extra
-//! MCP servers, and the words that explain a cron schedule.
+//! What a bot is set up with beyond its core fields: its memory files, its settings, the words
+//! that explain a cron schedule, and trying an MCP server.
 
 use std::path::{Path, PathBuf};
 use std::time::Duration;
@@ -44,124 +44,7 @@ fn md_files(dir: &Path) -> Vec<String> {
     names
 }
 
-/// The `description:` line of a skill's front matter, so a bot knows what each skill is for
-/// without opening it. Cut short so a long one does not crowd the prompt.
-fn skill_description(path: &Path) -> Option<String> {
-    let text = std::fs::read_to_string(path).ok()?;
-    let line = text.lines().take(40).find_map(|l| l.trim().strip_prefix("description:"))?;
-    let full = line.trim().trim_matches('"').trim();
-    if full.is_empty() {
-        return None;
-    }
-    let mut d: String = full.chars().take(300).collect();
-    if full.chars().count() > 300 {
-        d.push('…');
-    }
-    Some(d)
-}
-
 impl Daemon {
-    // ---- skills ----
-    /// Where a bot's skills live: in its project (`.bosun/skills`), or in its own folder.
-    pub fn skills_dir(&self, bot: &Bot) -> PathBuf {
-        match bot.project_id.as_ref().and_then(|id| self.db.project(id).ok()) {
-            Some(p) => PathBuf::from(p.path).join(".bosun/skills"),
-            None => self.config.home.join("bots").join(&bot.id).join("skills"),
-        }
-    }
-
-    pub fn skills(&self, bot_id: &str) -> RpcResult<Vec<Skill>> {
-        let bot = self.db.bot(bot_id)?;
-        let dir = self.skills_dir(&bot);
-        Ok(md_files(&dir)
-            .into_iter()
-            .map(|name| {
-                let text = std::fs::read_to_string(dir.join(&name)).unwrap_or_default();
-                let description = text
-                    .lines()
-                    .map(str::trim)
-                    .find(|l| !l.is_empty() && !l.starts_with('#') && !l.starts_with("---"))
-                    .unwrap_or("")
-                    .chars()
-                    .take(140)
-                    .collect();
-                Skill { enabled: !bot.settings.skills_off.contains(&name), name, description }
-            })
-            .collect())
-    }
-
-    pub fn skill_read(&self, bot_id: &str, name: &str) -> RpcResult<String> {
-        let bot = self.db.bot(bot_id)?;
-        std::fs::read_to_string(self.skills_dir(&bot).join(md_name(name)?))
-            .map_err(|_| RpcErr::not_found("skill"))
-    }
-
-    pub fn skill_write(&self, bot_id: &str, name: &str, text: &str) -> RpcResult<()> {
-        let bot = self.db.bot(bot_id)?;
-        let dir = self.skills_dir(&bot);
-        std::fs::create_dir_all(&dir)?;
-        std::fs::write(dir.join(md_name(name)?), text)?;
-        self.hub.changed(format!("skills:{bot_id}"));
-        Ok(())
-    }
-
-    pub fn skill_set(&self, bot_id: &str, name: &str, enabled: bool) -> RpcResult<Vec<Skill>> {
-        let mut bot = self.db.bot(bot_id)?;
-        md_name(name)?;
-        bot.settings.skills_off.retain(|n| n != name);
-        if !enabled {
-            bot.settings.skills_off.push(name.to_string());
-        }
-        self.db.save_bot(&bot)?;
-        self.hub.changed("bots");
-        self.skills(bot_id)
-    }
-
-    /// Delete a skill file. A project's skills are shared by its bots, so it goes for all of them.
-    pub fn skill_delete(&self, bot_id: &str, name: &str) -> RpcResult<Vec<Skill>> {
-        let mut bot = self.db.bot(bot_id)?;
-        let file = md_name(name)?;
-        let path = self.skills_dir(&bot).join(file);
-        if !path.exists() {
-            return Err(RpcErr::not_found("skill"));
-        }
-        std::fs::remove_file(path)?;
-        if bot.settings.skills_off.iter().any(|n| *n == file) {
-            bot.settings.skills_off.retain(|n| *n != file);
-            self.db.save_bot(&bot)?;
-            self.hub.changed("bots");
-        }
-        self.hub.changed(format!("skills:{bot_id}"));
-        self.skills(bot_id)
-    }
-
-    /// What a bot is told about its skills: the ones switched on, by path.
-    pub fn skills_context(&self, bot: &Bot) -> String {
-        let dir = self.skills_dir(bot);
-        let on: Vec<String> =
-            md_files(&dir).into_iter().filter(|n| !bot.settings.skills_off.contains(n)).collect();
-        if on.is_empty() {
-            return String::new();
-        }
-        let mut out = String::from(
-            "## Skills\nThese are your skills: the tools and know-how the owner gave you. \
-             Read a skill file before doing that kind of work. When the owner mentions a tool \
-             they gave you, look here first.\n",
-        );
-        for n in on {
-            let path = if bot.project_id.is_some() {
-                format!(".bosun/skills/{n}")
-            } else {
-                dir.join(&n).display().to_string()
-            };
-            match skill_description(&dir.join(&n)) {
-                Some(d) => out.push_str(&format!("- {path}: {d}\n")),
-                None => out.push_str(&format!("- {path}\n")),
-            }
-        }
-        out
-    }
-
     // ---- memory files ----
     /// The bot's memory files: the main one first, then other Markdown files next to it.
     pub fn memory_files(&self, bot_id: &str) -> RpcResult<Vec<MemoryFile>> {
@@ -199,6 +82,9 @@ impl Daemon {
     pub fn memory_file_write(&self, bot_id: &str, name: Option<&str>, text: &str) -> RpcResult<()> {
         let bot = self.db.bot(bot_id)?;
         let path = self.memory_file_path(&bot, name)?;
+        if path == self.memory_path(&bot) {
+            return self.mem_save(&crate::memory::Owner::Bot(Box::new(bot)), text, "owner");
+        }
         if let Some(dir) = path.parent() {
             std::fs::create_dir_all(dir)?;
         }
@@ -219,7 +105,9 @@ impl Daemon {
 
     // ---- settings ----
     /// Check and tidy settings before they are stored.
-    pub fn clean_settings(&self, mut s: BotSettings) -> RpcResult<BotSettings> {
+    /// `stored`: the bot's settings now. A server the bot already keeps (one that could not move
+    /// into the library) comes back unchanged with every save and is not checked again.
+    pub fn clean_settings(&self, mut s: BotSettings, stored: Option<&BotSettings>) -> RpcResult<BotSettings> {
         s.effort = s.effort.trim().to_lowercase();
         if !["", "low", "medium", "high"].contains(&s.effort.as_str()) {
             return Err(RpcErr::invalid("effort is low, medium or high (or empty for the agent's own)"));
@@ -230,31 +118,17 @@ impl Daemon {
             self.harness(&s.worker_harness)?;
         }
         s.worker_model = s.worker_model.trim().to_string();
+        // Old clients may still send servers: checked here, moved into the library once saved.
         let mut seen = std::collections::HashSet::new();
         for m in &mut s.mcp_servers {
-            m.name = m.name.trim().to_string();
-            m.command = m.command.trim().to_string();
-            m.url = m.url.trim().to_string();
-            let plain = !m.name.is_empty()
-                && m.name.chars().all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_');
-            if !plain || m.name == "bosun" {
-                return Err(RpcErr::invalid(
-                    "an MCP server's name is letters, digits, - and _ (and not \"bosun\")",
-                ));
+            // Equal but for its switch: flipping `enabled` is not a new server.
+            let same = |k: &McpServer| McpServer { enabled: m.enabled, ..k.clone() } == *m;
+            if !stored.is_some_and(|st| st.mcp_servers.iter().any(same)) {
+                self.check_mcp(m)?;
             }
             if !seen.insert(m.name.clone()) {
                 return Err(RpcErr::invalid(format!("two MCP servers are named {}", m.name)));
             }
-            if m.command.is_empty() == m.url.is_empty() {
-                return Err(RpcErr::invalid(format!("{} needs a command or a URL, not both", m.name)));
-            }
-            if !m.url.is_empty() && !(m.url.starts_with("http://") || m.url.starts_with("https://")) {
-                return Err(RpcErr::invalid(format!(
-                    "{}: the URL must start with http:// or https://",
-                    m.name
-                )));
-            }
-            self.check_mcp_vars(m)?;
         }
         s.skills_off.retain(|n| md_name(n).is_ok());
         s.skills_off.dedup();
@@ -373,13 +247,16 @@ pub async fn mcp_test(server: &bosun_proto::McpServer) -> McpTest {
         }
     };
     match tokio::time::timeout(Duration::from_secs(8), run).await {
-        Ok(Ok((server, tools))) => McpTest { ok: true, server, tools, error: String::new() },
-        Ok(Err(error)) => McpTest { ok: false, server: String::new(), tools: vec![], error },
+        Ok(Ok((server, (tools, tokens)))) => {
+            McpTest { ok: true, server, tools, error: String::new(), tokens }
+        }
+        Ok(Err(error)) => McpTest { ok: false, server: String::new(), tools: vec![], error, tokens: 0 },
         Err(_) => McpTest {
             ok: false,
             server: String::new(),
             tools: vec![],
             error: "No answer within 8 seconds.".into(),
+            tokens: 0,
         },
     }
 }
@@ -390,14 +267,19 @@ fn init_request() -> Value {
         "clientInfo": { "name": "bosun", "version": crate::VERSION } } })
 }
 
-fn tool_names(v: &Value) -> Vec<String> {
-    v["result"]["tools"]
+/// The tools' names, and about how many tokens their schemas take in an agent's context.
+type Tools = (Vec<String>, u32);
+fn tool_names(v: &Value) -> Tools {
+    let tools = &v["result"]["tools"];
+    let names = tools
         .as_array()
         .map(|a| a.iter().filter_map(|t| t["name"].as_str().map(str::to_string)).collect())
-        .unwrap_or_default()
+        .unwrap_or_default();
+    let size = if tools.is_array() { tools.to_string().len() } else { 0 };
+    (names, crate::library::tokens_of(size))
 }
 
-async fn mcp_test_stdio(command: &str, env: &[bosun_proto::McpVar]) -> Result<(String, Vec<String>), String> {
+async fn mcp_test_stdio(command: &str, env: &[bosun_proto::McpVar]) -> Result<(String, Tools), String> {
     if command.is_empty() {
         return Err("Give a command or a URL.".into());
     }
@@ -438,7 +320,7 @@ async fn mcp_test_stdio(command: &str, env: &[bosun_proto::McpVar]) -> Result<(S
     Ok((init["result"]["serverInfo"]["name"].as_str().unwrap_or("").to_string(), tool_names(&tools)))
 }
 
-async fn mcp_test_http(url: &str, headers: &[bosun_proto::McpVar]) -> Result<(String, Vec<String>), String> {
+async fn mcp_test_http(url: &str, headers: &[bosun_proto::McpVar]) -> Result<(String, Tools), String> {
     // No redirects: a header such as X-Api-Key would follow one to another host.
     let client = reqwest::Client::builder()
         .redirect(reqwest::redirect::Policy::none())

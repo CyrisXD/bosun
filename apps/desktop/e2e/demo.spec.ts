@@ -1,7 +1,7 @@
 import { type Page, expect, test } from '@playwright/test'
 import { mkdirSync } from 'node:fs'
 import { join } from 'node:path'
-import { launch, say } from './helpers'
+import { launch, say, openMode } from './helpers'
 
 // Demo mode: the switch in Settings moves the app to a demo daemon full of sample data, and back.
 // With DEMO_SHOTS set to a folder, the run also leaves screenshots there (dark and light).
@@ -57,15 +57,15 @@ test('demo mode shows a full sample setup and leaves the owner’s data alone', 
       await projectRow(page, 'Lumen').click()
       await expect(page.locator('[data-block="decision"]').last()).toBeVisible()
       await expect(page.locator('[data-block="chart"]').first()).toBeVisible()
-      await page.getByTestId('tab-overview').click()
+      await openMode(page, 'overview')
       await picture(page, `${theme}-1-project.png`)
-      await page.getByTestId('tab-overview').click()
+      await openMode(page, 'overview')
       await expect(page.getByTestId('project-overview')).toBeVisible()
       await picture(page, `${theme}-2-overview.png`)
-      await page.getByTestId('tab-source').click()
+      await openMode(page, 'source')
       await expect(page.getByTestId('source-control')).toBeVisible()
       await picture(page, `${theme}-3-source.png`)
-      await page.getByTestId('tab-overview').click()
+      await openMode(page, 'overview')
 
       // An approval, a research answer, a budget card, a group, an automation with a picture.
       await projectRow(page, 'Harbor API').click()

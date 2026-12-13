@@ -65,7 +65,10 @@ impl Daemon {
         model: &str,
         paste: bool,
     ) -> RpcResult<SignIn> {
-        if !matches!(harness, "claude" | "codex" | "pi" | "fake") || !self.harness_names().contains(&harness)
+        // No agent: a model source every agent that fits can use.
+        if !harness.is_empty()
+            && (!matches!(harness, "claude" | "codex" | "pi" | "fake")
+                || !self.harness_names().contains(&harness))
         {
             return Err(RpcErr::invalid(format!("{harness} cannot run on OpenRouter")));
         }
@@ -108,7 +111,7 @@ impl Daemon {
             jobs.insert(id.clone(), Job { info: info.clone(), cancel: cancel.clone() });
         }
         let model = model.trim();
-        let model = if model.is_empty() { default_model(harness) } else { model };
+        let model = if model.is_empty() && !harness.is_empty() { default_model(harness) } else { model };
         lock(&self.signins.openrouter)
             .insert(id.clone(), Pending { verifier, state, harness: harness.into(), model: model.into() });
         self.hub.changed("accounts");

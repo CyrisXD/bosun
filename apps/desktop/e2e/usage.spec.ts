@@ -3,7 +3,7 @@ import { type ChildProcess, execFileSync, spawn } from 'node:child_process'
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { launch, openSection, ROOT, say, shot } from './helpers'
+import { launch, openSection, ROOT, say, shot, openMode } from './helpers'
 
 const BIN = join(ROOT, 'target/debug')
 const DAY = 86_400_000
@@ -103,33 +103,33 @@ test('usage and cost: the Usage page, a budget bar and the over-budget card', as
     await expect(reply).toHaveAttribute('data-cost', '0.42')
     await expect(reply).toHaveAttribute('title', /\$0\.42, included in a subscription · 1\.2k in, 300 out/)
     const panel = page.getByTestId('panel')
-    const today = panel.locator('[data-testid="panel-usage"][data-period="Today"]')
-    await expect(today).toContainText('$0.00')
-    await expect(today).toContainText('$0.42 covered by a subscription')
-    await expect(panel.getByTestId('budget-bar')).toHaveCount(0)
+    // The Usage fold's row says what was charged; a subscription's turn costs nothing here.
+    await expect(panel.locator('[data-testid="panel-section"][data-section="usage"]').getByTestId('fold-summary')).toHaveText('$0.00 this month')
+    await openSection(page, 'usage')
+    const today = panel.locator('[data-testid="budget-section"][data-scope="bot"] [data-testid="budget-spent"][data-period="Today"]')
+    await expect(today).toHaveText('$0.00')
 
     // ---- a budget, set in the bot's settings ----
     await page.locator('[data-testid="bot-row"][data-bot="Penny"]').click()
-    await page.getByTestId('open-bot-settings').click()
-    await openSection(page, 'budget')
+    await openSection(page, 'usage')
     await expect(page.getByTestId('budget-section')).toHaveAttribute('data-state', 'ok')
     await page.getByTestId('budget-daily').fill('1')
     await page.getByTestId('budget-daily').blur()
     await expect.poll(() => rpc<{ budget: { daily_usd: number | null } }>('budget.get', { scope: 'bot', scope_id: penny.id }).budget.daily_usd).toBe(1)
     await expect(page.locator('[data-testid="budget-spent"][data-period="This month"]')).toHaveText('$9.00')
-    await page.getByTestId('tab-overview').click()
+    await openMode(page, 'overview')
 
     // 85% of it: a quiet warning in the panel, and the turn still runs.
     await say(page, 'Read it aloud [[do:usage_record {"provider":"speechco","what":"speech","quantity":1200,"unit":"characters","cost_usd":0.85}]]')
-    await expect(today).toHaveAttribute('data-state', 'warn')
-    await expect(today).toContainText('$0.85 of $1.00')
-    await expect(today.getByTestId('budget-bar')).toHaveAttribute('aria-valuenow', '85')
-    await expect(panel.getByTestId('panel-budget-warning')).toHaveText("Penny has spent 85% of today's budget.")
+    const budget = panel.locator('[data-testid="budget-section"][data-scope="bot"]')
+    await expect(budget).toHaveAttribute('data-state', 'warn')
+    await expect(today).toHaveText('$0.85 of $1.00')
+    await expect(budget.getByTestId('budget-warning')).toHaveText("Penny has spent 85% of today's budget.")
 
     // Over it: the next turn waits behind a card.
     await say(page, 'And this [[do:usage_record {"provider":"speechco","what":"speech","cost_usd":0.3}]]')
-    await expect(today).toHaveAttribute('data-state', 'over')
-    await expect(panel.getByTestId('panel-budget-warning')).toContainText("over today's budget")
+    await expect(budget).toHaveAttribute('data-state', 'over')
+    await expect(budget.getByTestId('budget-warning')).toContainText("over today's budget")
     await say(page, 'one more thing')
     const card = page.locator('[data-block="budget"]')
     await expect(card.getByTestId('budget-card-text')).toContainText('Penny has spent $1.15 of its $1.00 budget for today')
@@ -139,22 +139,19 @@ test('usage and cost: the Usage page, a budget bar and the over-budget card', as
     await expect(card.getByTestId('budget-decision')).toHaveText('Allowed once')
     await expect(page.locator('[data-role="bot"]').last()).toContainText('You said: one more thing')
 
-    // ---- an API key account: the key comes from the vault, and no real provider is called ----
-    rpc('vault.add', { kind: 'api_key', name: 'Router key', origin: 'http://127.0.0.1:9', secret: 'fake-secret' })
+    // ---- API keys as model sources: the key comes from the vault, and no real provider is called ----
+    const router = rpc<{ id: string }>('vault.add', { kind: 'api_key', name: 'Router key', origin: 'http://127.0.0.1:9', secret: 'fake-secret' })
+    rpc('account.add', { name: 'Router', harness: '', kind: 'api', provider: 'openrouter', base_url: 'http://127.0.0.1:9', vault_key: router.id, model: 'acme/fast-1' })
+    rpc('vault.add', { kind: 'api_key', name: 'Work key', origin: 'https://api.anthropic.com', secret: 'fake-secret-2' })
     await page.getByTestId('open-settings').click()
-    await page.locator('[data-settings-tab="accounts"]').click()
-    await page.getByTestId('account-add-api').click()
-    // The name fills itself in from the provider; typing one keeps it.
-    await expect(page.getByTestId('account-name')).toHaveValue('OpenRouter')
-    await page.getByTestId('account-name').fill('Router')
-    await page.getByTestId('account-provider').selectOption('openrouter')
-    await page.getByTestId('account-key').selectOption({ label: 'Router key' })
-    await page.getByTestId('account-base-url').fill('http://127.0.0.1:9')
-    await page.getByTestId('account-model').fill('acme/fast-1')
-    await page.getByTestId('account-save').click()
-    const account = page.locator('[data-testid="account-row"][data-kind="api"]')
-    await expect(account).toContainText('Router')
-    await expect(account).toContainText('OpenRouter · acme/fast-1 · key: Router key')
+    await page.locator('[data-settings-tab="agents"]').click()
+    await page.getByTestId('model-source-add-key').click()
+    await page.getByTestId('key-provider').selectOption('anthropic')
+    await page.getByTestId('key-vault').selectOption({ label: 'Work key' })
+    await page.getByTestId('key-add').click()
+    const sources = page.getByTestId('model-source')
+    await expect(sources.filter({ hasText: 'Anthropic API key' })).toContainText('key: Work key')
+    await expect(sources.filter({ hasText: 'Router' })).toContainText('key: Router key')
     await expect(page.getByTestId('settings')).not.toContainText('fake-secret')
 
     // ---- the other host joins ----

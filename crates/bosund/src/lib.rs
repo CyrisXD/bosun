@@ -1,9 +1,11 @@
 //! The Bosun daemon library. `main.rs` is a thin wrapper so tests can run a daemon in-process.
 
+pub mod agents;
 pub mod botcfg;
 pub mod cards;
 pub mod cdp;
 pub mod choices;
+pub mod clear;
 pub mod computers;
 pub mod config;
 pub mod control;
@@ -12,6 +14,7 @@ pub mod db;
 pub mod demo;
 pub mod devices;
 pub mod error;
+pub mod files;
 pub mod git;
 pub mod gitlog;
 pub mod gitparse;
@@ -19,11 +22,14 @@ pub mod groups;
 pub mod harness;
 pub mod hub;
 pub mod images;
+pub mod library;
+pub mod library_import;
 pub mod localmodels;
 pub mod localtools;
 pub mod manage;
 pub mod mcp;
 pub mod mcp_ext;
+pub mod memory;
 pub mod mentions;
 pub mod network;
 pub mod openrouter;
@@ -98,6 +104,8 @@ pub struct Daemon {
     pub usage: usage::UsageState,
     /// Account sign-ins in progress or just finished.
     pub signins: signin::SignIns,
+    /// The agents as last found, their installs, and turns waiting for a usage limit.
+    pub agents: agents::Agents,
     /// Local tool installs running or failed.
     pub localtools: localtools::LocalTools,
     /// Simulator setups and live views.
@@ -240,6 +248,7 @@ pub async fn start(config: Config) -> anyhow::Result<Handle> {
         pulls: Mutex::new(HashMap::new()),
         usage: usage::UsageState::new(&config.home),
         signins: signin::SignIns::default(),
+        agents: agents::Agents::default(),
         localtools: localtools::LocalTools::default(),
         sims: simulators::Sims::default(),
         network: network::Network::default(),
@@ -247,7 +256,19 @@ pub async fn start(config: Config) -> anyhow::Result<Handle> {
         shutdown: CancellationToken::new(),
     });
 
-    daemon.settle_projects().context("settle projects")?;
+    // Bots pinned to an API or local account run on it as their model source (safe to repeat).
+    // A move that fails is logged and tried again next start; it never keeps the daemon down.
+    if let Err(e) = daemon.migrate_agents() {
+        tracing::warn!("moving bots to model sources: {}", e.message);
+    }
+    if let Err(e) = daemon.settle_projects() {
+        tracing::warn!("settling projects: {}", e.message);
+    }
+    daemon.move_project_memory();
+    // Bots' own skill files and MCP servers move into the library once.
+    if let Err(e) = daemon.library_migrate() {
+        tracing::warn!("moving skills and MCP servers into the library: {}", e.message);
+    }
     daemon.watch_projects();
     daemon.trust_projects();
 
@@ -275,6 +296,12 @@ pub async fn start(config: Config) -> anyhow::Result<Handle> {
         workers::spawn_pr_poller(daemon.clone());
         routines::spawn_scheduler(daemon.clone());
         computers::spawn_idle_reaper(daemon.clone());
+        // Tests and app tests run on the fake agent: no tidy-up runs by the clock there, and no
+        // real agent is asked about itself.
+        if config.fake_harness.is_none() {
+            memory::spawn_nightly_tidy(daemon.clone());
+            daemon.spawn_agent_check();
+        }
     }
     let app = rpc::router(daemon.clone());
     let shutdown = daemon.shutdown.clone();

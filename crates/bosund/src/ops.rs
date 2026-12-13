@@ -62,6 +62,8 @@ pub fn preview(blocks: &[Block]) -> String {
         Some(Block::Image { alt, .. }) => alt.clone(),
         Some(Block::BotMessage { peer_name, .. }) => format!("Messaged {peer_name}"),
         Some(Block::RoutineEvent { name, .. }) => name.clone(),
+        Some(Block::Cleared { title, .. }) if !title.is_empty() => format!("Chat cleared · {title}"),
+        Some(Block::Cleared { .. }) => "Chat cleared".into(),
         _ => String::new(),
     });
     let line = text.lines().next().unwrap_or("").to_string();
@@ -72,6 +74,9 @@ impl Daemon {
     // ---- bots ----
     fn enrich(&self, mut bot: Bot) -> RpcResult<Bot> {
         bot.status = lock(&self.statuses).get(&bot.id).cloned().unwrap_or(BotStatus::Idle);
+        if let Some(at) = lock(&self.agents.limited).get(&bot.id) {
+            (bot.limited, bot.limit_resets_at) = (true, *at);
+        }
         if let Some(m) = self.db.last_message(&bot.chat_id)? {
             bot.last_message = Some(preview(&m.blocks));
             bot.last_message_at = Some(m.created_at);
@@ -88,9 +93,7 @@ impl Daemon {
     }
 
     pub fn default_harness(&self) -> String {
-        std::env::var("BOSUN_DEFAULT_HARNESS").ok().filter(|h| !h.is_empty()).unwrap_or_else(|| {
-            if self.config.fake_harness.is_some() { "fake".into() } else { "claude".into() }
-        })
+        self.best_agent()
     }
 
     pub fn create_bot(self: &std::sync::Arc<Self>, p: BotCreate) -> RpcResult<Bot> {
@@ -113,6 +116,8 @@ impl Daemon {
             BotKind::Main => Some((crate::prompt::MAIN, &[][..])),
             _ => crate::prompt::template(p.template.as_deref()),
         };
+        let (account, source) = self.split_pick(p.account, p.source);
+        let (account, source) = (account.filter(|a| !a.is_empty()), source.filter(|s| !s.is_empty()));
         let bot = Bot {
             id: new_id("bot"),
             kind: p.kind,
@@ -125,7 +130,8 @@ impl Daemon {
                 .unwrap_or_default(),
             harness: p.harness.filter(|h| !h.is_empty()).unwrap_or_else(|| self.default_harness()),
             model: p.model.filter(|m| !m.is_empty()),
-            account: p.account.filter(|a| !a.is_empty()),
+            account,
+            source,
             project_id: None,
             approval_mode: p.approval_mode.unwrap_or(ApprovalMode::Ask),
             settings: BotSettings::default(),
@@ -134,6 +140,8 @@ impl Daemon {
             last_message: None,
             last_message_at: None,
             created_at: self.now(),
+            limited: false,
+            limit_resets_at: None,
         };
         self.db.insert_bot(&bot)?;
         for (name, prompt, cron) in template.map(|(_, routines)| routines).unwrap_or_default() {
@@ -177,7 +185,9 @@ impl Daemon {
             bot.harness = h;
         }
         bot.model = clearable(p.model, bot.model);
-        bot.account = clearable(p.account, bot.account);
+        let (account, source) = self.split_pick(p.account, p.source);
+        bot.account = clearable(account, bot.account);
+        bot.source = clearable(source, bot.source);
         if p.project_id.is_some_and(|id| Some(&id) != bot.project_id.as_ref()) {
             return Err(RpcErr::refused(if bot.project_id.is_some() {
                 "a project manager stays with its project"
@@ -189,9 +199,14 @@ impl Daemon {
             bot.approval_mode = m;
         }
         if let Some(s) = p.settings {
-            bot.settings = self.clean_settings(s)?;
+            bot.settings = self.clean_settings(s, Some(&bot.settings))?;
         }
         self.db.save_bot(&bot)?;
+        // Servers an old client sent go into the library, given to this bot.
+        if !bot.settings.mcp_servers.is_empty() {
+            self.library_take_mcp(&bot.id)?;
+            bot = self.db.bot(&bot.id)?;
+        }
         if let Some(pid) = &bot.project_id {
             self.write_chat_index(pid);
         }
@@ -288,10 +303,13 @@ impl Daemon {
         let mut bot = self.manager_for(&project);
         bot.harness = p.harness.filter(|h| !h.is_empty()).unwrap_or(bot.harness);
         bot.model = p.model.filter(|m| !m.is_empty());
-        bot.account = p.account.filter(|a| !a.is_empty());
+        let (account, source) = self.split_pick(p.account, None);
+        bot.account = account.filter(|a| !a.is_empty());
+        bot.source = source.filter(|s| !s.is_empty());
         bot.approval_mode = p.approval_mode.unwrap_or(ApprovalMode::Ask);
         self.db.add_project(&project, &bot)?;
         let _ = crate::workers::ensure_project_dir(&dir);
+        self.move_bot_memory(&bot);
         // Adding the folder is the owner's yes to agents working in it: Claude Code is told so
         // now, so no worker stops at its "trust this folder?" question later.
         if bot.harness == "claude"
@@ -326,6 +344,7 @@ impl Daemon {
             prompt.push_str(&format!("[[say:{fake}]]"));
         }
         self.spawn_turn(crate::turns::TurnSpec {
+            opts: Default::default(),
             chat_id: bot.chat_id.clone(),
             bot_id: bot.id.clone(),
             prompt,
@@ -348,6 +367,7 @@ impl Daemon {
             harness: self.default_harness(),
             model: None,
             account: None,
+            source: None,
             project_id: Some(project.id.clone()),
             approval_mode: ApprovalMode::Ask,
             settings: BotSettings::default(),
@@ -356,6 +376,8 @@ impl Daemon {
             last_message: None,
             last_message_at: None,
             created_at: self.now(),
+            limited: false,
+            limit_resets_at: None,
         }
     }
 
@@ -546,6 +568,7 @@ impl Daemon {
         body: Option<String>,
     ) -> RpcResult<Item> {
         let mut item = self.db.item(id)?;
+        let closed = status == Some(ItemStatus::Done) && item.status != ItemStatus::Done;
         if let Some(s) = status {
             item.status = s;
         }
@@ -557,6 +580,9 @@ impl Daemon {
         }
         item.updated_at = self.now();
         self.db.save_item(&item)?;
+        if closed {
+            self.journal(&item.bot_id, "item", "done", "", &item.title);
+        }
         self.hub.changed("items");
         Ok(item)
     }
@@ -594,14 +620,9 @@ impl Daemon {
         Ok(std::fs::read_to_string(self.memory_path(&bot)).unwrap_or_default())
     }
 
+    /// Write a bot's main memory as the owner (or the main bot for them). Kept in its history.
     pub fn memory_write(&self, bot_id: &str, text: &str) -> RpcResult<()> {
         let bot = self.db.bot(bot_id)?;
-        let path = self.memory_path(&bot);
-        if let Some(dir) = path.parent() {
-            std::fs::create_dir_all(dir)?;
-        }
-        std::fs::write(path, text)?;
-        self.hub.changed(format!("memory:{bot_id}"));
-        Ok(())
+        self.mem_save(&crate::memory::Owner::Bot(Box::new(bot)), text, "owner")
     }
 }

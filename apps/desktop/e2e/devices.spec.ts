@@ -80,7 +80,7 @@ chmod +x "${dir}/serve-sim"`,
     await page.keyboard.press('Escape')
     await expect(view).toHaveCount(0)
 
-    // Settings, Local tools: iOS is one click away; Android needs the Android tools set up.
+    // Settings, Tools: iOS is one click away; Android needs the Android tools set up.
     await page.getByTestId('open-settings').click()
     await page.locator('[data-settings-tab="tools"]').click()
     const ios = page.locator('[data-testid="sim-tool"][data-platform="ios"]')

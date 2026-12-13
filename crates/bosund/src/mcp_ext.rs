@@ -190,9 +190,8 @@ async fn forward(
         return refuse(StatusCode::UNAUTHORIZED, "unknown or finished turn");
     };
     let Ok(bot) = d.db.bot(&ctx.bot_id) else { return refuse(StatusCode::NOT_FOUND, "the bot is gone") };
-    let Some(server) =
-        bot.settings.mcp_servers.iter().find(|m| m.name == name && m.enabled && !m.url.is_empty())
-    else {
+    let servers = d.bot_mcp(&bot.id);
+    let Some(server) = servers.iter().find(|m| m.name == name && m.enabled && !m.url.is_empty()) else {
         return refuse(StatusCode::NOT_FOUND, "this bot has no such MCP server");
     };
     let server = match d.mcp_resolved(server) {

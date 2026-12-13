@@ -10,10 +10,13 @@
 //! - `[[permission-quit:TOOL {json}]]`  ask, then hang up after 1.5 s without an answer
 //! - `[[say:TEXT]]`          reply with exactly TEXT instead of the echo
 //! - `[[usage:{json}]]`      put these fields in the result event (`total_cost_usd`, `usage`, `modelUsage`)
+//! - `[[call-context:N]]`    one model call (an assistant event) whose prompt was N tokens
 //! - `[[api:MODEL]]`         make one model call to `$ANTHROPIC_BASE_URL/v1/messages` with
 //!   `$ANTHROPIC_AUTH_TOKEN`, the way Claude Code does on an API-key account, and reply with the answer's text
 //! - `[[env:NAME]]`          reply with that environment variable, or "(unset)"
 //! - `[[tools]]`             reply with the names of the tools Bosun lists for this turn
+//! - A prompt that clears a chat runs `.fake-clear` in the turn's folder as its script (or writes
+//!   a plain summary); a memory tidy-up replies with `.fake-tidy` word for word (or `[]`).
 //! - `[[sleep:MS]]`, `[[error:MESSAGE]]`, `[[args]]` (reply with the CLI arguments), `[[mcp]]`
 //!   (reply with the names of the MCP servers it was given),
 //!   `[[context]]` (reply with what Bosun put before the owner's words)
@@ -37,7 +40,9 @@
 //!
 //! Without `[[say]]` it replies "You said: <prompt>" and "(turn N)" from the second turn of a
 //! resumed session. A config dir (`CLAUDE_CONFIG_DIR`) holding a file `usage-limited` makes every
-//! turn fail with a usage-limit error, to test account fallback.
+//! turn fail with a usage-limit error; when the file holds a time (Unix seconds), only until
+//! then, and the error says it resets then. A file `signed-out` there makes every turn fail as
+//! Claude Code does when it is not signed in, until `auth login` signs the folder in again.
 
 use std::io::{BufRead, Write};
 
@@ -246,14 +251,26 @@ fn stream_text(sid: &str, index: usize, text: &str) {
 }
 
 async fn turn(args: &Args, sid: &str, prompt: &str, context: &str) {
-    let limited = std::env::var_os("CLAUDE_CONFIG_DIR")
-        .is_some_and(|d| std::path::Path::new(&d).join("usage-limited").exists());
-    if limited {
+    let config = std::env::var_os("CLAUDE_CONFIG_DIR").map(std::path::PathBuf::from);
+    if config.as_ref().is_some_and(|d| d.join("signed-out").exists()) {
         emit(
             json!({ "type": "result", "subtype": "error_during_execution", "is_error": true, "session_id": sid,
-            "result": "Claude AI usage limit reached|1765500000" }),
+            "result": "Not logged in · Please run /login" }),
         );
         return;
+    }
+    let limit = config.as_ref().and_then(|d| std::fs::read_to_string(d.join("usage-limited")).ok());
+    if let Some(limit) = limit {
+        let now =
+            std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_secs());
+        let until = limit.trim().parse::<u64>().ok();
+        if until.is_none_or(|t| now < t) {
+            emit(
+                json!({ "type": "result", "subtype": "error_during_execution", "is_error": true, "session_id": sid,
+                "result": format!("Claude AI usage limit reached|{}", until.unwrap_or(1765500000)) }),
+            );
+            return;
+        }
     }
     let dir = state_dir();
     let _ = std::fs::create_dir_all(&dir);
@@ -262,7 +279,23 @@ async fn turn(args: &Args, sid: &str, prompt: &str, context: &str) {
         std::fs::read_to_string(&count_file).ok().and_then(|s| s.trim().parse().ok()).unwrap_or(0) + 1;
     let _ = std::fs::write(&count_file, n.to_string());
 
-    let scripted = scene(prompt);
+    // A memory tidy-up gets the plan in `.fake-tidy` in its folder, word for word (or none).
+    if prompt.contains("Tidy this memory file") {
+        let plan = std::fs::read_to_string(".fake-tidy").unwrap_or_else(|_| "[]".into());
+        stream_text(sid, 0, plan.trim());
+        emit(json!({ "type": "result", "subtype": "success", "is_error": false, "session_id": sid,
+            "result": plan.trim(), "total_cost_usd": 0.0, "usage": { "input_tokens": 10, "output_tokens": 10 } }));
+        return;
+    }
+    // Clearing a chat runs the script in `.fake-clear` in its folder, or writes a plain summary.
+    let cleared = prompt.contains("The owner is clearing this chat").then(|| {
+        std::fs::read_to_string(".fake-clear").unwrap_or_else(|_| {
+            format!(
+                "[[say:Fake summary (turn {n})\nDone: we talked.\nDecided: nothing.\nStill open: nothing.]]"
+            )
+        })
+    });
+    let scripted = cleared.or_else(|| scene(prompt));
     let (clean, found) = directives(scripted.as_deref().unwrap_or(prompt));
     let said = found.iter().find(|(k, _)| k == "say").map(|(_, b)| b.clone());
     let mut reply = match said {
@@ -351,6 +384,15 @@ async fn turn(args: &Args, sid: &str, prompt: &str, context: &str) {
             "env" => Some(std::env::var(body).unwrap_or_else(|_| "(unset)".into())),
             "api" => Some(api_call(body).await),
             "usage" => None,
+            // `[[call-context:N]]`: one model call whose prompt was N tokens (an assistant event
+            // with `message.usage`, as Claude Code sends after each call).
+            "call-context" => {
+                let n: i64 = body.trim().parse().unwrap_or(0);
+                emit(json!({ "type": "assistant", "session_id": sid, "message": { "role": "assistant",
+                    "content": [{ "type": "tool_use", "id": format!("toolu_ctx_{i}"), "name": "Read", "input": { "file_path": "x" } }],
+                    "usage": { "input_tokens": n / 10, "cache_read_input_tokens": n - n / 10 - 100, "cache_creation_input_tokens": 100, "output_tokens": 20 } } }));
+                None
+            }
             "mcp" => Some(args.mcp_servers.join(" ")),
             // `[[tools]]`: reply with the names of the tools Bosun lists for this turn.
             "tools" => Some(match &args.mcp_url {
@@ -663,6 +705,7 @@ fn fake_auth(args: &[String]) -> i32 {
             let email = said.next().filter(|e| !e.is_empty()).unwrap_or("second@example.com").to_string();
             let plan = said.next().unwrap_or("max").to_string();
             let _ = std::fs::write(dir.join(".fake-login"), format!("{email}\n{plan}\n"));
+            let _ = std::fs::remove_file(dir.join("signed-out"));
             println!("Login successful.");
             0
         }
@@ -727,7 +770,7 @@ async fn main() {
     }
     let args = parse_args();
     if args.all.iter().any(|a| a == "--version") {
-        println!("0.0.0 (bosun fake harness)");
+        println!("9.9.9 (bosun fake harness)");
         return;
     }
     let sid = args.resume.clone().unwrap_or_else(|| uuid::Uuid::new_v4().to_string());

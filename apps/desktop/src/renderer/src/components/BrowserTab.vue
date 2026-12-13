@@ -1,13 +1,14 @@
 <script setup lang="ts">
-// The right panel's Browser tab: a project bot's browser pane. The bot opens pages here to show
-// what it built; the owner can go anywhere in it too. The page itself is drawn by PaneLayer,
-// exactly over this tab's body.
+// The right panel's Browser mode: the bot's browser pane. A project bot opens pages here to show
+// what it built; the owner can go anywhere in it too. Its tools sit in the panel's top row; the
+// page itself is drawn by PaneLayer, exactly over this mode's body, so it never loads again when
+// the mode or the width changes.
 import { UiButton } from '@bosun/ui'
 import { ArrowLeft, ArrowRight, ExternalLink, Globe, RotateCw, X } from 'lucide-vue-next'
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
-import { addCommand, ctl, startCommand } from '../lib/control'
+import { addCommand, ctl, loadCommands, startCommand } from '../lib/control'
 import { closePane, openInPane, paneDo, paneKey, panes, shown, slot, syncPane, toLoad } from '../lib/pane'
-import { panelWidth, selectedBot, selectedHost } from '../store'
+import { panelWidth, selectedBot, selectedHost, selectedProject } from '../store'
 
 const bot = selectedBot
 const host = selectedHost
@@ -61,10 +62,13 @@ watch([key, entry, panelWidth, () => entry.value?.failed], () => void nextTick(m
 watch(key, () => host.value && bot.value && void syncPane(host.value, bot.value.id), { immediate: true })
 
 // ---- nothing open yet: the ways in ----
-const running = computed(() => ctl.commands.filter((c) => c.status === 'running' && c.ports.length))
-const idle = computed(() => ctl.commands.filter((c) => c.status !== 'running'))
+/** The project's run commands (none for a bot without a project). */
+const cmds = computed(() => (selectedProject.value ? ctl.commands : []))
+watch(() => selectedProject.value?.id, (id) => id && void loadCommands(), { immediate: true })
+const running = computed(() => cmds.value.filter((c) => c.status === 'running' && c.ports.length))
+const idle = computed(() => cmds.value.filter((c) => c.status !== 'running'))
 /** Running, but it has not said where it listens. */
-const silent = computed(() => ctl.commands.filter((c) => c.status === 'running' && !c.ports.length && c.name !== opening.value))
+const silent = computed(() => cmds.value.filter((c) => c.status === 'running' && !c.ports.length && c.name !== opening.value))
 /** A command the owner started from here: its page opens as soon as it says where it listens. */
 const opening = ref('')
 const starting = ref('')
@@ -100,8 +104,8 @@ const ICON = 'grid size-7 shrink-0 place-items-center rounded-md text-muted-fore
 </script>
 
 <template>
-  <div class="flex min-h-0 flex-1 flex-col" data-testid="browser-tab" :data-open="!!entry">
-    <form class="flex h-10 shrink-0 items-center gap-0.5 border-b border-border px-2" @submit.prevent="open(address)">
+  <Teleport defer to="#panel-head">
+    <form class="no-drag -ml-1.5 flex h-full min-w-0 flex-1 items-center gap-0.5" data-testid="browser-tools" @submit.prevent="open(address)">
       <button type="button" :class="ICON" aria-label="Back" :disabled="!entry?.canBack" data-testid="browser-back" @click="act('back')"><ArrowLeft :size="15" :stroke-width="1.75" /></button>
       <button type="button" :class="ICON" aria-label="Forward" :disabled="!entry?.canForward" data-testid="browser-forward" @click="act('forward')"><ArrowRight :size="15" :stroke-width="1.75" /></button>
       <button type="button" :class="ICON" :aria-label="entry?.loading ? 'Stop loading' : 'Load again'" :disabled="!entry" data-testid="browser-reload" @click="act('reload')">
@@ -109,11 +113,13 @@ const ICON = 'grid size-7 shrink-0 place-items-center rounded-md text-muted-fore
         <RotateCw v-else :size="14" :stroke-width="1.75" />
       </button>
       <input
-        v-model="address" class="selectable mx-1 h-7 min-w-0 flex-1 rounded-lg bg-secondary px-2.5 text-[13px] outline-none placeholder:text-faint-foreground focus:bg-accent" placeholder="Address, or a file in the project"
+        v-model="address" class="selectable mx-1 h-7 min-w-0 flex-1 rounded-lg bg-secondary px-2.5 text-[13px] outline-none placeholder:text-faint-foreground focus:bg-accent" :placeholder="selectedProject ? 'Address, or a file in the project' : 'Address'"
         aria-label="Address" spellcheck="false" autocomplete="off" data-testid="browser-address" @focus="(editing = true), ($event.target as HTMLInputElement).select()" @blur="editing = false" />
       <button type="button" :class="ICON" aria-label="Open in my own browser" title="Open in my own browser" :disabled="!entry" data-testid="browser-outside" @click="outside"><ExternalLink :size="14" :stroke-width="1.75" /></button>
       <button type="button" :class="ICON" aria-label="Close the page" title="Close the page" :disabled="!entry" data-testid="browser-close" @click="close"><X :size="15" :stroke-width="1.75" /></button>
     </form>
+  </Teleport>
+  <div class="flex min-h-0 flex-1 flex-col border-t border-border" data-testid="browser-tab" :data-open="!!entry">
     <p v-if="wrong" class="selectable shrink-0 border-b border-border px-3 py-2 text-[13px] text-destructive" data-testid="browser-wrong">{{ wrong }}</p>
     <div v-if="entry?.failed" class="flex shrink-0 flex-wrap items-center gap-x-3 gap-y-1 border-b border-border px-3 py-2 text-[13px]" data-testid="browser-failed">
       <span class="min-w-0 flex-1"><span class="text-destructive">Could not load {{ here }}.</span> <span class="selectable text-muted-foreground">{{ entry.failed }}</span></span>
@@ -127,19 +133,19 @@ const ICON = 'grid size-7 shrink-0 place-items-center rounded-md text-muted-fore
         <div class="flex max-w-[300px] flex-col items-center">
           <Globe :size="28" :stroke-width="1.25" class="text-faint-foreground" />
           <p class="mt-4 font-medium">Nothing open</p>
-          <p class="mt-1 text-[13px] text-muted-foreground">{{ bot?.name }} shows what it builds here. You can open a page too.</p>
+          <p class="mt-1 text-[13px] text-muted-foreground">{{ selectedProject ? `${bot?.name} shows what it builds here. You can open a page too.` : 'Type an address above to open a page beside the chat.' }}</p>
           <div class="mt-5 flex w-full flex-col gap-1.5">
             <UiButton v-for="c in running" :key="c.name" variant="primary" block data-testid="browser-open-port" @click="open(`localhost:${c.ports[0]}`)">Open {{ c.name }} · localhost:{{ c.ports[0] }}</UiButton>
             <UiButton v-for="(c, i) in idle" :key="c.name" :variant="!running.length && i === 0 ? 'primary' : 'secondary'" block :disabled="!!starting || opening === c.name" data-testid="browser-start" @click="startAndOpen(c.name)">
               {{ starting === c.name || opening === c.name ? `Starting ${c.name}…` : `Start ${c.name}` }}
             </UiButton>
             <p v-for="c in silent" :key="c.name" class="text-[13px] text-muted-foreground" data-testid="browser-silent">{{ c.name }} is running but has not printed an address. Type it above.</p>
-            <template v-if="!ctl.commands.length">
+            <template v-if="selectedProject && !cmds.length">
               <UiButton v-for="(s, i) in ctl.suggested" :key="s.command" :variant="i === 0 ? 'primary' : 'secondary'" block data-testid="browser-suggested" @click="addCommand(s)">Add <span class="ml-1 font-mono text-xs">{{ s.command }}</span></UiButton>
             </template>
           </div>
           <p v-if="ctl.error" class="selectable mt-3 text-[13px] text-destructive">{{ ctl.error }}</p>
-          <p class="mt-5 text-[13px] text-faint-foreground">Or type an address above, or a file like <span class="font-mono text-xs">index.html</span>.</p>
+          <p v-if="selectedProject" class="mt-5 text-[13px] text-faint-foreground">Or type an address above, or a file like <span class="font-mono text-xs">index.html</span>.</p>
           <button type="button" class="mt-6 rounded text-xs text-faint-foreground underline-offset-2 hover:text-muted-foreground hover:underline disabled:no-underline" :disabled="cleared" title="Forget what sites in this browser stored: sign-ins, cookies and cache. It is shared by all projects." data-testid="browser-clear" @click="clearData">
             {{ cleared ? 'Sign-ins and site data cleared' : 'Clear sign-ins and site data' }}
           </button>

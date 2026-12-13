@@ -2,14 +2,14 @@
 // A chat with one bot or a group. Only the tail of a long chat is in the page; scrolling up
 // reveals more, a page at a time.
 import type { Attachment, MentionRef, Message } from '@bosun/client'
-import { BotFace, faceForStatus } from '@bosun/ui'
-import { FolderGit2, UsersRound } from 'lucide-vue-next'
+import { BotFace, faceForStatus, resetsAt } from '@bosun/ui'
+import { Ellipsis, FolderGit2, UsersRound } from 'lucide-vue-next'
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import Composer from '../components/Composer.vue'
 import MessageRow from '../components/MessageRow.vue'
 import TopBar from '../components/TopBar.vue'
 import { mark, painted } from '../measure'
-import { type Screen, app, chatKey, hostOf, loadOlder, push, send } from '../store'
+import { type Screen, app, chatKey, clearChat, hostOf, loadOlder, push, send } from '../store'
 
 const props = defineProps<{ screen: Extract<Screen, { name: 'chat' }> }>()
 const WINDOW = 40
@@ -31,9 +31,36 @@ const busy = computed(() => messages.value[messages.value.length - 1]?.status ==
 const botsById = computed(() => new Map((host.value?.bots ?? []).map((b) => [b.id, b])))
 const members = computed(() => (group.value?.bot_ids ?? []).flatMap((id) => botsById.value.get(id) ?? []))
 const STATUS: Record<string, string> = { thinking: 'Thinking', working: 'Working', coding: 'Working', waiting: 'Needs you' }
+const clearing = ref(false)
+const menuOpen = ref(false)
+const clearError = ref('')
+/** What was cleared, when asked for ("Show earlier messages"), oldest first. */
+const earlier = ref<Message[]>([])
+const earlierMore = ref(false)
+async function onClear(): Promise<void> {
+  menuOpen.value = false
+  if (!host.value) return
+  clearError.value = ''
+  clearing.value = true
+  try {
+    if (await clearChat(host.value, props.screen.chatId, (q) => window.confirm(q))) earlier.value = []
+  } catch (e) {
+    clearError.value = (e as Error).message
+  } finally {
+    clearing.value = false
+  }
+}
+async function showEarlier(): Promise<void> {
+  if (!host.value) return
+  const older = await host.value.client.call('chat.archive', { chat_id: props.screen.chatId, before_seq: earlier.value[0]?.seq, limit: 60 })
+  earlier.value = [...older, ...earlier.value]
+  earlierMore.value = older.length === 60
+}
 const subtitle = computed(() => {
   if (host.value && host.value.state !== 'open') return 'Not connected'
+  if (clearing.value) return 'Saving to memory…'
   if (group.value) return members.value.map((m) => m.name).join(', ')
+  if (bot.value?.limited) return bot.value.limit_resets_at ? `Waiting for the limit · resets ${resetsAt(bot.value.limit_resets_at)}` : 'Waiting for the limit'
   return STATUS[bot.value?.status ?? ''] ?? ''
 })
 
@@ -85,10 +112,10 @@ watch(
   },
 )
 
-async function onSend(text: string, files: Attachment[], mentions: MentionRef[]): Promise<void> {
+async function onSend(text: string, files: Attachment[], mentions: MentionRef[], skill?: string): Promise<void> {
   if (!host.value) return
   atBottom = true
-  await send(host.value, props.screen.chatId, text, files, mentions).catch(() => {})
+  await send(host.value, props.screen.chatId, text, files, mentions, skill).catch(() => {})
   await nextTick()
   toBottom()
 }
@@ -109,13 +136,28 @@ function stop(): void {
         @click="push({ name: 'project', host: screen.host, projectId: bot.project_id })">
         <FolderGit2 :size="20" :stroke-width="1.75" />
       </button>
+      <div class="relative">
+        <button type="button" class="press grid size-11 shrink-0 place-items-center rounded-full text-muted-foreground" aria-label="More" data-testid="chat-menu" @click="menuOpen = !menuOpen">
+          <Ellipsis :size="20" :stroke-width="1.75" />
+        </button>
+        <div v-if="menuOpen" class="absolute top-full right-0 z-20 w-44 rounded-xl border border-border bg-popover p-1 text-[15px]" role="menu">
+          <button type="button" role="menuitem" class="press flex h-11 w-full items-center rounded-lg px-3 text-left disabled:text-faint-foreground" :disabled="busy || clearing || !messages.length" data-testid="clear-chat" @click="onClear">Clear chat</button>
+        </div>
+      </div>
     </TopBar>
-    <div ref="scroller" class="scroll min-h-0 flex-1 overflow-y-auto" data-testid="messages" @scroll.passive="onScroll">
+    <div ref="scroller" class="scroll min-h-0 flex-1 overflow-y-auto" data-testid="messages" data-pictures @scroll.passive="onScroll">
       <div ref="inner" class="px-3 pt-2 pb-3">
         <p v-if="chat?.loaded && !messages.length" class="px-4 pt-16 text-center text-[15px] text-muted-foreground">Say something to {{ group?.name ?? bot?.name }}.</p>
-        <MessageRow v-for="m in rows" :key="m.id" :message="m" :bot="m.bot_id ? (botsById.get(m.bot_id) ?? null) : bot" :host="host!" :show-name="!!group" />
+        <template v-if="earlier.length && start === 0 && !chat?.more">
+          <button v-if="earlierMore" type="button" class="press mx-auto block py-2 text-[13px] text-muted-foreground" @click="showEarlier">Show more</button>
+          <div class="opacity-70" data-testid="archive">
+            <MessageRow v-for="m in earlier" :key="m.id" :message="m" :bot="m.bot_id ? (botsById.get(m.bot_id) ?? null) : bot" :host="host!" :show-name="!!group" @show-earlier="showEarlier" />
+          </div>
+        </template>
+        <MessageRow v-for="m in rows" :key="m.id" :message="m" :bot="m.bot_id ? (botsById.get(m.bot_id) ?? null) : bot" :host="host!" :show-name="!!group" @show-earlier="showEarlier" />
+        <p v-if="clearError" class="py-2 text-center text-[13px] text-destructive">{{ clearError }}</p>
       </div>
     </div>
-    <Composer v-if="host" :host="host" :busy="busy" :placeholder="`Message ${group?.name ?? bot?.name ?? ''}`" :mentions="group ? members : undefined" :self="group ? null : bot" @send="onSend" @stop="stop" />
+    <Composer v-if="host" :host="host" :busy="busy" :placeholder="`Message ${group?.name ?? bot?.name ?? ''}`" :mentions="group ? members : undefined" :self="group ? null : bot" :chat-id="screen.chatId" @send="onSend" @stop="stop" @clear="onClear" />
   </div>
 </template>

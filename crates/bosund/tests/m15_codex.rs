@@ -73,7 +73,8 @@ async fn a_codex_turn_streams_resumes_and_carries_the_bots_setup() {
     assert!(!text.contains("fake-secret-value"), "{text}");
     assert!(text.contains(r#"mcp_servers.notes.env_vars=["BOSUN_MCP_NOTES_0"]"#), "{text}");
     assert!(text.contains(r#"export NOTES_TOKEN=\"$BOSUN_MCP_NOTES_0\"; true"#), "{text}");
-    c.call("bot.update", json!({ "id": bot["id"], "settings": { "mcp_servers": [] } })).await.unwrap();
+    let item = c.call("library.list", json!({ "kind": "mcp" })).await.unwrap()[0].clone();
+    c.call("library.delete", json!({ "id": item["id"] })).await.unwrap();
     // A new thread (new account) gets the bot's instructions as developer instructions.
     let text = text_of(&say(&c, &chat, "[[system]]").await);
     assert!(text.starts_with("system: ") && text.len() > "system: ".len(), "{text}");
@@ -96,7 +97,10 @@ async fn a_codex_turn_streams_resumes_and_carries_the_bots_setup() {
     let c = client(&h).await;
     let (_, chat) = codex_bot(&c, "Cody").await;
     let done = say(&c, &chat, "hello").await;
-    assert_eq!(block(&done, "error").unwrap()["message"], "The codex CLI is not installed.");
+    assert_eq!(
+        block(&done, "error").unwrap()["message"],
+        "Codex is not installed. Install it in Settings → Agents."
+    );
     h.stop().await;
 }
 

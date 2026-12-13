@@ -1,5 +1,5 @@
 import { expect, test } from '@playwright/test'
-import { copyFileSync, mkdirSync, readFileSync } from 'node:fs'
+import { copyFileSync, existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { createServer } from 'node:http'
 import type { AddressInfo } from 'node:net'
 import { join } from 'node:path'
@@ -46,18 +46,51 @@ test("a bot's pictures from its own computer show in the chat, and stay", async 
     await expect(images.nth(2)).toHaveAttribute('src', /^data:image\/jpeg;base64,/)
     await shot(page, 'chat-images.png')
 
-    // A click opens a picture at full size; Escape or a click outside it closes it.
+    // A click opens a picture at full size, with the chat's other pictures around it.
     await page.getByTestId('image-open').first().click()
     const viewer = page.getByTestId('image-viewer')
     await expect(viewer).toBeVisible()
-    await expect(viewer.locator('img')).toHaveAttribute('src', /^data:image\/png;base64,/)
+    const big = page.getByTestId('image-big')
+    await expect(big).toHaveAttribute('src', /^data:image\/png;base64,/)
+    await expect(page.getByTestId('image-count')).toHaveText('1 of 3')
+    await page.waitForTimeout(200) // the 120 ms fade
     await shot(page, 'chat-image-open.png')
+    // ← and → step through them; Escape closes.
+    await page.keyboard.press('ArrowRight')
+    await expect(page.getByTestId('image-count')).toHaveText('2 of 3')
+    await page.keyboard.press('ArrowLeft')
+    await page.keyboard.press('ArrowLeft')
+    await expect(page.getByTestId('image-count')).toHaveText('3 of 3')
     await page.keyboard.press('Escape')
     await expect(viewer).toBeHidden()
+    // A click on the picture itself closes it (it used to swallow the click).
     await page.getByTestId('image-open').nth(1).click()
     await expect(viewer).toBeVisible()
-    await viewer.click({ position: { x: 5, y: 5 } })
+    await big.click()
     await expect(viewer).toBeHidden()
+    // So does a click on the dark band beside a letterboxed picture.
+    await page.getByTestId('image-open').nth(1).click()
+    const box = (await big.boundingBox())!
+    await page.mouse.click(Math.max(5, box.x - 30), box.y + box.height / 2)
+    await expect(viewer).toBeHidden()
+    // A double click zooms to the picture's own pixels (at least 2×); zoomed in, a click does
+    // not close it (it may be the end of a drag); 0 fits it again.
+    await page.getByTestId('image-open').first().click()
+    await big.dblclick()
+    const zoom = () => big.evaluate((e) => Number(/scale\(([\d.]+)\)/.exec((e as HTMLElement).style.transform)?.[1] ?? 1))
+    await expect.poll(zoom).toBeGreaterThanOrEqual(2)
+    await big.click()
+    await expect(viewer).toBeVisible()
+    await page.keyboard.press('0')
+    await expect.poll(zoom).toBe(1)
+    // Save puts it in Downloads (the test's folder) with its description as the name.
+    await page.getByTestId('image-save').click()
+    await expect(page.getByTestId('image-note')).toHaveText('Saved to Downloads')
+    await expect.poll(() => existsSync(join(t.home, 'saved', 'From the preview server.png'))).toBe(true)
+    // Escape gives the keyboard back to the picture that opened it.
+    await page.keyboard.press('Escape')
+    await expect(viewer).toBeHidden()
+    await expect(page.getByTestId('image-open').first()).toBeFocused()
 
     // The preview server stops; the pictures are the daemon's own now.
     await new Promise<void>((ok) => server.close(() => ok()))
@@ -118,5 +151,31 @@ test("an old chat's pictures come back after the repair, and a gone one is a tid
   } finally {
     server.close()
     await (again ?? t).close().catch(() => {})
+  }
+})
+
+test("a picture the owner attaches shows as a picture and opens in the viewer; other files stay chips", async () => {
+  const t = await launch()
+  try {
+    const bot = t.rpc<{ id: string; chat_id: string }>('bot.create', { name: 'Painter', colour: '#44e3ff', kind: 'personal' })
+    await t.page.locator('[data-testid="bot-row"][data-bot="Painter"]').click()
+    const notes = join(t.home, 'notes.txt')
+    writeFileSync(notes, 'not a picture')
+    t.rpc('chat.send', {
+      chat_id: bot.chat_id,
+      text: 'look at these',
+      attachments: [
+        { name: 'needs-bar.png', path: PICTURE },
+        { name: 'notes.txt', path: notes },
+      ],
+    })
+    const mine = t.page.locator('img[data-block="image"]')
+    await expect(mine).toHaveCount(1)
+    await expect(mine).toHaveAttribute('alt', 'needs-bar.png')
+    await expect(t.page.locator('[data-block="attachment"]')).toHaveText(/notes\.txt/)
+    await t.page.getByTestId('image-open').click()
+    await expect(t.page.getByTestId('image-viewer')).toBeVisible()
+  } finally {
+    await t.close()
   }
 })

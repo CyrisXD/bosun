@@ -22,6 +22,10 @@ const shell = {
   },
   pickFiles: () => ipcRenderer.invoke('bosun:pick-files') as Promise<{ name: string; path: string }[]>,
   /** Save text as a file. Returns where it went, or null if the owner cancelled. */
+  /** A picture into Downloads under a name of its own (no dialog). Returns the path. */
+  saveImage: (name: string, bytes: ArrayBuffer) => ipcRenderer.invoke('bosun:save-image', name, bytes) as Promise<string | null>,
+  /** A picture opened in the system's own viewer, from a copy in the temp folder. */
+  openImage: (name: string, bytes: ArrayBuffer) => ipcRenderer.invoke('bosun:open-image', name, bytes) as Promise<void>,
   saveText: (name: string, text: string) => ipcRenderer.invoke('bosun:save-text', name, text) as Promise<string | null>,
   /** The pairing link on the clipboard, or null when the clipboard holds anything else. */
   copiedPairLink: () => ipcRenderer.invoke('bosun:copied-pair-link') as Promise<string | null>,

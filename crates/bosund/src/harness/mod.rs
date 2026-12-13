@@ -49,6 +49,11 @@ pub struct TurnRequest {
     pub blocked_tools: Vec<String>,
     /// Folders outside `cwd` the agent may read (not write) without asking: the bot's own skills.
     pub read_dirs: Vec<PathBuf>,
+    /// The bot's skills laid out as a Claude Code plugin (`.claude-plugin/` and `skills/<name>`):
+    /// Claude Code loads it with `--plugin-dir`. `None`: no skills.
+    pub skills_plugin: Option<PathBuf>,
+    /// Each skill's folder in that layout, for agents that take them one by one (Pi's `--skill`).
+    pub skills: Vec<PathBuf>,
     /// Scratch dir for config files the harness needs.
     pub scratch: PathBuf,
     pub cancel: CancellationToken,
@@ -83,6 +88,9 @@ pub enum HarnessEvent {
     },
     /// Tokens (and cost, if the CLI knows it) of the turn, or of one model within it.
     Usage(Usage),
+    /// The prompt size of the latest model call (input + cache read + cache write): how big the
+    /// session's context is now. A turn's `Usage` adds up every call, so it can't tell.
+    Context(i64),
     /// What the CLI says about the account's usage limit.
     Limit {
         used_percent: Option<f64>,
@@ -184,9 +192,9 @@ impl Daemon {
         // A demo's bots say Claude Code or Codex, but every turn is the fake agent.
         let name = if self.config.demo { "fake" } else { name };
         match name {
-            "claude" => Ok(Arc::new(claude::ClaudeHarness::new("claude", self.config.claude_bin.clone()))),
-            "codex" => Ok(Arc::new(codex::CodexHarness::new(self.config.codex_bin.clone()))),
-            "pi" => Ok(Arc::new(pi::PiHarness::new(self.config.pi_bin.clone()))),
+            "claude" => Ok(Arc::new(claude::ClaudeHarness::new("claude", self.agent_bin("claude")))),
+            "codex" => Ok(Arc::new(codex::CodexHarness::new(self.agent_bin("codex")))),
+            "pi" => Ok(Arc::new(pi::PiHarness::new(self.agent_bin("pi")))),
             "fake" => match &self.config.fake_harness {
                 Some(bin) => Ok(Arc::new(claude::ClaudeHarness::new("fake", bin.clone()))),
                 None => Err(RpcErr::invalid("the fake harness is not configured")),
@@ -208,7 +216,7 @@ impl Daemon {
         static KEPT: std::sync::LazyLock<tokio::sync::Mutex<Kept>> =
             std::sync::LazyLock::new(Default::default);
         let mut kept = KEPT.lock().await;
-        let bin = self.config.pi_bin.clone();
+        let bin = self.agent_bin("pi");
         if let Some((at, list)) = kept.get(&bin) {
             let full = list.as_ref().is_some_and(|l| !l.is_empty());
             let ttl = std::time::Duration::from_secs(if full { 300 } else { 30 });

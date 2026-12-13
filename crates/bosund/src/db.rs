@@ -22,6 +22,9 @@ const MIGRATIONS: &[&str] = &[
     include_str!("../migrations/009_usage.sql"),
     include_str!("../migrations/010_main_bot.sql"),
     include_str!("../migrations/011_account_identity.sql"),
+    include_str!("../migrations/012_memory.sql"),
+    include_str!("../migrations/013_library.sql"),
+    include_str!("../migrations/014_member_joined.sql"),
 ];
 
 pub struct Db {
@@ -31,6 +34,16 @@ pub struct Db {
 pub fn new_id(prefix: &str) -> String {
     let hex = uuid::Uuid::new_v4().simple().to_string();
     format!("{prefix}_{}", &hex[..12])
+}
+
+/// A time as the owner reads it: "3:00 pm", with the day when it is not today.
+pub fn local_time(ms: i64) -> String {
+    let tz: chrono_tz::Tz = crate::routines::host_timezone().parse().unwrap_or(chrono_tz::UTC);
+    let Some(t) = chrono::DateTime::from_timestamp_millis(ms) else { return String::new() };
+    let t = t.with_timezone(&tz);
+    let today = chrono::Utc::now().with_timezone(&tz).date_naive();
+    let clock = t.format("%-I:%M %P").to_string();
+    if t.date_naive() == today { clock } else { format!("{} {clock}", t.format("%a %-d %b")) }
 }
 
 /// A snake_case/kebab-case enum as its string form.
@@ -70,7 +83,7 @@ pub struct Card {
 }
 
 const PROJECT_COLS: &str = "id, name, path, colour, icon, default_branch, worktree_root, setup_script, run_commands, env_files, fence, created_at";
-const BOT_COLS: &str = "id, kind, name, colour, instructions, harness, model, account, project_id, approval_mode, chat_id, created_at, settings";
+const BOT_COLS: &str = "id, kind, name, colour, instructions, harness, model, account, project_id, approval_mode, chat_id, created_at, settings, source";
 const MSG_COLS: &str = "id, chat_id, seq, role, bot_id, blocks, status, created_at";
 const ITEM_COLS: &str = "id, bot_id, title, body, status, comments, created_at, updated_at";
 const ROUTINE_COLS: &str = "id, bot_id, name, prompt, triggers, filters, active, timezone, in_chat, remember_items, next_run_at, last_run_at, created_at, approval_mode";
@@ -101,7 +114,7 @@ fn insert_bot_rows(c: &Connection, b: &Bot) -> rusqlite::Result<()> {
         params![b.chat_id, b.name, b.created_at],
     )?;
     c.execute(
-        &format!("INSERT INTO bots ({BOT_COLS}) VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12,?13)"),
+        &format!("INSERT INTO bots ({BOT_COLS}) VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12,?13,?14)"),
         params![
             b.id,
             es(&b.kind),
@@ -115,7 +128,8 @@ fn insert_bot_rows(c: &Connection, b: &Bot) -> rusqlite::Result<()> {
             es(&b.approval_mode),
             b.chat_id,
             b.created_at,
-            js(&b.settings)
+            js(&b.settings),
+            b.source
         ],
     )?;
     c.execute("INSERT INTO chat_members (chat_id, bot_id) VALUES (?1, ?2)", [&b.chat_id, &b.id])?;
@@ -132,6 +146,7 @@ fn bot_row(r: &Row) -> rusqlite::Result<Bot> {
         harness: r.get(5)?,
         model: r.get(6)?,
         account: r.get(7)?,
+        source: r.get(13)?,
         project_id: r.get(8)?,
         approval_mode: ed(r.get(9)?)?,
         settings: serde_json::from_str(&r.get::<_, String>(12)?).unwrap_or_default(),
@@ -140,8 +155,13 @@ fn bot_row(r: &Row) -> rusqlite::Result<Bot> {
         last_message: None,
         last_message_at: None,
         created_at: r.get(11)?,
+        limited: false,
+        limit_resets_at: None,
     })
 }
+
+/// A session id with the memory it started with and was last told (JSON).
+pub type SessionMemory = (String, Option<String>, Option<String>);
 
 fn msg_row(r: &Row) -> rusqlite::Result<Message> {
     Ok(Message {
@@ -280,6 +300,16 @@ impl Db {
         let version: i64 = conn.query_row("PRAGMA user_version", [], |r| r.get(0))?;
         for (i, sql) in MIGRATIONS.iter().enumerate().skip(version as usize) {
             conn.execute_batch(&format!("BEGIN;\n{sql}\nPRAGMA user_version = {};\nCOMMIT;", i + 1))?;
+        }
+        // Columns added without a numbered migration, so branches that add migrations of their
+        // own do not collide: each is added once, when it is missing.
+        let has = |table: &str, column: &str| -> rusqlite::Result<bool> {
+            let mut st =
+                conn.prepare(&format!("SELECT 1 FROM pragma_table_info('{table}') WHERE name = ?1"))?;
+            st.exists([column])
+        };
+        if !has("bots", "source")? {
+            conn.execute_batch("ALTER TABLE bots ADD COLUMN source TEXT;")?;
         }
         Ok(Self { conn: Mutex::new(conn) })
     }
@@ -579,7 +609,7 @@ impl Db {
         self.with(|c| {
             c.execute(
                 "UPDATE bots SET kind=?2, name=?3, colour=?4, instructions=?5, harness=?6, model=?7, account=?8,
-                 project_id=?9, approval_mode=?10, settings=?11 WHERE id=?1",
+                 project_id=?9, approval_mode=?10, settings=?11, source=?12 WHERE id=?1",
                 params![
                     b.id,
                     es(&b.kind),
@@ -591,7 +621,8 @@ impl Db {
                     b.account,
                     b.project_id,
                     es(&b.approval_mode),
-                    js(&b.settings)
+                    js(&b.settings),
+                    b.source
                 ],
             )?;
             c.execute("UPDATE chats SET title = ?2 WHERE id = ?1", [&b.chat_id, &b.name])
@@ -651,22 +682,29 @@ impl Db {
             )?;
             for (i, bot) in chat.bot_ids.iter().enumerate() {
                 c.execute(
-                    "INSERT INTO chat_members (chat_id, bot_id, position) VALUES (?1, ?2, ?3)",
-                    params![chat.id, bot, i as i64],
+                    "INSERT INTO chat_members (chat_id, bot_id, position, joined_at) VALUES (?1, ?2, ?3, ?4)",
+                    params![chat.id, bot, i as i64, chat.created_at],
                 )?;
             }
             Ok(())
         })
     }
-    /// Rename a group and replace its members.
-    pub fn save_group(&self, chat: &Chat) -> RpcResult<()> {
+    /// Rename a group and replace its members. A member already there keeps when it joined; a
+    /// new one joins `now`.
+    pub fn save_group(&self, chat: &Chat, now: i64) -> RpcResult<()> {
         self.with(|c| {
             c.execute("UPDATE chats SET title = ?2 WHERE id = ?1", params![chat.id, chat.title])?;
+            let joined: std::collections::HashMap<String, i64> =
+                list(c, "SELECT bot_id, joined_at FROM chat_members WHERE chat_id = ?1", [&chat.id], |r| {
+                    Ok((r.get(0)?, r.get(1)?))
+                })?
+                .into_iter()
+                .collect();
             c.execute("DELETE FROM chat_members WHERE chat_id = ?1", [&chat.id])?;
             for (i, bot) in chat.bot_ids.iter().enumerate() {
                 c.execute(
-                    "INSERT INTO chat_members (chat_id, bot_id, position) VALUES (?1, ?2, ?3)",
-                    params![chat.id, bot, i as i64],
+                    "INSERT INTO chat_members (chat_id, bot_id, position, joined_at) VALUES (?1, ?2, ?3, ?4)",
+                    params![chat.id, bot, i as i64, joined.get(bot).copied().unwrap_or(now)],
                 )?;
             }
             Ok(())
@@ -723,7 +761,8 @@ impl Db {
             list(
                 c,
                 &format!(
-                    "SELECT {MSG_COLS} FROM messages WHERE chat_id = ?1 AND seq < ?2 ORDER BY seq DESC LIMIT ?3"
+                    "SELECT {MSG_COLS} FROM messages WHERE chat_id = ?1 AND seq < ?2 AND archived_at IS NULL \
+                     ORDER BY seq DESC LIMIT ?3"
                 ),
                 params![chat_id, before_seq.unwrap_or(i64::MAX), limit],
                 msg_row,
@@ -731,6 +770,94 @@ impl Db {
         })?;
         rows.reverse();
         Ok(rows)
+    }
+    /// Archived messages (cleared from the chat), like `messages`.
+    pub fn archived_messages(
+        &self,
+        chat_id: &str,
+        before_seq: Option<i64>,
+        limit: i64,
+    ) -> RpcResult<Vec<Message>> {
+        let mut rows = self.with(|c| {
+            list(
+                c,
+                &format!(
+                    "SELECT {MSG_COLS} FROM messages WHERE chat_id = ?1 AND seq < ?2 AND archived_at IS NOT NULL \
+                     ORDER BY seq DESC LIMIT ?3"
+                ),
+                params![chat_id, before_seq.unwrap_or(i64::MAX), limit],
+                msg_row,
+            )
+        })?;
+        rows.reverse();
+        Ok(rows)
+    }
+    /// Mark one message archived (a turn nobody sees).
+    pub fn archive_message(&self, id: &str, now: i64) -> RpcResult<()> {
+        self.with(|c| c.execute("UPDATE messages SET archived_at = ?2 WHERE id = ?1", params![id, now]))?;
+        Ok(())
+    }
+    pub fn delete_message(&self, id: &str) -> RpcResult<()> {
+        self.with(|c| c.execute("DELETE FROM messages WHERE id = ?1", [id]))?;
+        Ok(())
+    }
+    /// Archive a chat's live messages up to `max_seq` and index them for search. `who` names
+    /// a message's author. Returns how many were archived.
+    pub fn archive_chat(
+        &self,
+        chat_id: &str,
+        max_seq: i64,
+        now: i64,
+        who: &dyn Fn(&Message) -> String,
+    ) -> RpcResult<u32> {
+        let msgs = self.with(|c| {
+            list(
+                c,
+                &format!(
+                    "SELECT {MSG_COLS} FROM messages WHERE chat_id = ?1 AND seq <= ?2 AND archived_at IS NULL ORDER BY seq"
+                ),
+                params![chat_id, max_seq],
+                msg_row,
+            )
+        })?;
+        let rows: Vec<(String, String, String, i64)> = msgs
+            .iter()
+            .map(|m| (m.id.clone(), crate::turns::message_text(&m.blocks), who(m), m.created_at))
+            .collect();
+        self.with(|c| {
+            let tx = c.unchecked_transaction()?;
+            for (id, text, who, at) in &rows {
+                tx.execute("UPDATE messages SET archived_at = ?2 WHERE id = ?1", params![id, now])?;
+                if !text.trim().is_empty() {
+                    tx.execute(
+                        "INSERT INTO archive_fts (text, who, message_id, chat_id, at) VALUES (?1,?2,?3,?4,?5)",
+                        params![text, who, id, chat_id, at],
+                    )?;
+                }
+            }
+            tx.commit()
+        })?;
+        Ok(rows.len() as u32)
+    }
+    /// Search archived messages of the chats a bot is in, from when it joined (a group's archive
+    /// from before a bot was added is not its to read). `(chat_id, at, who, snippet)`.
+    pub fn search_archive(
+        &self,
+        bot_id: &str,
+        query: &str,
+        limit: i64,
+    ) -> RpcResult<Vec<(String, i64, String, String)>> {
+        self.with(|c| {
+            list(
+                c,
+                "SELECT chat_id, at, who, snippet(archive_fts, 0, '**', '**', '…', 16) FROM archive_fts \
+                 WHERE archive_fts MATCH ?1 AND at >= (SELECT joined_at FROM chat_members m \
+                 WHERE m.chat_id = archive_fts.chat_id AND m.bot_id = ?2) \
+                 ORDER BY rank LIMIT ?3",
+                params![query, bot_id, limit],
+                |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?)),
+            )
+        })
     }
     /// Every message with at least one image block, oldest first.
     pub fn messages_with_images(&self) -> RpcResult<Vec<Message>> {
@@ -755,8 +882,25 @@ impl Db {
         })?;
         for mut m in stale {
             m.status = MessageStatus::Error;
-            m.blocks
-                .push(Block::Error { message: "Interrupted: the daemon stopped during this turn.".into() });
+            // Waiting for a usage limit is not something the next start picks up again.
+            let waited: Option<Option<i64>> = self.with(|c| {
+                c.query_row(
+                    "SELECT payload FROM cards WHERE message_id = ?1 AND kind = 'limit' AND status != 'answered' \
+                     ORDER BY created_at DESC LIMIT 1",
+                    [&m.id],
+                    |r| r.get::<_, String>(0),
+                )
+                .optional()
+            })?
+            .map(|p| serde_json::from_str::<serde_json::Value>(&p).ok().and_then(|v| v["resets_at"].as_i64()));
+            let message = match waited {
+                Some(resets_at) => format!(
+                    "Interrupted: the daemon stopped while this waited for the usage limit{}. Send it again.",
+                    resets_at.map(|t| format!(" (resets {})", local_time(t))).unwrap_or_default()
+                ),
+                None => "Interrupted: the daemon stopped during this turn.".into(),
+            };
+            m.blocks.push(Block::Error { message });
             self.save_message(&m)?;
         }
         Ok(())
@@ -786,6 +930,136 @@ impl Db {
                 "INSERT INTO sessions (chat_id, bot_id, harness, account, session_id) VALUES (?1,?2,?3,?4,?5)
                  ON CONFLICT(chat_id, bot_id, harness, account) DO UPDATE SET session_id = ?5",
                 [chat, bot, harness, account, sid],
+            )
+        })?;
+        Ok(())
+    }
+
+    /// A session with the memory it started with and was last told, as stored (JSON).
+    pub fn session_memory(
+        &self,
+        chat: &str,
+        bot: &str,
+        harness: &str,
+        account: &str,
+    ) -> RpcResult<Option<SessionMemory>> {
+        self.with(|c| {
+            c.query_row(
+                "SELECT session_id, memory_seen, memory_told FROM sessions \
+                 WHERE chat_id=?1 AND bot_id=?2 AND harness=?3 AND account=?4",
+                [chat, bot, harness, account],
+                |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)),
+            )
+            .optional()
+        })
+    }
+    /// Store a session id. A new session (another id) starts with `seen` as its memory.
+    pub fn set_session_seen(
+        &self,
+        chat: &str,
+        bot: &str,
+        harness: &str,
+        account: &str,
+        sid: &str,
+        seen: &str,
+    ) -> RpcResult<()> {
+        self.with(|c| {
+            c.execute(
+                "INSERT INTO sessions (chat_id, bot_id, harness, account, session_id, memory_seen, memory_told)
+                 VALUES (?1,?2,?3,?4,?5,?6,?6)
+                 ON CONFLICT(chat_id, bot_id, harness, account) DO UPDATE SET
+                   memory_seen = CASE WHEN session_id = excluded.session_id AND memory_seen IS NOT NULL
+                                      THEN memory_seen ELSE excluded.memory_seen END,
+                   memory_told = CASE WHEN session_id = excluded.session_id AND memory_told IS NOT NULL
+                                      THEN memory_told ELSE excluded.memory_told END,
+                   session_id = excluded.session_id",
+                [chat, bot, harness, account, sid, seen],
+            )
+        })?;
+        Ok(())
+    }
+    /// Replace the memory a session started with (an older one filled in once).
+    pub fn set_memory_seen(
+        &self,
+        chat: &str,
+        bot: &str,
+        harness: &str,
+        account: &str,
+        seen: &str,
+    ) -> RpcResult<()> {
+        self.with(|c| {
+            c.execute(
+                "UPDATE sessions SET memory_seen = ?5 WHERE chat_id=?1 AND bot_id=?2 AND harness=?3 AND account=?4",
+                [chat, bot, harness, account, seen],
+            )
+        })?;
+        Ok(())
+    }
+    pub fn set_memory_told(
+        &self,
+        chat: &str,
+        bot: &str,
+        harness: &str,
+        account: &str,
+        told: &str,
+    ) -> RpcResult<()> {
+        self.with(|c| {
+            c.execute(
+                "UPDATE sessions SET memory_told = ?5 WHERE chat_id=?1 AND bot_id=?2 AND harness=?3 AND account=?4",
+                [chat, bot, harness, account, told],
+            )
+        })?;
+        Ok(())
+    }
+    /// How many sessions a bot has in a chat (any agent or account).
+    pub fn session_count(&self, chat: &str, bot: &str) -> RpcResult<i64> {
+        self.with(|c| {
+            c.query_row("SELECT COUNT(*) FROM sessions WHERE chat_id=?1 AND bot_id=?2", [chat, bot], |r| {
+                r.get(0)
+            })
+        })
+    }
+    pub fn drop_sessions(&self, chat: &str) -> RpcResult<()> {
+        self.with(|c| c.execute("DELETE FROM sessions WHERE chat_id = ?1", [chat]))?;
+        Ok(())
+    }
+
+    // ---- memory history ----
+    pub fn memory_versions(&self, owner: &str) -> RpcResult<Vec<bosun_proto::MemoryVersion>> {
+        self.with(|c| {
+            list(
+                c,
+                "SELECT id, at, source, text FROM memory_versions WHERE owner = ?1 ORDER BY id DESC",
+                [owner],
+                |r| {
+                    Ok(bosun_proto::MemoryVersion {
+                        id: r.get(0)?,
+                        at: r.get(1)?,
+                        source: r.get(2)?,
+                        text: r.get(3)?,
+                    })
+                },
+            )
+        })
+    }
+    /// Save a version and keep the newest `keep`.
+    pub fn add_memory_version(
+        &self,
+        owner: &str,
+        at: i64,
+        source: &str,
+        text: &str,
+        keep: i64,
+    ) -> RpcResult<()> {
+        self.with(|c| {
+            c.execute(
+                "INSERT INTO memory_versions (owner, at, source, text) VALUES (?1,?2,?3,?4)",
+                params![owner, at, source, text],
+            )?;
+            c.execute(
+                "DELETE FROM memory_versions WHERE owner = ?1 AND id NOT IN \
+                 (SELECT id FROM memory_versions WHERE owner = ?1 ORDER BY id DESC LIMIT ?2)",
+                params![owner, keep],
             )
         })?;
         Ok(())

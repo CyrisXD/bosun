@@ -1,6 +1,6 @@
 # Bosun status
 
-Updated 2026-12-13.
+Updated 2026-12-14.
 
 | Milestone | Status | Notes |
 |---|---|---|
@@ -25,6 +25,71 @@ Updated 2026-12-13.
 | M18 Finish | done | The whole app ran once more with screenshots on (desktop 18 passed, phone 1 passed) and every picture in `docs/screenshots` is from that run, except the six simulator pictures from M17's trial. The "Remove first" pass over the phase 2 screens took out two things: the header's worker chip while the panel is open (the panel says it), and a second "Project" heading in a project's settings list; what was kept on purpose is listed in `docs/DESIGN.md`. `docs/PROTOCOL.md` names all 112 methods (the 14 from M1 to M3 that it never named have a table now) and every change topic the daemon sends; `docs/DESIGN.md` describes the phase 2 layout. Gaps: the review was done from screenshots, not by using the app with real agents; no new features, by the plan |
 
 The computer work that was not committed when phase 2 started is on `main`: `8aebffa` (desktops with a live screen, seats and control leases) and `b1fd87d` (M8 follow-up: shell and desktop in separate containers). There is no `wip/computers` branch. Nothing was pushed; the repo has no remote.
+
+## Agents instead of accounts (2026-12-13)
+- **Settings → Agents** replaces Accounts: one card per agent (Claude Code, Codex, Pi) with its
+  state (not installed, too old, needs sign-in, ready), version, a waiting update, who is signed
+  in, and one next step: Install, Update or Sign in (no `sudo`; the job's last lines show).
+  Under it the agent's sign-ins: "System default" (the CLI's own) plus any Bosun added, one
+  **In use** for every bot on that agent, "Use" to switch, "+ Add another sign-in".
+- **Model sources** under the cards: servers on this Mac (found by themselves, Start / Get),
+  OpenRouter (one-click sign-in, no agent to pick) and API keys from the vault. Every agent that
+  fits can use them; each says which bots use it.
+- **What runs a bot** is agent → model (grouped by where it runs) → thinking, in the composer
+  menu and the bot's Agent settings. The account column and fallback accounts are gone; a quiet
+  "Use a specific sign-in" switch pins one bot to a sign-in.
+- **Usage limits**: no automatic switching. The turn waits behind a card "Waiting for the limit
+  · resets <time>" (Try now / Stop) and goes on by itself after the reset; the bot's status line
+  (desktop chat header, right panel, phone) says the same. Switching the sign-in in use ends the
+  wait at once.
+- **Signed out**: a lost or expired sign-in becomes a card in the chat with "Sign in again"; the
+  turn goes on once it worked.
+- **Migration** (on start, idempotent, nothing signed out): an API-key or local-server account a
+  bot used becomes its source (and the key rows machine-wide); sign-in pins stay; local servers
+  get their row on first use.
+- New bots get the best ready agent (Claude Code, then Codex, then Pi).
+- Tests: `m31_agents` (8: migration, grouping with local detection, proxy routing, pins, limit
+  wait and resume, manual switch and stop, sign-in card, install/too old); e2e `agents.spec`
+  (new), `composer`, `localmodels`, `openrouter`, `bots`, `settings`, `layout`, `usage` updated.
+- Gaps: a limit wait is in memory, so a daemon restart ends it (the card shows "gone"); workers
+  still run on the agent's in-use sign-in only; Pi's own sign-in cannot be started from Bosun
+  (the card says to run `pi` and `/login`, or add an API key); the npm "latest version" check runs every 6 hours and only
+  for npm packages; the real installers were not run in tests (a stand-in installer was).
+
+## Clear chat, and memory that keeps the prompt cache (2026-12-13)
+- **Clear chat** (chat header "More" menu, the command palette; phone: the chat's menu). A dialog
+  asks first ("Don't show again" turns it off; Settings > General "Ask before clearing a chat"
+  turns it back on). Each bot in the chat gets one hidden turn that writes a short summary
+  (title, done, decided, still open) and may save facts with its memory tools; the summary goes to
+  `chats/<date>-<slug>.md` in the bot's memory folder (a group gets one combined file). The old
+  messages are archived (kept, searchable, out of the agent's context), the sessions are dropped,
+  and a "Chat cleared · saved to memory" divider shows the title and summary with "Show earlier
+  messages". A clear is refused while a turn runs; a message sent while clearing is refused.
+  The next session starts with an "Earlier chats" index of the last 10 summaries.
+- **Search what was cleared**: the MCP tool `chat_search` (FTS5 over archived messages of the
+  bot's chats); with no hit it tells the bot to say "I found no record".
+- **Memory in lines**: `memory_add` (dated, with where it came from; a line ≥ 80% like one that is
+  there is refused), `memory_replace`, `memory_forget`; `memory_write` puts back any line it
+  would drop. Groups have the same (`group_memory_*`). Over 8,000 characters the bot is told to
+  merge; only the first 150 lines load.
+- **Memory history**: every change keeps a version (50 kept); Settings > Memory lists them with
+  Restore. **Tidy up**: "Tidy now" and a nightly tidy (3 to 6 AM, a switch per bot) ask a small
+  model for merge/retire steps on line refs; at most a quarter of the lines can go, and retired
+  lines go to `archive.md`. Off when the fake agent runs.
+- **Prompt cache**: the system prompt holds memory as the session first saw it; a later change
+  comes as a short "Memory changed since we last spoke" note before the next message.
+- **Journal**: items done, worker results and failed routine runs add a line to
+  `journal/YYYY-MM.md`.
+- **Moving a bot** to another account or agent: the new session gets the last 20 messages.
+- **Idle compaction** (Claude Code only): after a turn whose last model call's prompt was above
+  150k tokens, a hidden `/compact` runs once that bot has been quiet in the chat 270 s; its next
+  turn there cancels it. `chat.compact` runs
+  it at once (hook for the coming `/` picker).
+- Tests: `m30_memory` (9), unit tests in `memory.rs` and `clear.rs`, `clear.spec.ts`; pictures
+  `clear-dialog.png`, `clear-divider.png`.
+- Gaps: summaries, tidy plans and `/compact` were only run with the fake agent (no real quota);
+  tidy only
+  covers a bot's main memory file; catch-up after a move is not used in groups.
 
 ## No "Default" in what runs a bot; the right panel is sections (2026-12-13)
 - The message box chip and the menu always show the exact model and thinking level that runs
@@ -185,7 +250,7 @@ The computer work that was not committed when phase 2 started is on `main`: `8ae
 ## After phase 2: first real use (2026-12-12)
 Found by using the app with a real project, a real Claude Code worker and a real iPhone:
 - **Bots see what each skill is for.** The skills list in a bot's prompt now carries each skill's `description:` line, so a bot told "you have a new tool" finds it. The list is rebuilt every turn: a skill given mid-chat shows on the next message, no new session needed.
-- **Free image generation on the Mac, one click.** Settings > Local tools > Image generation
+- **Free image generation on the Mac, one click.** Settings, Tools > Image generation
   installs mflux with `uv` (getting `uv` first if needed), downloads FLUX.2 Klein 4B (16 GB,
   Apache 2.0, no sign-in) with a progress bar, and checks it with one small image. A switch per
   bot gives it the `local-image-generation.md` skill (make and edit images; about 7 s for
@@ -229,7 +294,7 @@ Found by using the app with a real project, a real Claude Code worker and a real
     never installed or run for real here (taps, typing and the stream are proven against fakes
     only); the Android setup was never run for real (3 GB, needs the owner's go); no
     accessibility tree for bots yet; a remote host's devices are screenshots only.
-  - **One-click setup for features.** Settings > Local tools now has iOS Simulator and Android
+  - **One-click setup for features.** Settings, Tools now has iOS Simulator and Android
     Emulator cards beside image generation: what is missing, what setup installs and its size,
     progress, Cancel and why it failed. The rule is in DECISIONS.
   - **Image models.** Image generation can download Z-Image Turbo and Qwen-Image 2512 besides
@@ -744,3 +809,151 @@ keeps addresses in SQLite. Runs as the Dokploy compose app "Launch page" in proj
 Dokploy), public through the Control Droplet tunnel. Ship a change with `apps/landing/deploy.sh`,
 then Deploy in Dokploy. The teaser (76 s, 1080p) is on R2 at https://cdn.sudolabs.nz/bosun/bosun-teaser.mp4 (bucket `sudolabs`, with a poster); "Watch the teaser" top right plays it in a dialog and only loads it when pressed. Sign-ups: https://bosun.sudolabs.nz/admin (behind Cloudflare Access, "Allow Cyris Only"; the server checks the Access token too) lists them and downloads a CSV. Share image and icons are rendered from `apps/landing/og/` with `og/render.sh`. The layout is checked from 320×568 to 2560×1440, phones on their side included. Below the form a "Coming soon to" row lists macOS, Windows, Linux, iOS and Android, as the teaser ends; the footer links to https://sudolabs.nz. Sign-ups pass Cloudflare Turnstile (widget "Bosun launch sign-up", invisible unless Cloudflare wants a click); its secret is `TURNSTILE_SECRET` in the Dokploy app's Environment tab. Tests: `pnpm --filter landing test`.
 Gaps: no confirmation email, so anyone can add someone else's address.
+
+## One library for skills, MCP servers and tools (2026-12-13)
+- **Library** in App settings: Skills, MCP servers and Tools pages. Each has search, a bot filter
+  and Add; rows show name, description, a health dot, the token cost and who uses it; an item
+  opens beside the list (over it below 1000 px, with Back): Used by (All bots, Some with a switch
+  per bot grouped Projects/Bots/Automations, None), Setup (SKILL.md editor with preview; MCP
+  fields with vault secrets and Test connection; the tool install page) and Delete asked in place.
+  Skills are written new or imported from a folder, a .zip, a GitHub link or `~/.claude/skills`.
+- **A bot's Skills and tools section** is switches for what it has, the token total, "Add from
+  Library…" and "Open in Library".
+- **Turns**: Claude Code loads its skills natively through a per-bot plugin folder, Pi with
+  `--skill`; Codex keeps a short index in the prompt. MCP servers come from the Library.
+- **Main bot**: `library_list`, `library_skill_add`, `library_mcp_add`, `library_give`,
+  `library_delete`; quiet changes leave an "Added X to Y · Undo" line.
+- **Migration 013** moves old per-bot skills and servers in once (old files kept).
+- Tests: `m31_library.rs` (5), updated m11/m15/m19/m21/m25; e2e `library.spec.ts`, updated bots,
+  settings and layout specs. Screenshots `docs/screenshots/library-*.png`.
+- Gaps: Codex has no native skills; a skill's files beside SKILL.md are listed but only SKILL.md
+  is edited in the app; private GitHub repos are not importable.
+
+## Settings shell and shared parts (2026-12-14, branch `cleanup-settings`)
+- **App Settings**: a nav with group headings (App, Library, Models, Security, Machines) and a
+  "Usage and budgets" link; "Find a setting" searches pages and rows by name and other words and
+  jumps to the row with a one-time ring. The page column starts at the nav (720 px for forms,
+  1100 px for the Library). Below a 900 px window the nav is a drawer behind a menu button.
+  Devices (paired with this Mac, pairing) is its own page beside Hosts.
+- **Parts**: `SettingsGroup` (title, one line, Learn more), `SettingsRow` (stacks under 420 px),
+  `EmptyState`, `ConfirmDelete` (asked in place, now also for vault entries and routines),
+  `Disclosure`, `SettingsSheet` with `lib/sheet.ts`, and `lib/summaries.ts` (one line per section
+  for folded rows, with unit tests).
+- **Library pages**: primary Add opens in the detail column; rows have the kind's icon with the
+  health dot; the first item opens beside the list when wide; empty states have Add and, for
+  skills, Import from ~/.claude/skills; Tools shows who has a tool once (Used by), with the
+  simulators under the list.
+- **Sections**: Instructions and Memory show a peek or a count with Edit/Open into the sheet; a
+  routine's form opens in the sheet; long hints are one line plus Learn more.
+- Tests: `settings-shell.spec.ts` (2), `summaries.test.ts`, `settingsIndex.test.ts`; updated
+  bots, projects, settings, layout and hosts specs. Screenshots `docs/screenshots/settings-shell-*`
+  and `settings-sheet-*`.
+- Gaps: the search index lists app Settings only, not a bot's sections.
+
+## Right panel modes and Files (2026-12-14, branch `cleanup-dec`)
+- **Modes from header icons**: Overview, Browser, Files and Source control (projects), Terminal,
+  Computer (automations). Open icon in ink; a click on it again hides the panel; ⌘1 to ⌘6, ⌘.
+  hides and shows; ⌘⇧. or the expand button gives the panel the whole window with the chat as a
+  48 px strip. Width per mode (Overview 420 to start), mode per chat, folds per kind of chat, all
+  remembered. A bot opening a page switches to Browser only when the panel is hidden or on
+  Overview ("Opened by <bot>" for a few seconds); otherwise the icon gets a dot.
+- **Overview** is one column of folds with a summary on each folded row (`lib/summaries.ts`) and a
+  quiet "Settings" label before the settings folds; the separate Settings tab (`SettingsPage.vue`)
+  and the Activity list are gone. Instructions, memory and routines edit in the sheet.
+- **Terminal** and **Computer** are modes (`TerminalDrawer.vue` is gone). Worktrees moved to the
+  foot of Source control.
+- **Files**: daemon `file.tree`, `file.read`, `file.write`, `file.find` and a `files:<project>`
+  signal from the folder watcher; paths stay inside the project (no `..`, absolute, `~`, `.git`,
+  no write through a link); a stale save is refused. The app has a tree, tabs and a CodeMirror 6
+  editor (its own chunk, loaded on first use), ⌘S, ⌘P, a dirty dot, live reload of a clean file
+  and "changed by" with Reload or Keep mine for an edited one.
+- **Phone**: a project's screen has a segmented strip: Overview, Files (read only), Terminal.
+- Tests: `crates/bosund/tests/files.rs` (2, traversal included); desktop e2e 49 passed, 1 skipped
+  (computer skipped without Docker); phone e2e: the files and terminal strip pass; its photo
+  attachment step fails on this branch before this change too.
+- Gaps: there is no bot tool to open a file, so Files only gets a dot; a worktree outside the
+  project folder sends no `files:` signal; "changed by" names the working worker or bot, a guess;
+  a group has no Usage fold; with the panel expanded the mode icons are hidden (⌘1 to ⌘6 still work).
+
+
+## `/` in the message box (2026-12-14)
+- **Picker**: `/` at the start of a line lists the bot's skills (from the Library, `bot.skills`,
+  with descriptions; in a group each member's, by member) and Bosun's commands: `/clear` (the
+  clear dialog), `/compact`, `/model` and `/thinking` (open the run menu), `/approvals` (opens
+  its menu), `/remember <fact>` (`memory.add`, no model call), `/forget` (opens Memory), `/usage`
+  (the bot's spend in one line), `/stop`. Filtered by name, letters in order or description.
+- **Skills**: a picked skill is a chip; `chat.send {skill}` is checked against the bots that
+  answer, stored as a `skill_use` block and drawn as a chip in the bubble. Claude Code gets
+  `/bosun:<name> <text>` as its prompt (documented for `-p`); Pi and Codex are told the skill's
+  name and file first. An unknown `/word` is plain text; `//` sends a literal slash.
+- **Phone**: the same list in its composer (skills, `/clear`, `/compact`, `/remember`, `/usage`,
+  `/stop`).
+- Tests: `m32_slash.rs` (2), `slash.test.ts` (7), `e2e/slash.spec.ts` (2).
+- Gaps: the native `/bosun:<name>` prompt was not run against the real Claude Code (no quota);
+  the phone picker has no e2e test of its own (typecheck and build only); in a group `/usage`
+  opens the Usage page instead of a line.
+
+## Real smoke tests after the cleanup (2026-12-14)
+- The shared test start points Claude Code, Codex and Pi at the fake agents, so `smoke_real.rs`
+  had been passing on fakes since the run-picker change; it now starts the real CLIs itself.
+- `cargo test -p bosund --test smoke_real -- --ignored`: 7 passed on the real Claude Code (Haiku)
+  and Codex, including the new `claude_code_cleanup_journey`: a Library skill run natively
+  (`/bosun:flamingo` → "FLAMINGO"), clear chat with a real summary that kept the fact, recall after
+  the clear ("Teal"), `memory.add`, `memory.tidy` and `chat.compact`.
+
+## Review fixes on the cleanup (2026-12-14)
+- Skills are laid out for agents as copies with only harmless front matter (no `allowed-tools`,
+  `hooks`, `shell`, `context`, `agent`, `model`); the Library notes what Bosun ignores.
+- The Files mode refuses `.git` in any case.
+- A project bot's summaries, journal and archive are in `.bosun/memory/<bot>/` (older shared
+  files move in); the journal is gitignored. `chat_search` only finds what a group said after the
+  bot joined (migration 014).
+- Idle compaction measures the last model call's prompt (`message.usage` of the last assistant
+  event), not the turn's summed usage, and waits per chat and bot. A quiet `/compact` no longer
+  marks a memory change as told.
+- A bot's MCP server that fails the library's checks stays its own and keeps working; the start-up
+  moves log failures and retry next start instead of stopping the daemon.
+- Clear refuses when nothing was said since the last divider. Tidy-up, quiet compaction and a
+  clear's summary don't wait on budget, limit or sign-in cards (a clear archives without a
+  summary and says why). Tidy runs the cheapest listed model for every agent, low effort; an
+  unparseable plan isn't retried until memory changes.
+- The earlier-chats index and skills list stay as the session saw them (changes come as a note);
+  a restart during a usage-limit wait says what the message waited for.
+- **Built-in tools per bot** (CLEANUP-PLAN §3): Browser, Computer, Workers, Vault requests and
+  Messaging other bots are items on the Library's Tools page ("Built into Bosun", their tool
+  names, a token cost) with the same Used-by switches, and a "Built into Bosun" list with a
+  switch each in a bot's Skills and tools. Off: the bot's next turn isn't offered those MCP tools
+  and a call is refused. The main bot always keeps Messaging and Vault requests.
+- ⌘F in the Files editor is the editor's own find; ⌘F with focus in the Overview filters its folds
+  by title and summary; ⌘1–⌘6, ⌘. and ⌘⇧. do nothing while Settings, a sheet or the palette is
+  open. `LocalToolsSettings.vue` is `ToolSetup.vue`.
+- Papercuts: the Library's narrow Back names its list ("All skills"); a settings list inside a
+  panel fold is plain rows with hairlines, not a framed card; the slash picker shows a fade when
+  more rows are below; layout shots are `layout-source-mode`, `layout-overview-mode`,
+  `layout-settings-fold`.
+- Second review round:
+  - A bot's own MCP servers that couldn't move into the Library no longer block saving its
+    settings (sent back unchanged, not checked again); its Skills and tools fold lists them under
+    "Its own MCP servers" with why, Move to Library and Remove (`library.take_mcp`).
+  - Run commands (`run_*`) and Simulators (`sim_*`) are built-in groups too (seven in all). A bot
+    with something off gets one line in its prompt naming what is off.
+  - Start-up: settling projects logs and carries on; each library move step is marked done on
+    its own, so a retry never turns back on what the owner switched off. Project memory moves
+    once at start (and when a repo is added), not on every path lookup.
+  - Tidy's cheap model: only a priced model (above nothing) from the bot's own model's maker and
+    cheaper than it; else the bot's own.
+  - An older session's snapshot is filled in once and stored.
+  - A group clear writes its summary files only after every member is done.
+  - Skill files past 5 MB are named in the Library ("Not given to the bot: …").
+  - Panel keys also wait while the new bot, project or group dialog is open, or while typing in
+    the chat's find bar.
+  - Pull requests say "Not on GitHub" / "Not signed in" / "gh not installed" in the fold summary.
+    e2e runs a stand-in `gh` by default. Light-mode shots wait for the theme's 150 ms ease (the
+    faint buttons in the light Overview shot were a half-drawn frame, not the tokens).
+  - The image tool picks its model before its install job ends (a race seen under load).
+- Third review round: a clear takes back every summary file when anything after them fails
+  (group file, sessions, archive); a project repo that is gone at start is not made again;
+  kept servers are listed by their stored name and saving with one switched off works; pricing
+  prefers an exact id over a `:free` variant; Remove on a kept server shows its error; the Tools
+  page's simulator section is "Simulator devices".
+- Tests: `pnpm check` passed (377 Rust tests, 85 unit tests); desktop e2e 51 passed, 1 skipped.

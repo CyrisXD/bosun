@@ -1,6 +1,6 @@
 <script setup lang="ts">
-// The quick controls under the message field: how the bot asks, and what runs it (agent, account,
-// model and how hard it thinks, in one menu). Each is the same value its settings page holds.
+// The quick controls under the message field: how the bot asks, and what runs it (agent, model
+// and how hard it thinks, in one menu; the model says where it runs). Each is the same value its settings page holds.
 // Approvals count from the bot's next action, even in a turn that is running; agent, model and thinking from its next turn.
 import type { ApprovalMode, Bot } from '@bosun/client'
 import { Check, ChevronDown, ShieldAlert, ShieldCheck } from 'lucide-vue-next'
@@ -25,10 +25,12 @@ const MODES: { value: ApprovalMode; label: string; hint: string }[] = [
 const mode = computed(() => MODES.find((m) => m.value === props.bot.approval_mode) ?? MODES[0]!)
 const offline = computed(() => props.host.state !== 'open')
 
-function saveRun(p: { harness: string; account: string; model: string; effort: string }): void {
-  const same = p.harness === props.bot.harness && p.account === (props.bot.account ?? '') && p.model === (props.bot.model ?? '') && p.effort === props.bot.settings.effort
+function saveRun(p: { harness: string; source: string; model: string; effort: string }): void {
+  const same = p.harness === props.bot.harness && p.source === (props.bot.source ?? '') && p.model === (props.bot.model ?? '') && p.effort === props.bot.settings.effort
   if (same) return
-  void update({ harness: p.harness, account: p.account, model: p.model, settings: { ...props.bot.settings, effort: p.effort } })
+  // Another agent's sign-ins are not this one's: a pin goes with the agent it was for.
+  const pin = p.harness === props.bot.harness ? {} : { account: '' }
+  void update({ harness: p.harness, source: p.source, model: p.model, ...pin, settings: { ...props.bot.settings, effort: p.effort } })
 }
 
 const CHIP =
@@ -38,6 +40,16 @@ const BOX = 'no-drag z-50 rounded-xl border border-border bg-popover p-1 text-[1
 const HEAD = 'px-2.5 pt-1.5 pb-1 text-xs text-faint-foreground'
 const ITEM = 'flex min-h-8 cursor-default items-center gap-2 rounded-lg px-2.5 py-1 outline-none data-[highlighted]:bg-accent'
 const root = ref<HTMLElement | null>(null)
+// `/approvals`, `/model` and `/thinking` in the message field open these menus.
+const approvalsOpen = ref(false)
+const run = ref<InstanceType<typeof RunPicker> | null>(null)
+defineExpose({
+  open(which: 'approvals' | 'run'): void {
+    if (offline.value) return
+    if (which === 'approvals') approvalsOpen.value = true
+    else run.value?.show()
+  },
+})
 function closed(e: Event): void {
   e.preventDefault()
   // A click on another field closed the list: that field keeps the keyboard.
@@ -50,7 +62,7 @@ function closed(e: Event): void {
 <template>
   <div ref="root" class="@container min-w-0 flex-1" data-testid="composer-controls">
     <div class="flex h-8 min-w-0 items-center gap-0.5">
-      <DropdownMenuRoot>
+      <DropdownMenuRoot v-model:open="approvalsOpen">
         <DropdownMenuTrigger
           :class="[CHIP, 'shrink-0', mode.value === 'never' && 'text-warning hover:text-warning data-[state=open]:text-warning']" :disabled="offline" :aria-label="`Approvals: ${mode.label}`" title="Approvals"
           data-testid="quick-approval" :data-value="mode.value">
@@ -72,7 +84,7 @@ function closed(e: Event): void {
         </DropdownMenuPortal>
       </DropdownMenuRoot>
 
-      <RunPicker :host="host" :bot="bot" :disabled="offline" @save="saveRun" @closed="closed" />
+      <RunPicker ref="run" :host="host" :bot="bot" :disabled="offline" @save="saveRun" @closed="closed" />
     </div>
     <p v-if="error" class="truncate px-2 pb-0.5 text-xs text-destructive" role="alert" :title="error" data-testid="quick-error">{{ error }}</p>
   </div>

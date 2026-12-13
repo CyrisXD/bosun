@@ -29,7 +29,7 @@ pub fn default_base(provider: &str) -> &'static str {
     KNOWN.iter().find(|k| k.0 == provider).map(|k| k.4).unwrap_or("")
 }
 
-fn name_of(kind: &str) -> &str {
+pub fn name_of(kind: &str) -> &str {
     KNOWN.iter().find(|k| k.0 == kind).map(|k| k.1).unwrap_or(kind)
 }
 

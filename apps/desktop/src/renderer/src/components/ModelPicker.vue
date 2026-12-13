@@ -7,7 +7,7 @@ import { computed, nextTick, ref, watch } from 'vue'
 import { filterModels, loadChoices, modelsOf } from '../lib/models'
 import type { HostConn } from '../store'
 
-const props = defineProps<{ host: HostConn | null | undefined; harness: string; provider?: string; account?: string; placeholder?: string; label: string; testid?: string }>()
+const props = defineProps<{ host: HostConn | null | undefined; harness: string; placeholder?: string; label: string; testid?: string }>()
 const model = defineModel<string>({ required: true })
 const emit = defineEmits<{ change: [value: string] }>()
 
@@ -19,7 +19,7 @@ const at = ref(-1)
 const anchor = ref<HTMLElement | null>(null)
 const list = ref<HTMLElement | null>(null)
 
-const all = computed(() => modelsOf(props.host, props.harness, props.provider ?? '', props.account ?? ''))
+const all = computed(() => modelsOf(props.host, props.harness))
 const rows = computed(() => {
   const shown = filterModels(all.value, typed.value ?? '')
   const text = (typed.value ?? '').trim()
@@ -42,7 +42,7 @@ function commit(value = model.value): void {
 }
 function show(): void {
   if (open.value) return
-  loadChoices(props.host, props.harness, props.account ?? '', props.provider ?? '')
+  loadChoices(props.host, props.harness)
   if (document.activeElement !== anchor.value?.querySelector('input')) saved = model.value.trim()
   typed.value = null
   // A name the list does not have highlights nothing, so Enter leaves it as it is.

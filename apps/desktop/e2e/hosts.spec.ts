@@ -179,7 +179,7 @@ test('a device pairs with this Mac from the QR code, and revoking it drops its c
     rpc('bot.create', { name: 'Ada', colour: '#44e3ff', kind: 'personal' })
     await expect(page.locator('[data-testid="bot-row"][data-bot="Ada"]')).toBeVisible()
     await page.getByTestId('open-settings').click()
-    await page.locator('[data-settings-tab="hosts"]').click()
+    await page.locator('[data-settings-tab="devices"]').click()
     await expect(page.getByTestId('devices-empty')).toBeVisible()
 
     // Choices, not a text box: Tailscale is picked first since the phone app can use it.

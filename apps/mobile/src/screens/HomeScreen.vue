@@ -33,6 +33,7 @@ const empty = computed(() => !loading.value && !rows.value.length && !groups.val
 
 const STATUS: Record<string, string> = { thinking: 'Thinking', working: 'Working', coding: 'Working', waiting: 'Needs you', error: 'Stopped on an error' }
 function line(bot: Bot): string {
+  if (bot.limited) return 'Waiting for the limit'
   return STATUS[bot.status] ?? bot.last_message?.replace(/\s+/g, ' ') ?? 'No messages yet'
 }
 const hostTag = (host: Host): string => (many.value ? (host.info?.name ?? '') : '')

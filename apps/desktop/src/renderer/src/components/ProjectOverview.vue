@@ -1,17 +1,18 @@
 <script setup lang="ts">
-// A project's Overview tab, its control page: the manager's workers, the repo's open pull
-// requests, run commands to start and stop, tracked items, what happened lately, and worktrees.
-import type { ItemStatus, PullRequest, Worker } from '@bosun/client'
+// A project's folds on the panel's Overview: the manager's workers (and how new ones start), the
+// repo's open pull requests, and its run commands to start and stop.
+import type { PullRequest, Worker } from '@bosun/client'
 import { UiButton } from '@bosun/ui'
 import { ExternalLink, RefreshCw } from 'lucide-vue-next'
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
-import { addCommand, commandLog, ctl, loadCommands, loadCommits, loadPulls, startCommand, stopCommand } from '../lib/control'
+import { addCommand, commandLog, ctl, loadCommands, loadPulls, startCommand, stopCommand } from '../lib/control'
 import { openInPane } from '../lib/pane'
 import { reviewWorker } from '../lib/source'
 import { shortTime } from '@bosun/ui/lib/time'
 import { costLine, costShort, live } from '../lib/usage'
 import PanelSection from './panel/PanelSection.vue'
-import { RUNNING, app, openWorker, refreshGit, selectedBot, selectedGit, selectedHost, selectedProject, setView } from '../store'
+import { RUNNING, openFold, openWorker, refreshGit, selectedBot, selectedGit, selectedHost, selectedProject } from '../store'
+import SectionWorkers from './settings/SectionWorkers.vue'
 
 const bot = selectedBot
 const host = selectedHost
@@ -23,24 +24,14 @@ const workers = computed(() =>
     .slice()
     .sort((a, b) => Number(RUNNING.includes(b.status)) - Number(RUNNING.includes(a.status)) || b.created_at - a.created_at),
 )
-const GROUPS: { status: ItemStatus; label: string }[] = [
-  { status: 'needs_you', label: 'Needs you' },
-  { status: 'in_progress', label: 'In progress' },
-  { status: 'waiting', label: 'Waiting' },
-  { status: 'done', label: 'Done' },
-]
-const items = computed(() => (host.value?.items ?? []).filter((i) => i.bot_id === bot.value?.id))
-const groups = computed(() => GROUPS.map((g) => ({ ...g, items: items.value.filter((i) => i.status === g.status) })).filter((g) => g.items.length))
 const DOT: Record<string, string> = { working: 'bg-success', waiting: 'bg-warning', failed: 'bg-destructive', running: 'bg-success' }
 const treeOf = (workerId: string) => git.value?.worktrees.find((t) => t.worker_id === workerId)
-const tail = (path: string): string => path.split('/').filter(Boolean).slice(-1)[0] ?? path
 
 // ---- reading: when the project comes on screen, then on the daemon's signals and a slow clock ----
 function read(): void {
   if (!host.value || !project.value) return
   void refreshGit(host.value, project.value.id)
   void loadCommands()
-  void loadCommits()
   void loadPulls()
 }
 let pullTimer = 0
@@ -136,54 +127,35 @@ async function start(name: string): Promise<void> {
 }
 watch(() => ctl.commands.map((c) => c.status).join(), () => void readLog())
 
-// ---- activity: commits, workers, items and routine runs, newest first ----
-const activity = computed(() => {
-  const h = host.value
-  const b = bot.value
-  if (!h || !b) return []
-  const rows: { at: number; text: string; detail?: string; key: string }[] = []
-  for (const c of ctl.commits) rows.push({ at: c.time, text: c.subject, detail: `${c.short} · ${c.author}`, key: c.id })
-  for (const w of workers.value) {
-    rows.push({ at: w.created_at, text: `Worker ${w.name} started`, key: `${w.id}s` })
-    if (w.finished_at) rows.push({ at: w.finished_at, text: `Worker ${w.name} ${w.status === 'done' ? 'finished' : w.status}`, key: `${w.id}f` })
-  }
-  for (const i of items.value) {
-    rows.push({ at: i.created_at, text: `Tracking ${i.title}`, key: `${i.id}c` })
-    if (i.status === 'done') rows.push({ at: i.updated_at, text: `Done: ${i.title}`, key: `${i.id}d` })
-  }
-  const names = new Map(h.routines.filter((r) => r.bot_id === b.id).map((r) => [r.id, r.name]))
-  for (const run of h.runs) {
-    const name = names.get(run.routine_id)
-    if (name) rows.push({ at: run.started_at, text: `Routine ${name} ${run.status === 'done' ? 'ran' : run.status}`, key: run.id })
-  }
-  return rows.sort((a, b) => b.at - a.at).slice(0, 16)
-})
+const settings = (): void => openFold('project')
 
-// ---- worktrees ----
-const stale = computed(() => (git.value?.worktrees ?? []).filter((t) => t.stale).length)
-const pruning = ref(false)
-async function prune(): Promise<void> {
-  if (!pruning.value) {
-    pruning.value = true
-    return
-  }
-  pruning.value = false
-  if (host.value && project.value) {
-    await call(() => host.value!.client.call('project.worktrees.prune', { id: project.value!.id }))
-    void refreshGit(host.value, project.value.id)
-  }
+// ---- what each folded row says ----
+const plural = (n: number, one: string): string => `${n} ${one}${n === 1 ? '' : 's'}`
+const workersSummary = computed(() => {
+  const n = workers.value.filter((w) => RUNNING.includes(w.status)).length
+  const waiting = workers.value.filter((w) => w.status === 'waiting').length
+  return waiting ? `${waiting} waiting` : n ? `${n} running` : workers.value.length ? 'None running' : 'None yet'
+})
+/** The daemon's usual reasons, short; anything else is "Could not read" (the fold says why). */
+function pullsTrouble(error: string): string {
+  if (error.includes('no GitHub remote')) return 'Not on GitHub'
+  if (error.includes('Not signed in')) return 'Not signed in'
+  if (error.includes('not installed')) return 'gh not installed'
+  return 'Could not read'
 }
-function settings(): void {
-  app.settingsSection = 'project'
-  setView('settings')
-}
+const pullsSummary = computed(() => (!ctl.pulls ? '' : ctl.pulls.error ? pullsTrouble(ctl.pulls.error) : ctl.pulls.pulls.length ? `${ctl.pulls.pulls.length} open` : 'None open'))
+const runSummary = computed(() => {
+  const on = ctl.commands.filter((c) => c.status === 'running')
+  if (on.length) return on.map((c) => c.name).join(', ') + ' running'
+  return project.value?.run_commands.length ? plural(project.value.run_commands.length, 'command') : 'None set'
+})
 /** A line that says a section has nothing in it. */
 const EMPTY = 'px-2 text-[13px] leading-[18px] text-muted-foreground'
 </script>
 
 <template>
   <section v-if="project && bot" class="min-w-0" data-testid="project-overview">
-    <PanelSection id="workers" title="Workers" :count="workers.filter((w) => RUNNING.includes(w.status)).length">
+    <PanelSection id="workers" title="Workers" :summary="workersSummary" :warn="workers.some((w) => w.status === 'waiting')">
       <p v-if="!workers.length" :class="EMPTY" data-testid="overview-no-workers">No workers yet. Ask {{ bot.name }} in chat to start one.</p>
       <div v-for="w in workers" :key="w.id" class="px-2 py-2" data-testid="overview-worker" :data-status="w.status" :data-name="w.name">
         <div class="flex items-center gap-2">
@@ -215,9 +187,11 @@ const EMPTY = 'px-2 text-[13px] leading-[18px] text-muted-foreground'
         </form>
       </div>
       <p v-if="workerError" class="selectable px-2 pt-2 text-[13px] text-destructive" data-testid="overview-error">{{ workerError }}</p>
+      <h4 class="px-2 pt-4 pb-2 text-[13px] text-muted-foreground">How new workers start</h4>
+      <div data-testid="workers-defaults"><SectionWorkers :host="host!" :bot="bot" /></div>
     </PanelSection>
 
-    <PanelSection id="pulls" title="Pull requests" :count="ctl.pulls?.pulls.length">
+    <PanelSection id="pulls" title="Pull requests" :summary="pullsSummary">
       <template #actions>
         <span v-if="ctl.pulls" class="hidden text-xs whitespace-nowrap text-faint-foreground @[380px]:inline">Checked {{ shortTime(ctl.pulls.fetched_at) === 'now' ? 'just now' : `${shortTime(ctl.pulls.fetched_at)} ago` }}</span>
         <button type="button" class="grid size-7 shrink-0 place-items-center rounded-lg hover:bg-accent hover:text-foreground" title="Check again" aria-label="Check pull requests again" data-testid="pulls-refresh" :disabled="ctl.pullsLoading" @click="loadPulls(true)">
@@ -225,7 +199,7 @@ const EMPTY = 'px-2 text-[13px] leading-[18px] text-muted-foreground'
         </button>
       </template>
       <p v-if="!ctl.pulls" :class="EMPTY">Asking GitHub…</p>
-      <p v-else-if="ctl.pulls.error" class="selectable" :class="EMPTY" data-testid="pulls-error">Could not read pull requests: {{ ctl.pulls.error }}</p>
+      <p v-else-if="ctl.pulls.error" class="selectable" :class="EMPTY" data-testid="pulls-error">{{ pullsTrouble(ctl.pulls.error) === 'Could not read' ? `Could not read pull requests: ${ctl.pulls.error}` : ctl.pulls.error }}</p>
       <p v-else-if="!ctl.pulls.pulls.length" :class="EMPTY" data-testid="pulls-empty">No open pull requests.</p>
       <div v-else data-testid="pulls">
         <div v-for="p in ctl.pulls.pulls" :key="p.number" data-testid="pull" :data-number="p.number" :data-checks="p.checks_state">
@@ -266,7 +240,10 @@ const EMPTY = 'px-2 text-[13px] leading-[18px] text-muted-foreground'
       </div>
     </PanelSection>
 
-    <PanelSection id="commands" title="Run commands" :count="project.run_commands.length">
+    <PanelSection id="commands" title="Run" :summary="runSummary">
+      <template #actions>
+        <button type="button" class="no-drag h-7 rounded-md px-2 hover:bg-secondary hover:text-foreground" data-testid="commands-edit" @click="settings">Edit</button>
+      </template>
       <template v-if="!project.run_commands.length">
         <p :class="EMPTY" data-testid="commands-empty">
           <template v-if="ctl.suggested.length">This project looks like it runs with:</template>
@@ -299,48 +276,5 @@ const EMPTY = 'px-2 text-[13px] leading-[18px] text-muted-foreground'
       <p v-if="ctl.error" class="selectable px-2 pt-2 text-[13px] text-destructive" data-testid="commands-error">{{ ctl.error }}</p>
     </PanelSection>
 
-    <PanelSection id="items" title="Items" :count="items.filter((i) => i.status !== 'done').length">
-      <p v-if="!groups.length" :class="EMPTY">Nothing tracked.</p>
-      <div v-for="g in groups" :key="g.status" class="pb-2 last:pb-0" :data-group="g.status">
-        <div class="flex h-7 items-center gap-1.5 px-2 text-[13px] text-muted-foreground">
-          <i v-if="g.status === 'needs_you'" class="size-1.5 rounded-full bg-warning" />
-          {{ g.label }} · {{ g.items.length }}
-        </div>
-        <div v-for="i in g.items" :key="i.id" class="px-2 py-1.5" data-testid="overview-item">
-          <div :class="g.status === 'done' && 'text-muted-foreground'">{{ i.title }}</div>
-          <p v-if="i.body" class="selectable text-[13px] leading-[18px] whitespace-pre-wrap text-muted-foreground">{{ i.body }}</p>
-        </div>
-      </div>
-    </PanelSection>
-
-    <PanelSection id="activity" title="Activity">
-      <p v-if="!activity.length" :class="EMPTY">Nothing yet.</p>
-      <div v-for="a in activity" :key="a.key" class="flex min-h-7 items-baseline gap-3 px-2 py-1 text-[13px] leading-[18px]" data-testid="overview-activity">
-        <span class="min-w-0 flex-1 truncate">{{ a.text }}</span>
-        <span v-if="a.detail" class="hidden shrink-0 font-mono text-xs text-faint-foreground @[380px]:inline">{{ a.detail }}</span>
-        <span class="w-10 shrink-0 text-right text-xs text-faint-foreground">{{ shortTime(a.at) }}</span>
-      </div>
-    </PanelSection>
-
-    <PanelSection id="worktrees" title="Worktrees" :count="git?.worktrees.length">
-      <template v-if="stale" #actions>
-        <UiButton size="xs" :variant="pruning ? 'destructive' : 'ghost'" data-testid="worktrees-prune" @click="prune" @blur="pruning = false">
-          {{ pruning ? `Forget ${stale} whose ${stale === 1 ? 'folder is' : 'folders are'} gone?` : 'Prune stale' }}
-        </UiButton>
-      </template>
-      <p v-if="!git" :class="EMPTY">Reading the repo…</p>
-      <div v-for="t in git?.worktrees ?? []" :key="t.path" class="flex min-h-11 items-center gap-3 px-2 py-1.5" data-testid="overview-worktree" :data-branch="t.branch" :data-stale="t.stale" :title="t.path">
-        <span class="min-w-0 flex-1">
-          <span class="block truncate">{{ t.main ? 'Project folder' : tail(t.path) }}</span>
-          <span class="block truncate text-[13px] leading-[18px] text-muted-foreground">
-            <span class="font-mono text-xs">{{ t.branch || 'no branch' }}</span>
-            <template v-if="t.stale"> · its folder is gone</template>
-            <template v-else> · <span class="font-mono text-xs">{{ t.head }}</span><template v-if="t.changed"> · {{ t.changed }} changed</template></template>
-          </span>
-        </span>
-        <span class="shrink-0 text-[13px] text-muted-foreground">{{ t.main ? '' : t.worker_id ? `Worker ${workers.find((w) => w.id === t.worker_id)?.name ?? ''}` : 'Not made by Bosun' }}</span>
-        <span v-if="t.insertions || t.deletions" class="shrink-0 text-xs tabular-nums" data-testid="worktree-diff"><span class="text-success">+{{ t.insertions }}</span> <span class="text-destructive">−{{ t.deletions }}</span></span>
-      </div>
-    </PanelSection>
   </section>
 </template>

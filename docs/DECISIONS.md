@@ -1385,3 +1385,261 @@ that fails to load as "Picture no longer available", so they read the same.
 - **Right panel:** tabs that scrolled sideways are now stacked sections with one open, so every
   part is one click away at any width and nothing hides past the edge. A project's Info and
   Overview showed the same workers, items and commands twice; they are one Overview now.
+
+## 2026-12-13 Clear chat and memory
+- **The summary turn is hidden and deleted**: it runs as a normal turn (same agent, same session,
+  so it sees the whole chat) but sends no chat events, and its message is removed after; the
+  summary lives in the divider and the `chats/` file. Storing it archived would have put Bosun's
+  own instruction into search results.
+- **Archive, not delete**: cleared messages get `archived_at`; `messages()` and group catch-up
+  skip them; `chat.archive` pages them for "Show earlier messages"; FTS5 indexes them for
+  `chat_search`. Live messages are not indexed (the agent already has them).
+- **Memory seen vs told**: each session stores the memory it started with (`memory_seen`) and the
+  last version it was told (`memory_told`). The system prompt is built from `seen`, so a memory
+  write no longer changes it and busts the prompt cache; the difference is a short note before
+  the next message. Group memory is part of the same snapshot.
+- **`memory_write` stays** for whole-file edits but puts back any line it would drop, so a bot
+  cannot lose memory by rewriting from a stale copy; removing is `memory_forget`.
+- **Dedupe at 0.8**: token overlap (Dice) between a new line and each line there; simple and
+  local, no model call.
+- **Tidy is checked, not trusted**: the model answers with JSON steps on `L<n>#<hash>` refs; a
+  stale or unknown ref refuses the whole plan; at most a quarter of the lines can go; history keeps
+  the before. Haiku on Claude Code to keep it cheap. Nightly tidy is off under the fake agent so
+  tests stay deterministic.
+- **Compaction**: Claude Code headless takes `/compact` on a resumed session (per the Agent SDK
+  slash-command docs), so Bosun sends it as a hidden raw turn after 270 s quiet, under the 5-minute
+  cache life, only when the last turn was past 150k tokens. Other agents are left alone.
+- **Catch-up on a move** only in bot chats; groups already send each bot what it missed.
+
+
+## 2026-12-13 One library for skills, MCP servers and tools
+- **Storage**: a library skill is a folder `<home>/library/skills/<name>/SKILL.md` (Agent Skills
+  layout, files beside it allowed); servers are rows in `library_items` (config JSON); who has
+  what is `assign` (`all`/`some`/`none`) plus `library_bots`. `all` covers bots made later.
+- **Project skills stay in the repo** (`.bosun/skills`), shown in the Library with their project,
+  not copied into `<home>/library`. The plan said migrate them; copying would split one file in
+  two and stop them travelling with the repo. They start as `some`, given to the project's bots
+  (minus the old `skills_off`).
+- **Migration** (once, kv `library.migrated`, safe to rerun): personal bots' `.md` skills become
+  library skills (`<name>/SKILL.md` with front matter), identical texts merge into one item given
+  to every bot that had it, a different text under a taken name becomes `<name>-2`; `skills_off`
+  is respected; each bot's MCP servers move in, equal servers (name aside) merge, a clashing name
+  becomes `-2` and its vault entries' origin follows; the old "local image generation" skill
+  becomes `tool:images`. Old files are left where they were and no longer read;
+  `settings.mcp_servers` is emptied.
+- **Native skills**: Claude Code gets a per-bot plugin folder (`<home>/bots/<id>/agent-skills`,
+  `.claude-plugin/plugin.json` + `skills/<name>` copies, see the review fixes below) via `--plugin-dir`; checked with `claude
+  plugin validate`. It never touches the owner's `~/.claude`. Skills show as `bosun:<name>`.
+  Pi gets `--skill <dir>` per skill (loads even with `--no-skills`). Codex reads skills only from
+  its own home, which for accounts links to the owner's, so it keeps the old index in the prompt.
+- **Token cost**: a skill is its name + description (what loads until used), a server is its
+  tool list from the last test; both as characters / 4. No tokenizer call.
+- **Health**: servers from `mcp.test` (stored when tested by id); tools from `localtool.list`.
+  No "needs update" state yet: nothing reports one.
+- **Imports** use the system `tar` and `unzip`: entries are listed and checked (paths, link types,
+  sizes) before extracting, and the result is walked again refusing links. GitHub is https only,
+  public repos, through the tarball API (50 MB cap).
+- **MCP setup text** is still parsed in the client (`mcpPaste.ts`); the daemon checks the result.
+- **Main bot**: adding a skill and giving an item to a free bot need no card (an Undo line
+  instead); MCP servers and deletes always ask, since a server runs code with the bot's rights.
+- **UI**: the Library is three App settings pages (Skills, MCP servers, Tools; Tools replaced
+  Local tools and keeps its install page under the list). A bot's "Skills and tools" section only
+  switches items on and off; making and setting up is in the Library.
+
+## 2026-12-13 Agents instead of accounts
+- **The `accounts` table stays**: sign-ins are its `login` rows and model sources its `api` rows
+  (`harness` "" = machine-wide). A new table would have meant moving keys, usage rows and
+  proxy routes for no gain; the meaning changed, the storage did not.
+- **`bots.source` is added in `Db::open`** (checked with `pragma_table_info`), not as a numbered
+  migration, so it cannot collide with a migration number another branch adds at the same time.
+- **The in-use sign-in is a kv key** (`agent.in_use.<harness>`, "" = System default), not a
+  column: one value per agent, and the CLI's own sign-in has no row to mark.
+- **No automatic switching on a limit**: switching silently moved spend and context between
+  sign-ins. The turn waits on a card and wakes 5 s after the reset the agent reported (15 min when
+  it gave none). The wait lives in memory; a restart ends it rather than resuming a stale turn.
+- **A lost sign-in is a card, not a Settings error**, and "Sign in again" logs the same folder in
+  again in a temp run folder; a failure signs nothing out and deletes nothing.
+- **Sign-ins are listed by name**, System default first, so the list does not jump when one is
+  put in use.
+- **Installs never use `sudo`**: Claude Code's own installer (user-local), npm global for Codex
+  and Pi (Homebrew for a brew-installed Codex). If npm's global folder needs root the job fails
+  and says so. Tests run a stand-in installer (`BOSUN_AGENT_INSTALLER`, debug builds only).
+- **Pi has no Sign in button**: its sign-ins and keys live in Pi's own setup; the card says to run
+  `pi` and `/login`, or add an API key. Pi counts as ready when it lists at least one model.
+
+## 2026-12-14 Settings shell and shared settings parts
+- **Nav groups follow what exists**: App (General, Appearance), Library, Models (Agents; model
+  sources stay on the Agents page), Security (Vault), Machines (Hosts, Devices). There is no
+  Notifications or Approval defaults page because there are no such settings yet. Usage is not a
+  page here: a link at the nav's foot opens the Usage sheet, so it has no heading of its own (a
+  heading "Usage" over one link "Usage" said the same thing twice).
+- **Devices split from Hosts**: Hosts is the machines this app talks to; Devices is what is paired
+  with this Mac and pairing another. Same component (`HostsSettings`, `part` prop).
+- **The search index is a static list** (`lib/settingsIndex.ts`), not a scan of the drawn pages:
+  pages are drawn one at a time. An e2e test walks the index and checks every entry's
+  `data-setting` is on its page, so the list cannot drift silently.
+- **Narrow is decided by the window** (`matchMedia('(max-width: 899px)')`), not a container
+  query: the nav itself is what changes, and it is the window that sets it.
+- **The Library's two columns start at an 880 px page**, not 1000: with the 240 px nav, 1000
+  would have kept a 1280 px window to one column. **It opens its first item when wide**, so the
+  right column is never empty; narrower, nothing opens by itself.
+- **Tools have one Used by**: the install card lost its "Bots that can use it" switches;
+  `localtool.give` stays in the daemon for the main bot and old clients.
+- **Long editing is a sheet, not the fold**: `lib/sheet.ts` holds one open sheet (a component and
+  a props getter that follows the bot); `SettingsSheet.vue` is mounted once in `App.vue`.
+  `openInstructions(host, botId)`, `openMemory(host, botId)` and `openRoutine(host, botId,
+  routine|null)` are the ways in. The old full editors moved: `SectionInstructions` and
+  `SectionMemory` keep their names and props (`host`, `bot`) but now show the first lines / a
+  count with Edit or Open; the editors are `InstructionsEditor.vue` and `MemoryEditor.vue`.
+  `SectionRoutines` opens `RoutineForm` in the sheet. No Section*.vue props or emits changed.
+- **Summaries are pure functions** (`lib/summaries.ts`) that take what the caller already has
+  (a bot, `BotLibrary`, `BudgetState`, routines, vault entries), so the panel can show folded
+  rows without each section loading its data twice.
+
+## 2026-12-14 Right panel modes and the Files mode
+- **Modes, not tabs and sections**: the header icons pick one mode; Settings is not a mode but the
+  lower half of Overview, so a bot's whole state is one scroll. ⌘n follows the icon's position for
+  the chat, so ⌘3 is Files in a project and Terminal for a personal bot.
+- **Attention never steals a mode the owner chose**: only a hidden panel or Overview switches to
+  Browser; anything else gets a dot. File edits by bots only ever dot Files.
+- **Every bot has a browser for the owner** (`pane_project()` may be none); only a project's pane
+  opens project files and is driven by the bot's browser tools.
+- **File security in the daemon**: a path is checked in words first (no leading `/` or `~`, no
+  `..`, no backslash or control characters, no `.git`) and then canonicalised and required to stay
+  under the project root; a write refuses a symlink target and a missing parent; `base_hash`
+  refuses a save over a file changed on disk. Listing uses `git ls-files` so `.gitignore` holds.
+- **CodeMirror 6, lazy**: `FilesMode` is an async component so the editor and its languages are
+  their own chunk; languages are imported per file type on first use.
+- **Removed**: the Activity fold (the chat and Source control's history say the same), the
+  per-panel Settings strip/nav, `SettingsPage.vue`, `TerminalDrawer.vue`, the old compact usage
+  rows (the Usage fold shows `SectionBudget`), `SectionRoutines.vue` (one routines list,
+  `RoutineList`, with Edit and New in the sheet). Run commands are edited in the Project fold.
+- **The sidebar stays when the panel is expanded**: navigation keeps working; the chat is the
+  48 px strip.
+
+## `/` in the message box (2026-12-14)
+- **Claude Code runs a picked skill natively**: its headless docs ("Run Claude Code
+  programmatically", `-p` notes) say user-invoked skills work when the prompt starts with
+  `/skill-name`, and plugin skills are named `<plugin>:<skill>`. Bosun already sends `/compact`
+  the same way over stream-json, so a skill turn's prompt is `/bosun:<name> <text>`. Not run
+  against the real CLI (no quota in tests); the fake agent stands in and echoes the prompt.
+  Anything Bosun puts before the owner's words (memory changes, a catch-up, a group's recent
+  messages) comes after the command, as part of the skill's input, so the command stays first.
+- **Other agents** (Pi, Codex) get "Use your skill `<name>` (<SKILL.md path>) for this:" before
+  the prompt. Pi has `/skill:name` in its own UI, but Bosun drives it in JSON mode, where that is
+  not documented.
+- **`skill` is a field, not parsed text**, checked against every bot that answers (in a group,
+  each tagged member). Picking a member's skill in a group tags that member.
+- **Commands run in the app** with methods that already exist (`chat.clear` through the clear
+  dialog, `chat.compact`, `chat.cancel`, `usage.bot`) plus a new `memory.add` for `/remember`.
+  The daemon has no command parser, so an unknown `/word` can never be eaten: it is sent as typed.
+  A command is only one when it is the whole message (`/stop now` is plain text); `//` sends a
+  literal slash.
+- **`/forget` opens Memory** (a bot's Settings → Memory, a group's panel) rather than guessing a
+  line to remove. **`/usage`** is a quiet line under the field for a bot; in a group it opens the
+  Usage page. The phone runs `/clear`, `/compact`, `/remember`, `/usage` and `/stop`; model,
+  approvals and memory stay on the desktop, where their controls are.
+
+## Review fixes on the cleanup (2026-12-14)
+- **A skill can't grant its bot anything.** Claude Code acts on SKILL.md front matter:
+  `allowed-tools` pre-approves tools while the skill runs, `hooks` runs commands, `shell` picks the
+  interpreter of `` !`cmd` `` blocks, `context: fork` + `agent` runs a subagent, `model`/`effort`
+  change the turn (checked on code.claude.com/docs/en/skills). The main bot may give an Ask bot a
+  skill without a card, so a skill with `allowed-tools: Bash` was card-free Bash. Now each skill
+  is laid out as a **copy** (regular files only, links not followed, 5 MB cap) whose front matter
+  keeps only a list of harmless keys (`name`, `description`, `when_to_use`, `argument-hint`,
+  `arguments`, `disable-model-invocation`, `user-invocable`, `disallowed-tools`, `paths`,
+  `metadata`, `license`, `compatibility`, `version`). An allow list, so a key Claude Code adds
+  later is dropped too. The copy is made again when the source's files (paths, sizes, mtimes)
+  change (a stamp in `agent-skills/.stamps/`). `` !`cmd` `` blocks are left as they are: without
+  `allowed-tools` Claude Code aborts any that its permission rules don't already allow, which is
+  "the bot still asks". `library.get` returns `ignored` (the keys left out) and the skill's Setup
+  says "Not given to the bot: allowed-tools." Pi gets the same copies. Files past the 5 MB a skill
+  may have are left out of the copy and named there too.
+- **`.git` in any case** is refused by the Files mode (`.GIT` is `.git` on APFS).
+- **A project bot's own memory folder.** The review said project bots share
+  `.bosun/memory/` and see each other's summaries. A project has exactly one bot (a unique
+  index), so that can't happen today, but the plan's layout is cheap and safe if that rule ever
+  changes: chat summaries, the journal and `archive.md` live in `.bosun/memory/<bot>/` next to
+  `<bot>.md`. An older shared `chats/`, `journal/` or `archive.md` moves in on first use.
+  `.bosun/.gitignore` gets `memory/**/journal/` (added to older ones too): the journal is a log
+  of this Mac's work, not project knowledge.
+- **`chat_search` starts when a bot joined.** `chat_members.joined_at` (a group's creation time,
+  or when a member was added; members from before the column keep 0 and see what they saw).
+  A bot added to a group can't read the archive from before it joined.
+- **Context size = the last call's prompt.** A turn's usage (Claude Code's `modelUsage`) adds up
+  every call, so a 20-call turn at 20k context reads as 400k and nearly every tool-heavy turn
+  scheduled a hidden compaction. The harness now sends `Context(n)` for each top-level assistant
+  event with `message.usage` (input + cache read + cache write; subagents' calls left out) and the
+  last one decides. Without one (another agent) nothing is compacted.
+- **A server that can't move stays the bot's own.** The library's checks are stricter than the
+  old per-bot ones (a name of letters, digits, `-`, `_`; vault entries that exist). A bot's server
+  that fails them is no longer dropped: it stays in `settings.mcp_servers` and `bot_mcp` still
+  gives it to the bot's turns (after the library's, unless one has its name), so it works as it
+  did. It is not shown in the Library; the log names it.
+- **Start-up moves never stop the daemon.** `migrate_agents` and `library_migrate` log what fails
+  per bot and step and carry on; the library move is marked done only when no step failed, so a
+  failed step is tried again on the next start (equal skills and servers are reused, so nothing
+  doubles). A new skill whose folder could not be written no longer leaves an empty row.
+- **Clear needs something said.** "Nothing to clear" unless a user or bot message is live after
+  the last divider, so clearing twice runs no summary turn and writes no empty file.
+- **Hidden unattended turns never wait on a card** (tidy-up, quiet `/compact`, a clear's summary):
+  over budget, a usage limit or a lost sign-in ends them at once (`TurnResult.held`). Nobody sees
+  those cards, and the nightly tidy pass would stop behind one. A clear whose summary turn was
+  held archives anyway, with "Archived without a summary from <bot>: <why>" in the divider
+  ("Chat cleared", no "saved to memory"); any other failure still refuses the clear as before.
+- **Tidy-up on the cheapest model of the bot's own route** (`TurnOpts.cheap`): by the price table
+  when it lists the models, else by a small-model name (haiku, mini, flash, nano…), at the lowest
+  thinking level it takes (Pi's `off`, Codex's `minimal`/`low`). Nothing cheaper found: the bot's
+  model. A reply that is not a plan stores the memory's hash, so the nightly pass waits for a
+  change instead of asking every night.
+- **The "Earlier chats" index and the skills list are part of the session snapshot.** They sit in
+  the system prompt, so a summary written by a clear elsewhere (a group the bot is in) changed
+  every other session's prompt and broke its cache. They are kept with the memory a session
+  started with (`Snapshot.chats`, `.skills`); a change comes in the next user turn as
+  "+ (earlier chats) …" / "(skills)" lines of the memory note. Sessions from before keep what
+  they have (the missing fields are filled from now, so no note and no cache break).
+- **A restart during a limit wait says so**: the stale message gets "Interrupted: the daemon
+  stopped while this waited for the usage limit (resets 3:00 pm). Send it again." (from its
+  limit card), not the plain "interrupted".
+- **Built-in tools are library tools with no row** (`builtin:<group>`, `source: "builtin"`):
+  five groups (browser, computer, workers, vault requests + `http_request`, messaging +
+  `hand_off`), each switched per bot in `BotSettings.builtin_off`, so a new bot has them all.
+  Memory, items, cards, blocks, routines, usage, run commands and simulators always stay: the
+  bot's basics, or (simulators) a Library tool already. "None" switches a group off for the
+  bots there are; new bots still start with it. The main bot keeps Messaging and Vault requests
+  (the daemon refuses, the switch is disabled). The filter is in the Bosun MCP's `tools/list`,
+  and `tools/call` refuses an off tool, so it takes effect on the bot's next turn; the system
+  prompt does not change. The tool list is part of the cached prefix, so switching busts that
+  bot's cache once, like any MCP change. The main bot giving a built-in back is always a card,
+  like an MCP server. Token cost is the group's tool schemas (characters / 4) and counts in a
+  bot's total.
+- **⌘F**: the window's handler skips keys a page part already took (`defaultPrevented`) and
+  leaves ⌘F to CodeMirror inside `.cm-editor`. In the panel's Overview it opens a filter field
+  over the folds (title + summary); Esc closes it. ⌘K, ⌘N and ⌘, still work from the editor.
+- **No boxes inside folds**: `LIST` and `EMPTY` carry `settings-list` / `settings-empty`
+  markers; `PanelSection`'s body drops their frame and pulls rows to the fold's edge. The same
+  sections keep their framed lists in the Settings sheet and the app's Settings page.
+- **Library Back is named for the list** ("All skills", "All MCP servers") so, next to Settings'
+  own Back, the two don't read as the same control.
+- **Kept MCP servers are not checked again on save**: `clean_settings` skips `check_mcp` for a
+  server equal to one already stored on the bot (the app sends the whole settings back). A
+  changed or new one is checked as before.
+- **Run commands and Simulators are their own built-in groups** (`run_*` → `run`, `sim_*` →
+  `devices`), not part of Computer: Computer is the bot's Linux VM; run commands and simulators
+  are on the owner's Mac.
+- **Off groups in the prompt**: one line after the rules ("The owner switched these Bosun tools
+  off for you: …"), only when something is off. It changes only when a switch changes, so the
+  cache holds otherwise.
+- **Library move steps are marked one by one** (`library.migrated.<step>`: per bot's skill file,
+  per bot's servers, the image tool's skill and bots, project skills). `library.migrated` is set
+  once none failed. A retry runs only the failed steps.
+- **Tidy's cheap model** needs a list price above nothing, the maker of the bot's own model (by
+  the price table's `maker/model` key; Claude aliases by the newest priced model of that name)
+  and a lower price than the bot's own. A free, local, unpriced or other maker's model is never
+  picked; the bot's own model runs instead.
+- **Pull request errors in plain words**: gh's "auth login" and "no git remotes" / "known GitHub
+  host" answers become "Not signed in to GitHub…" and "This project has no GitHub remote."; the
+  fold summary shortens them. Anything else is gh's own line.
+- **The chat's find bar covers panel keys only while focus is in it**: it stays open beside the
+  chat, so ⌘1–⌘6 still work once the owner clicks elsewhere.

@@ -2,7 +2,8 @@
 //!
 //! A cost always carries its source: "reported" (the provider or the CLI gave it), "estimated"
 //! (tokens times the price table), "included" (a subscription covers it; the number is what the
-//! API would have charged), "reported_by_bot" or "unknown". Budgets count money that is charged,
+//! API would have charged), "local" (a model on this machine: nothing), "reported_by_bot" or
+//! "unknown". Budgets count money that is charged,
 //! so everything but "included".
 
 use std::collections::{BTreeMap, HashMap, HashSet};
@@ -275,7 +276,7 @@ pub fn default_base(provider: &str) -> &'static str {
         "anthropic" => "https://api.anthropic.com",
         "openai" => "https://api.openai.com",
         "openrouter" => "https://openrouter.ai/api",
-        _ => "",
+        other => crate::localmodels::default_base(other),
     }
 }
 
@@ -426,7 +427,12 @@ impl Daemon {
         request_id: &str,
     ) -> RpcResult<UsageRow> {
         let model = u.model.clone().unwrap_or_default();
-        let (cost_usd, source) = self.price_usage(&model, u, subscription);
+        // A model on this machine costs nothing.
+        let (cost_usd, source) = if crate::localmodels::is_local(provider) {
+            (Some(0.0), "local")
+        } else {
+            self.price_usage(&model, u, subscription)
+        };
         self.record_usage(UsageRow {
             id: String::new(),
             at: 0,
@@ -816,6 +822,10 @@ impl Daemon {
 
     /// An API account's key, from the vault. Daemon-internal: it goes to the provider only.
     pub fn account_key(&self, a: &Account) -> RpcResult<String> {
+        // A model server on this machine usually takes no key; it is sent something all the same.
+        if crate::localmodels::is_local(&a.provider) && a.vault_key.is_empty() {
+            return Ok("local".into());
+        }
         let row = self.vault_find(&a.vault_key).map_err(RpcErr::invalid)?;
         match self.vault_secret(&row)? {
             crate::vault::Secret::ApiKey { value, .. } => Ok(value),
@@ -845,16 +855,22 @@ impl Daemon {
                 }
             }
             "api" => {
-                let fits = matches!(
-                    (a.harness.as_str(), a.provider.as_str()),
-                    ("claude" | "fake", "anthropic" | "openrouter" | "compatible")
-                        | ("codex", "openai" | "openrouter" | "compatible")
-                );
+                let local = crate::localmodels::is_local(&a.provider);
+                let fits = local
+                    || matches!(
+                        (a.harness.as_str(), a.provider.as_str()),
+                        ("claude" | "fake", "anthropic" | "openrouter" | "compatible")
+                            | ("codex", "openai" | "openrouter" | "compatible")
+                    );
                 if !fits {
                     return Err(RpcErr::invalid(format!(
-                        "{} cannot run on the provider {:?}. Claude Code takes anthropic, openrouter or compatible; Codex takes openai, openrouter or compatible.",
+                        "{} cannot run on the provider {:?}. Claude Code takes anthropic, openrouter or compatible; Codex takes openai, openrouter or compatible; both take ollama, splash and lmstudio.",
                         a.harness, a.provider
                     )));
+                }
+                a.model = a.model.trim().to_string();
+                if local && a.model.is_empty() {
+                    return Err(RpcErr::invalid("pick the model this server should run"));
                 }
                 if api_base(&a).is_empty() {
                     return Err(RpcErr::invalid("an OpenAI-compatible account needs a base URL"));
@@ -863,7 +879,21 @@ impl Daemon {
                 if !(base.starts_with("https://") || base.starts_with("http://")) {
                     return Err(RpcErr::invalid("the base URL must start with https:// or http://"));
                 }
-                a.vault_key = self.vault_find(&a.vault_key).map_err(RpcErr::invalid)?.entry.id;
+                // "On this Mac, no cost" must be true: a server elsewhere is an OpenAI-compatible
+                // account, which is charged and counted.
+                if local {
+                    let host = reqwest::Url::parse(&base).ok().and_then(|u| u.host_str().map(str::to_string));
+                    if !matches!(host.as_deref(), Some("127.0.0.1" | "localhost" | "[::1]" | "::1")) {
+                        return Err(RpcErr::invalid(
+                            "a local model server must be on this Mac (127.0.0.1). For one elsewhere, use an OpenAI-compatible account.",
+                        ));
+                    }
+                }
+                if !(local && a.vault_key.trim().is_empty()) {
+                    a.vault_key = self.vault_find(&a.vault_key).map_err(RpcErr::invalid)?.entry.id;
+                } else {
+                    a.vault_key.clear();
+                }
                 self.account_key(&a)?;
                 a.config_dir.clear();
             }
@@ -888,6 +918,10 @@ impl Daemon {
         let quoted = |s: &str| serde_json::to_string(s).unwrap_or_default();
         let mut config = String::from("# Written by Bosun before every turn. Changes here are lost.\n");
         config.push_str("model_provider = \"bosun\"\n");
+        if crate::localmodels::is_local(&a.provider) {
+            // A local model has no web search of its own.
+            config.push_str("web_search = \"disabled\"\n");
+        }
         if !a.model.is_empty() {
             config.push_str(&format!("model = {}\n", quoted(&a.model)));
         }

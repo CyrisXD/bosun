@@ -1280,3 +1280,20 @@ that fails to load as "Picture no longer available", so they read the same.
   arguments, where `ps` would show them.
 - **Paste instead of typing:** the form reads the setup text other apps print rather than asking for
   each header. It only reads the text; nothing pasted is run.
+
+## 2026-12-13 Local model servers are API accounts with no key
+- **Choice:** Ollama, Splash and LM Studio are providers of an API account (`ollama`, `splash`,
+  `lmstudio`), not a new kind of thing. All three serve the Anthropic Messages API and the OpenAI
+  Responses API, so the agent runs through the same proxy as any API account: usage is read from
+  each answer, the turn token is checked, and the agent's set-up is one code path.
+- **Why the proxy and not the server directly:** usage rows, budgets and the per-turn token stay
+  the same; and the proxy can answer `count_tokens`, which Ollama does not have (Claude Code's
+  calls to it hang), with a rough count of its own.
+- **Claude Code's other model names:** it asks for Haiku and others for side work; a local server
+  serves one model, so every `ANTHROPIC_*_MODEL` points at it, as Splash's own launcher does.
+- **Starting a server:** only the app or LM Studio's command, never a model download: models are
+  large, and each app has its own place to pick them.
+- **Cost:** recorded as $0 with the source "local", so it counts as use, not as money.
+- **Only on this Mac:** a local provider's base URL must be 127.0.0.1 or localhost, so "no cost"
+  is true and budgets are right. A model server on another machine (over Tailscale, say) is an
+  OpenAI-compatible account. Start opens the exact app found in Applications, once at a time.

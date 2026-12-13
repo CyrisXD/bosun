@@ -87,6 +87,8 @@ pub const METHODS: &[&str] = &[
     "account.signin.cancel",
     "account.balance",
     "localtool.list",
+    "localmodel.servers",
+    "localmodel.start",
     "localtool.install",
     "localtool.cancel",
     "localtool.give",
@@ -631,6 +633,14 @@ pub async fn dispatch(
         }
         "account.balance" => ok(d.key_balance(&p::<IdP>(params)?.id).await?),
         "localtool.list" => ok(d.local_tools().await?),
+        "localmodel.servers" => ok(d.local_servers().await),
+        "localmodel.start" => {
+            #[derive(Deserialize)]
+            struct P {
+                kind: String,
+            }
+            ok(d.local_start(&p::<P>(params)?.kind)?)
+        }
         "sim.status" => ok(d.sim_status().await),
         "sim.setup" | "sim.cancel" => {
             #[derive(Deserialize)]

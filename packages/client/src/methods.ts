@@ -4,6 +4,7 @@ import type {
   BotUsage,
   BudgetState,
   KeyBalance,
+  LocalServer,
   LocalTool,
   PriceInfo,
   UsageRow,
@@ -163,6 +164,8 @@ export interface Methods {
   'account.signin.get': [{ id: string }, SignIn]
   'account.signin.cancel': [{ id: string }, SignIn]
   'localtool.list': [void, LocalTool[]]
+  'localmodel.servers': [void, LocalServer[]]
+  'localmodel.start': [{ kind: string }, null]
   'localtool.install': [{ id: string; model?: string }, null]
   'sim.status': [void, SimStatus]
   'sim.setup': [{ platform: 'ios' | 'android' }, null]

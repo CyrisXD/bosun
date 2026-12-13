@@ -8,6 +8,7 @@ import { Copy, ExternalLink, LoaderCircle, LogIn, Plus, X } from 'lucide-vue-nex
 import { computed, ref, watch } from 'vue'
 import { EMPTY, ICON, LIST } from '../lib/botEdit'
 import { app, selectedHost } from '../store'
+import LocalModelsSettings from './LocalModelsSettings.vue'
 import ModelPicker from './ModelPicker.vue'
 import PickField from './PickField.vue'
 import SettingsGroup from './settings/SettingsGroup.vue'
@@ -20,6 +21,7 @@ const PROVIDERS = [
   { id: 'compatible', label: 'OpenAI-compatible', agents: ['claude', 'codex'] },
 ]
 const AGENT: Record<string, string> = { claude: 'Claude Code', codex: 'Codex' }
+const LOCAL: Record<string, string> = { ollama: 'Ollama', splash: 'Splash', lmstudio: 'LM Studio' }
 const adding = ref<'' | 'api' | 'login'>('')
 const form = ref({ name: '', harness: 'claude', provider: 'openrouter', base_url: '', vault_key: '', model: '', config_dir: '' })
 const error = ref('')
@@ -144,6 +146,7 @@ function detail(a: NonNullable<typeof host.value>['accounts'][number]): string {
     if (a.email) return [agent, a.plan && `${planLabel(a.plan)} plan`, a.email === a.name.split(' (')[0] ? '' : a.email].filter(Boolean).join(' · ')
     return [agent, 'its own sign-in', a.config_dir].filter(Boolean).join(' · ')
   }
+  if (LOCAL[a.provider]) return [agent, `${LOCAL[a.provider]} on this Mac`, a.model, 'no cost'].join(' · ')
   const key = host.value?.vault.find((v) => v.id === a.vault_key)?.name ?? 'key missing from the vault'
   return [agent, PROVIDERS.find((p) => p.id === a.provider)?.label ?? a.provider, a.model, `key: ${key}`].filter(Boolean).join(' · ')
 }
@@ -151,7 +154,8 @@ const field = 'selectable h-8 min-w-0 flex-1 rounded-lg border border-input bg-t
 </script>
 
 <template>
-  <SettingsGroup v-if="host" :hint="`Who pays for a bot's agent on ${host.info?.name ?? host.key}. Without one, the agent uses its own sign-in. Pick a bot's account in its Agent settings.`" data-testid="accounts">
+  <div v-if="host">
+  <SettingsGroup :hint="`Who pays for a bot's agent on ${host.info?.name ?? host.key}. Without one, the agent uses its own sign-in. Pick a bot's account in its Agent settings.`" data-testid="accounts">
     <div v-if="host.accounts.length || defaults.length" :class="LIST">
       <div v-for="d in defaults" :key="`default-${d.harness}`" class="flex min-h-[52px] items-center gap-3 px-4 py-2" data-testid="account-default" :data-harness="d.harness">
         <span class="min-w-0 flex-1">
@@ -244,4 +248,6 @@ const field = 'selectable h-8 min-w-0 flex-1 rounded-lg border border-input bg-t
     </form>
     <p v-if="error" class="mt-2 text-[13px] text-destructive" data-testid="account-error">{{ error }}</p>
   </SettingsGroup>
+  <LocalModelsSettings :host="host" />
+  </div>
 </template>

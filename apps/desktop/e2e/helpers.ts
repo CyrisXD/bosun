@@ -46,6 +46,11 @@ export async function launch(extraEnv: Record<string, string> = {}, sameHome?: s
     BOSUN_NET_BIN: join(home, 'no-net'),
     // Suggestions look in an empty home and never ask gh: a test that wants some brings a home.
     BOSUN_SUGGEST_HOME: join(home, 'no-home'),
+    // No real Ollama, Splash or LM Studio: a test that wants one brings a stand-in.
+    BOSUN_LOCAL_MODELS: 'off',
+    // Never the owner's own Claude Code or Codex sign-in: the Accounts page would show it.
+    CLAUDE_CONFIG_DIR: join(home, 'claude-own'),
+    CODEX_HOME: join(home, 'codex-own'),
     ...extraEnv,
   }
   delete (env as Record<string, string | undefined>).BOSUN_URL

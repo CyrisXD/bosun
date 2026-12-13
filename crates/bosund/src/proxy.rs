@@ -191,6 +191,11 @@ async fn forward(
     let Ok(account) = d.account(&account_id) else {
         return refuse(StatusCode::NOT_FOUND, "this account is gone");
     };
+    // Claude Code asks for token counts now and then; Ollama has no such endpoint and the call
+    // hangs. A local server's count is a rough one made here: it only decides when to compact.
+    if crate::localmodels::is_local(&account.provider) && rest.starts_with("v1/messages/count_tokens") {
+        return axum::Json(json!({ "input_tokens": body.len() / 4 })).into_response();
+    }
     let key = match d.account_key(&account) {
         Ok(k) => k,
         Err(e) => return refuse(StatusCode::BAD_GATEWAY, &format!("no key for this account: {}", e.message)),

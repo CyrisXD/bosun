@@ -60,6 +60,8 @@ export const METHODS = [
   'account.signin.cancel',
   'account.balance',
   'localtool.list',
+  'localmodel.servers',
+  'localmodel.start',
   'localtool.install',
   'localtool.cancel',
   'localtool.give',

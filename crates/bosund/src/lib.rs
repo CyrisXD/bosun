@@ -18,6 +18,7 @@ pub mod groups;
 pub mod harness;
 pub mod hub;
 pub mod images;
+pub mod localmodels;
 pub mod localtools;
 pub mod manage;
 pub mod mcp;

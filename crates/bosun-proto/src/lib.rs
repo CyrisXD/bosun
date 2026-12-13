@@ -1024,13 +1024,14 @@ proto! {
         /// "login" (the CLI's own sign-in, usually a subscription) or "api" (an API key).
         #[serde(default)]
         pub kind: String,
-        /// For API accounts: "anthropic", "openai", "openrouter" or "compatible".
+        /// For API accounts: "anthropic", "openai", "openrouter" or "compatible"; for a model
+        /// server on this machine "ollama", "splash" or "lmstudio" (see [`LocalServer`]).
         #[serde(default)]
         pub provider: String,
         /// For API accounts: the API's address without the `/v1` part. Empty = the provider's own.
         #[serde(default)]
         pub base_url: String,
-        /// For API accounts: id of the vault entry that holds the key.
+        /// For API accounts: id of the vault entry that holds the key. A local server may have none.
         #[serde(default)]
         pub vault_key: String,
         /// For API accounts: the model a bot gets when it names none.
@@ -1042,6 +1043,32 @@ proto! {
         /// For accounts Bosun signed in: the plan, like "max" or "pro". Empty when not known.
         #[serde(default)]
         pub plan: String,
+    }
+
+    /// A program on this machine that serves models over the Anthropic and OpenAI APIs (Ollama,
+    /// Splash, LM Studio). An account on it runs a bot's agent on a local model.
+    pub struct LocalServer {
+        /// "ollama", "splash" or "lmstudio": also the account's provider.
+        pub kind: String,
+        pub name: String,
+        /// The app or its command line is on this machine.
+        pub installed: bool,
+        /// It answered just now.
+        pub running: bool,
+        /// Where it listens, without `/v1`.
+        pub base_url: String,
+        /// What it serves (Splash: the one model it was started with).
+        pub models: Vec<ServedModel>,
+        /// What to know about it, like "Ollama keeps a short context unless you raise it".
+        pub note: String,
+    }
+
+    /// A model a local server serves.
+    pub struct ServedModel {
+        pub id: String,
+        /// The context window in tokens, when the server says.
+        #[ts(type = "number | null")]
+        pub context: Option<i64>,
     }
 
     /// A free tool that runs on this machine, which Bosun installs and gives to bots as a skill.

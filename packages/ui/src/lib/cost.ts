@@ -20,6 +20,7 @@ export const SOURCE: Record<string, string> = {
   reported: 'reported by the provider',
   estimated: 'estimated from list prices',
   included: 'included in a subscription',
+  local: 'a model on this machine',
   reported_by_bot: 'reported by the bot',
   unknown: 'cost not known',
   mixed: 'from more than one source',

@@ -86,6 +86,10 @@ pub struct Config {
     pub sim_bin: Option<PathBuf>,
     /// A folder of stand-in `tailscale`, `route` and `ipconfig` programs, for tests.
     pub net_bin: Option<PathBuf>,
+    /// Model servers to look for, as (kind, base URL). `None` = Ollama, Splash and LM Studio at
+    /// their usual ports. Tests set their own (`BOSUN_LOCAL_MODELS=ollama=http://…,splash=…`, or
+    /// `off`): a test never reaches a real server.
+    pub local_models: Option<Vec<(String, String)>>,
     /// Where suggestions look instead of the home folder (and `gh` is not asked), for tests.
     pub suggest_home: Option<PathBuf>,
     /// Hugging Face's model cache. `None` = `HF_HUB_CACHE`, `HF_HOME/hub` or `~/.cache/huggingface/hub`.
@@ -136,6 +140,7 @@ impl Config {
             uv_bin: None,
             sim_bin: None,
             net_bin: None,
+            local_models: Some(vec![]),
             suggest_home: None,
             hf_hub: None,
             open_bin: None,
@@ -202,8 +207,19 @@ impl Config {
         c.codex_home = std::env::var_os("CODEX_HOME").filter(|d| !d.is_empty()).map(PathBuf::from);
         c.uv_bin = std::env::var_os("BOSUN_UV").filter(|v| !v.is_empty()).map(PathBuf::from);
         c.sim_bin = std::env::var_os("BOSUN_SIM_BIN").filter(|v| !v.is_empty()).map(PathBuf::from);
+        c.local_models = None;
         // Stand-ins for finding addresses are for tests only: a release build always asks the real ones.
         if cfg!(debug_assertions) {
+            c.local_models = match std::env::var("BOSUN_LOCAL_MODELS") {
+                Ok(v) if v == "off" || v.is_empty() => Some(vec![]),
+                Ok(v) => Some(
+                    v.split(',')
+                        .filter_map(|p| p.split_once('='))
+                        .map(|(k, u)| (k.trim().to_string(), u.trim().to_string()))
+                        .collect(),
+                ),
+                Err(_) => None,
+            };
             c.net_bin = std::env::var_os("BOSUN_NET_BIN").filter(|v| !v.is_empty()).map(PathBuf::from);
             c.suggest_home =
                 std::env::var_os("BOSUN_SUGGEST_HOME").filter(|v| !v.is_empty()).map(PathBuf::from);
@@ -225,6 +241,7 @@ impl Config {
             c.uv_bin = Some(PathBuf::from("false"));
             c.sim_bin = Some(c.home.join("no-sim"));
             c.net_bin = Some(c.home.join("no-net"));
+            c.local_models = Some(vec![]);
             c.hf_hub = Some(c.home.join("hf"));
             c.gh_bin = PathBuf::from("false");
             // No computers (Docker) and no cookie import from the owner's browsers.

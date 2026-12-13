@@ -26,6 +26,23 @@ Updated 2026-12-13.
 
 The computer work that was not committed when phase 2 started is on `main`: `8aebffa` (desktops with a live screen, seats and control leases) and `b1fd87d` (M8 follow-up: shell and desktop in separate containers). There is no `wip/computers` branch. Nothing was pushed; the repo has no remote.
 
+## Models on this Mac (2026-12-13)
+- Settings, Accounts, "Models on this Mac": Ollama, Splash and LM Studio, each found (installed,
+  running, the models it serves with their context), with Start for one that is installed but not
+  running (the app, or `lms server start`) and a link to get one that is not. Pick a model and an
+  agent and "Add account" makes an account on it: no key, and its use is recorded at $0 ("a model
+  on this machine").
+- Claude Code on such an account gets every model name it uses (Opus, Sonnet, Haiku, side work,
+  subagents) pointed at the served model, the model's context when the server says, auto mode's
+  server review off, and no web search; the same set-up as `splash claude`. Codex gets its
+  Responses API through the proxy, web search off. Bosun answers Claude Code's token-count calls
+  itself (Ollama has none). Tests: `m26_local_models.rs`, `localmodels.spec.ts`; screenshots
+  `local-models.png`, `local-models-account.png`.
+- Not yet checked for real: no chat model is downloaded on this Mac, so no real agent turn ran on
+  Ollama, Splash or LM Studio. Ollama's default context is short; the page says to raise it.
+- e2e runs no longer read the owner's own Claude Code and Codex sign-in (`CLAUDE_CONFIG_DIR` and
+  `CODEX_HOME` point into the test's folder).
+
 ## MCP servers with tokens and headers (2026-12-13)
 - Skills and tools, MCP servers: paste the setup text a server's app shows (`claude mcp add …`,
   `agy mcp add …`, `codex mcp add …`, Codex TOML or its `printf … >> config.toml`, Cursor/Claude

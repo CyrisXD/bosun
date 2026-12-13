@@ -411,6 +411,7 @@ impl Daemon {
                     let mut env = vec![];
                     let mut account_dir = account_dir.clone();
                     let mut model = bot.model.clone();
+                    let mut local_model = false;
                     if let Some(a) = route.account.as_ref().filter(|a| a.kind == "api") {
                         if let Err(e) = self.account_key(a) {
                             error = Some(format!("The account {} cannot be used: {}", a.name, e.message));
@@ -440,6 +441,28 @@ impl Daemon {
                             env.push(("ANTHROPIC_API_KEY".to_string(), String::new()));
                         }
                         model = model.or_else(|| Some(a.model.clone()).filter(|m| !m.is_empty()));
+                        if crate::localmodels::is_local(&a.provider) && bot.harness != "codex" {
+                            // Claude Code asks for its own model names for side work; a local
+                            // server has only the one it runs. The same as `splash claude` does.
+                            let m = model.clone().unwrap_or_else(|| a.model.clone());
+                            for name in [
+                                "ANTHROPIC_MODEL",
+                                "ANTHROPIC_DEFAULT_OPUS_MODEL",
+                                "ANTHROPIC_DEFAULT_SONNET_MODEL",
+                                "ANTHROPIC_DEFAULT_HAIKU_MODEL",
+                                "ANTHROPIC_SMALL_FAST_MODEL",
+                                "CLAUDE_CODE_SUBAGENT_MODEL",
+                            ] {
+                                env.push((name.to_string(), m.clone()));
+                            }
+                            // Auto mode's reviewer would be asked of the local model on every call.
+                            env.push(("CLAUDE_CODE_AUTO_MODE_SERVER".to_string(), "0".to_string()));
+                            if let Some(n) = self.local_context(&crate::usage::api_base(a), &m).await {
+                                env.push(("CLAUDE_CODE_MAX_CONTEXT_TOKENS".to_string(), n.to_string()));
+                                env.push(("CLAUDE_CODE_AUTO_COMPACT_WINDOW".to_string(), n.to_string()));
+                            }
+                            local_model = true;
+                        }
                     }
                     let account_dir = &account_dir;
                     // A project's folder must be trusted by this Claude Code account first.
@@ -466,7 +489,14 @@ impl Daemon {
                         isolated: self.is_isolated(&bot),
                         auto_review: ctx.approval_mode.as_ref().unwrap_or(&bot.approval_mode)
                             == &ApprovalMode::Auto,
-                        blocked_tools: self.blocked_tools(&bot.id),
+                        // Web search is a tool Anthropic's servers run; a local model has none.
+                        blocked_tools: {
+                            let mut b = self.blocked_tools(&bot.id);
+                            if local_model {
+                                b.push("WebSearch".into());
+                            }
+                            b
+                        },
                         read_dirs: vec![self.skills_dir(&bot)],
                         scratch: scratch.clone(),
                         cancel: cancel.clone(),

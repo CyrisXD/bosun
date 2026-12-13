@@ -14,7 +14,8 @@ fallback_order: number,
  */
 kind: string, 
 /**
- * For API accounts: "anthropic", "openai", "openrouter" or "compatible".
+ * For API accounts: "anthropic", "openai", "openrouter" or "compatible"; for a model
+ * server on this machine "ollama", "splash" or "lmstudio" (see [`LocalServer`]).
  */
 provider: string, 
 /**
@@ -22,7 +23,7 @@ provider: string,
  */
 base_url: string, 
 /**
- * For API accounts: id of the vault entry that holds the key.
+ * For API accounts: id of the vault entry that holds the key. A local server may have none.
  */
 vault_key: string, 
 /**
@@ -433,6 +434,36 @@ managed: boolean,
 warning: string, };
 
 /**
+ * A program on this machine that serves models over the Anthropic and OpenAI APIs (Ollama,
+ * Splash, LM Studio). An account on it runs a bot's agent on a local model.
+ */
+export type LocalServer = { 
+/**
+ * "ollama", "splash" or "lmstudio": also the account's provider.
+ */
+kind: string, name: string, 
+/**
+ * The app or its command line is on this machine.
+ */
+installed: boolean, 
+/**
+ * It answered just now.
+ */
+running: boolean, 
+/**
+ * Where it listens, without `/v1`.
+ */
+base_url: string, 
+/**
+ * What it serves (Splash: the one model it was started with).
+ */
+models: Array<ServedModel>, 
+/**
+ * What to know about it, like "Ollama keeps a short context unless you raise it".
+ */
+note: string, };
+
+/**
  * A free tool that runs on this machine, which Bosun installs and gives to bots as a skill.
  */
 export type LocalTool = { 
@@ -820,6 +851,15 @@ mode: string,
  * The owner holds this screen's mouse and keyboard.
  */
 controlled: boolean, };
+
+/**
+ * A model a local server serves.
+ */
+export type ServedModel = { id: string, 
+/**
+ * The context window in tokens, when the server says.
+ */
+context: number | null, };
 
 /**
  * A sign-in Bosun runs to add a subscription account: the CLI's own login in a folder

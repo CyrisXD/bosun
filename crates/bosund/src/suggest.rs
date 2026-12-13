@@ -117,7 +117,7 @@ fn find_repos(home: &Path, taken: &BTreeSet<PathBuf>) -> Vec<RepoChoice> {
             level = next;
         }
     }
-    out.sort_by(|a, b| b.modified.cmp(&a.modified));
+    out.sort_by_key(|r| std::cmp::Reverse(r.modified));
     out.truncate(60);
     out
 }

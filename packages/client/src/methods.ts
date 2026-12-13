@@ -35,6 +35,7 @@ import type {
   ItemStatus,
   ApprovalMode,
   McpTest,
+  McpVar,
   MemoryFile,
   MentionRef,
   Message,
@@ -244,7 +245,7 @@ export interface Methods {
   'skill.write': [{ bot_id: string; name: string; text: string }, null]
   'skill.set': [{ bot_id: string; name: string; enabled: boolean }, Skill[]]
   'skill.delete': [{ bot_id: string; name: string }, Skill[]]
-  'mcp.test': [{ command?: string; url?: string }, McpTest]
+  'mcp.test': [{ name?: string; command?: string; url?: string; headers?: McpVar[]; env?: McpVar[] }, McpTest]
   'routine.preview': [{ expr: string; timezone?: string }, CronPreview]
   'routine.list': [{ bot_id?: string }, Routine[]]
   'routine.create': [Loose<RoutineCreate>, Routine]

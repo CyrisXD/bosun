@@ -188,6 +188,7 @@ pub fn router(daemon: Arc<Daemon>) -> Router {
         .route("/rpc", get(ws_handler))
         .route("/health", get(|| async { "ok" }))
         .merge(crate::mcp::routes())
+        .merge(crate::mcp_ext::routes())
         .merge(crate::workers::routes())
         .merge(crate::routines::routes())
         .merge(crate::screens::routes())
@@ -1079,15 +1080,27 @@ pub async fn dispatch(
             ok(d.skill_delete(&bot_id, &name.unwrap_or_default())?)
         }
         "mcp.test" => {
+            // The server as the settings page has it, headers and variables included; values kept
+            // in the vault are filled in here and never sent back.
             #[derive(Deserialize)]
             struct P {
+                #[serde(default)]
+                name: String,
                 #[serde(default)]
                 command: String,
                 #[serde(default)]
                 url: String,
+                #[serde(default)]
+                headers: Vec<bosun_proto::McpVar>,
+                #[serde(default)]
+                env: Vec<bosun_proto::McpVar>,
             }
-            let P { command, url } = p(params)?;
-            ok(crate::botcfg::mcp_test(&command, &url).await)
+            let P { name, command, url, headers, env } = p(params)?;
+            // The name matters to a variable kept in the vault: only its own server may use it.
+            let name = if name.is_empty() { "test".into() } else { name };
+            let server = bosun_proto::McpServer { name, command, url, enabled: true, headers, env };
+            let server = d.mcp_resolved(&server)?;
+            ok(crate::botcfg::mcp_test(&server).await)
         }
         "routine.preview" => {
             #[derive(Deserialize)]

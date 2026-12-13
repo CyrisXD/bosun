@@ -460,6 +460,24 @@ proto! {
         pub url: String,
         #[serde(default)]
         pub enabled: bool,
+        /// Headers sent to a URL server, like `Authorization`. Bosun adds them on the way: the
+        /// agent reaches the server through Bosun and never holds a secret one.
+        #[serde(default)]
+        pub headers: Vec<McpVar>,
+        /// Environment variables a command server starts with, like an API token.
+        #[serde(default)]
+        pub env: Vec<McpVar>,
+    }
+
+    /// A header or environment variable of an MCP server: a plain value, or a vault entry
+    /// (an API key) whose key is the value.
+    pub struct McpVar {
+        pub name: String,
+        #[serde(default)]
+        pub value: String,
+        /// The vault entry's id when the value is a secret kept there.
+        #[serde(default)]
+        pub vault: String,
     }
 
     /// What a bot is set up with beyond its core fields.

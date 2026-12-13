@@ -458,7 +458,7 @@ impl Daemon {
                         session_id,
                         model: model.clone(),
                         effort: Some(bot.settings.effort.clone()).filter(|e| !e.is_empty()),
-                        extra_mcp: bot.settings.mcp_servers.iter().filter(|m| m.enabled).cloned().collect(),
+                        extra_mcp: self.mcp_for_turn(&bot.settings.mcp_servers, &token),
                         cwd: self.bot_cwd(&bot),
                         account_dir: account_dir.clone(),
                         env,

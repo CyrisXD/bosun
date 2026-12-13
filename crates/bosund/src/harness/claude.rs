@@ -163,7 +163,9 @@ impl Harness for ClaudeHarness {
         let mut allowed = String::from("mcp__bosun");
         for m in &req.extra_mcp {
             let server = if m.url.is_empty() {
-                json!({ "command": "sh", "args": ["-c", m.command] })
+                let env: serde_json::Map<String, Value> =
+                    m.env.iter().map(|v| (v.name.clone(), Value::String(v.value.clone()))).collect();
+                json!({ "command": "sh", "args": ["-c", m.command], "env": env })
             } else {
                 json!({ "type": "http", "url": m.url })
             };
@@ -171,8 +173,19 @@ impl Harness for ClaudeHarness {
             allowed.push_str(&format!(",mcp__{}", m.name));
         }
         let mcp = json!({ "mcpServers": servers });
-        std::fs::write(&mcp_file, mcp.to_string())
-            .map_err(|e| HarnessError::new(FailKind::Other, e.to_string()))?;
+        // It may hold a command server's secret variables: readable by this user only.
+        {
+            use std::io::Write;
+            use std::os::unix::fs::OpenOptionsExt;
+            let _ = std::fs::remove_file(&mcp_file);
+            std::fs::OpenOptions::new()
+                .write(true)
+                .create_new(true)
+                .mode(0o600)
+                .open(&mcp_file)
+                .and_then(|mut f| f.write_all(mcp.to_string().as_bytes()))
+                .map_err(|e| HarnessError::new(FailKind::Other, e.to_string()))?;
+        }
 
         // The bot's own skills, readable without asking (and only readable: `--add-dir` would let
         // it write there too). `//` starts an absolute path in a permission rule. A path with

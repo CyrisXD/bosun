@@ -254,6 +254,7 @@ impl Daemon {
                     m.name
                 )));
             }
+            self.check_mcp_vars(m)?;
         }
         s.skills_off.retain(|n| md_name(n).is_ok());
         s.skills_off.dedup();
@@ -363,12 +364,12 @@ pub fn cron_preview(expr: &str, timezone: &str, after_ms: i64, count: usize) -> 
 // ---- trying an MCP server ----
 
 /// Start (or call) an MCP server, shake hands and list its tools. Eight seconds at most.
-pub async fn mcp_test(command: &str, url: &str) -> McpTest {
+pub async fn mcp_test(server: &bosun_proto::McpServer) -> McpTest {
     let run = async {
-        if !url.trim().is_empty() {
-            mcp_test_http(url.trim()).await
+        if !server.url.trim().is_empty() {
+            mcp_test_http(server.url.trim(), &server.headers).await
         } else {
-            mcp_test_stdio(command.trim()).await
+            mcp_test_stdio(server.command.trim(), &server.env).await
         }
     };
     match tokio::time::timeout(Duration::from_secs(8), run).await {
@@ -396,13 +397,14 @@ fn tool_names(v: &Value) -> Vec<String> {
         .unwrap_or_default()
 }
 
-async fn mcp_test_stdio(command: &str) -> Result<(String, Vec<String>), String> {
+async fn mcp_test_stdio(command: &str, env: &[bosun_proto::McpVar]) -> Result<(String, Vec<String>), String> {
     if command.is_empty() {
         return Err("Give a command or a URL.".into());
     }
     let mut child = tokio::process::Command::new("sh")
         .arg("-c")
         .arg(command)
+        .envs(env.iter().map(|v| (v.name.as_str(), v.value.as_str())))
         .stdin(std::process::Stdio::piped())
         .stdout(std::process::Stdio::piped())
         .stderr(std::process::Stdio::null())
@@ -436,12 +438,19 @@ async fn mcp_test_stdio(command: &str) -> Result<(String, Vec<String>), String> 
     Ok((init["result"]["serverInfo"]["name"].as_str().unwrap_or("").to_string(), tool_names(&tools)))
 }
 
-async fn mcp_test_http(url: &str) -> Result<(String, Vec<String>), String> {
-    let client = reqwest::Client::new();
+async fn mcp_test_http(url: &str, headers: &[bosun_proto::McpVar]) -> Result<(String, Vec<String>), String> {
+    // No redirects: a header such as X-Api-Key would follow one to another host.
+    let client = reqwest::Client::builder()
+        .redirect(reqwest::redirect::Policy::none())
+        .build()
+        .map_err(|e| e.to_string())?;
     let post = async |body: Value, session: Option<&str>| -> Result<(Value, Option<String>), String> {
         let mut req = client.post(url).header("accept", "application/json, text/event-stream").json(&body);
         if let Some(s) = session {
             req = req.header("mcp-session-id", s);
+        }
+        for h in headers {
+            req = req.header(h.name.as_str(), h.value.as_str());
         }
         let res = req.send().await.map_err(|e| format!("Could not reach it: {e}"))?;
         if !res.status().is_success() {

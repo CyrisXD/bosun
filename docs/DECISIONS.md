@@ -1254,3 +1254,29 @@ that fails to load as "Picture no longer available", so they read the same.
 - **Tests:** `BOSUN_NET_BIN` names stand-in `tailscale`, `route` and `ipconfig`; the stand-in
   Tailscale address is `::1`, which a test can listen on beside 127.0.0.1. e2e tests get an empty
   folder by default so none calls the real programs.
+
+## 2026-12-13 MCP tokens stay in the daemon
+- **Choice:** an extra MCP server can have headers (URL servers) and environment variables
+  (command servers). A value marked secret is saved as a vault API key and the server keeps only
+  the entry's id. A URL server with headers is not handed to the agent: the agent gets
+  `http://127.0.0.1:<port>/mcp-ext/<turn token>/<name>`, and the daemon forwards each request with
+  the headers added (the agent's own `Authorization` is dropped), streaming the answer back.
+- **Why:** the same rule as API-key accounts (`/proxy/`): a secret the agent never holds cannot be
+  printed, logged or sent somewhere else by it. The turn token ends with the turn, and the route is
+  refused on the network listener.
+- **The vault's origin rule holds here too:** a header's key must be kept for the server's own
+  origin, and it is checked again on every use, so changing a server's URL never carries a token
+  to the new host (the owner types it again). A variable's key is kept under
+  `https://<server>.mcp-env.invalid`, a site that does not exist, so only that server can use it
+  and no other vault path can send it anywhere. `mcp.test` follows the same rule, so no RPC can
+  aim a stored key at another URL. Redirects are not followed.
+- **What passes the forward:** only MCP's own request headers (`accept`, `content-type`,
+  `mcp-session-id`, `mcp-protocol-version`, `last-event-id`, `user-agent`) go on, and the server's
+  headers replace any of the same name; only `content-type`, `mcp-session-id`, `cache-control` and
+  `www-authenticate` come back (no cookies on 127.0.0.1).
+- **Command servers are weaker:** the agent starts the program itself, so it gets the variables for
+  that turn: in the 0600 MCP config for Claude Code; for Codex in its environment under
+  `BOSUN_MCP_<SERVER>_<n>`, passed on with `env_vars` and set by the start script, never in the
+  arguments, where `ps` would show them.
+- **Paste instead of typing:** the form reads the setup text other apps print rather than asking for
+  each header. It only reads the text; nothing pasted is run.

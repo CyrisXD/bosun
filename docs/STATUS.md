@@ -26,6 +26,18 @@ Updated 2026-12-13.
 
 The computer work that was not committed when phase 2 started is on `main`: `8aebffa` (desktops with a live screen, seats and control leases) and `b1fd87d` (M8 follow-up: shell and desktop in separate containers). There is no `wip/computers` branch. Nothing was pushed; the repo has no remote.
 
+## MCP servers with tokens and headers (2026-12-13)
+- Skills and tools, MCP servers: paste the setup text a server's app shows (`claude mcp add …`,
+  `agy mcp add …`, `codex mcp add …`, Codex TOML or its `printf … >> config.toml`, Cursor/Claude
+  JSON) and the name, URL or command, headers and variables fill in. Rows can be added by hand; a
+  lock keeps a value in the vault (on by default for anything that looks like a token). Edit
+  changes a server; a kept secret shows as kept, never its value. Test sends the headers.
+- A URL server with headers is given to the agent as `/mcp-ext/<turn token>/<name>` on the daemon,
+  which adds the headers, so the token never reaches the agent. Command-server variables go into
+  that turn's MCP config. Tests: `m25_mcp_headers.rs`, `mcpPaste.test.ts`, `bots.spec.ts`;
+  screenshots `mcp-paste.png`, `mcp-servers.png`. Not yet checked: the real Nurb server with a real
+  agent turn.
+
 ## Pairing without typing (2026-12-13)
 - Settings, Hosts: "Pair a phone or another computer" offers this Mac's Tailscale and local-network
   addresses as choices; one click listens there (only there, without this Mac's own agent routes)

@@ -21,6 +21,7 @@ pub mod images;
 pub mod localtools;
 pub mod manage;
 pub mod mcp;
+pub mod mcp_ext;
 pub mod mentions;
 pub mod network;
 pub mod ops;

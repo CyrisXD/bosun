@@ -518,6 +518,8 @@ impl Daemon {
                     command: text_opt(args, "command", false).unwrap_or_default(),
                     url: text_opt(args, "url", false).unwrap_or_default(),
                     enabled: true,
+                    headers: vec![],
+                    env: vec![],
                 },
             },
             "bot_mcp_remove" => Op::McpRemove { bot_id: bot_id()?, name: text_arg(args, "name")? },

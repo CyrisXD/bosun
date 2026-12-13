@@ -502,12 +502,31 @@ model: string, done_bytes: number, total_bytes: number, error: string, };
 /**
  * One more MCP server a bot's agent is given. Either a command to start or a URL.
  */
-export type McpServer = { name: string, command: string, url: string, enabled: boolean, };
+export type McpServer = { name: string, command: string, url: string, enabled: boolean, 
+/**
+ * Headers sent to a URL server, like `Authorization`. Bosun adds them on the way: the
+ * agent reaches the server through Bosun and never holds a secret one.
+ */
+headers: Array<McpVar>, 
+/**
+ * Environment variables a command server starts with, like an API token.
+ */
+env: Array<McpVar>, };
 
 /**
  * The outcome of trying an MCP server.
  */
 export type McpTest = { ok: boolean, server: string, tools: Array<string>, error: string, };
+
+/**
+ * A header or environment variable of an MCP server: a plain value, or a vault entry
+ * (an API key) whose key is the value.
+ */
+export type McpVar = { name: string, value: string, 
+/**
+ * The vault entry's id when the value is a secret kept there.
+ */
+vault: string, };
 
 /**
  * One of a bot's memory files.

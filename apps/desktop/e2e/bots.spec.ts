@@ -1,6 +1,8 @@
 import { expect, test } from '@playwright/test'
 import { execFileSync } from 'node:child_process'
 import { mkdtempSync, rmSync, writeFileSync } from 'node:fs'
+import { createServer } from 'node:http'
+import type { AddressInfo } from 'node:net'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { launch, openSection, ROOT, say, shot } from './helpers'
@@ -118,8 +120,7 @@ test('every settings section saves and survives a restart', async () => {
     await page.locator('[data-effort="high"]').click()
     await page.getByTestId('bot-account').selectOption({ label: 'main' })
     await page.locator('[data-testid="fallback-account"][data-account="spare"]').check()
-    await expect.poll(() => bot().settings).toMatchObject({ effort: 'high', fallback_accounts: ['spare'] })
-    expect(bot()).toMatchObject({ name: 'Atlas Prime', model: 'fake-2' })
+    await expect.poll(() => bot()).toMatchObject({ name: 'Atlas Prime', model: 'fake-2', settings: { effort: 'high', fallback_accounts: ['spare'] } })
 
     // Instructions, with a preview.
     await section('instructions')
@@ -166,6 +167,53 @@ test('every settings section saves and survives a restart', async () => {
     await page.getByTestId('mcp-add').click()
     await expect(page.getByTestId('skills-error')).toContainText('bosun')
     await expect(page.getByTestId('mcp-server')).toHaveCount(1)
+
+    // A server that needs a token: its setup text is pasted, the token goes to the vault, and the
+    // test reaches the server with it. The bot's settings keep only the vault entry.
+    const nurb = createServer((req, res) => {
+      let body = ''
+      req.on('data', (c) => (body += c))
+      req.on('end', () => {
+        if (req.headers.authorization !== 'Bearer fake-nurb-token') return void res.writeHead(401).end()
+        const msg = JSON.parse(body || '{}') as { id?: number; method?: string }
+        const result = msg.method === 'initialize' ? { serverInfo: { name: 'nurb' }, capabilities: {} } : { tools: [{ name: 'build_part' }] }
+        res.writeHead(200, { 'content-type': 'application/json' }).end(JSON.stringify({ jsonrpc: '2.0', id: msg.id ?? null, result }))
+      })
+    })
+    await new Promise<void>((done) => nurb.listen(0, '127.0.0.1', done))
+    const nurbUrl = `http://127.0.0.1:${(nurb.address() as AddressInfo).port}/mcp`
+    await page.getByTestId('mcp-paste').fill(`claude mcp add --transport http --scope user nurb ${nurbUrl} --header "Authorization: Bearer fake-nurb-token"`)
+    await expect(page.getByTestId('mcp-paste-note')).toHaveText('Read a URL server with 1 header; the secret goes in the vault.')
+    await expect(page.getByTestId('mcp-name')).toHaveValue('nurb')
+    await expect(page.getByTestId('mcp-target')).toHaveValue(nurbUrl)
+    await expect(page.getByTestId('mcp-var-name')).toHaveValue('Authorization')
+    await expect(page.getByTestId('mcp-var-secret')).toHaveAttribute('aria-pressed', 'true')
+    await shot(page, 'mcp-paste.png')
+    await page.getByTestId('mcp-add').click()
+    const nurbRow = page.locator('[data-testid="mcp-server"][data-name="nurb"]')
+    await expect(nurbRow.getByTestId('mcp-vars')).toHaveText('Authorization · 1 in the vault')
+    await expect(page.getByTestId('mcp-var')).toHaveCount(0)
+    await nurbRow.getByTestId('mcp-test').click()
+    await expect(nurbRow.getByTestId('mcp-result')).toHaveText('Connected to nurb: 1 tool (build_part)')
+    const saved = JSON.stringify(rpc<BotRow[]>('bot.list').find((b) => b.id === atlas.id)?.settings)
+    expect(saved).toContain('"vault":"')
+    expect(saved).not.toContain('fake-nurb-token')
+    await shot(page, 'mcp-servers.png')
+    // Changing it shows the kept secret as kept, not its value.
+    await nurbRow.getByTestId('mcp-edit').click()
+    await expect(page.getByTestId('mcp-var-value')).toHaveValue('')
+    await expect(page.getByTestId('mcp-var-value')).toHaveAttribute('placeholder', 'Kept in the vault. Type to replace it.')
+    await page.getByTestId('mcp-cancel').click()
+    nurb.close()
+    // A command server's secret variable is kept in the vault too, and the test starts it with it.
+    await page.getByTestId('mcp-paste').fill(`claude mcp add tools -e TOOLS_TOKEN=fake-tools-token -- ${FAKE} --mcp-server`)
+    await expect(page.getByTestId('mcp-var-secret')).toHaveAttribute('aria-pressed', 'true')
+    await page.getByTestId('mcp-add').click()
+    const toolsRow = page.locator('[data-testid="mcp-server"][data-name="tools"]')
+    await expect(toolsRow.getByTestId('mcp-vars')).toHaveText('TOOLS_TOKEN · 1 in the vault')
+    await toolsRow.getByTestId('mcp-test').click()
+    await expect(toolsRow.getByTestId('mcp-result')).toHaveText('Connected to fake-mcp: 1 tool (ping)')
+    expect(JSON.stringify(bot().settings)).not.toContain('fake-tools-token')
 
     // Routines: the form says in words what a schedule means and when it next runs.
     await section('routines')

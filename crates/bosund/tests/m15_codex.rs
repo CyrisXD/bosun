@@ -65,6 +65,15 @@ async fn a_codex_turn_streams_resumes_and_carries_the_bots_setup() {
     // A tool call that waits for the owner is not cut off after Codex's default minute.
     assert!(text.contains("-c mcp_servers.bosun.tool_timeout_sec=86400"), "{text}");
     assert!(text.contains(&format!("home: {}", account.display())), "{text}");
+    // A command server's variables reach it through Codex's environment, never its arguments.
+    let notes = json!([{ "name": "notes", "command": "true", "enabled": true,
+        "env": [{ "name": "NOTES_TOKEN", "value": "fake-secret-value" }] }]);
+    c.call("bot.update", json!({ "id": bot["id"], "settings": { "mcp_servers": notes } })).await.unwrap();
+    let text = text_of(&say(&c, &chat, "[[args]]").await);
+    assert!(!text.contains("fake-secret-value"), "{text}");
+    assert!(text.contains(r#"mcp_servers.notes.env_vars=["BOSUN_MCP_NOTES_0"]"#), "{text}");
+    assert!(text.contains(r#"export NOTES_TOKEN=\"$BOSUN_MCP_NOTES_0\"; true"#), "{text}");
+    c.call("bot.update", json!({ "id": bot["id"], "settings": { "mcp_servers": [] } })).await.unwrap();
     // A new thread (new account) gets the bot's instructions as developer instructions.
     let text = text_of(&say(&c, &chat, "[[system]]").await);
     assert!(text.starts_with("system: ") && text.len() > "system: ".len(), "{text}");

@@ -276,8 +276,23 @@ impl Harness for CodexHarness {
         for m in &req.extra_mcp {
             if m.url.is_empty() {
                 cmd.arg("-c").arg(format!("mcp_servers.{}.command=\"sh\"", m.name));
-                let script = serde_json::to_string(&m.command).unwrap_or_default();
+                // Values never go in the arguments, where `ps` shows them: Codex gets them in its
+                // own environment under names of this server's own, passes those names on
+                // (`env_vars`), and the script sets the names the server reads.
+                let mut script = String::new();
+                let mut names = vec![];
+                for (i, v) in m.env.iter().enumerate() {
+                    let carry = format!("BOSUN_MCP_{n}_{i}", n = names_key(&m.name));
+                    cmd.env(&carry, &v.value);
+                    script.push_str(&format!("export {}=\"${carry}\"; ", v.name));
+                    names.push(format!("\"{carry}\""));
+                }
+                script.push_str(&m.command);
+                let script = serde_json::to_string(&script).unwrap_or_default();
                 cmd.arg("-c").arg(format!("mcp_servers.{}.args=[\"-c\",{script}]", m.name));
+                if !names.is_empty() {
+                    cmd.arg("-c").arg(format!("mcp_servers.{}.env_vars=[{}]", m.name, names.join(",")));
+                }
             } else {
                 cmd.arg("-c").arg(format!("mcp_servers.{}.url=\"{}\"", m.name, m.url));
             }
@@ -426,6 +441,11 @@ impl CodexHarness {
             }
         }
     }
+}
+
+/// A server name as part of a variable name: letters, digits and `_` only.
+fn names_key(name: &str) -> String {
+    name.chars().map(|c| if c.is_ascii_alphanumeric() { c.to_ascii_uppercase() } else { '_' }).collect()
 }
 
 #[cfg(test)]

@@ -28,8 +28,14 @@ async fn the_app_gets_choices_from_the_host() {
     assert_eq!((&repos[0]["name"], &repos[0]["short"]), (&json!("harbor"), &json!("~/Code/harbor")));
 
     // Signed-in folders only, not another tool's folder that shares the name.
-    assert_eq!(c.call("suggest.config_dirs", json!({ "harness": "claude" })).await.unwrap(), json!(["~/.claude-work"]));
-    assert_eq!(c.call("suggest.config_dirs", json!({ "harness": "codex" })).await.unwrap(), json!(["~/.codex-alt"]));
+    assert_eq!(
+        c.call("suggest.config_dirs", json!({ "harness": "claude" })).await.unwrap(),
+        json!(["~/.claude-work"])
+    );
+    assert_eq!(
+        c.call("suggest.config_dirs", json!({ "harness": "codex" })).await.unwrap(),
+        json!(["~/.codex-alt"])
+    );
 
     let bot = make_bot(&c, "Atlas").await;
     let tools = c.call("suggest.tools", json!({ "bot_id": bot["id"] })).await.unwrap();
@@ -46,6 +52,9 @@ async fn the_app_gets_choices_from_the_host() {
     let s = c.call("suggest.project", json!({ "id": added["project"]["id"] })).await.unwrap();
     assert_eq!(s["setup"], json!(["cargo build"]));
     assert_eq!(s["env_files"], json!([".env"]));
-    assert_eq!(s["commands"], json!([{ "name": "test", "command": "cargo test" }, { "name": "run", "command": "cargo run" }]));
+    assert_eq!(
+        s["commands"],
+        json!([{ "name": "test", "command": "cargo test" }, { "name": "run", "command": "cargo run" }])
+    );
     h.stop().await;
 }

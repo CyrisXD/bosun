@@ -39,7 +39,7 @@ pub struct NetStop(pub CancellationToken);
 /// Paths only this Mac's own processes use: agents' tools, worker hooks and the model proxy.
 /// They carry their own secrets, and still have no business on the network.
 fn local_only(path: &str) -> bool {
-    ["/mcp/", "/worker-hook/", "/proxy/"].iter().any(|p| path.starts_with(p))
+    ["/mcp/", "/mcp-ext/", "/worker-hook/", "/proxy/"].iter().any(|p| path.starts_with(p))
 }
 
 async fn refuse_local_only(req: Request, next: Next) -> Response {
@@ -246,6 +246,7 @@ mod tests {
     #[test]
     fn local_routes_stay_off_the_network() {
         assert!(local_only("/mcp/abc"));
+        assert!(local_only("/mcp-ext/abc/nurb"));
         assert!(local_only("/worker-hook/t/stop"));
         assert!(local_only("/proxy/main/v1/messages"));
         assert!(!local_only("/rpc"));

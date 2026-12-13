@@ -12,6 +12,15 @@ test('a bot that needs you says what for and takes you to it', async () => {
     const bar = page.getByTestId('needs-bar')
     const status = page.getByTestId('bot-status')
 
+    // Some history first, so there is room to scroll away from what comes next.
+    const long = Array.from({ length: 30 }, (_, i) => `line ${i + 1}`).join('\n')
+    for (const n of [1, 2]) {
+      await say(page, `${long}\nround ${n}`)
+      await expect(page.locator('[data-role="bot"][data-status="done"]').last()).toContainText(`round ${n}`)
+    }
+    // Scroll to the top of the chat. (Writing below a question would close it.)
+    const scrollUp = () => page.getByTestId('messages').evaluate((el) => (el.scrollTop = 0))
+
     // A question in view: every "Needs you" names it, and nothing has to point at it.
     await say(page, '[[do:card_ask {"question":"Ship it today?","options":["Yes","Later"]}]]')
     const question = page.locator('[data-block="decision"]')
@@ -22,12 +31,8 @@ test('a bot that needs you says what for and takes you to it', async () => {
     await expect(page.getByTestId('panel-status')).toHaveText('Ship it today?')
     await expect(bar).toHaveCount(0)
 
-    // The chat moves on and the question scrolls away: a bar above the message box says what waits.
-    const long = Array.from({ length: 30 }, (_, i) => `line ${i + 1}`).join('\n')
-    for (const n of [1, 2]) {
-      await say(page, `${long}\nround ${n}`)
-      await expect(page.locator('[data-role="bot"][data-status="done"]').last()).toContainText(`round ${n}`)
-    }
+    // The question scrolls away: a bar above the message box says what waits.
+    await scrollUp()
     await expect(question).not.toBeInViewport()
     await expect(bar).toBeVisible()
     await expect(bar).toContainText('Needs you')
@@ -45,7 +50,7 @@ test('a bot that needs you says what for and takes you to it', async () => {
     await expect(question).toBeFocused()
     await shot(page, 'needs-shown.png')
     // Scrolled away again, the header's "Needs you" goes there too.
-    await page.getByTestId('messages').evaluate((el) => (el.scrollTop = el.scrollHeight))
+    await scrollUp()
     await expect(bar).toBeVisible()
     await status.click()
     await expect(question).toBeInViewport()
@@ -68,11 +73,9 @@ test('a bot that needs you says what for and takes you to it', async () => {
     await expect(page.locator('[data-role="bot"][data-status="done"]').last()).toContainText('Bash allowed')
 
     // Two things wait: the oldest is named, with how many more.
-    await say(page, '[[do:card_ask {"question":"Tea or coffee?","options":["Tea","Coffee"]}]]')
-    await expect(line).toHaveText('Tea or coffee?')
-    await say(page, '[[do:card_ask {"question":"Red or blue?","options":["Red","Blue"]}]]')
+    await say(page, '[[do:card_ask {"question":"Tea or coffee?","options":["Tea","Coffee"]}]] [[do:card_ask {"question":"Red or blue?","options":["Red","Blue"]}]]')
     await expect(line).toHaveText('Tea or coffee? (+1 more)')
-    await say(page, `${long}\nround 3`)
+    await scrollUp()
     await expect(bar).toContainText('Tea or coffee?')
     await expect(page.getByTestId('needs-more')).toHaveText('+1 more')
     await page.evaluate(() => document.documentElement.setAttribute('data-theme', 'light'))

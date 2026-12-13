@@ -40,7 +40,7 @@ A bots-first app: you talk to persistent AI bots in a calm chat app; bots do rea
 2. **Bot groups**: several bots in one group that talk to each other and share memory to do a task together (@mentions, hand-offs, a shared group memory).
 3. **Automation bots**: run on schedules and events (cron, one-off times, webhooks, GitHub events). Each has **its own micro VM computer** (like Rakazo's computers), a **vault** for passwords and logins, and can **import your current browser cookies** so it is signed in to your sites.
 
-All bots share one model: identity, avatar, instructions, markdown memory, chats, items (needs you / in progress / waiting / done), tools via MCP, and a chosen harness + model + account.
+All bots share one model: identity, avatar, instructions, markdown memory, chats, items (needs you / in progress / waiting / done), tools via MCP, and a chosen harness + model + account (superseded by the cleanup's agents: a bot picks agent → model → thinking, and sign-ins belong to the machine; see CLEANUP-PLAN §4).
 
 ## 2. Stack (decided)
 
@@ -87,7 +87,7 @@ Checks: Rust integration tests start a daemon on a temp `BOSUN_HOME`, create a b
 ### M2. Agents: harness runtime, accounts and the Bosun MCP
 Build:
 - `Harness` trait with **Claude Code** and **Codex** implementations in structured mode for chat turns: Claude Code `claude -p --output-format stream-json --input-format stream-json --verbose` with `--resume <session>`; Codex `codex app-server` (JSON-RPC) or `codex exec --json` with resume. Map their events to Bosun chat events (text, tool step, ask, done, error, usage).
-- **Account per bot**: an account is a named config dir. Launch with `CLAUDE_CONFIG_DIR` / `CODEX_HOME` set from the bot's account; an ordered fallback list when a run fails with a usage-limit error. Default account = the user's normal config.
+- **Account per bot** (superseded by the cleanup's agents, CLEANUP-PLAN §4: sign-ins are per agent on the machine, a bot can be pinned to one, and a usage limit waits for its reset instead of switching): an account is a named config dir. Launch with `CLAUDE_CONFIG_DIR` / `CODEX_HOME` set from the bot's account; an ordered fallback list when a run fails with a usage-limit error. Default account = the user's normal config.
 - A **fake harness** (a small script or Rust binary speaking the same stream format) for all tests.
 - The **Bosun MCP server** exposed to each turn: `memory.read/write`, `item.add/set/comment`, `card.ask` (non-blocking question with options), `card.approve`, `chat.block` (post a rich block), `worker.start/send/read/stop` (M4), `routine.create/list` (M5), `bot.message` (M6), `vault.request` (M7), `computer.*` (M8). Bots get a system prompt with their instructions, memory, and the calm progress rules.
 - Agent **permission prompts** (Claude Code permission requests via its permission-prompt tool / hooks; Codex approvals) become **approval cards** (Allow once / Always allow / Deny) that never block other chats.
@@ -98,7 +98,7 @@ Build the concept K UI against the real daemon:
 - Electron shell; on launch, start or connect to the local `bosund` (launchd service install is a button in settings, not automatic).
 - Left: bot list by host with BotFace avatars and last message; create-bot dialog (name, colour, kind; job told in chat).
 - Centre: chat with streaming text, markdown (tables, code, Mermaid), rich block components, hidden tool steps, non-blocking cards, composer with attachments, find in chat.
-- Right panel: bot settings (instructions, harness, model, account, project), items by status, routines (read-only until M5).
+- Right panel: bot settings (instructions, harness, model, account, project), items by status, routines (read-only until M5). (The account is superseded by agents; see CLEANUP-PLAN §4.)
 - Terminal drawer with ghostty-web, opened from the workers chip (wired in M4).
 - Tokens, dark theme first, light theme second; command palette (Cmd+K).
 Checks: Playwright for Electron drives the app against a daemon on a temp `BOSUN_HOME` with the fake harness: create a bot, send a message, see streaming reply and a rich block, answer a card, see an item appear. Screenshots of the main screen, a card and the empty state saved to `docs/screenshots/` and reviewed against the calm rules. Measure: cold start to interactive under 1.5 s; typing in the composer has no dropped frames with a 500-message chat (virtualised list).

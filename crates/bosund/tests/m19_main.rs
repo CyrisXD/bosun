@@ -605,7 +605,7 @@ async fn the_main_bot_manages_skills_settings_routines_budgets_and_oversees_the_
                 .as_array()
                 .unwrap()
                 .iter()
-                .filter(|i| i["on"] == true)
+                .filter(|i| i["on"] == true && i["item"]["source"] != "builtin")
                 .map(|i| i["item"]["name"].as_str().unwrap().to_string())
                 .collect::<Vec<_>>()
         }

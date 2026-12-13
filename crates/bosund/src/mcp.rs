@@ -432,12 +432,28 @@ async fn answer(d: Arc<Daemon>, ctx: TurnCtx, body: Value, id: Value) -> Value {
                 });
                 tools.extend(own);
             }
+            // Bosun's own tool groups the owner switched off for this bot.
+            if let Ok(bot) = d.db.bot(&ctx.bot_id) {
+                tools.retain(|t| {
+                    t["name"]
+                        .as_str()
+                        .and_then(crate::library::builtin_of)
+                        .is_none_or(|g| crate::library::has_builtin(&bot, g))
+                });
+            }
             Ok(json!({ "tools": tools }))
         }
         "tools/call" => {
             let name = body["params"]["name"].as_str().unwrap_or("").to_string();
             let args = body["params"].get("arguments").cloned().unwrap_or_else(|| json!({}));
-            if name == "browser_screenshot" && d.has_pane(&ctx.bot_id) {
+            let off = crate::library::builtin_of(&name)
+                .filter(|g| d.db.bot(&ctx.bot_id).is_ok_and(|b| !crate::library::has_builtin(&b, g)));
+            if let Some(g) = off {
+                let text = format!(
+                    "The owner switched off this bot's {g} tools (Settings, Tools). Tell them if you need them."
+                );
+                Ok(json!({ "content": [{ "type": "text", "text": text }], "isError": true }))
+            } else if name == "browser_screenshot" && d.has_pane(&ctx.bot_id) {
                 // The pane's picture goes to the chat and to the bot.
                 Ok(match d.pane_browser_screenshot(&ctx).await {
                     Ok((text, png)) => {

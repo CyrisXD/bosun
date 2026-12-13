@@ -103,6 +103,13 @@ test('files: the tree with .gitignore held, open, edit, save, find by name, and 
     await expect(page.locator('[data-testid="file-tab"][data-path="src/lib/format.rs"]')).toHaveAttribute('aria-selected', 'true')
     await expect(page.locator('[data-testid="editor"][data-path="src/lib/format.rs"]')).toContainText('pub fn format')
 
+    // ---- ⌘F in the editor is the editor's own find, not the chat's ----
+    await page.locator('[data-testid="editor"][data-path="src/lib/format.rs"] .cm-content').click()
+    await page.keyboard.press('Meta+f')
+    await expect(page.locator('[data-testid="editor"][data-path="src/lib/format.rs"] .cm-search')).toBeVisible()
+    await expect(page.getByTestId('find-bar')).toHaveCount(0)
+    await page.keyboard.press('Escape')
+
     // ---- wide: the tree stands beside the editor ----
     await page.setViewportSize({ width: 1600, height: 900 })
     await page.getByTestId('panel-resize').focus()

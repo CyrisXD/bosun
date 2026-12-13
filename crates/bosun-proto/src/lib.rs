@@ -537,6 +537,10 @@ proto! {
         /// library.
         #[serde(default)]
         pub skills_off: Vec<String>,
+        /// Bosun's own tool groups this bot goes without (`browser`, `computer`, `workers`,
+        /// `vault`, `messaging`): their MCP tools are not offered to it. Empty: it has them all.
+        #[serde(default)]
+        pub builtin_off: Vec<String>,
         /// Tidy this bot's memory at night (3 to 6 AM) when it changed since the last tidy.
         #[serde(default = "yes")]
         pub nightly_tidy: bool,

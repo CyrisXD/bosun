@@ -250,7 +250,7 @@ The computer work that was not committed when phase 2 started is on `main`: `8ae
 ## After phase 2: first real use (2026-12-12)
 Found by using the app with a real project, a real Claude Code worker and a real iPhone:
 - **Bots see what each skill is for.** The skills list in a bot's prompt now carries each skill's `description:` line, so a bot told "you have a new tool" finds it. The list is rebuilt every turn: a skill given mid-chat shows on the next message, no new session needed.
-- **Free image generation on the Mac, one click.** Settings > Local tools > Image generation
+- **Free image generation on the Mac, one click.** Settings, Tools > Image generation
   installs mflux with `uv` (getting `uv` first if needed), downloads FLUX.2 Klein 4B (16 GB,
   Apache 2.0, no sign-in) with a progress bar, and checks it with one small image. A switch per
   bot gives it the `local-image-generation.md` skill (make and edit images; about 7 s for
@@ -294,7 +294,7 @@ Found by using the app with a real project, a real Claude Code worker and a real
     never installed or run for real here (taps, typing and the stream are proven against fakes
     only); the Android setup was never run for real (3 GB, needs the owner's go); no
     accessibility tree for bots yet; a remote host's devices are screenshots only.
-  - **One-click setup for features.** Settings > Local tools now has iOS Simulator and Android
+  - **One-click setup for features.** Settings, Tools now has iOS Simulator and Android
     Emulator cards beside image generation: what is missing, what setup installs and its size,
     progress, Cancel and why it failed. The rule is in DECISIONS.
   - **Image models.** Image generation can download Z-Image Turbo and Qwen-Image 2512 besides
@@ -919,3 +919,11 @@ Gaps: no confirmation email, so anyone can add someone else's address.
   unparseable plan isn't retried until memory changes.
 - The earlier-chats index and skills list stay as the session saw them (changes come as a note);
   a restart during a usage-limit wait says what the message waited for.
+- **Built-in tools per bot** (CLEANUP-PLAN §3): Browser, Computer, Workers, Vault requests and
+  Messaging other bots are items on the Library's Tools page ("Built into Bosun", their tool
+  names, a token cost) with the same Used-by switches, and a "Built into Bosun" list with a
+  switch each in a bot's Skills and tools. Off: the bot's next turn isn't offered those MCP tools
+  and a call is refused. The main bot always keeps Messaging and Vault requests.
+- ⌘F in the Files editor is the editor's own find; ⌘F with focus in the Overview filters its folds
+  by title and summary; ⌘1–⌘6, ⌘. and ⌘⇧. do nothing while Settings, a sheet or the palette is
+  open. `LocalToolsSettings.vue` is `ToolSetup.vue`.

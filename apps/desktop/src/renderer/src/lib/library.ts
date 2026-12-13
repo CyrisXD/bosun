@@ -12,6 +12,7 @@ export function tokenCount(n: number): string {
 
 /** What an item costs a bot that has it, in words. */
 export function costText(item: LibraryItem): string {
+  if (item.source === 'builtin') return `~${tokenCount(item.tokens)} tokens a turn`
   if (item.kind === 'mcp') return item.tokens ? `~${tokenCount(item.tokens)} tokens a turn` : 'Test to measure'
   return `~${tokenCount(item.tokens)} tokens until used`
 }
@@ -64,5 +65,12 @@ export function botGroups(bots: Bot[]): { label: string; bots: Bot[] }[] {
 }
 
 export function sourceText(item: LibraryItem): string {
+  if (item.source === 'builtin') return 'Built into Bosun'
   return item.source === 'project' ? `From the project ${item.project_name}` : ''
+}
+
+/** Bosun's own tools the main bot always keeps (the daemon refuses to switch them off). */
+const MAIN_KEEPS = ['builtin:messaging', 'builtin:vault']
+export function locked(item: LibraryItem, bot: Bot): boolean {
+  return bot.kind === 'main' && MAIN_KEEPS.includes(item.id)
 }

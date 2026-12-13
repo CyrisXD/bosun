@@ -151,12 +151,28 @@ test('the Library: skills written, imported and given; MCP servers pasted, kept 
     await expect(page.locator('[data-testid="library-row"][data-name="Image generation"]')).toBeVisible()
     await expect(page.locator('[data-testid="local-tool"][data-tool="images"]')).toBeVisible()
     await shot(page, 'library-tools.png')
+    // Bosun's own tools are here too, on for every bot until switched off for one.
+    await page.locator('[data-testid="library-row"][data-name="Browser"]').click()
+    await expect(page.getByTestId('library-detail')).toHaveAttribute('data-name', 'Browser')
+    await expect(page.getByTestId('builtin-tools')).toContainText('browser_open')
+    await expect(page.getByTestId('library-detail')).toContainText('Built into Bosun')
+    await page.locator('[data-assign="some"]').click()
+    await page.locator('[data-testid="used-by-bot"][data-bot="Atlas"] input').uncheck()
+    await expect.poll(() => items('tool').find((i) => i.id === 'builtin:browser')!.bot_ids).not.toContain(atlas.id)
+    await expect(page.getByTestId('library-delete')).toHaveCount(0)
+    await shot(page, 'library-builtin.png')
     await page.getByTestId('settings-close').click()
 
     // A bot's own section: switches for what it has, and more from the Library.
     await page.locator('[data-testid="bot-row"][data-bot="Atlas"]').click()
     await openSection(page, 'skills')
     await expect(page.getByTestId('bot-library-item')).toHaveCount(2)
+    // Its built-in tools, the browser switched off above; switched back on from here.
+    await expect(page.getByTestId('bot-builtin-item')).toHaveCount(5)
+    const browser = page.locator('[data-testid="bot-builtin-item"][data-name="Browser"] input')
+    await expect(browser).not.toBeChecked()
+    await browser.check()
+    await expect.poll(() => items('tool').find((i) => i.id === 'builtin:browser')!.assign).toBe('all')
     await page.locator('[data-testid="bot-library-item"][data-name="nurb"] [data-testid="bot-library-toggle"]').uncheck()
     await expect.poll(() => items('mcp').find((i) => i.name === 'nurb')).toMatchObject({ assign: 'some' })
     expect(items('mcp').find((i) => i.name === 'nurb')!.bot_ids).not.toContain(atlas.id)

@@ -94,7 +94,10 @@ Memory, Skills and tools, Approvals, Vault access, Project, Danger. A fold that 
 the chat is left out. A folded row shows its summary at the right in muted ink (amber when it needs
 the owner), so most of the time nobody opens it; several folds may be open at once, and which ones
 are remembered per kind of chat. Instructions, memory and a routine's form open in the sheet over
-the chat. A group's Overview has Overview, Members, Group memory and Danger.
+the chat. A group's Overview has Overview, Members, Group memory and Danger. ⌘F with focus in the
+Overview opens a filter field over the folds (by title and summary); Esc closes it. Skills and
+tools ends with "Built into Bosun": Browser, Computer, Workers, Vault requests and Messaging, a
+switch each (the main bot's Messaging and Vault switches are disabled).
 
 **Browser** keeps its home in the panel: back, forward, reload, the address, open in my own
 browser and close in the top row, the page under it edge to edge. Nothing open: one centred block
@@ -103,7 +106,7 @@ browser for the owner; only a project's opens project files and is driven by the
 
 **Files** (projects): the tree above the editor while narrow, beside it from 640 px; open files are
 tabs in the top row with a dot while unsaved. CodeMirror 6, loaded on first use, with the app's
-colours; ⌘S saves, ⌘P finds a file by name, ⌘F searches. A file changed on disk reloads by itself
+colours; ⌘S saves, ⌘P finds a file by name, ⌘F is the editor's own search (never the chat's). A file changed on disk reloads by itself
 when it has no edits; with edits, one line says who changed it and offers Reload or Keep mine.
 
 **Source control**: Changes and History stacked, side by side from 900 px; a diff is unified under

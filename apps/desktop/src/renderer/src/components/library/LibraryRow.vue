@@ -2,7 +2,7 @@
 // One library item in a list: its icon (with the health dot on it), name and one line on it, what
 // it costs, and who has it.
 import type { Bot, LibraryItem } from '@bosun/client'
-import { BookOpen, FolderGit2, ImageIcon, Plug } from 'lucide-vue-next'
+import { BookOpen, FolderGit2, Globe, ImageIcon, KeyRound, MessagesSquare, Monitor, Plug, SquareTerminal } from 'lucide-vue-next'
 import { computed } from 'vue'
 import { costText, healthOf } from '../../lib/library'
 import { settingKey } from '../../lib/settingsIndex'
@@ -11,7 +11,8 @@ import UsedByFaces from './UsedByFaces.vue'
 const props = defineProps<{ item: LibraryItem; bots: Bot[]; selected?: boolean }>()
 defineEmits<{ open: [] }>()
 const health = computed(() => healthOf(props.item))
-const icon = computed(() => ({ skill: BookOpen, mcp: Plug, tool: ImageIcon })[props.item.kind as 'skill' | 'mcp' | 'tool'] ?? BookOpen)
+const BUILTIN: Record<string, typeof Globe> = { 'builtin:browser': Globe, 'builtin:computer': Monitor, 'builtin:workers': SquareTerminal, 'builtin:vault': KeyRound, 'builtin:messaging': MessagesSquare }
+const icon = computed(() => BUILTIN[props.item.id] ?? ({ skill: BookOpen, mcp: Plug, tool: ImageIcon })[props.item.kind as 'skill' | 'mcp' | 'tool'] ?? BookOpen)
 </script>
 
 <template>

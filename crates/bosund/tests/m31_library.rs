@@ -92,14 +92,22 @@ async fn items_go_to_all_some_or_no_bots_and_turns_get_exactly_those() {
         .as_array()
         .unwrap()
         .iter()
-        .filter(|i| i["on"] == true)
+        .filter(|i| i["on"] == true && i["item"]["source"] != "builtin")
         .map(|i| i["item"]["name"].as_str().unwrap())
         .collect();
     assert_eq!(on, ["notes", "web"]);
     // Tested once, a server's tool schemas count.
     c.call("mcp.test", json!({ "id": notes["id"] })).await.unwrap();
     let mine = c.call("bot.library", json!({ "bot_id": b["id"] })).await.unwrap();
-    assert_eq!(mine["tokens"], 24);
+    // Bosun's own tools it has count too.
+    let builtin: u64 = mine["items"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter(|i| i["on"] == true && i["item"]["source"] == "builtin")
+        .map(|i| i["item"]["tokens"].as_u64().unwrap())
+        .sum();
+    assert_eq!(mine["tokens"].as_u64().unwrap() - builtin, 24);
     let failing = c.call("mcp.test", json!({ "id": web["id"] })).await.unwrap();
     assert_eq!(failing["ok"], false);
     assert_eq!(by_name(&items(&c, "mcp").await, "web")["health"], "failing");
@@ -586,5 +594,61 @@ async fn a_failed_move_does_not_stop_the_daemon_and_is_tried_again() {
     let c = client(&h).await;
     assert_eq!(by_name(&items(&c, "skill").await, "deploy")["bot_ids"], json!([id]));
     assert!(h.daemon.db.kv_get("library.migrated").unwrap().is_some());
+    h.stop().await;
+}
+
+/// Bosun's own tool groups are library tools, on for every bot until switched off: an off group's
+/// tools are not offered and refused if called; the main bot keeps messaging and the vault.
+#[tokio::test]
+async fn built_in_tools_are_switched_per_bot() {
+    let home = tempfile::tempdir().unwrap();
+    let h = start(home.path()).await;
+    let c = client(&h).await;
+    let ada = make_bot(&c, "Ada").await;
+    let bea = make_bot(&c, "Bea").await;
+    let main =
+        c.call("bot.create", json!({ "name": "Bosun", "colour": "#44e3ff", "kind": "main" })).await.unwrap();
+    let tools = items(&c, "tool").await;
+    let browser = tools.iter().find(|i| i["id"] == "builtin:browser").expect("browser is listed");
+    assert_eq!((browser["assign"].as_str(), browser["source"].as_str()), (Some("all"), Some("builtin")));
+    assert!(browser["tokens"].as_u64().unwrap() > 50, "{browser}");
+    let detail = c.call("library.get", json!({ "id": "builtin:workers" })).await.unwrap();
+    assert!(detail["files"].as_array().unwrap().iter().any(|f| f == "worker_start"), "{detail}");
+
+    let chat = ada["chat_id"].as_str().unwrap();
+    let listed = text_of(&say(&c, chat, "[[tools]]").await);
+    assert!(listed.contains("browser_open") && listed.contains("worker_start"), "{listed}");
+    let item = c
+        .call("library.toggle", json!({ "id": "builtin:browser", "bot_id": ada["id"], "on": false }))
+        .await
+        .unwrap();
+    assert_eq!(item["assign"], "some");
+    assert!(!item["bot_ids"].as_array().unwrap().contains(&ada["id"]));
+    let listed = text_of(&say(&c, chat, "[[tools]]").await);
+    assert!(!listed.contains("browser_") && listed.contains("worker_start"), "{listed}");
+    let called = text_of(&say(&c, chat, r#"[[show:browser_read {}]]"#).await);
+    assert!(called.contains("switched off this bot's browser tools"), "{called}");
+    // Bea still has it.
+    let listed = text_of(&say(&c, bea["chat_id"].as_str().unwrap(), "[[tools]]").await);
+    assert!(listed.contains("browser_open"), "{listed}");
+
+    // None: off for every bot there is, but the main bot keeps what it works through.
+    c.call("library.assign", json!({ "id": "builtin:messaging", "mode": "none", "bot_ids": [] }))
+        .await
+        .unwrap();
+    let listed = text_of(&say(&c, bea["chat_id"].as_str().unwrap(), "[[tools]]").await);
+    assert!(!listed.contains("bot_message"), "{listed}");
+    let listed = text_of(&say(&c, main["chat_id"].as_str().unwrap(), "[[tools]]").await);
+    assert!(listed.contains("bot_message"), "{listed}");
+    let e = c
+        .call("library.toggle", json!({ "id": "builtin:vault", "bot_id": main["id"], "on": false }))
+        .await
+        .unwrap_err();
+    assert!(e.to_string().contains("always keeps Vault requests"), "{e}");
+    assert!(c.call("library.delete", json!({ "id": "builtin:browser" })).await.is_err());
+    // A new bot starts with everything.
+    let cy = make_bot(&c, "Cy").await;
+    let listed = text_of(&say(&c, cy["chat_id"].as_str().unwrap(), "[[tools]]").await);
+    assert!(listed.contains("bot_message") && listed.contains("browser_open"), "{listed}");
     h.stop().await;
 }

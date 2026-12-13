@@ -294,6 +294,11 @@ mcp_servers: Array<McpServer>,
  */
 skills_off: Array<string>, 
 /**
+ * Bosun's own tool groups this bot goes without (`browser`, `computer`, `workers`,
+ * `vault`, `messaging`): their MCP tools are not offered to it. Empty: it has them all.
+ */
+builtin_off: Array<string>, 
+/**
  * Tidy this bot's memory at night (3 to 6 AM) when it changed since the last tidy.
  */
 nightly_tidy: boolean, };

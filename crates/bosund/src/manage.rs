@@ -194,7 +194,10 @@ impl Op {
         match self {
             Op::BotUpdate { account, approval_mode, .. } => account.is_some() || approval_mode.is_some(),
             Op::ToolRule { rule, .. } => rule != "block",
-            Op::LibraryGive { kind, on, .. } => *on && kind == "mcp",
+            // A server, or one of Bosun's own tools the owner switched off, is always a card.
+            Op::LibraryGive { kind, on, item_id, .. } => {
+                *on && (kind == "mcp" || item_id.starts_with("builtin:"))
+            }
             _ => matches!(
                 self,
                 Op::ProjectAdd { .. }

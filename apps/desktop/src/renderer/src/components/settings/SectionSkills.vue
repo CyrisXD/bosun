@@ -7,7 +7,7 @@ import { UiButton } from '@bosun/ui'
 import { ExternalLink, Plus, Search } from 'lucide-vue-next'
 import { computed, ref, watch } from 'vue'
 import { FIELD, ICON, LIST, ROW } from '../../lib/botEdit'
-import { KIND_LABEL, type LibraryKind, costText, healthOf, tokenCount } from '../../lib/library'
+import { KIND_LABEL, type LibraryKind, costText, healthOf, locked, tokenCount } from '../../lib/library'
 import { type HostConn, app } from '../../store'
 import EmptyState from './EmptyState.vue'
 import SettingsGroup from './SettingsGroup.vue'
@@ -30,10 +30,14 @@ watch(() => app.libraryTick, load)
 const KINDS: LibraryKind[] = ['skill', 'mcp', 'tool']
 const TAB: Record<LibraryKind, string> = { skill: 'skills', mcp: 'mcp', tool: 'tools' }
 const shown = computed(() => (lib.value?.items ?? []).filter((i) => i.on || kept.value.has(i.item.id)))
-const groups = computed(() => KINDS.map((k) => ({ kind: k, rows: shown.value.filter((i) => i.item.kind === k) })).filter((g) => g.rows.length))
+const groups = computed(() =>
+  KINDS.map((k) => ({ kind: k, rows: shown.value.filter((i) => i.item.kind === k && i.item.source !== 'builtin') })).filter((g) => g.rows.length),
+)
+/** Bosun's own tools: every one listed, each with its switch (off = fewer tools a turn). */
+const builtins = computed(() => (lib.value?.items ?? []).filter((i) => i.item.source === 'builtin'))
 const offered = computed(() => {
   const q = query.value.trim().toLowerCase()
-  return (lib.value?.items ?? []).filter((i) => !i.on && (!q || i.item.name.toLowerCase().includes(q) || i.item.description.toLowerCase().includes(q)))
+  return (lib.value?.items ?? []).filter((i) => !i.on && i.item.source !== 'builtin' && (!q || i.item.name.toLowerCase().includes(q) || i.item.description.toLowerCase().includes(q)))
 })
 
 async function toggle(item: LibraryItem, on: boolean): Promise<void> {
@@ -80,9 +84,24 @@ function openInLibrary(item?: LibraryItem): void {
             <span class="hidden shrink-0 text-xs text-faint-foreground @[420px]:inline">{{ costText(r.item) }}</span>
             <button type="button" :class="ICON" :aria-label="`Open ${r.item.name} in the Library`" data-testid="bot-library-open" @click="openInLibrary(r.item)"><ExternalLink :size="13" :stroke-width="1.75" /></button>
             <input
-              type="checkbox" class="switch" :checked="r.on" :aria-label="`Use ${r.item.name}`" data-testid="bot-library-toggle"
+              type="checkbox" class="switch" :checked="r.on" :disabled="locked(r.item, bot)" :aria-label="`Use ${r.item.name}`" data-testid="bot-library-toggle"
               @change="toggle(r.item, ($event.target as HTMLInputElement).checked)" />
           </div>
+        </div>
+      </div>
+      <div v-if="builtins.length" class="pb-4" data-testid="bot-builtins">
+        <h4 class="pb-1.5 text-xs text-muted-foreground">Built into Bosun</h4>
+        <div :class="LIST">
+          <label v-for="r in builtins" :key="r.item.id" :class="ROW" class="cursor-pointer" data-testid="bot-builtin-item" :data-name="r.item.name">
+            <div class="min-w-0 flex-1">
+              <div class="truncate" :class="!r.on && 'text-muted-foreground'">{{ r.item.name }}</div>
+              <div class="truncate text-[13px] leading-[18px] text-muted-foreground">{{ r.item.description }}</div>
+            </div>
+            <span class="hidden shrink-0 text-xs text-faint-foreground @[420px]:inline">{{ costText(r.item) }}</span>
+            <input
+              type="checkbox" class="switch" :checked="r.on" :disabled="locked(r.item, bot)" :title="locked(r.item, bot) ? `${bot.name} always keeps it` : undefined"
+              :aria-label="`Use ${r.item.name}`" data-testid="bot-builtin-toggle" @change="toggle(r.item, ($event.target as HTMLInputElement).checked)" />
+          </label>
         </div>
       </div>
       <EmptyState v-if="lib && !groups.length" text="Nothing from the Library yet." data-testid="bot-library-empty" />

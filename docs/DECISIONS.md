@@ -1601,3 +1601,18 @@ that fails to load as "Picture no longer available", so they read the same.
 - **A restart during a limit wait says so**: the stale message gets "Interrupted: the daemon
   stopped while this waited for the usage limit (resets 3:00 pm). Send it again." (from its
   limit card), not the plain "interrupted".
+- **Built-in tools are library tools with no row** (`builtin:<group>`, `source: "builtin"`):
+  five groups (browser, computer, workers, vault requests + `http_request`, messaging +
+  `hand_off`), each switched per bot in `BotSettings.builtin_off`, so a new bot has them all.
+  Memory, items, cards, blocks, routines, usage, run commands and simulators always stay: the
+  bot's basics, or (simulators) a Library tool already. "None" switches a group off for the
+  bots there are; new bots still start with it. The main bot keeps Messaging and Vault requests
+  (the daemon refuses, the switch is disabled). The filter is in the Bosun MCP's `tools/list`,
+  and `tools/call` refuses an off tool, so it takes effect on the bot's next turn; the system
+  prompt does not change. The tool list is part of the cached prefix, so switching busts that
+  bot's cache once, like any MCP change. The main bot giving a built-in back is always a card,
+  like an MCP server. Token cost is the group's tool schemas (characters / 4) and counts in a
+  bot's total.
+- **⌘F**: the window's handler skips keys a page part already took (`defaultPrevented`) and
+  leaves ⌘F to CodeMirror inside `.cm-editor`. In the panel's Overview it opens a filter field
+  over the folds (title + summary); Esc closes it. ⌘K, ⌘N and ⌘, still work from the editor.

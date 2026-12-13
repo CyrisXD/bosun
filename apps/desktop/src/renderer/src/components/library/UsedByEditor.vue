@@ -2,15 +2,20 @@
 // Who has an item: All bots (new ones too), Some (a switch per bot) or None.
 import type { Bot, LibraryItem } from '@bosun/client'
 import { BotFace } from '@bosun/ui'
-import { computed } from 'vue'
-import { botGroups, has } from '../../lib/library'
+import { computed, ref, watch } from 'vue'
+import { botGroups, has, locked } from '../../lib/library'
 import Segmented from '../settings/Segmented.vue'
 
 const props = defineProps<{ item: LibraryItem; bots: Bot[] }>()
 const emit = defineEmits<{ assign: [mode: 'all' | 'some' | 'none', botIds: string[]]; toggle: [botId: string, on: boolean] }>()
-const mode = computed(() => props.item.assign as 'all' | 'some' | 'none')
+/** Some, picked while every bot has it: a built-in tool has no stored mode, so "Some" with
+ * every bot is still "all" to the daemon. Keep the switches open until one goes off. */
+const someAll = ref(false)
+watch(() => props.item.id, () => (someAll.value = false))
+const mode = computed(() => (someAll.value && props.item.assign === 'all' ? 'some' : (props.item.assign as 'all' | 'some' | 'none')))
 const groups = computed(() => botGroups(props.bots))
 function pick(m: 'all' | 'some' | 'none'): void {
+  someAll.value = m === 'some' && props.item.source === 'builtin'
   // Some starts from whoever has it now.
   emit('assign', m, m === 'some' ? props.bots.filter((b) => has(props.item, b.id)).map((b) => b.id) : [])
 }
@@ -31,7 +36,7 @@ function pick(m: 'all' | 'some' | 'none'): void {
           <label v-for="b in g.bots" :key="b.id" class="flex h-11 cursor-pointer items-center gap-2.5 px-3" data-testid="used-by-bot" :data-bot="b.name">
             <BotFace :color="b.colour" :size="20" still />
             <span class="min-w-0 flex-1 truncate">{{ b.name }}</span>
-            <input type="checkbox" class="switch" :checked="has(item, b.id)" :aria-label="`${b.name} has it`" @change="emit('toggle', b.id, ($event.target as HTMLInputElement).checked)" />
+            <input type="checkbox" class="switch" :checked="has(item, b.id)" :disabled="locked(item, b)" :title="locked(item, b) ? `${b.name} always keeps it` : undefined" :aria-label="`${b.name} has it`" @change="emit('toggle', b.id, ($event.target as HTMLInputElement).checked)" />
           </label>
         </div>
       </div>

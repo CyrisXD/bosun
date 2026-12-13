@@ -4,7 +4,7 @@ import type { Bot, LibraryDetail, LibraryItem } from '@bosun/client'
 import { computed, ref, watch } from 'vue'
 import { costText, healthOf, sourceText } from '../../lib/library'
 import type { HostConn } from '../../store'
-import LocalToolsSettings from '../LocalToolsSettings.vue'
+import ToolSetup from '../ToolSetup.vue'
 import ConfirmDelete from '../settings/ConfirmDelete.vue'
 import LibraryBack from './LibraryBack.vue'
 import McpForm from './McpForm.vue'
@@ -20,7 +20,7 @@ const health = computed(() => healthOf(props.item))
 
 async function load(): Promise<void> {
   error.value = ''
-  detail.value = props.item.kind === 'skill' ? await call('library.get', { id: props.item.id }).catch((e: Error) => ((error.value = e.message), null)) : null
+  detail.value = props.item.kind === 'skill' || props.item.source === 'builtin' ? await call('library.get', { id: props.item.id }).catch((e: Error) => ((error.value = e.message), null)) : null
 }
 watch(() => [props.item.id, props.item.updated_at], load, { immediate: true })
 
@@ -72,7 +72,13 @@ const H = 'pb-2 text-[13px] font-medium'
         <p v-if="item.source === 'project'" class="pt-2 text-xs text-muted-foreground">Lives in the project's .bosun/skills, so it travels with the repo.</p>
       </template>
       <McpForm v-else-if="item.kind === 'mcp'" :host="host" :item="item" @saved="(i) => emit('changed', i)" />
-      <LocalToolsSettings v-else :tool="item.id.replace(/^tool:/, '')" />
+      <div v-else-if="item.source === 'builtin'" data-testid="builtin-setup">
+        <p class="text-[13px] leading-[18px] text-muted-foreground">Part of Bosun. Switch it off for bots that don't need it: their next turn carries fewer tools and fewer tokens.</p>
+        <ul v-if="detail?.files.length" class="pt-3 text-[13px]" data-testid="builtin-tools">
+          <li v-for="t in detail.files" :key="t" class="flex h-7 items-center font-mono text-muted-foreground">{{ t }}</li>
+        </ul>
+      </div>
+      <ToolSetup v-else :tool="item.id.replace(/^tool:/, '')" />
     </section>
 
     <p v-if="error" class="pb-3 text-[13px] text-destructive" data-testid="library-error">{{ error }}</p>

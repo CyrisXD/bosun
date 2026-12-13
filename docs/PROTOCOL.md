@@ -258,8 +258,13 @@ or none.
   name and description (what an agent loads until the skill is used), a server's tool list (from
   its last test). `health`: `ok`/`failing` (servers, from a test), `installed`/`needs_model`/
   `missing`/`unsupported` (tools), or empty. Tool ids are `tool:<name>` (`tool:images`).
+  Bosun's own tool groups are tools too: id `builtin:<group>` (`browser`, `computer`, `workers`,
+  `vault`, `messaging`), `source: "builtin"`, `tokens` from their tool schemas; `assign` is worked
+  out from the bots' `settings.builtin_off` (`all` while no bot has it off). `library.assign` and
+  `library.toggle` set `builtin_off`; a new bot has them all; the main bot keeps `messaging` and
+  `vault` (refused). They can't be deleted. `library.get` lists a built-in's tool names in `files`.
 - `library.list {kind?}` → `LibraryItem[]`; `library.get {id}` → `LibraryDetail {item, text,
-  files}` (a skill's or tool's SKILL.md and the files beside it).
+  files, ignored}` (a skill's or tool's SKILL.md and the files beside it).
 - `library.skill.write {id?, name?, text, files?}` → `LibraryItem`: changes a skill, or makes one
   (name: lower-case letters, digits, `-`). `library.skill.import {source}` → `LibraryImport {added,
   skipped}`: `source` is a folder (one skill or a folder of them), a `.zip`, an `https://github.com/`

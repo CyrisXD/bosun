@@ -105,6 +105,8 @@ export const app = reactive({
   theme: (localStorage.getItem('bosun.theme') ?? 'dark') as 'dark' | 'light',
   showTools: localStorage.getItem('bosun.tools') === '1',
   paletteOpen: false,
+  /** ⌘F in the panel's Overview: the words its folds are filtered by, or null when closed. */
+  panelFilter: null as string | null,
   createOpen: false,
   projectOpen: false,
   groupOpen: false,

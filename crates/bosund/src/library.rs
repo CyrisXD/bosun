@@ -35,6 +35,37 @@ pub const MAX_SKILL_BYTES: u64 = 5 << 20;
 pub const MAX_SKILL_FILES: usize = 200;
 const MIGRATED: &str = "library.migrated";
 
+/// Bosun's own tools a bot can be without, in groups the owner switches per bot: id, name, what
+/// it is for. A bot has them all unless its `settings.builtin_off` names one.
+pub const BUILTINS: &[(&str, &str, &str)] = &[
+    ("browser", "Browser", "Open, read and click web pages, and sign in with logins from the vault."),
+    ("computer", "Computer", "Run commands on its own Linux computer and use its screen."),
+    ("workers", "Workers", "Start coding agents in worktrees and follow what they do."),
+    ("vault", "Vault requests", "Ask the owner for a secret and make web requests that use one."),
+    ("messaging", "Messaging other bots", "Ask another bot something and hand work over to it."),
+];
+
+/// What the main bot always keeps: it reaches the other bots and the vault through them.
+pub const MAIN_KEEPS: &[&str] = &["messaging", "vault"];
+
+/// The built-in group a Bosun MCP tool belongs to, if it can be switched off.
+pub fn builtin_of(tool: &str) -> Option<&'static str> {
+    match tool {
+        t if t.starts_with("browser_") => Some("browser"),
+        "computer_exec" | "computer_observe" | "computer_act" | "request_takeover" => Some("computer"),
+        t if t.starts_with("worker_") => Some("workers"),
+        "vault_list" | "vault_request" | "http_request" => Some("vault"),
+        "bot_message" | "hand_off" => Some("messaging"),
+        _ => None,
+    }
+}
+
+/// Does this bot have this built-in group?
+pub fn has_builtin(bot: &Bot, group: &str) -> bool {
+    (bot.kind == BotKind::Main && MAIN_KEEPS.contains(&group))
+        || !bot.settings.builtin_off.iter().any(|g| g == group)
+}
+
 /// A stored row of `library_items`.
 #[derive(Debug, Clone)]
 pub struct Row {
@@ -679,7 +710,75 @@ impl Daemon {
             }
             out.push(item);
         }
+        out.extend(self.builtin_items()?);
         Ok(out)
+    }
+
+    /// Bosun's own tool groups as library tools (`builtin:<group>`): every bot has one unless
+    /// switched off, so "all" until some bot goes without.
+    fn builtin_items(&self) -> RpcResult<Vec<LibraryItem>> {
+        let bots = self.db.bots()?;
+        let mut defs = crate::mcp::tool_defs();
+        defs.extend(crate::pane::tool_defs());
+        Ok(BUILTINS
+            .iter()
+            .map(|(id, name, description)| {
+                let on: Vec<String> =
+                    bots.iter().filter(|b| has_builtin(b, id)).map(|b| b.id.clone()).collect();
+                let schema: usize = defs
+                    .iter()
+                    .filter(|t| t["name"].as_str().and_then(builtin_of) == Some(*id))
+                    .map(|t| t.to_string().len())
+                    .sum();
+                let all = on.len() == bots.len();
+                LibraryItem {
+                    id: format!("builtin:{id}"),
+                    kind: "tool".into(),
+                    name: (*name).into(),
+                    description: (*description).into(),
+                    source: "builtin".into(),
+                    project_id: None,
+                    project_name: String::new(),
+                    assign: if all {
+                        "all"
+                    } else if on.is_empty() {
+                        "none"
+                    } else {
+                        "some"
+                    }
+                    .into(),
+                    bot_ids: if all { vec![] } else { on },
+                    tokens: tokens_of(schema),
+                    health: String::new(),
+                    health_note: String::new(),
+                    checked_at: None,
+                    mcp: None,
+                    path: String::new(),
+                    updated_at: 0,
+                }
+            })
+            .collect())
+    }
+
+    /// Switch a built-in group on or off for one bot. The main bot keeps what it needs.
+    fn set_builtin(&self, group: &str, bot_id: &str, on: bool) -> RpcResult<()> {
+        let mut bot = self.db.bot(bot_id)?;
+        if !on && bot.kind == BotKind::Main && MAIN_KEEPS.contains(&group) {
+            let name = BUILTINS.iter().find(|b| b.0 == group).map(|b| b.1).unwrap_or(group);
+            return Err(RpcErr::refused(format!("{} always keeps {name}: it works through it", bot.name)));
+        }
+        let off = &mut bot.settings.builtin_off;
+        let was = off.clone();
+        off.retain(|g| g != group);
+        if !on {
+            off.push(group.to_string());
+            off.sort();
+        }
+        if *off != was {
+            self.db.save_bot(&bot)?;
+            self.hub.changed("bots");
+        }
+        Ok(())
     }
 
     /// The library as listed: one kind or all, tools with their state.
@@ -738,6 +837,23 @@ impl Daemon {
             _ => (String::new(), vec![]),
         };
         let ignored = if item.kind == "skill" { ignored_keys(&text) } else { vec![] };
+        // A built-in's "files" are the tools it holds.
+        let files = match id.strip_prefix("builtin:") {
+            Some(group) => {
+                let mut defs = crate::mcp::tool_defs();
+                defs.extend(crate::pane::tool_defs());
+                let mut names: Vec<String> = defs
+                    .iter()
+                    .filter_map(|t| t["name"].as_str())
+                    .filter(|n| builtin_of(n) == Some(group))
+                    .map(str::to_string)
+                    .collect();
+                names.sort();
+                names.dedup();
+                names
+            }
+            None => files,
+        };
         Ok(LibraryDetail { item, text, files, ignored })
     }
 
@@ -822,10 +938,28 @@ impl Daemon {
     // ---- giving ----
     /// Set who has an item: "all", "some" (these bots) or "none".
     pub fn library_assign(&self, id: &str, mode: &str, bot_ids: &[String]) -> RpcResult<LibraryItem> {
-        let row = self.db.lib_row(id)?;
         if !matches!(mode, "all" | "some" | "none") {
             return Err(RpcErr::invalid("assign is all, some or none"));
         }
+        if let Some(group) = id.strip_prefix("builtin:") {
+            if !BUILTINS.iter().any(|b| b.0 == group) {
+                return Err(RpcErr::not_found("library item"));
+            }
+            for b in bot_ids {
+                self.db.bot(b)?;
+            }
+            // New bots always start with it; "none" switches it off for the bots there are.
+            for bot in self.db.bots()? {
+                let on = mode == "all" || (mode == "some" && bot_ids.contains(&bot.id));
+                let keeps = bot.kind == BotKind::Main && MAIN_KEEPS.contains(&group);
+                if !keeps {
+                    self.set_builtin(group, &bot.id, on)?;
+                }
+            }
+            self.changed_library();
+            return self.library_item(id);
+        }
+        let row = self.db.lib_row(id)?;
         for b in bot_ids {
             self.db.bot(b)?;
         }
@@ -837,6 +971,11 @@ impl Daemon {
     /// Give one bot an item, or take it away. An item every bot has becomes "some" without it.
     pub fn library_toggle(&self, id: &str, bot_id: &str, on: bool) -> RpcResult<LibraryItem> {
         let item = self.library_item(id)?;
+        if let Some(group) = id.strip_prefix("builtin:") {
+            self.set_builtin(group, bot_id, on)?;
+            self.changed_library();
+            return self.library_item(id);
+        }
         self.db.bot(bot_id)?;
         if Self::has(&item, bot_id) == on {
             return Ok(item);
@@ -1096,6 +1235,9 @@ impl Daemon {
 
     pub fn library_delete(&self, id: &str) -> RpcResult<()> {
         let item = self.library_item(id)?;
+        if item.source == "builtin" {
+            return Err(RpcErr::refused("Bosun's own tools are switched off per bot, not deleted"));
+        }
         match item.kind.as_str() {
             "tool" => return Err(RpcErr::refused("a tool is removed in its setup (Remove uninstalls it)")),
             "skill" => {

@@ -8,6 +8,11 @@ import { app, defaultFolds, foldKind, toggleFold } from '../../store'
 
 const props = defineProps<{ id: string; title: string; count?: number; summary?: string; warn?: boolean }>()
 const open = computed(() => (app.folds[foldKind.value] ?? defaultFolds(foldKind.value)).includes(props.id))
+/** ⌘F in the panel: a fold whose title and summary miss the words is hidden. */
+const hidden = computed(() => {
+  const q = app.panelFilter?.trim().toLowerCase()
+  return !!q && !`${props.title} ${props.summary ?? ''}`.toLowerCase().includes(q)
+})
 const el = ref<HTMLElement>()
 
 // Asked for from elsewhere ("Settings" in a menu, a link in another fold): bring it into view.
@@ -24,7 +29,7 @@ watch(
 </script>
 
 <template>
-  <section ref="el" class="scroll-mt-1 border-t border-border first:border-t-0" data-testid="panel-section" :data-section="id" :data-collapsed="!open">
+  <section v-show="!hidden" ref="el" class="scroll-mt-1 border-t border-border first:border-t-0" data-testid="panel-section" :data-section="id" :data-collapsed="!open">
     <div class="flex h-10 items-center gap-1 px-3">
       <h3 class="flex min-w-0 flex-1">
         <button

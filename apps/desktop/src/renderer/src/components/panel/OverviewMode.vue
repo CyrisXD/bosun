@@ -7,8 +7,8 @@
 // (lib/sheet.ts); the summaries are lib/summaries.ts.
 import type { BotLibrary } from '@bosun/client'
 import { BotFace, faceForStatus } from '@bosun/ui'
-import { ArrowDown, ArrowUp, GitBranch } from 'lucide-vue-next'
-import { computed, ref, watch } from 'vue'
+import { ArrowDown, ArrowUp, GitBranch, Search, X } from 'lucide-vue-next'
+import { computed, nextTick, onBeforeUnmount, ref, watch } from 'vue'
 import { limitLine } from '../../lib/limit'
 import { choicesOf, effortLabel, resolveRun } from '../../lib/models'
 import { approvalsSummary, instructionsSummary, memorySummary as memoryLine, profileSummary, projectSummary, routinesSummary, skillsSummary as skillsLine, vaultSummary as vaultLine } from '../../lib/summaries'
@@ -104,6 +104,24 @@ async function readExtras(): Promise<void> {
 }
 watch([() => bot.value?.id, () => app.libraryTick, () => app.memoryTick], () => void readExtras(), { immediate: true })
 const skillsSummary = computed(() => skillsLine(library.value))
+
+// ⌘F with focus in the panel: a field that filters the folds by their titles and summaries.
+const filterEl = ref<HTMLInputElement>()
+watch(
+  () => app.panelFilter !== null,
+  async (on) => {
+    if (!on) return
+    await nextTick()
+    filterEl.value?.focus()
+    filterEl.value?.select()
+  },
+  { immediate: true },
+)
+function closeFilter(): void {
+  app.panelFilter = null
+}
+watch(() => bot.value?.id, closeFilter)
+onBeforeUnmount(closeFilter)
 const memorySummary = computed(() => (memoryText.value === null ? '' : memoryLine(memoryText.value)))
 </script>
 
@@ -119,6 +137,14 @@ const memorySummary = computed(() => (memoryText.value === null ? '' : memoryLin
       </div>
     </Teleport>
 
+    <div v-if="app.panelFilter !== null" class="flex h-10 shrink-0 items-center gap-2 border-b border-border px-5" data-testid="panel-filter">
+      <Search :size="14" :stroke-width="1.75" class="shrink-0 text-muted-foreground" />
+      <input
+        ref="filterEl" v-model="app.panelFilter" type="search" placeholder="Filter sections" aria-label="Filter sections"
+        class="h-8 min-w-0 flex-1 bg-transparent text-[13px] outline-none placeholder:text-faint-foreground" data-testid="panel-filter-input"
+        @keydown.esc.prevent="closeFilter" />
+      <button type="button" class="grid size-6 place-items-center rounded-md text-muted-foreground hover:bg-secondary hover:text-foreground" aria-label="Close the filter" @click="closeFilter"><X :size="13" /></button>
+    </div>
     <div class="scroll min-h-0 flex-1 pb-10" data-testid="panel-overview" :data-kind="project ? 'project' : bot.kind">
       <PanelSection id="overview" title="Overview" :summary="overviewSummary" :warn="needList.length > 0">
         <!-- Cards and waiting workers; items that need the owner are in the list below already. -->

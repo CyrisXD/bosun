@@ -75,8 +75,23 @@ test('the right panel: one mode at a time, folds that say what is set, widths an
     await expect(page.getByTestId('settings-sheet')).toHaveAttribute('data-sheet', 'Instructions')
     await expect(page.getByTestId('bot-instructions')).toHaveValue(/Ask before you buy/)
     await expect(panel).toBeVisible()
+    // The panel's keys don't act behind the sheet.
+    await page.keyboard.press('Meta+2')
+    await expect(panel).toHaveAttribute('data-mode', 'overview')
     await page.keyboard.press('Escape')
     await expect(page.getByTestId('settings-sheet')).toHaveCount(0)
+
+    // ⌘F with focus in the panel filters its folds by title and summary; the chat's find stays shut.
+    await fold('agent').getByTestId('panel-section-toggle').focus()
+    await page.keyboard.press('Meta+f')
+    await expect(page.getByTestId('panel-filter-input')).toBeFocused()
+    await expect(page.getByTestId('find-bar')).toHaveCount(0)
+    await page.keyboard.type('approv')
+    await expect(panel.locator('[data-testid="panel-section"]:visible')).toHaveCount(1)
+    await expect(fold('approvals')).toBeVisible()
+    await page.keyboard.press('Escape')
+    await expect(page.getByTestId('panel-filter')).toHaveCount(0)
+    await expect(panel.locator('[data-testid="panel-section"]:visible')).toHaveCount(11)
 
     // ---- an automation adds Computer; its routines are a fold ----
     await page.locator('[data-testid="bot-row"][data-bot="Nightwatch"]').click()

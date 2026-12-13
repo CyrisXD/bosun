@@ -189,7 +189,7 @@ async fn skills_and_memory_files_are_listed_edited_and_switched() {
         .as_array()
         .unwrap()
         .iter()
-        .filter(|i| i["on"] == true)
+        .filter(|i| i["on"] == true && i["item"]["source"] != "builtin")
         .map(|i| i["item"]["name"].as_str().unwrap())
         .collect();
     assert_eq!(on, ["deploy"]);

@@ -18,6 +18,7 @@ import Sidebar from './components/Sidebar.vue'
 import UsageView from './components/UsageView.vue'
 import { MAIN_BOT, allBots, app, modes, selectedBot, selectedGroup, setDemo, setView, startMain, toggleExpanded, togglePanel } from './store'
 import ChatStrip from './components/panel/ChatStrip.vue'
+import { sheet } from './lib/sheet'
 
 // The picture viewer's Save and Open: the bytes go to the main process, which writes them.
 async function pictureBytes(url: string): Promise<ArrayBuffer> {
@@ -43,11 +44,22 @@ async function beginWithMain(): Promise<void> {
 }
 
 function onKey(e: KeyboardEvent): void {
-  if (!e.metaKey && !e.ctrlKey) return
+  // Something on the page took the key already (the Files editor's own find, a field's own keys).
+  if ((!e.metaKey && !e.ctrlKey) || e.defaultPrevented) return
   const key = e.key.toLowerCase()
+  const at = e.target instanceof Element ? e.target : null
+  // Settings, a sheet or the palette is over the chat: the panel's keys would act behind it.
+  const covered = app.settingsOpen || app.paletteOpen || !!sheet.spec
+  const panelKey = key === '>' || key === '.' || (/^[1-6]$/.test(e.key) && !e.altKey)
+  if (covered && panelKey) return
   if (key === 'k') app.paletteOpen = !app.paletteOpen
-  else if (key === 'f' && (selectedBot.value || selectedGroup.value)) app.findOpen = true
-  else if (key === 'n') app.createOpen = true
+  else if (key === 'f') {
+    // In the Files editor ⌘F is CodeMirror's own find; in the Overview it filters the folds.
+    if (covered || at?.closest('.cm-editor')) return
+    if (at?.closest('[data-testid="panel-overview"], [data-testid="panel-filter"]')) app.panelFilter = app.panelFilter ?? ''
+    else if (selectedBot.value || selectedGroup.value) app.findOpen = true
+    else return
+  } else if (key === 'n') app.createOpen = true
   else if (key === ',') app.settingsOpen = true
   // ⌘⇧. (the key reads ">" with Shift held): the panel takes the whole window, or gives it back.
   else if (key === '>' || (key === '.' && e.shiftKey)) toggleExpanded()

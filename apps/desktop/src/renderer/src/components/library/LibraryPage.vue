@@ -9,7 +9,7 @@ import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { FIELD } from '../../lib/botEdit'
 import { type LibraryKind, has } from '../../lib/library'
 import { app, selectedHost } from '../../store'
-import LocalToolsSettings from '../LocalToolsSettings.vue'
+import ToolSetup from '../ToolSetup.vue'
 import EmptyState from '../settings/EmptyState.vue'
 import AddSkill from './AddSkill.vue'
 import LibraryBack from './LibraryBack.vue'
@@ -141,7 +141,7 @@ const ADD_TITLE: Record<LibraryKind, string> = { skill: 'Add a skill', mcp: 'Add
         <section v-if="kind === 'tool'" class="pt-8" data-testid="library-sims">
           <h3 class="font-medium">Simulators</h3>
           <p class="pb-3 text-[13px] leading-[18px] text-muted-foreground">For app projects: bots run and test phone apps in them.</p>
-          <LocalToolsSettings sims />
+          <ToolSetup sims />
         </section>
       </div>
 

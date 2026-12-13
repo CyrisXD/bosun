@@ -379,7 +379,7 @@ test('app settings are a page with tabs; models are searched in a list; fields s
     await page.getByTestId('open-settings').click()
     const settings = page.getByTestId('settings')
     await expect(settings).toHaveAttribute('data-tab', 'general')
-    await expect(settings.getByRole('tab')).toHaveText(['General', 'Appearance', 'Hosts', 'Vault', 'Accounts'])
+    await expect(settings.getByRole('tab')).toHaveText(['General', 'Appearance', 'Hosts', 'Vault', 'Accounts', 'Local tools'])
     const box = (await settings.boundingBox())!
     const view = page.viewportSize() ?? (await page.evaluate(() => ({ width: window.innerWidth, height: window.innerHeight })))
     expect([Math.round(box.width), Math.round(box.height)]).toEqual([view.width, view.height])

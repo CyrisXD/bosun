@@ -67,6 +67,19 @@ chmod +x "${dir}/serve-sim"`,
     await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0]!.setSize(1360, 900))
     rpc('bot.create', { name: 'Tester', colour: '#44e3ff', kind: 'personal' })
 
+    // Before setup, the Devices view says so first: above the list, and beside the picked device.
+    await page.getByTestId('open-devices').click()
+    const view = page.getByTestId('devices')
+    const iosList = view.getByTestId('devices-ios')
+    await expect(iosList.getByTestId('sim-setup')).toBeVisible()
+    const setupY = (await iosList.getByTestId('sim-setup').boundingBox())!.y
+    const rowY = (await iosList.getByTestId('device-row').first().boundingBox())!.y
+    expect(setupY).toBeLessThan(rowY)
+    await expect(view.getByTestId('device-needs-setup')).toContainText('Set up to tap and type')
+    await shot(page, 'devices-needs-setup.png')
+    await page.keyboard.press('Escape')
+    await expect(view).toHaveCount(0)
+
     // Settings, Local tools: iOS is one click away; Android needs the Android tools set up.
     await page.getByTestId('open-settings').click()
     await page.locator('[data-settings-tab="tools"]').click()
@@ -86,6 +99,7 @@ chmod +x "${dir}/serve-sim"`,
     await expect(devices).toBeVisible()
     const row = devices.locator(`[data-testid="device-row"][data-device="ios:${UDID}"]`)
     await expect(row).toContainText('iPhone 17')
+    await expect(devices.getByTestId('device-needs-setup')).toHaveCount(0)
     await devices.getByTestId('device-boot').click()
     await expect(row).toHaveAttribute('data-state', 'booted')
     const screen = devices.getByTestId('device-screen')

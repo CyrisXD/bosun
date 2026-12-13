@@ -25,6 +25,11 @@ const platforms = computed<SimPlatform[]>(() => (status.value ? [status.value.io
 const devices = computed<SimDevice[]>(() => platforms.value.flatMap((p) => p.devices))
 const device = computed(() => devices.value.find((d) => d.id === pick.value) ?? null)
 const booted = computed(() => device.value?.state === 'booted')
+/** The platform of the picked device, when it still needs setting up before it can be used. */
+const needsSetup = computed(() => {
+  const p = platforms.value.find((x) => x.platform === device.value?.platform)
+  return p && p.state !== 'ready' ? p : null
+})
 const stream = computed(() => (host.value?.local && view.value?.id === pick.value ? view.value.stream_url : ''))
 const input = computed(() => !!view.value?.input && view.value.id === pick.value)
 
@@ -134,6 +139,8 @@ const label = (p: SimPlatform) => (p.platform === 'ios' ? 'iOS simulators' : 'An
         <p v-if="!status" class="text-[13px] text-muted-foreground">{{ error || 'Looking…' }}</p>
         <section v-for="p in platforms" :key="p.platform" :data-testid="`devices-${p.platform}`" :data-state="p.state">
           <h3 class="pb-1 text-[13px] text-muted-foreground">{{ label(p) }}</h3>
+          <!-- First, before the devices: what has to happen before they can be used. -->
+          <SimSetup v-if="p.state !== 'ready'" :host="host!" :platform="p" compact class="mb-2" />
           <button
             v-for="d in p.devices" :key="d.id" type="button" data-testid="device-row" :data-device="d.id" :data-state="d.state"
             class="flex h-11 w-full items-center gap-2.5 rounded-lg px-2 text-left hover:bg-accent" :class="d.id === pick && 'bg-accent'" @click="pick = d.id">
@@ -144,7 +151,6 @@ const label = (p: SimPlatform) => (p.platform === 'ios' ? 'iOS simulators' : 'An
             </span>
             <Circle v-if="d.state === 'booted'" :size="8" class="shrink-0 fill-success text-success" aria-label="Booted" />
           </button>
-          <SimSetup v-if="p.state !== 'ready'" :host="host!" :platform="p" compact class="mt-1" />
         </section>
       </aside>
 
@@ -156,6 +162,10 @@ const label = (p: SimPlatform) => (p.platform === 'ios' ? 'iOS simulators' : 'An
               <LoaderCircle v-if="busy === 'boot'" :size="14" class="animate-spin motion-reduce:animate-none" />{{ busy === 'boot' ? 'Starting…' : 'Start' }}
             </UiButton>
             <UiButton v-else size="sm" variant="ghost" :disabled="!!busy" data-testid="device-shutdown" @click="act('shutdown', () => call('sim.shutdown', {}))"><Power :size="14" />Shut down</UiButton>
+          </div>
+          <div v-if="needsSetup" class="w-full rounded-xl border border-border bg-muted/40 p-3" data-testid="device-needs-setup">
+            <p class="pb-1 text-[13px] font-medium">Set up to tap and type</p>
+            <SimSetup :host="host!" :platform="needsSetup" />
           </div>
           <div v-if="booted" class="flex min-h-0 w-full flex-1 items-center justify-center">
             <div
@@ -178,7 +188,7 @@ const label = (p: SimPlatform) => (p.platform === 'ios' ? 'iOS simulators' : 'An
                 class="h-8 min-w-0 flex-1 rounded-lg border border-input bg-transparent px-2.5 text-[13px] outline-none placeholder:text-faint-foreground focus:border-ring disabled:opacity-50" />
             </form>
           </div>
-          <p v-if="booted && !input && view" class="w-full text-[13px] text-muted-foreground" data-testid="device-view-only">View only: set up the helper on the left to tap and type.</p>
+          <p v-if="booted && !input && view && !needsSetup" class="w-full text-[13px] text-muted-foreground" data-testid="device-view-only">View only: this device does not take taps or typing yet.</p>
         </template>
         <p v-else-if="status" class="my-auto text-center text-[13px] text-muted-foreground">No devices yet. Set one up on the left.</p>
         <p v-if="error" class="w-full text-[13px] text-destructive" data-testid="device-error">{{ error }}</p>

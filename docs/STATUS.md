@@ -891,3 +891,11 @@ Gaps: no confirmation email, so anyone can add someone else's address.
 - Gaps: the native `/bosun:<name>` prompt was not run against the real Claude Code (no quota);
   the phone picker has no e2e test of its own (typecheck and build only); in a group `/usage`
   opens the Usage page instead of a line.
+
+## Real smoke tests after the cleanup (2026-12-14)
+- The shared test start points Claude Code, Codex and Pi at the fake agents, so `smoke_real.rs`
+  had been passing on fakes since the run-picker change; it now starts the real CLIs itself.
+- `cargo test -p bosund --test smoke_real -- --ignored`: 7 passed on the real Claude Code (Haiku)
+  and Codex, including the new `claude_code_cleanup_journey`: a Library skill run natively
+  (`/bosun:flamingo` → "FLAMINGO"), clear chat with a real summary that kept the fact, recall after
+  the clear ("Teal"), `memory.add`, `memory.tidy` and `chat.compact`.

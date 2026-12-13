@@ -9,9 +9,19 @@ use std::time::Duration;
 use common::*;
 use serde_json::json;
 
+/// A daemon on a temp home that runs the real agent CLIs (the shared test start points them at
+/// the fake agent).
+async fn start_real(home: &std::path::Path) -> bosund::Handle {
+    start_with(home, |c| {
+        let real = bosund::Config::for_home(home);
+        (c.claude_bin, c.codex_bin, c.pi_bin) = (real.claude_bin, real.codex_bin, real.pi_bin);
+    })
+    .await
+}
+
 async fn pong(harness: &str) {
     let home = tempfile::tempdir().unwrap();
-    let h = start(home.path()).await;
+    let h = start_real(home.path()).await;
     let c = client(&h).await;
     let bot = c
         .call(
@@ -63,7 +73,7 @@ async fn claude_code_worker_writes_a_file_and_exits() {
     git(&["add", "-A"]);
     git(&["-c", "user.name=Test", "-c", "user.email=test@example.invalid", "commit", "-q", "-m", "first"]);
 
-    let h = start(home.path()).await;
+    let h = start_real(home.path()).await;
     let c = client(&h).await;
     let added = c
         .call("project.add", json!({ "path": repo, "name": "Smoke", "harness": "fake", "hello": false }))
@@ -105,7 +115,7 @@ async fn claude_code_worker_writes_a_file_and_exits() {
 #[ignore = "spends real Claude Code quota"]
 async fn claude_auto_mode_runs_a_plain_command_without_a_card() {
     let home = tempfile::tempdir().unwrap();
-    let h = start(home.path()).await;
+    let h = start_real(home.path()).await;
     let c = client(&h).await;
     let bot = c
         .call(
@@ -136,7 +146,7 @@ async fn claude_auto_mode_runs_a_plain_command_without_a_card() {
 #[ignore = "spends real Claude Code quota"]
 async fn claude_code_bots_take_a_turn_each_in_a_group() {
     let home = tempfile::tempdir().unwrap();
-    let h = start(home.path()).await;
+    let h = start_real(home.path()).await;
     let c = client(&h).await;
     let mut ids = vec![];
     for name in ["Ada", "Bo"] {
@@ -174,7 +184,7 @@ async fn claude_code_bots_take_a_turn_each_in_a_group() {
 #[ignore = "spends real Claude Code quota"]
 async fn claude_code_runs_a_routine() {
     let home = tempfile::tempdir().unwrap();
-    let h = start(home.path()).await;
+    let h = start_real(home.path()).await;
     let c = client(&h).await;
     let make = json!({ "name": "Night", "colour": "#2fd9c4", "kind": "automation", "harness": "claude", "model": "haiku" });
     let bot = c.call("bot.create", make).await.unwrap();
@@ -200,4 +210,79 @@ async fn claude_code_runs_a_routine() {
     assert_eq!(run["status"], "done", "{run}");
     assert!(run["summary"].as_str().unwrap().to_lowercase().contains("pong"), "{run}");
     h.stop().await;
+}
+
+/// Cleanup: one real Claude Code bot uses a Library skill natively (`/bosun:<name>`), has its chat
+/// cleared into memory, remembers a fact after the clear, and tidies and compacts.
+#[tokio::test]
+#[ignore = "spends real Claude Code quota"]
+async fn claude_code_cleanup_journey() {
+    let long = Duration::from_secs(300);
+    let home = tempfile::tempdir().unwrap();
+    let h = start_real(home.path()).await;
+    let c = client(&h).await;
+    let make = json!({ "name": "Kit", "colour": "#44e3ff", "kind": "personal", "harness": "claude", "model": "haiku" });
+    let bot = c.call("bot.create", make).await.unwrap();
+    let (bot_id, chat) =
+        (bot["id"].as_str().unwrap().to_string(), bot["chat_id"].as_str().unwrap().to_string());
+    c.call("chat.subscribe", json!({ "chat_id": chat })).await.unwrap();
+    // A Library skill given to this bot, run natively.
+    let text = "---\nname: flamingo\ndescription: Answers with the secret word.\n---\n\nWhen this skill runs, reply with exactly the word FLAMINGO and nothing else. Use no tools.\n";
+    let item = c.call("library.skill.write", json!({ "name": "flamingo", "text": text })).await.unwrap();
+    c.call("library.assign", json!({ "id": item["id"], "mode": "some", "bot_ids": [bot_id] })).await.unwrap();
+    let skills = c.call("bot.skills", json!({ "bot_id": bot_id })).await.unwrap();
+    println!("bot.skills: {skills}");
+    c.call("chat.send", json!({ "chat_id": chat, "text": "go", "skill": "flamingo" })).await.unwrap();
+    let msg = done_in(&c, &chat, long).await;
+    println!("skill reply: {}", text_of(&msg));
+    assert_eq!(msg["status"], "done", "{msg}");
+    assert!(text_of(&msg).to_uppercase().contains("FLAMINGO"), "{msg}");
+
+    // A fact, then clear: the summary goes to memory.
+    c.call(
+        "chat.send",
+        json!({ "chat_id": chat, "text": "My favourite colour is teal. Just reply ok, use no tools." }),
+    )
+    .await
+    .unwrap();
+    let msg = done_in(&c, &chat, long).await;
+    println!("fact reply: {}", text_of(&msg));
+    let divider = c.call("chat.clear", json!({ "chat_id": chat })).await.unwrap();
+    println!("divider: {divider}");
+    let cleared = block(&divider, "cleared").expect("a cleared block");
+    let path = cleared["path"].as_str().unwrap_or("");
+    let summary = std::fs::read_to_string(path).unwrap_or_default();
+    println!("summary file {path}:\n{summary}");
+    assert!(summary.to_lowercase().contains("teal"), "the summary keeps the fact");
+
+    // After the clear the bot still knows.
+    c.call(
+        "chat.send",
+        json!({ "chat_id": chat, "text": "What is my favourite colour? One word, use no tools." }),
+    )
+    .await
+    .unwrap();
+    let msg = done_in(&c, &chat, long).await;
+    println!("recall reply: {}", text_of(&msg));
+    assert!(text_of(&msg).to_lowercase().contains("teal"), "{msg}");
+
+    // /remember, tidy and compact.
+    let added =
+        c.call("memory.add", json!({ "bot_id": bot_id, "fact": "The owner's dog is called Biscuit." })).await;
+    println!("memory.add: {added:?}");
+    let tidy = c.call("memory.tidy", json!({ "bot_id": bot_id })).await;
+    println!("memory.tidy: {tidy:?}");
+    assert!(tidy.is_ok(), "{tidy:?}");
+    let compact = c.call("chat.compact", json!({ "chat_id": chat })).await;
+    println!("chat.compact: {compact:?}");
+    assert!(compact.is_ok(), "{compact:?}");
+    h.stop().await;
+}
+
+async fn done_in(c: &bosun_cli::Client, chat: &str, long: Duration) -> serde_json::Value {
+    let (_, p) = c
+        .wait_note(long, |m, p| m == "chat.event" && p["chat_id"] == chat && p["event"]["type"] == "done")
+        .await
+        .expect("the turn finishes");
+    p["event"]["message"].clone()
 }

@@ -4,7 +4,7 @@
 import type { LibraryItem } from '@bosun/client'
 import { UiButton } from '@bosun/ui'
 import { ref } from 'vue'
-import { FIELD, WIDE } from '../../lib/botEdit'
+import { WIDE } from '../../lib/botEdit'
 import type { HostConn } from '../../store'
 
 const props = defineProps<{ host: HostConn }>()
@@ -50,22 +50,29 @@ async function bring(from: string): Promise<void> {
 </script>
 
 <template>
-  <div class="rounded-xl border border-border p-4" data-testid="add-skill">
-    <form class="flex items-center gap-2" @submit.prevent="create">
-      <input v-model="name" placeholder="New skill name" aria-label="New skill name" data-testid="skill-new-name" :class="FIELD" class="min-w-0 flex-1" />
-      <UiButton size="md" type="submit" :disabled="!name.trim()" data-testid="skill-create">Write it</UiButton>
+  <div class="flex flex-col gap-6" data-testid="add-skill">
+    <form @submit.prevent="create">
+      <h4 class="pb-2 text-[13px] font-medium">Write a new one</h4>
+      <div class="flex items-center gap-2">
+        <input v-model="name" placeholder="Name, like release-notes" aria-label="New skill name" data-testid="skill-new-name" :class="WIDE" class="min-w-0 flex-1" />
+        <UiButton size="md" variant="primary" type="submit" :disabled="!name.trim()" data-testid="skill-create">Write it</UiButton>
+      </div>
     </form>
-    <form class="flex items-center gap-2 pt-3" @submit.prevent="bring(source)">
-      <input v-model="source" placeholder="Folder, .zip or GitHub link" aria-label="Folder, .zip or GitHub link" data-testid="skill-import-source" :class="WIDE" class="min-w-0 flex-1 font-mono text-[13px]" />
-      <UiButton size="md" type="submit" :disabled="!source.trim() || busy" data-testid="skill-import">Import</UiButton>
+    <form @submit.prevent="bring(source)">
+      <h4 class="pb-2 text-[13px] font-medium">Import</h4>
+      <div class="flex items-center gap-2">
+        <input v-model="source" placeholder="A folder, a .zip or a GitHub link" aria-label="Folder, .zip or GitHub link" data-testid="skill-import-source" :class="WIDE" class="min-w-0 flex-1 font-mono text-[13px]" />
+        <UiButton size="md" type="submit" :disabled="!source.trim() || busy" data-testid="skill-import">Import</UiButton>
+      </div>
+      <div class="flex items-center gap-2 pt-2">
+        <UiButton size="sm" variant="ghost" class="-ml-2.5" :disabled="busy" data-testid="skill-import-claude" @click="bring('claude')">Import from ~/.claude/skills</UiButton>
+      </div>
+      <p v-if="busy" class="pt-2 text-[13px] text-muted-foreground">Importing…</p>
+      <p v-if="note" class="pt-2 text-[13px] leading-[18px] text-muted-foreground" data-testid="skill-import-note">{{ note }}</p>
     </form>
-    <div class="flex items-center gap-2 pt-3">
-      <UiButton size="sm" variant="ghost" :disabled="busy" data-testid="skill-import-claude" @click="bring('claude')">Import from ~/.claude/skills</UiButton>
-      <div class="flex-1" />
-      <UiButton size="sm" variant="ghost" data-testid="add-cancel" @click="emit('cancel')">Close</UiButton>
+    <p v-if="error" class="text-[13px] text-destructive" data-testid="add-error">{{ error }}</p>
+    <div class="border-t border-border pt-4">
+      <UiButton size="sm" variant="ghost" data-testid="add-cancel" @click="emit('cancel')">Cancel</UiButton>
     </div>
-    <p v-if="busy" class="pt-2 text-[13px] text-muted-foreground">Importing…</p>
-    <p v-if="note" class="pt-2 text-[13px] leading-[18px] text-muted-foreground" data-testid="skill-import-note">{{ note }}</p>
-    <p v-if="error" class="pt-2 text-[13px] text-destructive" data-testid="add-error">{{ error }}</p>
   </div>
 </template>

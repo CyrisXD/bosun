@@ -104,7 +104,7 @@ const IDEA = 'inline-flex h-7 items-center gap-1 rounded-lg bg-secondary px-2 fo
         <ColourSwatches :model-value="colour.draft.value" @update:model-value="colour.set" />
       </SettingsRow>
       <SettingsRow label="Icon">
-        <div class="flex flex-wrap gap-1 @[500px]:justify-end" role="radiogroup" aria-label="Icon">
+        <div class="flex flex-wrap gap-1 @[420px]:justify-end" role="radiogroup" aria-label="Icon">
           <button
             v-for="(icon, key) in PROJECT_ICONS" :key="key" type="button" role="radio" :aria-checked="project.icon === key" :aria-label="String(key)" :data-icon="key"
             class="grid size-8 place-items-center rounded-lg" :class="project.icon === key ? 'bg-accent text-foreground' : 'text-muted-foreground hover:bg-secondary'" @click="update({ icon: key })">
@@ -113,7 +113,7 @@ const IDEA = 'inline-flex h-7 items-center gap-1 rounded-lg bg-secondary px-2 fo
         </div>
       </SettingsRow>
       <SettingsRow label="Default branch" hint="New work starts from here.">
-        <div class="flex w-full max-w-[260px] @[500px]:ml-auto">
+        <div class="flex w-full max-w-[260px] @[420px]:ml-auto">
           <PickField v-model="branch" :options="branches.map((b) => ({ value: b }))" label="Default branch" testid="project-branch" @change="(b) => update({ default_branch: b })" />
         </div>
       </SettingsRow>

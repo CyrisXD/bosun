@@ -1,6 +1,6 @@
 # Bosun status
 
-Updated 2026-12-13.
+Updated 2026-12-14.
 
 | Milestone | Status | Notes |
 |---|---|---|
@@ -826,5 +826,26 @@ Gaps: no confirmation email, so anyone can add someone else's address.
 - Tests: `m31_library.rs` (5), updated m11/m15/m19/m21/m25; e2e `library.spec.ts`, updated bots,
   settings and layout specs. Screenshots `docs/screenshots/library-*.png`.
 - Gaps: Codex has no native skills; a skill's files beside SKILL.md are listed but only SKILL.md
-  is edited in the app; private GitHub repos are not importable; the Tools page shows the bot
-  switches twice (Used by and the install page's list).
+  is edited in the app; private GitHub repos are not importable.
+
+## Settings shell and shared parts (2026-12-14, branch `cleanup-settings`)
+- **App Settings**: a nav with group headings (App, Library, Models, Security, Machines) and a
+  "Usage and budgets" link; "Find a setting" searches pages and rows by name and other words and
+  jumps to the row with a one-time ring. The page column starts at the nav (720 px for forms,
+  1100 px for the Library). Below a 900 px window the nav is a drawer behind a menu button.
+  Devices (paired with this Mac, pairing) is its own page beside Hosts.
+- **Parts**: `SettingsGroup` (title, one line, Learn more), `SettingsRow` (stacks under 420 px),
+  `EmptyState`, `ConfirmDelete` (asked in place, now also for vault entries and routines),
+  `Disclosure`, `SettingsSheet` with `lib/sheet.ts`, and `lib/summaries.ts` (one line per section
+  for folded rows, with unit tests).
+- **Library pages**: primary Add opens in the detail column; rows have the kind's icon with the
+  health dot; the first item opens beside the list when wide; empty states have Add and, for
+  skills, Import from ~/.claude/skills; Tools shows who has a tool once (Used by), with the
+  simulators under the list.
+- **Sections**: Instructions and Memory show a peek or a count with Edit/Open into the sheet; a
+  routine's form opens in the sheet; long hints are one line plus Learn more.
+- Tests: `settings-shell.spec.ts` (2), `summaries.test.ts`, `settingsIndex.test.ts`; updated
+  bots, projects, settings, layout and hosts specs. Screenshots `docs/screenshots/settings-shell-*`
+  and `settings-sheet-*`.
+- Gaps: the right panel's folds (builder A) are not wired to the summaries or the sheet yet; the
+  search index lists app Settings only, not a bot's sections.

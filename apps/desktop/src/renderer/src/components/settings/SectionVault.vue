@@ -2,10 +2,12 @@
 // Which vault entries the bot may ask for. It still asks before every use.
 import type { Bot } from '@bosun/client'
 import { computed } from 'vue'
-import { EMPTY, LIST, useBotEdit } from '../../lib/botEdit'
+import { UiButton } from '@bosun/ui'
+import { LIST, useBotEdit } from '../../lib/botEdit'
 import { type HostConn, app } from '../../store'
 import SettingsRow from '../SettingsRow.vue'
 import Segmented from './Segmented.vue'
+import EmptyState from './EmptyState.vue'
 import SettingsGroup from './SettingsGroup.vue'
 
 const props = defineProps<{ host: HostConn; bot: Bot }>()
@@ -21,7 +23,8 @@ function toggle(id: string, on: boolean): void {
 
 <template>
   <div>
-    <SettingsGroup hint="The vault keeps keys, logins and cookies. A bot never sees a value: it asks, you approve, and Bosun uses it only on the site it belongs to.">
+    <SettingsGroup hint="Keys, logins and cookies the bot may ask to use. It never sees a value.">
+      <template #more>The bot asks, you approve, and Bosun uses the entry only on the site it belongs to.</template>
     <div :class="LIST">
       <SettingsRow label="This bot may ask for">
         <Segmented
@@ -39,9 +42,9 @@ function toggle(id: string, on: boolean): void {
         </label>
       </template>
     </div>
-    <p v-if="!host.vault.length" :class="EMPTY" class="mt-2">
-      <span>The vault is empty. <button type="button" class="underline decoration-input underline-offset-2 hover:text-foreground" @click="((app.settingsTab = 'vault'), (app.settingsOpen = true))">Add entries in Settings.</button></span>
-    </p>
+    <EmptyState v-if="!host.vault.length" class="mt-2" text="The vault is empty.">
+      <UiButton size="sm" variant="ghost" data-testid="vault-open-settings" @click="((app.settingsTab = 'vault'), (app.settingsOpen = true))">Add in Settings</UiButton>
+    </EmptyState>
     </SettingsGroup>
     <p v-if="error" class="mt-2 text-[13px] text-destructive">{{ error }}</p>
   </div>

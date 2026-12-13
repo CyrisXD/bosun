@@ -90,7 +90,7 @@ test('settings: the section strip of a narrow panel, the list of a wide one, and
     await expect(page.getByTestId('app-settings-title')).toHaveText('General')
     await expect(page.getByTestId('show-tools')).toHaveClass(/switch/)
     await themed(page, 'settings-app-general')
-    for (const tab of ['hosts', 'vault', 'agents']) {
+    for (const tab of ['hosts', 'devices', 'vault', 'agents']) {
       await page.locator(`[data-settings-tab="${tab}"]`).click()
       await expect(page.getByTestId('settings')).toHaveAttribute('data-tab', tab)
       await themed(page, `settings-app-${tab}`)
@@ -153,7 +153,10 @@ esac
     await expect(tool).toHaveAttribute('data-state', 'ready', { timeout: 20_000 })
     await expect(tool).toContainText('Installed · FLUX.2 Klein 4B · mflux 0.19.0')
 
-    const row = page.locator(`[data-testid="local-tool-bot"][data-bot="${bot.id}"]`)
+    // Who has it is the item's Used by, once: the install card has no bot switches of its own.
+    await expect(page.getByTestId('local-tool-bot')).toHaveCount(0)
+    await page.getByTestId('library-detail').locator('[data-assign="some"]').click()
+    const row = page.locator('[data-testid="used-by-bot"][data-bot="Concept Artist"]')
     await row.locator('input').check()
     const onFor = (): string[] => rpc<{ items: { item: { id: string }; on: boolean }[] }>('bot.library', { bot_id: bot.id }).items.filter((i) => i.on).map((i) => i.item.id)
     await expect.poll(onFor).toContain('tool:images')

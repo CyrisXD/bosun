@@ -4,11 +4,12 @@ import type { ApprovalMode, Bot } from '@bosun/client'
 import { UiButton } from '@bosun/ui'
 import { X } from 'lucide-vue-next'
 import { computed, ref, watch } from 'vue'
-import { ADD, EMPTY, ICON, LIST, useBotEdit } from '../../lib/botEdit'
+import { ADD, ICON, LIST, useBotEdit } from '../../lib/botEdit'
 import type { HostConn } from '../../store'
 import PickField from '../PickField.vue'
 import SettingsRow from '../SettingsRow.vue'
 import Segmented from './Segmented.vue'
+import EmptyState from './EmptyState.vue'
 import SettingsGroup from './SettingsGroup.vue'
 
 const props = defineProps<{ host: HostConn; bot: Bot }>()
@@ -56,7 +57,7 @@ watch(() => props.bot.id, load, { immediate: true })
       </div>
     </SettingsGroup>
 
-    <SettingsGroup title="Allow and block list" hint="A tool on the allow list never asks. A tool on the block list never runs, in any mode.">
+    <SettingsGroup title="Allow and block list" hint="Allowed tools never ask. Blocked tools never run, in any mode.">
     <div v-if="rules.length" :class="LIST" data-testid="approval-rules">
       <div v-for="r in rules" :key="r.tool" class="flex min-h-[52px] items-center gap-2 py-2 pr-2.5 pl-4" data-testid="approval-rule" :data-tool="r.tool" :data-rule="r.rule">
         <span class="selectable min-w-0 flex-1 truncate font-mono text-[13px]">{{ r.tool }}</span>
@@ -67,8 +68,8 @@ watch(() => props.bot.id, load, { immediate: true })
         <button type="button" :class="ICON" :aria-label="`Remove rule for ${r.tool}`" data-testid="rule-remove" @click="setRule(r.tool, '')"><X :size="14" /></button>
       </div>
     </div>
-    <p v-else :class="EMPTY">No rules. Every tool follows the mode above.</p>
-    <form :class="ADD" @submit.prevent="add">
+    <EmptyState v-else text="No rules. Every tool follows the mode above." />
+    <form :class="ADD" class="flex-wrap" @submit.prevent="add">
       <PickField v-model="tool" :options="toolOptions" label="Tool name" testid="rule-tool" placeholder="Pick a tool" mono />
       <select v-model="rule" class="h-8 shrink-0 rounded-lg border border-input bg-transparent pl-2.5 outline-none" aria-label="Rule" data-testid="rule-kind">
         <option value="allow">Always allow</option>

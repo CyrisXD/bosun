@@ -1,30 +1,35 @@
 <script setup lang="ts">
 // Free tools that run on the host itself, installed with one click: Bosun installs the program,
-// downloads its model and checks it runs, then gives it to the bots picked here as a skill.
+// downloads its model and checks it runs. Which bots have a tool is its Used by in the Library
+// detail, not here. `tool` shows one tool's card (the detail's Setup); `sims` shows the simulators.
 import type { LocalTool, SimStatus } from '@bosun/client'
-import { BotFace, UiButton } from '@bosun/ui'
+import { UiButton } from '@bosun/ui'
 import { ImageIcon, LoaderCircle, Smartphone } from 'lucide-vue-next'
 import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
 import { EMPTY } from '../lib/botEdit'
+import { settingKey } from '../lib/settingsIndex'
 import { app, onChanged, selectedHost } from '../store'
-import SettingsGroup from './settings/SettingsGroup.vue'
 import SimSetup from './SimSetup.vue'
 
+const props = defineProps<{ tool?: string; sims?: boolean }>()
 const host = computed(() => selectedHost.value ?? app.hosts[0] ?? null)
-const tools = ref<LocalTool[]>([])
+const all = ref<LocalTool[]>([])
+const tools = computed(() => (props.sims ? [] : props.tool ? all.value.filter((t) => t.id === props.tool) : all.value))
 const error = ref('')
 const removing = ref('')
 const busy = ref('')
 
-const sims = ref<SimStatus | null>(null)
+const simState = ref<SimStatus | null>(null)
+const simList = computed(() => (props.tool || !simState.value ? [] : [simState.value.ios, simState.value.android]))
+const simName = (platform: string): string => (platform === 'ios' ? 'iOS Simulator' : 'Android Emulator')
 async function loadSims(): Promise<void> {
-  sims.value = (await host.value?.client.call('sim.status').catch(() => null)) ?? sims.value
+  simState.value = (await host.value?.client.call('sim.status').catch(() => null)) ?? simState.value
 }
 async function load(): Promise<void> {
   if (!host.value) return
-  tools.value = await host.value.client.call('localtool.list').catch((e: Error) => {
+  all.value = await host.value.client.call('localtool.list').catch((e: Error) => {
     error.value = e.message
-    return tools.value
+    return all.value
   })
 }
 const stop = onChanged((key, topic) => {
@@ -32,7 +37,7 @@ const stop = onChanged((key, topic) => {
   if (key === host.value?.key && topic === 'sims') void loadSims()
 })
 onMounted(load)
-onMounted(loadSims)
+onMounted(() => (props.tool ? undefined : loadSims()))
 onBeforeUnmount(stop)
 
 async function call(method: 'localtool.install' | 'localtool.cancel' | 'localtool.remove', id: string, model?: string): Promise<void> {
@@ -48,12 +53,6 @@ async function call(method: 'localtool.install' | 'localtool.cancel' | 'localtoo
     removing.value = ''
     await load()
   }
-}
-async function give(id: string, botId: string, on: boolean): Promise<void> {
-  if (!host.value) return
-  error.value = ''
-  await host.value.client.call('localtool.give', { id, bot_id: botId, on }).catch((e: Error) => (error.value = e.message))
-  await load()
 }
 async function modelCall(method: 'localtool.select' | 'localtool.model.remove', id: string, model: string): Promise<void> {
   if (!host.value) return
@@ -77,15 +76,17 @@ const percent = (t: LocalTool): number => (t.job && t.job.total_bytes > 0 ? Math
 </script>
 
 <template>
-  <SettingsGroup v-if="host" :hint="`Free tools that run on ${host.info?.name ?? host.key} itself. Bosun installs them and teaches the bots you pick how to use them. Nothing leaves the machine.`" data-testid="local-tools">
-    <p v-if="!tools.length" :class="EMPTY">Looking…</p>
+  <div v-if="host" class="flex flex-col gap-3" data-testid="local-tools">
+    <p v-if="!sims && !all.length" :class="EMPTY">Looking…</p>
     <div v-for="t in tools" :key="t.id" class="rounded-xl border border-border" data-testid="local-tool" :data-tool="t.id" :data-state="t.job?.state ?? t.state">
       <div class="flex gap-3 px-4 py-3">
-        <span class="grid size-9 shrink-0 place-items-center rounded-lg bg-secondary text-muted-foreground"><ImageIcon :size="18" :stroke-width="1.75" /></span>
-        <div class="min-w-0 flex-1">
-          <div class="font-medium">{{ t.name }}</div>
-          <p class="text-[13px] leading-[18px] text-muted-foreground">{{ t.summary }}</p>
-          <p class="mt-1 text-[13px] leading-[18px] text-muted-foreground" data-testid="local-tool-detail">
+        <span v-if="!tool" class="grid size-9 shrink-0 place-items-center rounded-lg bg-secondary text-muted-foreground"><ImageIcon :size="18" :stroke-width="1.75" /></span>
+        <div class="min-w-0 flex-1 self-center">
+          <template v-if="!tool">
+            <div class="font-medium">{{ t.name }}</div>
+            <p class="text-[13px] leading-[18px] text-muted-foreground">{{ t.summary }}</p>
+          </template>
+          <p class="text-[13px] leading-[18px] text-muted-foreground" data-testid="local-tool-detail" :class="!tool && 'mt-1'">
             <template v-if="t.state === 'ready'">Installed · {{ t.model }}<template v-if="t.version"> · mflux {{ t.version }}</template></template>
             <template v-else>{{ t.model }} with mflux · downloads about {{ gb(t.download_bytes) }}</template>
           </p>
@@ -147,30 +148,21 @@ const percent = (t: LocalTool): number => (t.job && t.job.total_bytes > 0 ? Math
         </div>
       </template>
 
-      <template v-if="t.state === 'ready' && !t.job">
-        <div class="border-t border-border px-4 pt-3 pb-1 text-[13px] leading-[18px] text-muted-foreground">Bots that can use it</div>
-        <div v-if="host.bots.length" class="px-2 pb-2">
-          <label v-for="b in host.bots" :key="b.id" class="flex h-10 cursor-pointer items-center gap-2.5 rounded-lg px-2 hover:bg-accent" data-testid="local-tool-bot" :data-bot="b.id">
-            <BotFace state="idle" still :color="b.colour" :size="22" />
-            <span class="min-w-0 flex-1 truncate">{{ b.name }}</span>
-            <input type="checkbox" class="switch" :checked="t.bots.includes(b.id)" :aria-label="`${b.name} can make images`" @change="give(t.id, b.id, ($event.target as HTMLInputElement).checked)" />
-          </label>
-        </div>
-        <p v-else class="px-4 pb-3 text-[13px] text-muted-foreground">No bots yet.</p>
-      </template>
 
-      <div v-if="!t.unsupported && !t.job && (t.state !== 'missing' || t.bots.length) && (t.managed || t.bots.length)" class="flex justify-end border-t border-border px-4 py-2">
+      <div v-if="!t.unsupported && !t.job && (t.state !== 'missing' || t.bots.length) && (t.managed || t.bots.length)" class="flex items-center justify-end gap-1.5 border-t border-border px-4 py-2">
+        <span v-if="removing === t.id" class="mr-auto self-center text-[13px] text-muted-foreground">{{ t.managed ? 'Remove the program and its model?' : 'Take it from every bot?' }}</span>
+        <UiButton v-if="removing === t.id" size="xs" variant="ghost" @click="removing = ''">Cancel</UiButton>
         <UiButton v-if="removing === t.id" size="xs" variant="destructive" data-testid="local-tool-remove-confirm" @click="remove(t.id)">
           {{ t.managed ? 'Remove, with its model' : 'Take it from every bot' }}
         </UiButton>
         <UiButton v-else size="xs" variant="ghost" data-testid="local-tool-remove" @click="remove(t.id)">{{ t.managed ? 'Remove' : 'Take from bots' }}</UiButton>
       </div>
     </div>
-    <div v-for="p in sims ? [sims.ios, sims.android] : []" :key="p.platform" class="mt-3 rounded-xl border border-border" data-testid="sim-tool" :data-platform="p.platform" :data-state="p.job?.state ?? p.state">
+    <div v-for="p in simList" :key="p.platform" class="rounded-xl border border-border" :data-setting="settingKey(simName(p.platform))" data-testid="sim-tool" :data-platform="p.platform" :data-state="p.job?.state ?? p.state">
       <div class="flex gap-3 px-4 py-3">
         <span class="grid size-9 shrink-0 place-items-center rounded-lg bg-secondary text-muted-foreground"><Smartphone :size="18" :stroke-width="1.75" /></span>
         <div class="min-w-0 flex-1">
-          <div class="font-medium">{{ p.platform === 'ios' ? 'iOS Simulator' : 'Android Emulator' }}</div>
+          <div class="font-medium">{{ simName(p.platform) }}</div>
           <p class="text-[13px] leading-[18px] text-muted-foreground">
             {{ p.platform === 'ios' ? 'Run and test iPhone and iPad apps: watch them live in Devices, tap and type, and let bots drive them.' : 'Run and test Android apps the same way, without Android Studio.' }}
           </p>
@@ -180,6 +172,6 @@ const percent = (t: LocalTool): number => (t.job && t.job.total_bytes > 0 ? Math
         <UiButton v-if="p.devices.length" size="sm" variant="secondary" class="shrink-0" data-testid="sim-open-devices" @click="app.devicesOpen = true">Open Devices</UiButton>
       </div>
     </div>
-    <p v-if="error" class="mt-2 text-[13px] text-destructive" data-testid="local-tool-error">{{ error }}</p>
-  </SettingsGroup>
+    <p v-if="error" class="text-[13px] text-destructive" data-testid="local-tool-error">{{ error }}</p>
+  </div>
 </template>

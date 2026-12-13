@@ -379,7 +379,7 @@ test('folders, sorts and right-click menus in the sidebar; a row that needs the 
   }
 })
 
-test('app settings are a page with tabs; models are searched in a list; fields show no blue ring', async () => {
+test('app settings are a page with a grouped nav; models are searched in a list; fields show no blue ring', async () => {
   const t = await launch()
   try {
     const { page, rpc } = t
@@ -390,7 +390,8 @@ test('app settings are a page with tabs; models are searched in a list; fields s
     await page.getByTestId('open-settings').click()
     const settings = page.getByTestId('settings')
     await expect(settings).toHaveAttribute('data-tab', 'general')
-    await expect(settings.getByRole('tab')).toHaveText(['General', 'Appearance', 'Hosts', 'Vault', 'Agents', 'Skills', 'MCP servers', 'Tools'])
+    await expect(settings.locator('[data-settings-tab]')).toHaveText(['General', 'Appearance', 'Skills', 'MCP servers', 'Tools', 'Agents', 'Vault', 'Hosts', 'Devices'])
+    await expect(settings.getByTestId('settings-nav-group').locator('h3')).toHaveText(['App', 'Library', 'Models', 'Security', 'Machines'])
     const box = (await settings.boundingBox())!
     const view = page.viewportSize() ?? (await page.evaluate(() => ({ width: window.innerWidth, height: window.innerHeight })))
     expect([Math.round(box.width), Math.round(box.height)]).toEqual([view.width, view.height])
@@ -409,6 +410,9 @@ test('app settings are a page with tabs; models are searched in a list; fields s
     // Reached with the keyboard, a button and a checkbox still show where the focus is.
     await page.locator('[data-settings-tab="general"]').click()
     const shadowOf = (el: Locator): Promise<string> => el.evaluate((e) => getComputedStyle(e).boxShadow)
+    // Back to the search field, then Back.
+    await page.keyboard.press('Shift+Tab')
+    await expect(page.getByTestId('settings-search')).toBeFocused()
     await page.keyboard.press('Shift+Tab')
     await expect(page.getByTestId('settings-close')).toBeFocused()
     expect(await shadowOf(page.getByTestId('settings-close'))).not.toBe('none')

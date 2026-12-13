@@ -117,7 +117,7 @@ const field = 'h-8 min-w-0 rounded-lg border border-input bg-transparent px-2 te
 </script>
 
 <template>
-  <SettingsGroup title="Model sources" hint="Other places a bot's model can run. Pick one for a bot with its model." data-testid="model-sources">
+  <SettingsGroup title="Model sources" hint="Other places a model can run: this Mac, OpenRouter, API keys. A bot picks one with its model." data-testid="model-sources">
     <template #action>
       <button type="button" :class="ICON" aria-label="Check again" data-testid="model-sources-refresh" @click="load">
         <RotateCw :size="14" :class="loading && 'animate-spin motion-reduce:animate-none'" />

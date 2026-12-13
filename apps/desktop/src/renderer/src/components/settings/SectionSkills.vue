@@ -6,9 +6,10 @@ import type { Bot, BotLibrary, LibraryItem } from '@bosun/client'
 import { UiButton } from '@bosun/ui'
 import { ExternalLink, Plus, Search } from 'lucide-vue-next'
 import { computed, ref, watch } from 'vue'
-import { EMPTY, FIELD, ICON, LIST, ROW } from '../../lib/botEdit'
+import { FIELD, ICON, LIST, ROW } from '../../lib/botEdit'
 import { KIND_LABEL, type LibraryKind, costText, healthOf, tokenCount } from '../../lib/library'
 import { type HostConn, app } from '../../store'
+import EmptyState from './EmptyState.vue'
 import SettingsGroup from './SettingsGroup.vue'
 
 const props = defineProps<{ host: HostConn; bot: Bot }>()
@@ -60,8 +61,7 @@ function openInLibrary(item?: LibraryItem): void {
   <div>
     <SettingsGroup data-testid="bot-library">
       <template #hint>
-        What this bot can use beyond its agent. Skills cost little until used; an MCP server's tools are sent every turn.
-        <span v-if="lib" class="text-foreground" data-testid="bot-library-tokens">About {{ tokenCount(lib.tokens) }} tokens in all.</span>
+        From the Library. <span v-if="lib" class="text-foreground" data-testid="bot-library-tokens">About {{ tokenCount(lib.tokens) }} tokens in all.</span>
       </template>
       <template #action>
         <UiButton size="sm" variant="ghost" data-testid="open-library" @click="openInLibrary()"><ExternalLink :size="13" />Open in Library</UiButton>
@@ -77,7 +77,7 @@ function openInLibrary(item?: LibraryItem): void {
               </div>
               <div class="truncate text-[13px] leading-[18px] text-muted-foreground">{{ r.item.description || costText(r.item) }}</div>
             </div>
-            <span class="shrink-0 text-xs text-faint-foreground">{{ costText(r.item) }}</span>
+            <span class="hidden shrink-0 text-xs text-faint-foreground @[420px]:inline">{{ costText(r.item) }}</span>
             <button type="button" :class="ICON" :aria-label="`Open ${r.item.name} in the Library`" data-testid="bot-library-open" @click="openInLibrary(r.item)"><ExternalLink :size="13" :stroke-width="1.75" /></button>
             <input
               type="checkbox" class="switch" :checked="r.on" :aria-label="`Use ${r.item.name}`" data-testid="bot-library-toggle"
@@ -85,7 +85,7 @@ function openInLibrary(item?: LibraryItem): void {
           </div>
         </div>
       </div>
-      <p v-if="lib && !groups.length" :class="EMPTY" data-testid="bot-library-empty">This bot has nothing from the Library yet.</p>
+      <EmptyState v-if="lib && !groups.length" text="Nothing from the Library yet." data-testid="bot-library-empty" />
 
       <div v-if="picking" class="mt-2 rounded-xl border border-border p-3" data-testid="library-picker">
         <label class="relative block">

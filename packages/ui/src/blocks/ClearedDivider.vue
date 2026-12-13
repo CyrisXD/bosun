@@ -28,7 +28,7 @@ const open = ref(false)
     </div>
     <div v-if="open" class="selectable mx-auto mt-2 max-w-[72ch] rounded-xl border border-border px-4 py-3 text-left text-foreground" data-testid="cleared-summary">
       <p class="whitespace-pre-wrap [overflow-wrap:anywhere]">{{ summary }}</p>
-      <p v-if="path" class="mt-2 truncate font-mono text-xs text-faint-foreground" :title="path">{{ path }}</p>
+      <p v-if="path" class="mt-2 truncate font-mono text-xs text-faint-foreground" :title="path">{{ path.split("/").slice(-2).join("/") }}</p>
     </div>
   </div>
 </template>

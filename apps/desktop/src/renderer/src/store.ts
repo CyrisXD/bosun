@@ -252,7 +252,8 @@ export function sideHostKey(): string {
  * made. Made elsewhere (a phone, the CLI, a bot), it lands in its kind's home. */
 function landHere(hostKey: string, key: string, kind: SideKind): void {
   const host = app.hosts.find((h) => h.key === hostKey)
-  if (!host?.side || sideHostKey() !== hostKey) return
+  // Before the owner arranges anything, things land in their kind's home, which gets its tile.
+  if (!host?.side || host.side.rev === 0 || sideHostKey() !== hostKey) return
   const here = activeSection(host)
   if (placeOf(host.side, key, kind).section === here) return
   void editSide(hostKey, (l) => moveRow(l, key, here, null))

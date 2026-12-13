@@ -38,7 +38,7 @@ section on screen: its icon and name (15 px, medium; a menu to pick another sect
 (New project, bot, group, folder, section), then its folders and rows. An empty section says so in
 a dashed box that is also a drop place. A new host starts with Projects, Bots, Automations, Groups,
 and until the owner arranges anything a section with nothing in it gets no tile; after that every
-section has one. With more than one host, the rail lists each host's tiles under its name and an
+section has one. With more than one host, the rail lists each host's tiles under its tag and an
 online dot. A project row shows its manager's face; its running workers sit under it as small rows
 and can be folded. The foot has the rail button, Settings, Computers, Devices, Usage. No colour
 accent bar: the app's only colour stays the bot glow and the amber of needs-you.
@@ -51,8 +51,8 @@ accent bar: the app's only colour stays the bot glow and the amber of needs-you.
   of any kind (projects, bots, automations, groups) move with "Move to" (each section, its folders
   indented under it, then New folder…, New section…), by dragging onto a tile (into that section,
   loose), onto a folder or onto another row. A folder moves with "Move to section" or onto a tile,
-  and takes its rows along. Something made on this desktop lands in the section on screen; made
-  elsewhere (phone, CLI, a bot) it lands loose in its kind's home. Opening a chat from elsewhere
+  and takes its rows along. Once the owner has arranged the list, something made on this desktop lands in the section on
+  screen; before that, or made elsewhere (phone, CLI, a bot) it lands loose in its kind's home. Opening a chat from elsewhere
   (palette, search, a notice) brings its section on screen. Deleting a folder leaves its rows loose
   in its section; deleting a section asks where its folders and rows go (the section above by
   default) and its kinds go there too, so nothing is ever deleted with it; the list then shows that
@@ -307,7 +307,7 @@ The "Remove first" pass over the phase 2 screenshots (`m10-*` to `m17-*` in `doc
   "Learn more".
 - Kept on purpose: group headings over single pages (Models, Security): the plan's groups, and they
   say where Agents and Vault belong as more pages arrive.
-- Not seen in the app: the narrow nav, since the window stops at 920 px; it was checked in the test
+- Not seen in the app: the narrow nav, since the window stops at 980 px; it was checked in the test
   with a smaller minimum size.
 
 ## `/` in the message box (2026-12-14)

@@ -18,7 +18,7 @@ import { UiButton } from '@bosun/ui'
 import { SECTION_ICONS } from '@bosun/ui/lib/sectionIcons'
 import { computed, nextTick, ref, watch } from 'vue'
 import { NAME_MAX, iconOf, newId, addFolder, addSection, folderNameError, moveRow, removeFolder, removeSection, renameFolder, renameSection, sectionNameError } from '../lib/side'
-import { app, editSide, setActiveSection } from '../store'
+import { activeSection, app, editSide, setActiveSection } from '../store'
 import ModalShell from './ModalShell.vue'
 
 const ask = defineModel<SideAsk | null>('ask', { required: true })
@@ -30,7 +30,7 @@ const icon = ref('')
 /** A first guess from the name, until the owner picks one. */
 const GUESS: [RegExp, string][] = [
   [/work|job|client|office|business/i, 'briefcase'],
-  [/home|personal|family|life|me\b/i, 'house'],
+  [/home|personal|family|life|\bme\b/i, 'house'],
   [/auto|schedul|routine|cron/i, 'clock'],
   [/code|dev|eng/i, 'code'],
   [/team|people|group|shared/i, 'users'],
@@ -102,6 +102,9 @@ function submit(): void {
   const pic = shownIcon.value
   const target = into.value
   const id = newId(a.mode === 'new-section' ? 's' : 'f')
+  // A deleted section on screen gives way to where its contents went (read before it is gone).
+  const host = app.hosts.find((h) => h.key === a.host)
+  const onScreen = a.mode === 'delete-section' && !!host && activeSection(host) === a.section.id
   void editSide(a.host, (l) => {
     if (a.mode === 'new-section') {
       const s = addSection(l, n, a.after, id, pic)
@@ -116,8 +119,7 @@ function submit(): void {
   })
   // A new section is shown at once, so what goes in it next is seen landing there.
   if (a.mode === 'new-section') setActiveSection(a.host, id)
-  // A deleted section on screen gives way to where its contents went.
-  if (a.mode === 'delete-section' && app.sideActive[a.host] === a.section.id) setActiveSection(a.host, target)
+  if (onScreen) setActiveSection(a.host, target)
   ask.value = null
 }
 </script>
@@ -154,9 +156,9 @@ function submit(): void {
         </p>
         <fieldset v-if="isSection" class="mt-3">
           <legend class="text-[13px] text-muted-foreground">Icon</legend>
-          <div class="mt-1.5 grid grid-cols-10 gap-1" role="radiogroup" aria-label="Icon" data-testid="side-icons">
+          <div class="mt-1.5 grid grid-cols-10 gap-1" role="group" aria-label="Icon" data-testid="side-icons">
             <button
-              v-for="i in SECTION_ICONS" :key="i.id" type="button" role="radio" :aria-checked="shownIcon === i.id" :aria-label="i.label" :title="i.label" :data-icon="i.id"
+              v-for="i in SECTION_ICONS" :key="i.id" type="button" :aria-pressed="shownIcon === i.id" :aria-label="i.label" :title="i.label" :data-icon="i.id"
               class="grid aspect-square place-items-center rounded-lg text-muted-foreground outline-none hover:bg-secondary hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring"
               :class="shownIcon === i.id && 'bg-accent text-foreground ring-1 ring-input'" @click="icon = i.id">
               <component :is="i.icon" :size="16" :stroke-width="1.75" />

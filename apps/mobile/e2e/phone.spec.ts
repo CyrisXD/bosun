@@ -70,8 +70,8 @@ test('the phone pairs, shows what needs the owner, chats, answers cards, follows
     await chip('Groups').tap()
     await expect(section.locator('[data-testid="group-row"][data-group="Launch"]')).toBeVisible()
     await chip('Projects').tap()
-    // Every row and chip is a 44 pt touch target or more (a chip's box is 36, its pad makes 44).
-    const heights = await home.locator('[data-testid="need"], [data-testid="project-row"]').evaluateAll((els) => els.map((e) => e.getBoundingClientRect().height))
+    // Every row and chip is a 44 pt touch target or more.
+    const heights = await home.locator('[data-testid="need"], [data-testid="project-row"], [data-testid="home-section-chip"]').evaluateAll((els) => els.map((e) => e.getBoundingClientRect().height))
     expect(Math.min(...heights)).toBeGreaterThanOrEqual(44)
 
     // ---- the sections the owner made on the Mac, with their icons and folders ----

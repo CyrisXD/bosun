@@ -264,16 +264,24 @@ function afterLast(h: HostView, siblings: string[]): string | null {
 }
 
 // ---- the rail: tiles move with Alt+↑/↓, drag or the menu; arrows go from tile to tile ----
+// Tiles step among the tiles shown: before the first save an empty section has none.
 function canStepTile(h: HostView, t: Tile, by: -1 | 1): boolean {
-  const at = h.layout.sections.findIndex((s) => s.id === t.section.id)
-  return at + by >= 0 && at + by < h.layout.sections.length
+  const at = h.tiles.indexOf(t)
+  return at + by >= 0 && at + by < h.tiles.length
 }
 function stepTile(h: HostView, t: Tile, by: -1 | 1): void {
   if (!canStepTile(h, t, by)) return
-  const all = h.layout.sections
-  const at = all.findIndex((s) => s.id === t.section.id)
+  const all = h.tiles.map((x) => x.section)
+  const at = h.tiles.indexOf(t)
   const before = by < 0 ? all[at - 1]!.id : (all[at + 2]?.id ?? null)
   change(h, (l) => moveSection(l, t.section.id, before), `Moved ${t.section.name} ${by < 0 ? 'up' : 'down'}.`)
+}
+/** A tile's name as read and hovered: the section, its host when there are several, its counts. */
+function tileLabel(h: HostView, t: Tile): string {
+  const where = many.value ? ` on ${h.host.info?.tag ?? h.host.key}` : ''
+  const count = t.node.count ? `, ${t.node.count}` : ''
+  const needs = t.node.needs ? `, ${t.node.needs} ${t.node.needs === 1 ? 'needs' : 'need'} you` : ''
+  return `${t.section.name}${where}${count}${needs}`
 }
 const rail = ref<HTMLElement | null>(null)
 async function focusTile(hostKey: string, section: string): Promise<void> {
@@ -565,18 +573,18 @@ const ICON_BUTTON = 'grid size-8 shrink-0 place-items-center rounded-lg text-mut
     <div v-if="app.rail" class="flex shrink-0 flex-col border-r border-border" :style="{ width: `${RAIL}px` }" data-testid="section-rail" @dragend="endDrag">
       <div class="drag h-11 shrink-0" />
       <div ref="rail" class="scroll flex min-h-0 flex-1 flex-col items-center gap-1 px-2 pt-1 pb-2">
+        <div role="tablist" aria-orientation="vertical" aria-label="Sections" class="flex w-full flex-col items-center gap-1">
         <template v-for="h in hosts" :key="h.host.key">
-          <div v-if="many" class="mt-1 flex w-full items-center justify-center gap-1 text-[10px] text-faint-foreground" :title="h.host.state === 'open' ? 'Online' : 'Offline'" data-testid="rail-host">
+          <div v-if="many" class="mt-1 flex w-full items-center justify-center gap-1 text-[10px] text-faint-foreground" :title="h.host.state === 'open' ? 'Online' : 'Offline'" aria-hidden="true" data-testid="rail-host">
             <span class="truncate">{{ h.host.info?.tag ?? h.host.key }}</span>
             <i class="size-1 shrink-0 rounded-full" :class="h.host.state === 'open' ? 'bg-success' : 'bg-faint-foreground'" />
           </div>
-          <div role="tablist" aria-orientation="vertical" :aria-label="many ? `Sections on ${h.host.info?.tag ?? h.host.key}` : 'Sections'" class="flex w-full flex-col items-center gap-1">
             <RowMenu v-for="t in h.tiles" :key="t.section.id" :items="sectionMenu(h, t)">
               <button
-                type="button" role="tab" :aria-selected="here?.host.key === h.host.key && h.active === t.section.id" :tabindex="here?.host.key === h.host.key && h.active === t.section.id ? 0 : -1"
+                type="button" role="tab" :aria-label="tileLabel(h, t)" :aria-selected="here?.host.key === h.host.key && h.active === t.section.id" :tabindex="here?.host.key === h.host.key && h.active === t.section.id ? 0 : -1"
                 aria-controls="side-list" draggable="true" data-testid="section-tile" :data-section="t.section.name" :data-tile="t.section.id" :data-tile-host="h.host.key"
                 :data-active="here?.host.key === h.host.key && h.active === t.section.id" :data-needs="t.node.needs > 0"
-                :title="`${t.section.name}${t.node.count ? ` · ${t.node.count}` : ''}${t.node.needs ? ` · ${t.node.needs} ${t.node.needs === 1 ? 'needs' : 'need'} you` : ''}`"
+                :title="tileLabel(h, t)"
                 class="relative flex h-[54px] w-full flex-col items-center justify-center gap-1 rounded-xl outline-none focus-visible:ring-2 focus-visible:ring-ring"
                 :class="[
                   here?.host.key === h.host.key && h.active === t.section.id ? 'bg-accent text-foreground' : 'text-muted-foreground hover:bg-secondary hover:text-foreground',
@@ -592,15 +600,15 @@ const ICON_BUTTON = 'grid size-8 shrink-0 place-items-center rounded-lg text-mut
                 <span class="max-w-full truncate px-0.5 text-[11px] leading-[13px]">{{ t.section.name }}</span>
                 <!-- What needs the owner, in amber; else how many it holds. -->
                 <span
-                  v-if="t.node.needs" class="absolute top-1 right-1 h-4 min-w-4 rounded-full bg-warning px-1 text-center text-[10px] leading-4 font-medium text-primary-foreground tabular-nums"
+                  v-if="t.node.needs" class="absolute top-1 right-1 h-4 min-w-4 rounded-full bg-warning/15 px-1 text-center text-[10px] leading-4 font-medium text-warning tabular-nums"
                   data-testid="tile-needs">{{ t.node.needs }}</span>
                 <span
                   v-else-if="t.node.count" class="absolute top-1 right-1 h-4 min-w-4 rounded-full bg-secondary px-1 text-center text-[10px] leading-4 text-muted-foreground tabular-nums"
                   data-testid="tile-count">{{ t.node.count }}</span>
               </button>
             </RowMenu>
-          </div>
         </template>
+        </div>
         <button
           type="button" class="mt-1 grid h-11 w-full shrink-0 place-items-center rounded-xl border border-dashed border-input text-muted-foreground outline-none hover:border-ring hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring"
           aria-label="New section" title="New section" data-testid="rail-new" @click="newSection()">
@@ -709,7 +717,7 @@ const ICON_BUTTON = 'grid size-8 shrink-0 place-items-center rounded-lg text-mut
 
       <RowMenu :items="listMenu">
         <nav
-          id="side-list" class="scroll min-h-0 flex-1 px-2 pb-2" :role="query ? undefined : 'tabpanel'" :aria-label="query ? 'Search results' : hereTile?.section.name" data-testid="sidebar-list"
+          id="side-list" class="scroll min-h-0 flex-1 px-2 pb-2" :role="query || !app.rail ? undefined : 'tabpanel'" :aria-label="query ? 'Search results' : hereTile?.section.name" data-testid="sidebar-list"
           :data-section="query ? undefined : hereTile?.section.name" @dragend="endDrag">
           <template v-for="line in lines" :key="line.id">
             <!-- While searching: which section (and host) the matches below are in. -->
@@ -752,7 +760,7 @@ const ICON_BUTTON = 'grid size-8 shrink-0 place-items-center rounded-lg text-mut
               <template v-if="drag">Drop here</template>
               <template v-else>
                 Nothing in {{ hereTile?.section.name }} yet.<br />
-                <span class="text-faint-foreground">Use + above, or drag a bot onto its tile.</span>
+                <span class="text-faint-foreground">{{ app.rail ? 'Use + above, or drag a bot onto its tile.' : 'Use + above, or “Move to” on a bot.' }}</span>
               </template>
             </div>
 

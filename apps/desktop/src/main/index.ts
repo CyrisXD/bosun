@@ -18,7 +18,8 @@ function createWindow(): void {
   const win = new BrowserWindow({
     width: 1320,
     height: 840,
-    minWidth: 920,
+    // The rail (76), the narrowest list (220), the chat (380) and the panel (300).
+    minWidth: 980,
     minHeight: 560,
     backgroundColor: nativeTheme.shouldUseDarkColors ? '#0b0c0e' : '#ffffff',
     titleBarStyle: 'hiddenInset',

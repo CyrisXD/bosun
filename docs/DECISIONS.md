@@ -1683,6 +1683,11 @@ that fails to load as "Picture no longer available", so they read the same.
   a name from the apps' set of twenty; empty means one from its kinds; the daemon keeps only plain
   lowercase names), the `+` tile, Edit… (name and icon), hiding the rail (button, ⌘⇧S, kept per
   desktop) with the section name as the way to switch while it is hidden.
+- **Older hosts drop icons.** A host on a Bosun before this change ignores `icon` (serde skips
+  unknown fields), so an icon set there is lost and its tiles show the kind's icon. Update it.
+- **Before the first save, new things land in their kind's home** (whose tile then shows), not the
+  section on screen: a fresh owner looking at Bots who adds a project should see a Projects tile,
+  not a project in Bots.
 - **The main bot sits above the list in every section**, not on a tile: it manages all of them.
 - **New things land where the owner is looking.** Made on this desktop, a project, bot, automation
   or group goes loose into the section on screen (one extra `side.set`); made elsewhere it lands in

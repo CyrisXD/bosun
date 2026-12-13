@@ -141,7 +141,7 @@ async function onEnd(): Promise<void> {
     <nav v-if="sections.length > 1" style="scrollbar-width: none" class="sticky top-0 z-10 flex scroll-px-4 gap-2 overflow-x-auto bg-background px-4 pt-3 pb-2" aria-label="Sections" data-testid="home-sections">
       <button
         v-for="s in sections" :key="s.id" type="button" :aria-pressed="current?.id === s.id" data-testid="home-section-chip" :data-section="s.node.section.name"
-        class="press flex h-9 shrink-0 items-center gap-1.5 rounded-full border px-3 text-[14px]"
+        class="press flex h-11 shrink-0 items-center gap-1.5 rounded-full border px-3 text-[14px]"
         :class="current?.id === s.id ? 'border-transparent bg-foreground text-background' : 'border-border text-muted-foreground'" @click="setHomeSection(s.id)">
         <component :is="sectionIcon(s.node.section)" :size="15" :stroke-width="1.75" class="shrink-0" />
         <span class="max-w-[140px] truncate">{{ s.node.section.name }}</span>

@@ -15,7 +15,9 @@ import DevicesView from './components/DevicesView.vue'
 import SettingsDialog from './components/SettingsDialog.vue'
 import Sidebar from './components/Sidebar.vue'
 import UsageView from './components/UsageView.vue'
-import { MAIN_BOT, allBots, app, selectedBot, selectedGroup, setDemo, startMain, togglePanel } from './store'
+import { MAIN_BOT, allBots, app, modes, selectedBot, selectedGroup, setDemo, setView, startMain, toggleExpanded, togglePanel } from './store'
+import ChatStrip from './components/panel/ChatStrip.vue'
+import PanelSheet from './components/panel/PanelSheet.vue'
 
 // The picture viewer's Save and Open: the bytes go to the main process, which writes them.
 async function pictureBytes(url: string): Promise<ArrayBuffer> {
@@ -47,7 +49,11 @@ function onKey(e: KeyboardEvent): void {
   else if (key === 'f' && (selectedBot.value || selectedGroup.value)) app.findOpen = true
   else if (key === 'n') app.createOpen = true
   else if (key === ',') app.settingsOpen = true
+  // ⌘⇧. (the key reads ">" with Shift held): the panel takes the whole window, or gives it back.
+  else if (key === '>' || (key === '.' && e.shiftKey)) toggleExpanded()
   else if (key === '.') togglePanel()
+  // ⌘1 to ⌘6: the panel's modes, in the order their icons sit.
+  else if (/^[1-6]$/.test(e.key) && !e.shiftKey && !e.altKey && modes.value[Number(e.key) - 1]) setView(modes.value[Number(e.key) - 1]!)
   else return
   e.preventDefault()
 }
@@ -69,7 +75,8 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onKey))
         <Sidebar />
         <!-- The chat is always the middle. Everything else about what is open is a tab of the right panel. -->
         <main v-if="!selectedBot && !selectedGroup" class="flex-1" />
-        <ChatView v-else />
+        <ChatView v-else v-show="!app.panelExpanded || !app.panelOpen" />
+        <ChatStrip v-if="app.panelExpanded && app.panelOpen && (selectedBot || selectedGroup)" />
         <GroupPanel v-if="app.panelOpen && selectedGroup" />
         <RightPanel v-else-if="app.panelOpen && selectedBot" />
       </template>
@@ -89,6 +96,7 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onKey))
       </main>
     </template>
     <PaneLayer />
+    <PanelSheet />
     <ImageViewer />
     <CreateBotDialog />
     <NewProjectDialog />

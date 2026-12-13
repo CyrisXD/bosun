@@ -2,15 +2,14 @@
 // The chat: header, a windowed message list, find bar and composer.
 import { limitLine } from '../lib/limit'
 import type { Message } from '@bosun/client'
-import { ChevronDown, ChevronUp, Ellipsis, Globe, Search, Settings2, SquareTerminal, X } from 'lucide-vue-next'
+import { ChevronDown, ChevronUp, Ellipsis, Search, X } from 'lucide-vue-next'
 import { DropdownMenuContent, DropdownMenuItem, DropdownMenuPortal, DropdownMenuRoot, DropdownMenuTrigger } from 'reka-ui'
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { UiButton } from '@bosun/ui'
-import { RUNNING, app, canClear, chatKey, earlier, groupNeeds, isClearing, loadEarlier, requestClear, loadOlder, needsOf, needsYou, openWorker, selectChat, selectedBot, selectedChat, selectedChatId, selectedGroup, selectedHost, selectedProject, setView } from '../store'
+import { RUNNING, app, canClear, chatKey, earlier, groupNeeds, isClearing, loadEarlier, requestClear, loadOlder, needsOf, needsYou, openWorker, selectChat, selectedBot, selectedChat, selectedChatId, selectedGroup, selectedHost, setView } from '../store'
 import Composer from './Composer.vue'
 import { live } from '../lib/usage'
 import MessageRow from './MessageRow.vue'
-import TerminalDrawer from './TerminalDrawer.vue'
 import ViewHeader from './ViewHeader.vue'
 
 // Only the tail of a long chat is in the DOM. Scrolling up reveals more, a page at a time.
@@ -240,17 +239,8 @@ watch(matches, (m) => m.length && void goTo(m.length - 1))
           data-testid="workers-chip" @click="openWorker(running[0]!.id)">
           <i class="size-1.5 rounded-full bg-success" />{{ running.length }} {{ running.length === 1 ? 'worker' : 'workers' }} running
         </button>
-        <button v-if="bot" type="button" class="grid size-8 place-items-center rounded-lg text-muted-foreground hover:bg-accent hover:text-foreground" aria-label="Terminals" :aria-pressed="app.drawerOpen" data-testid="toggle-drawer" @click="app.drawerOpen = !app.drawerOpen">
-          <SquareTerminal :size="16" :stroke-width="1.75" />
-        </button>
-        <button v-if="bot && selectedProject" type="button" class="grid size-8 place-items-center rounded-lg hover:bg-accent hover:text-foreground" :class="app.panelOpen && app.view === 'browser' ? 'bg-secondary text-foreground' : 'text-muted-foreground'" aria-label="Browser" title="Browser" :aria-pressed="app.panelOpen && app.view === 'browser'" data-testid="open-browser" @click="setView('browser')">
-          <Globe :size="16" :stroke-width="1.75" />
-        </button>
         <button type="button" class="grid size-8 place-items-center rounded-lg text-muted-foreground hover:bg-accent hover:text-foreground" aria-label="Find in chat" @click="app.findOpen = !app.findOpen">
           <Search :size="16" :stroke-width="1.75" />
-        </button>
-        <button v-if="bot && !selectedProject" type="button" class="grid size-8 place-items-center rounded-lg text-muted-foreground hover:bg-accent hover:text-foreground" aria-label="Bot settings" title="Settings" data-testid="open-bot-settings" @click="setView('settings')">
-          <Settings2 :size="16" :stroke-width="1.75" />
         </button>
         <DropdownMenuRoot>
           <DropdownMenuTrigger class="grid size-8 place-items-center rounded-lg text-muted-foreground outline-none hover:bg-accent hover:text-foreground data-[state=open]:bg-accent" aria-label="More" title="More" data-testid="chat-menu">
@@ -300,7 +290,6 @@ watch(matches, (m) => m.length && void goTo(m.length - 1))
       </div>
     </div>
 
-    <TerminalDrawer v-if="app.drawerOpen && bot" />
     <!-- What needs the owner and a way to it, whenever it is not already in view. -->
     <div v-if="barNeed && !needInView" class="mx-auto w-full max-w-3xl px-6 pb-2" data-testid="needs-bar" :data-kind="barNeed.kind">
       <div class="flex min-h-10 items-center gap-2.5 rounded-xl border border-warning/35 bg-warning/10 py-1 pr-1.5 pl-3.5 text-[13px]">

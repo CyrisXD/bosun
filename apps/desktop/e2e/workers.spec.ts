@@ -26,13 +26,15 @@ test('a project manager starts a worker and its terminal streams to the app', as
 
     // Terminals are off screen until asked for. With the panel open its Workers list leads to
     // them and the header chip stays away; with the panel closed the chip is the way in.
-    await expect(page.getByTestId('terminal-drawer')).toHaveCount(0)
+    await expect(page.getByTestId('terminal-mode')).toHaveCount(0)
     await expect(page.getByTestId('worker-row')).toHaveText('add release notes')
     await expect(page.getByTestId('overview-worker')).toHaveCount(1)
     await expect(page.getByTestId('workers-chip')).toHaveCount(0)
-    await page.getByTestId('toggle-panel').click()
+    await page.keyboard.press('Meta+Period')
+    await expect(page.getByTestId('panel')).toHaveCount(0)
+    // The chip opens the panel on the worker's terminal.
     await page.getByTestId('workers-chip').click()
-    await page.getByTestId('toggle-panel').click()
+    await expect(page.getByTestId('panel')).toHaveAttribute('data-mode', 'terminal')
     const terminal = page.getByTestId('terminal')
     await expect(terminal).toHaveAttribute('data-state', 'live')
     const screen = (): Promise<string> =>

@@ -1,9 +1,9 @@
-import { type Locator, type Page, expect, test } from '@playwright/test'
+import { type Page, expect, test } from '@playwright/test'
 import { execFileSync } from 'node:child_process'
 import { chmodSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { launch, openSection, shot } from './helpers'
+import { launch, openSection, shot, openMode } from './helpers'
 
 /** The same screen in both themes. */
 async function themed(page: Page, name: string): Promise<void> {
@@ -16,14 +16,7 @@ async function themed(page: Page, name: string): Promise<void> {
   await page.evaluate(() => document.documentElement.setAttribute('data-theme', 'dark'))
 }
 
-/** Whether a tab of the strip is wholly inside the strip's visible part. */
-async function inView(strip: Locator, tab: Locator): Promise<boolean> {
-  const a = (await strip.boundingBox())!
-  const b = (await tab.boundingBox())!
-  return b.x >= a.x - 0.5 && b.x + b.width <= a.x + a.width + 0.5
-}
-
-test('settings: the section strip of a narrow panel, the list of a wide one, and the pages', async () => {
+test('settings: the folds of the Overview, the memory sheet, and the app pages', async () => {
   test.setTimeout(90_000)
   const repo = realpathSync(mkdtempSync(join(tmpdir(), 'bosun-settings-')))
   execFileSync('git', ['init', '-q', '-b', 'main'], { cwd: repo })
@@ -40,47 +33,44 @@ test('settings: the section strip of a narrow panel, the list of a wide one, and
     rpc('project.add', { path: repo, name: 'Harbor', colour: '#3d8bff', hello: false })
 
     await page.locator('[data-testid="bot-row"][data-bot="Atlas"]').click()
-    await page.getByTestId('tab-settings').click()
-    const strip = page.getByTestId('settings-picker')
+    await openMode(page, 'overview')
+    const panel = page.getByTestId('panel')
+    const fold = (id: string) => panel.locator(`[data-testid="panel-section"][data-section="${id}"]`)
 
-    // Narrow: a strip of tabs, not a dropdown. It scrolls sideways and keeps the open tab in view.
-    await expect(strip).toBeVisible()
-    await expect(page.getByTestId('settings-nav')).toBeHidden()
-    expect(await strip.evaluate((el) => el.scrollWidth > el.clientWidth)).toBe(true)
+    // One column of folds, the settings under a quiet "Settings" label, in the agreed order.
+    await expect(page.getByTestId('settings-label')).toHaveText('Settings')
+    expect(await panel.locator('[data-testid="panel-section"]').evaluateAll((els) => els.map((e) => e.getAttribute('data-section')))).toEqual([
+      'overview', 'routines', 'usage', 'profile', 'agent', 'instructions', 'memory', 'skills', 'approvals', 'vault', 'danger',
+    ])
+    // A folded row says what is inside it, so it rarely needs opening.
+    await expect(fold('skills').getByTestId('fold-summary')).toContainText('1')
     await openSection(page, 'skills')
-    await expect(strip.locator('[aria-current="page"]')).toHaveAttribute('data-section', 'skills')
     await expect(page.getByTestId('bot-library-item')).toHaveCount(1)
     await expect(page.locator('[data-testid="bot-library-item"][data-name="deploy"] [data-testid="bot-library-toggle"]')).toBeChecked()
     await themed(page, 'settings-narrow-skills')
-    await openSection(page, 'danger')
-    await expect.poll(() => inView(strip, strip.locator('[data-section="danger"]'))).toBe(true)
-    // Arrow keys step through the tabs, as in any tab strip.
-    await strip.locator('[data-section="danger"]').focus()
-    await page.keyboard.press('ArrowLeft')
-    await expect(strip.locator('[aria-current="page"]')).toHaveAttribute('data-section', 'budget')
-    await expect(strip.locator('[data-section="budget"]')).toBeFocused()
+    // Several folds stay open at once.
     await openSection(page, 'profile')
-    await expect.poll(() => inView(strip, strip.locator('[data-section="profile"]'))).toBe(true)
+    await expect(fold('skills')).toHaveAttribute('data-collapsed', 'false')
     await themed(page, 'settings-narrow-profile')
     await openSection(page, 'approvals')
     await themed(page, 'settings-narrow-approvals')
 
-    // Wide: the same sections as a list beside the page, with icons and a title over the page.
+    // Memory and instructions are long edits: they open in a sheet over the chat.
+    await openSection(page, 'memory')
+    await page.getByTestId('memory-open').click()
+    await expect(page.getByTestId('panel-sheet')).toHaveAttribute('data-sheet', 'memory')
+    await themed(page, 'settings-wide-memory')
+    await page.keyboard.press('Escape')
+    await expect(page.getByTestId('panel-sheet')).toHaveCount(0)
+
+    // Wide: the same column, wider.
     const resize = page.getByTestId('panel-resize')
     for (let i = 0; i < 12; i++) await resize.press('ArrowLeft')
-    await expect(strip).toBeHidden()
-    await expect(page.getByTestId('settings-nav')).toBeVisible()
-    await openSection(page, 'skills')
-    await expect(page.getByTestId('settings-title')).toHaveText('Skills and tools')
-    await themed(page, 'settings-wide-skills')
     await openSection(page, 'agent')
     await themed(page, 'settings-wide-agent')
-    await openSection(page, 'memory')
-    await themed(page, 'settings-wide-memory')
 
     // A project: the project first, then its manager.
     await page.locator('[data-testid="project-row"][data-project="Harbor"]').click()
-    await page.getByTestId('tab-settings').click()
     await openSection(page, 'project')
     await expect(page.getByTestId('project-settings')).toBeVisible()
     await themed(page, 'settings-project')

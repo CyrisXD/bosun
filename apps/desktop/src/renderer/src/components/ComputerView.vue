@@ -1,5 +1,7 @@
 <script setup lang="ts">
-// An automation bot's computer: whether it runs, its live screen, and a way to step in.
+// The Computer mode of an automation bot: its computer live, as large as the panel allows, with
+// Take control / Give back, start and stop and its state in the panel's top row. What kind of
+// computer it is and removing it sit at the foot.
 import { UiButton } from '@bosun/ui'
 import { Maximize2 } from 'lucide-vue-next'
 import { computed, ref, watch } from 'vue'
@@ -18,6 +20,7 @@ const controlling = ref(false)
 // The large view takes over the screen while it shows this bot.
 const large = computed(() => app.computers?.focus?.host === props.host.key && app.computers.focus.botId === props.botId)
 const STATUS: Record<string, string> = { running: 'Running', stopped: 'Sleeping', missing: 'Sleeping', none: 'Not started yet' }
+const kind = computed(() => (computer.value?.mode ?? 'private') as 'private' | 'team')
 
 const confirmRemove = ref(false)
 watch([() => props.botId, running], () => {
@@ -58,6 +61,7 @@ async function setMode(mode: 'private' | 'team'): Promise<void> {
   error.value = ''
   try {
     await props.host.client.call('computer.set_mode', { bot_id: props.botId, mode })
+    props.host.computers = await props.host.client.call('computer.list')
   } catch (e) {
     error.value = (e as Error).message
   }
@@ -65,50 +69,57 @@ async function setMode(mode: 'private' | 'team'): Promise<void> {
 </script>
 
 <template>
-  <section class="border-t border-border px-3 pt-2 pb-4 first:border-t-0" data-testid="computer" :data-status="status" :data-mode="computer?.mode">
-    <div class="flex h-8 items-center px-2">
-      <h3 class="text-[13px] font-medium">Computer</h3>
-      <span class="ml-2 flex items-center gap-1.5 text-[13px] text-muted-foreground" data-testid="computer-status">
-        <i v-if="running" class="size-1.5 rounded-full bg-success" />{{ STATUS[status] ?? status }}<template v-if="hasSeat && computer?.mode === 'team'"> · Team</template>
+  <Teleport defer to="#panel-head">
+    <div class="no-drag flex min-w-0 flex-1 items-center gap-1.5">
+      <span class="flex min-w-0 items-center gap-1.5 truncate px-1 text-[13px]" data-testid="computer-status">
+        <i v-if="running" class="size-1.5 shrink-0 rounded-full bg-success" />{{ STATUS[status] ?? status }}<template v-if="hasSeat && kind === 'team'"> · Team</template>
       </span>
-      <button v-if="running" type="button" class="ml-auto grid size-7 place-items-center rounded-lg text-muted-foreground hover:bg-accent hover:text-foreground" aria-label="Open the screen large" data-testid="computer-large" @click="app.computers = { focus: { host: host.key, botId } }">
-        <Maximize2 :size="14" :stroke-width="1.75" />
+      <span class="ml-auto" />
+      <template v-if="running && !large">
+        <UiButton v-if="!controlling" size="xs" data-testid="computer-control" @click="((error = ''), (controlling = true))">Take control</UiButton>
+        <UiButton v-else size="xs" variant="primary" data-testid="computer-release" @click="release">Give back</UiButton>
+      </template>
+      <button v-if="running" type="button" class="grid size-7 place-items-center rounded-lg text-muted-foreground hover:bg-accent hover:text-foreground" aria-label="Open the screen large" title="Open the screen large" data-testid="computer-large" @click="app.computers = { focus: { host: host.key, botId } }">
+        <Maximize2 :size="13" :stroke-width="1.75" />
       </button>
-      <UiButton :class="running ? 'ml-1' : 'ml-auto'" size="sm" :disabled="busy" data-testid="computer-toggle" @click="call(running ? 'computer.stop' : 'computer.start')">{{ running ? 'Stop' : 'Start' }}</UiButton>
+      <UiButton size="xs" variant="ghost" :disabled="busy" data-testid="computer-toggle" @click="call(running ? 'computer.stop' : 'computer.start')">{{ running ? 'Stop' : 'Start' }}</UiButton>
     </div>
-    <template v-if="running">
-      <div class="mx-2 mt-1">
+  </Teleport>
+
+  <section class="scroll flex min-h-0 flex-1 flex-col" data-testid="computer" :data-status="status" :data-mode="computer?.mode">
+    <div class="px-3 pt-1">
+      <template v-if="running">
         <ScreenView v-if="!large" :host="host" :bot-id="botId" :control="controlling" @ended="controlling = false" @refused="(m) => ((error = m), (controlling = false))" />
-        <p v-else class="text-[13px] text-muted-foreground">Open in the large view.</p>
-      </div>
-      <div v-if="!large" class="mx-2 mt-2 flex items-center gap-2">
-        <UiButton v-if="!controlling" size="sm" data-testid="computer-control" @click="((error = ''), (controlling = true))">Take control</UiButton>
-        <UiButton v-else size="sm" variant="primary" data-testid="computer-release" @click="release">Release</UiButton>
-        <span class="text-[13px] leading-[18px] text-muted-foreground">{{ controlling ? 'Your mouse and keyboard drive this screen. The bot waits.' : 'Live. You are only watching.' }}</span>
-      </div>
-    </template>
-    <template v-else-if="!hasSeat">
-      <p class="px-2 text-[13px] leading-[18px] text-muted-foreground">A Linux desktop with a browser. It starts when the bot needs it and sleeps when idle; its files stay.</p>
-      <div class="mx-2 mt-2 flex items-center gap-2 text-[13px] text-muted-foreground">
-        <div class="flex rounded-lg bg-secondary p-0.5" role="radiogroup" aria-label="Kind of computer">
+        <p v-else class="px-2 py-6 text-center text-[13px] text-muted-foreground">Open in the large view.</p>
+        <p v-if="!large" class="px-2 pt-2 text-[13px] leading-[18px] text-muted-foreground" data-testid="computer-hint">{{ controlling ? 'Your mouse and keyboard drive this screen. The bot waits.' : 'Live. You are only watching.' }}</p>
+      </template>
+      <template v-else-if="hasSeat">
+        <SleepingScreen :busy="busy" @wake="call('computer.start')" />
+        <p class="px-2 pt-2 text-[13px] leading-[18px] text-muted-foreground">It wakes when the bot needs it, or click the screen to look at it.</p>
+      </template>
+      <p v-else class="px-2 pt-2 text-[13px] leading-[18px] text-muted-foreground">A Linux desktop with a browser. It starts when the bot needs it and sleeps when idle; its files stay.</p>
+      <p v-if="error" class="selectable px-2 pt-2 text-[13px] text-destructive" data-testid="computer-error">{{ error }}</p>
+    </div>
+
+    <!-- Its settings, at the foot. -->
+    <div class="mt-auto border-t border-border px-5 pt-3 pb-5" data-testid="computer-settings">
+      <h3 class="pb-2 text-[13px] font-medium">This computer</h3>
+      <div class="flex flex-wrap items-center gap-x-3 gap-y-2 text-[13px] text-muted-foreground">
+        <span v-if="hasSeat" class="text-foreground capitalize">{{ kind }}</span>
+        <div v-else class="flex rounded-lg bg-secondary p-0.5" role="radiogroup" aria-label="Kind of computer">
           <button
-            v-for="m in ['private', 'team'] as const" :key="m" type="button" role="radio" :aria-checked="(computer?.mode ?? 'private') === m" :data-computer-mode="m"
-            class="h-7 rounded-md px-3 capitalize" :class="(computer?.mode ?? 'private') === m ? 'bg-popover text-foreground' : 'text-muted-foreground'" @click="setMode(m)">
+            v-for="m in ['private', 'team'] as const" :key="m" type="button" role="radio" :aria-checked="kind === m" :data-computer-mode="m"
+            class="h-7 rounded-md px-3 capitalize" :class="kind === m ? 'bg-popover text-foreground' : 'text-muted-foreground'" @click="setMode(m)">
             {{ m }}
           </button>
         </div>
-        <span class="leading-[18px]">{{ (computer?.mode ?? 'private') === 'team' ? 'Shares a shell and its files with your other team bots. Its screen and browser stay its own.' : 'Its own computer. No other bot can reach it.' }}</span>
+        <span class="min-w-0 flex-1 basis-[180px] leading-[18px]">{{ kind === 'team' ? 'Shares a shell and its files with your other team bots. Its screen and browser stay its own.' : 'Its own computer. No other bot can reach it.' }}</span>
       </div>
-    </template>
-    <template v-else>
-      <div class="mx-2 mt-1">
-        <SleepingScreen :busy="busy" @wake="call('computer.start')" />
-      </div>
-      <p class="px-2 pt-2 text-[13px] leading-[18px] text-muted-foreground">It wakes when the bot needs it, or click the screen to look at it.</p>
-      <button type="button" class="mx-2 mt-1 text-[13px] text-muted-foreground hover:text-foreground" :class="confirmRemove && 'text-destructive hover:text-destructive'" :disabled="busy" data-testid="computer-remove" @click="remove">
+      <button
+        v-if="hasSeat && !running" type="button" class="mt-3 text-[13px] text-muted-foreground hover:text-foreground" :class="confirmRemove && 'text-destructive hover:text-destructive'" :disabled="busy"
+        data-testid="computer-remove" @click="remove" @blur="confirmRemove = false">
         {{ confirmRemove ? 'Remove its files and browser logins for good' : 'Remove this computer' }}
       </button>
-    </template>
-    <p v-if="error" class="px-2 pt-1 text-[13px] text-destructive" data-testid="computer-error">{{ error }}</p>
+    </div>
   </section>
 </template>

@@ -3,7 +3,7 @@ import { execFileSync } from 'node:child_process'
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { launch, openSection, say, shot } from './helpers'
+import { launch, openSection, say, shot, openMode } from './helpers'
 
 interface Project {
   id: string
@@ -95,21 +95,20 @@ test('add a project, meet its manager, use each tab, change settings and remove 
     await shot(page, 'm10-sidebar.png')
 
     // Overview: the manager's workers and items.
-    await page.getByTestId('tab-overview').click()
+    await openMode(page, 'overview')
     await expect(page.getByTestId('overview-no-workers')).toBeVisible()
     await expect(page.getByTestId('overview-item')).toHaveText([/Approve the release plan/, /the billing page rollout/])
-    await page.getByTestId('tab-overview').click()
+    await openMode(page, 'overview')
     await say(page, 'Start a worker to add release notes')
     await expect(page.locator('[data-block="worker"]')).toHaveAttribute('data-status', 'done')
-    await page.getByTestId('tab-overview').click()
+    await openMode(page, 'overview')
     await expect(page.getByTestId('overview-worker')).toContainText('bosun/add-release-notes')
     await shot(page, 'm10-project.png')
 
-    await page.getByTestId('tab-source').click()
+    await openMode(page, 'source')
     await expect(page.getByTestId('source-control')).toBeVisible()
 
     // Settings: the project, then its manager.
-    await page.getByTestId('tab-settings').click()
     await openSection(page, 'project')
     await expect(page.getByTestId('project-path')).toHaveText(repo)
     await page.getByTestId('project-name').fill('Harbor Web')
@@ -160,19 +159,18 @@ test('add a project, meet its manager, use each tab, change settings and remove 
 
     // A personal bot's settings are a tab of the panel, beside its chat.
     await page.locator('[data-testid="bot-row"][data-bot="Atlas"]').click()
-    await page.getByTestId('open-bot-settings').click()
+    await openMode(page, 'overview')
     await expect(page.getByTestId('bot-settings-page')).toBeVisible()
     await openSection(page, 'danger')
     await expect(page.getByTestId('bot-delete')).toBeVisible()
     await expect(page.getByTestId('composer')).toBeVisible()
     await expect(page.getByTestId('tab-source')).toHaveCount(0)
-    await page.getByTestId('tab-overview').click()
+    await openMode(page, 'overview')
     await expect(page.getByTestId('bot-settings-page')).toHaveCount(0)
 
     // Remove the project: its manager goes, every file stays, its memory is saved first.
     rpc('memory.write', { bot_id: pm.id, text: 'ships on Fridays\n' })
     await page.locator('[data-testid="project-row"]').click()
-    await page.getByTestId('tab-settings').click()
     await openSection(page, 'danger')
     await page.getByTestId('project-delete').click()
     await expect(page.getByTestId('project-delete')).toHaveText('Delete project and manager')

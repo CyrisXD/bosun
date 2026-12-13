@@ -74,7 +74,6 @@ test('the main bot sits at the top, is made on first open, and manages the rest 
     await expect(row).toHaveAttribute('data-needs', 'false')
 
     // Its settings say what it is. Deleting it brings the empty place back.
-    await page.getByTestId('tab-settings').click()
     await openSection(page, 'profile')
     await expect(page.getByTestId('bot-kind')).toContainText('Main bot')
     const id = rpc<BotRow[]>('bot.list').find((b) => b.kind === 'main')!.id

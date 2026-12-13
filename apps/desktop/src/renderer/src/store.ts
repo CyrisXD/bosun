@@ -43,13 +43,18 @@ export interface HostConn {
 
 const PAGE = 80
 
-/** The open section of the right panel. */
-export type MainView = 'overview' | 'browser' | 'source' | 'settings'
+/** What the right panel shows: one mode at a time, picked by the icons in the chat header. */
+export type PanelMode = 'overview' | 'browser' | 'files' | 'source' | 'terminal' | 'computer'
+/** Older name of the same thing. */
+export type MainView = PanelMode
+/** Every mode in the order its icon sits (and its ⌘ number counts). */
+export const MODES: PanelMode[] = ['overview', 'browser', 'files', 'source', 'terminal', 'computer']
 
 // Declared before the state below, which reads them as it is made.
 const PANEL_DEFAULT = 420
-// The panel once kept a width per tab; that record is no longer read.
+// The panel once kept one width for every tab; each mode now keeps its own.
 localStorage.removeItem('bosun.panelWidths')
+localStorage.removeItem('bosun.panelWidth')
 /** Demo mode: the app shows the demo daemon's sample data instead of the owner's (see `setDemo`). */
 const DEMO = localStorage.getItem('bosun.demo') === '1'
 /** The left column's arrangement is kept apart in a demo, so the owner's folders stay as they were. */
@@ -67,11 +72,25 @@ export const app = reactive({
   /** What is open: a bot's chat, or a group (then `botId` is empty). */
   sel: null as { host: string; botId: string; groupId?: string } | null,
   chats: {} as Record<string, ChatState>,
-  /** The right panel's tab. The chat itself is always in the middle; `chat` is the Info tab. Projects have all four; other bots Info and Settings. */
-  view: 'overview' as MainView,
+  /** The right panel's mode for the chat on screen. The chat itself is always in the middle. */
+  view: 'overview' as PanelMode,
   panelOpen: localStorage.getItem('bosun.panel') !== '0',
-  /** Width the owner gave the right panel. One width for every tab: a tab never moves the panel's edge. */
-  panelWidth: Number(localStorage.getItem('bosun.panelWidth')) || PANEL_DEFAULT,
+  /** The mode last used in each chat, by `host:bot` or `host:group`. */
+  modeByChat: readJson<Record<string, PanelMode>>('bosun.panelModes', {}),
+  /** The width the owner gave each mode. */
+  modeWidths: readJson<Partial<Record<PanelMode, number>>>('bosun.modeWidths', {}),
+  /** The panel has the whole window for now; the chat is a thin strip beside it. */
+  panelExpanded: false,
+  /** Modes something opened in while the owner was busy elsewhere, by chat. */
+  modeDots: {} as Record<string, PanelMode[]>,
+  /** The mode a bot just brought on screen, and who, for the small "Opened by" mark. */
+  openedBy: null as null | { chat: string; mode: PanelMode; name: string; at: number },
+  /** Overview folds that are open, by kind of chat (bot, project, automation, group). */
+  folds: readJson<Record<string, string[]>>('bosun.folds', {}),
+  /** A fold to bring into view (and open) on the Overview. */
+  focusFold: '',
+  /** A long edit open in a sheet over the chat: which part, for the bot on screen. */
+  sheet: '' as '' | 'instructions' | 'memory',
   /** Width of the left column in px. */
   sidebarWidth: clampSidebar(Number(localStorage.getItem('bosun.sidebarWidth')) || 272),
   /** The window's width, to keep room for the chat between the two columns. */
@@ -80,13 +99,10 @@ export const app = reactive({
   side: normalizeSide(readJson<unknown>(SIDE_KEY, null)) as SideState,
   /** The app's own settings page: closed, or the tab that is open. */
   settingsTab: 'general',
-  /** Panel sections folded away, as `<kind of view>:<section>`. */
-  collapsed: JSON.parse(localStorage.getItem('bosun.collapsed') ?? '[]') as string[],
   /** Where each project's repo stands, by `host:project`. Read while a project is on screen. */
   git: {} as Record<string, ProjectStatus>,
-  drawerOpen: false,
-  /** Worker whose terminal the drawer shows. */
-  drawerWorker: '',
+  /** The terminal the Terminal mode shows: a worker's id or `cmd:<name>` for a run command. */
+  terminal: '',
   theme: (localStorage.getItem('bosun.theme') ?? 'dark') as 'dark' | 'light',
   showTools: localStorage.getItem('bosun.tools') === '1',
   paletteOpen: false,
@@ -103,8 +119,6 @@ export const app = reactive({
   libraryTick: 0,
   /** A library item to show when the Library page opens ("Open in Library"). */
   libraryItem: '',
-  /** The settings section that is open (see SettingsPage). */
-  settingsSection: '',
   /** Stored screenshots by `host:id`, as data URLs, loaded when a chat shows them. */
   shots: {} as Record<string, string>,
   settingsOpen: false,
@@ -154,12 +168,6 @@ export function setTheme(theme: 'dark' | 'light'): void {
 export function setShowTools(on: boolean): void {
   app.showTools = on
   localStorage.setItem('bosun.tools', on ? '1' : '0')
-}
-
-/** Open a section of the right panel (and the panel, if it was closed). */
-export function setView(view: MainView): void {
-  app.view = view
-  if (!app.panelOpen && !selectedGroup.value) togglePanel()
 }
 
 function readJson<T>(key: string, otherwise: T): T {
@@ -291,30 +299,113 @@ export function toggleFolded(projectId: string): void {
   localStorage.setItem('bosun.folded', JSON.stringify(app.folded))
 }
 
-// ---- the right panel's width ----
+// ---- the right panel: its mode, its width ----
 
-/** Narrow enough to stay out of the way, wide enough for its four tabs. */
+/** The key a chat's panel state is kept under. */
+export const selKey = computed(() => (app.sel ? `${app.sel.host}:${app.sel.groupId ?? app.sel.botId}` : ''))
+
+/** The modes that mean something for the chat on screen, in icon order. */
+export const modes = computed<PanelMode[]>(() => {
+  if (selectedGroup.value) return ['overview']
+  const bot = selectedBot.value
+  if (!bot) return []
+  const project = !!selectedProject.value
+  return MODES.filter((m) => (m === 'files' || m === 'source' ? project : m === 'computer' ? bot.kind === 'automation' : true))
+})
+
+/** The mode on screen: the chosen one when this chat has it, else the Overview. */
+export const mode = computed<PanelMode>(() => (modes.value.includes(app.view) ? app.view : 'overview'))
+
+/** Show a mode (and the panel, if it was hidden). */
+export function setView(view: PanelMode): void {
+  app.view = view
+  const key = selKey.value
+  if (key) {
+    app.modeByChat[key] = view
+    localStorage.setItem('bosun.panelModes', JSON.stringify(app.modeByChat))
+    const dots = app.modeDots[key]
+    if (dots?.includes(view)) app.modeDots[key] = dots.filter((m) => m !== view)
+  }
+  if (app.openedBy && (app.openedBy.chat !== key || app.openedBy.mode !== view)) app.openedBy = null
+  if (!app.panelOpen) togglePanel()
+}
+
+/** A mode's icon: shows that mode, or hides the panel when it is the one on screen. */
+export function pickMode(view: PanelMode): void {
+  if (app.panelOpen && mode.value === view) togglePanel()
+  else setView(view)
+}
+
+/** Something a bot did (opened a page, changed a file) belongs in a mode. The panel moves there
+ * only while the owner is not busy in another mode; otherwise the mode's icon gets a dot. */
+export function attention(view: PanelMode, chat: string, by: string): void {
+  if (chat === selKey.value && (!app.panelOpen || mode.value === 'overview' || mode.value === view)) {
+    const moved = !app.panelOpen || mode.value !== view
+    setView(view)
+    if (moved) app.openedBy = { chat, mode: view, name: by, at: Date.now() }
+    return
+  }
+  const dots = app.modeDots[chat] ?? []
+  if (!dots.includes(view)) app.modeDots[chat] = [...dots, view]
+}
+
+/** Mark a mode of a chat as having something new, without moving the panel. */
+export function markMode(view: PanelMode, chat: string): void {
+  if (chat === selKey.value && app.panelOpen && mode.value === view) return
+  const dots = app.modeDots[chat] ?? []
+  if (!dots.includes(view)) app.modeDots[chat] = [...dots, view]
+}
+
+/** Open an Overview fold (a settings part or a list) and bring it into view. */
+export function openFold(id: string): void {
+  const kind = foldKind.value
+  const open = app.folds[kind] ?? defaultFolds(kind)
+  if (!open.includes(id)) setFolds(kind, [...open, id])
+  app.focusFold = id
+  setView('overview')
+}
+
+/** Which kind of chat the Overview's folds are remembered for. */
+export const foldKind = computed(() => (selectedGroup.value ? 'group' : selectedProject.value ? 'project' : (selectedBot.value?.kind ?? 'personal')))
+export const defaultFolds = (kind: string): string[] => (kind === 'group' ? ['overview', 'members'] : kind === 'project' ? ['overview', 'workers'] : ['overview'])
+export function setFolds(kind: string, open: string[]): void {
+  app.folds[kind] = open
+  localStorage.setItem('bosun.folds', JSON.stringify(app.folds))
+}
+export function toggleFold(id: string): void {
+  const kind = foldKind.value
+  const open = app.folds[kind] ?? defaultFolds(kind)
+  setFolds(kind, open.includes(id) ? open.filter((f) => f !== id) : [...open, id])
+}
+
+/** Narrow enough to stay out of the way, wide enough for a mode's tool row. */
 export const PANEL_MIN = 300
 /** The chat keeps at least this much between the two columns. */
 const CHAT_MIN = 380
+/** The chat's thin strip while the panel has the whole window. */
+export const STRIP = 48
 /** The sidebar as drawn: what the owner set, less whatever a small window cannot spare. */
 export const sidebarWidth = computed(() => Math.max(SIDEBAR_MIN, Math.min(app.sidebarWidth, app.winWidth - CHAT_MIN - (app.panelOpen && (selectedBot.value || selectedGroup.value) ? PANEL_MIN : 0))))
 /** The widest the right panel can be in this window. */
 export const panelMax = computed(() => Math.max(PANEL_MIN, app.winWidth - sidebarWidth.value - CHAT_MIN))
-/** The panel as drawn: the same for every tab and for a group, so switching never moves its edge. Each tab lays itself out for the width it gets. */
-export const panelWidth = computed(() => Math.min(panelMax.value, Math.max(PANEL_MIN, Math.round(app.panelWidth))))
+/** The panel as drawn: the width the owner gave this mode, or everything but the chat's strip while expanded. */
+export const panelWidth = computed(() => {
+  if (app.panelExpanded) return Math.max(PANEL_MIN, app.winWidth - sidebarWidth.value - STRIP)
+  const want = app.modeWidths[mode.value] ?? PANEL_DEFAULT
+  return Math.min(panelMax.value, Math.max(PANEL_MIN, Math.round(want)))
+})
 
 export function setPanelWidth(px: number): void {
-  app.panelWidth = Math.min(panelMax.value, Math.max(PANEL_MIN, Math.round(px)))
-  localStorage.setItem('bosun.panelWidth', String(app.panelWidth))
+  app.panelExpanded = false
+  app.modeWidths[mode.value] = Math.min(panelMax.value, Math.max(PANEL_MIN, Math.round(px)))
+  localStorage.setItem('bosun.modeWidths', JSON.stringify(app.modeWidths))
 }
 window.addEventListener('resize', () => (app.winWidth = window.innerWidth))
 
-export function toggleCollapsed(key: string): void {
-  const i = app.collapsed.indexOf(key)
-  if (i >= 0) app.collapsed.splice(i, 1)
-  else app.collapsed.push(key)
-  localStorage.setItem('bosun.collapsed', JSON.stringify(app.collapsed))
+/** Give the panel the whole window, or give the chat its room back. */
+export function toggleExpanded(): void {
+  if (!app.panelOpen) togglePanel()
+  app.panelExpanded = !app.panelExpanded
 }
 
 /** Read a project's git state again. Cheap, and only asked for while the project is on screen. */
@@ -325,6 +416,7 @@ export async function refreshGit(host: HostConn, projectId: string): Promise<voi
 
 export function togglePanel(): void {
   app.panelOpen = !app.panelOpen
+  if (!app.panelOpen) app.panelExpanded = false
   localStorage.setItem('bosun.panel', app.panelOpen ? '1' : '0')
 }
 
@@ -535,10 +627,11 @@ export async function selectBot(hostKey: string, botId: string): Promise<void> {
   const host = app.hosts.find((h) => h.key === hostKey)
   const bot = host?.bots.find((b) => b.id === botId)
   if (!host || !bot) return
-  // Another bot never opens on the page that deletes it.
-  if (app.sel?.botId !== botId && app.settingsSection === 'danger') app.settingsSection = ''
-  // Another chat or project opens on its overview.
-  if (app.sel?.botId !== botId) app.view = 'overview'
+  // Each chat opens on the mode it was left in.
+  if (app.sel?.botId !== botId) {
+    app.view = app.modeByChat[`${hostKey}:${botId}`] ?? 'overview'
+    app.sheet = ''
+  }
   app.sel = { host: hostKey, botId }
   await openChat(host, bot.chat_id)
 }
@@ -548,6 +641,7 @@ export async function selectGroup(hostKey: string, groupId: string): Promise<voi
   if (!host?.groups.some((g) => g.id === groupId)) return
   app.sel = { host: hostKey, botId: '', groupId }
   app.view = 'overview'
+  app.sheet = ''
   await openChat(host, groupId)
 }
 
@@ -594,10 +688,10 @@ export function imageUrl(url: string): string {
   return app.shots[key]!
 }
 
-/** Open the terminal drawer on a worker. */
+/** Show a worker's terminal (or a run command's, as `cmd:<name>`) in the Terminal mode. */
 export function openWorker(workerId: string): void {
-  app.drawerWorker = workerId
-  app.drawerOpen = true
+  app.terminal = workerId
+  setView('terminal')
 }
 
 export const RUNNING = ['working', 'waiting']

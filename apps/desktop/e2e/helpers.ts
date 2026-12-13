@@ -91,12 +91,21 @@ export async function launch(extraEnv: Record<string, string> = {}, sameHome?: s
   }
 }
 
-/** Open a section of the panel's Settings tab: by the strip of tabs in a narrow panel, by the list in a wide one. */
+/** Show a mode of the right panel (Overview, Browser, Files, Source control, Terminal, Computer). */
+export async function openMode(page: Page, mode: string): Promise<void> {
+  const panel = page.getByTestId('panel')
+  if ((await panel.count()) && (await panel.getAttribute('data-mode')) === mode) return
+  await page.getByTestId(`mode-${mode}`).click()
+  await panel.and(page.locator(`[data-mode="${mode}"]`)).waitFor()
+}
+
+/** Open a fold of the panel's Overview (a settings part or a list), leaving it open if it is. */
 export async function openSection(page: Page, id: string): Promise<void> {
-  const strip = page.getByTestId('settings-picker')
-  await strip.waitFor({ state: 'attached' })
-  const list = (await strip.isVisible()) ? strip : page.getByTestId('settings-nav')
-  await list.locator(`[data-section="${id}"]`).click()
+  await openMode(page, 'overview')
+  const fold = page.locator(`[data-testid="panel-section"][data-section="${id}"]`)
+  await fold.waitFor()
+  if ((await fold.getAttribute('data-collapsed')) === 'true') await fold.getByTestId('panel-section-toggle').click()
+  await fold.getByTestId('fold-body').waitFor()
 }
 
 /** Screenshots are only written on request, so a plain test run leaves the repo clean. */

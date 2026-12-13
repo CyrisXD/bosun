@@ -3,7 +3,7 @@ import { type ChildProcess, execFileSync, spawn } from 'node:child_process'
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { launch, openSection, ROOT, say, shot } from './helpers'
+import { launch, openSection, ROOT, say, shot, openMode } from './helpers'
 
 const BIN = join(ROOT, 'target/debug')
 const DAY = 86_400_000
@@ -110,14 +110,13 @@ test('usage and cost: the Usage page, a budget bar and the over-budget card', as
 
     // ---- a budget, set in the bot's settings ----
     await page.locator('[data-testid="bot-row"][data-bot="Penny"]').click()
-    await page.getByTestId('open-bot-settings').click()
     await openSection(page, 'budget')
     await expect(page.getByTestId('budget-section')).toHaveAttribute('data-state', 'ok')
     await page.getByTestId('budget-daily').fill('1')
     await page.getByTestId('budget-daily').blur()
     await expect.poll(() => rpc<{ budget: { daily_usd: number | null } }>('budget.get', { scope: 'bot', scope_id: penny.id }).budget.daily_usd).toBe(1)
     await expect(page.locator('[data-testid="budget-spent"][data-period="This month"]')).toHaveText('$9.00')
-    await page.getByTestId('tab-overview').click()
+    await openMode(page, 'overview')
 
     // 85% of it: a quiet warning in the panel, and the turn still runs.
     await say(page, 'Read it aloud [[do:usage_record {"provider":"speechco","what":"speech","quantity":1200,"unit":"characters","cost_usd":0.85}]]')

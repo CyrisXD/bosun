@@ -3,7 +3,7 @@ import { execFileSync } from 'node:child_process'
 import { mkdtempSync, realpathSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { launch, openSection, say, shot, type Launched } from './helpers'
+import { launch, openSection, say, shot, type Launched, openMode } from './helpers'
 
 function makeRepo(): string {
   const repo = realpathSync(mkdtempSync(join(tmpdir(), 'bosun-layout-')))
@@ -60,18 +60,18 @@ test('the chat stays in the middle; the right panel has the tabs; both side colu
       await expect(page.getByTestId('chat-title')).toHaveText('Harbor')
     }
     // The chat works while a tab is open beside it.
-    await page.getByTestId('tab-source').click()
+    await openMode(page, 'source')
     await say(page, 'hello there')
     await expect(page.locator('[data-role="bot"][data-status="done"]').last()).toBeVisible()
     await expect(panel.getByTestId('source-control')).toBeVisible()
     await shot(page, 'layout-source-tab.png')
-    await page.getByTestId('tab-overview').click()
+    await openMode(page, 'overview')
     await expect(panel.getByTestId('project-overview')).toBeVisible()
     await shot(page, 'layout-overview-tab.png')
 
     // An open section's header folds it back to the overview.
-    await page.getByTestId('tab-source').click()
-    await page.getByTestId('tab-source').click()
+    await openMode(page, 'source')
+    await openMode(page, 'source')
     await expect(page.getByTestId('tab-overview')).toHaveAttribute('aria-expanded', 'true')
 
     // A bot that is not a project has Overview and Settings. Opening another chat or project
@@ -80,11 +80,11 @@ test('the chat stays in the middle; the right panel has the tabs; both side colu
     await expect(panel.locator('[data-testid^="tab-"]')).toHaveText(['Overview', 'Settings'])
     await expect(panel).toHaveAttribute('data-kind', 'personal')
     await shot(page, 'layout-bot-overview.png')
-    await page.getByTestId('tab-settings').click()
+    await openMode(page, 'overview')
     await expect(panel.getByTestId('bot-settings-page')).toBeVisible()
     await page.locator('[data-testid="project-row"][data-project="Harbor"]').click()
     await expect(panel).toHaveAttribute('data-kind', 'project')
-    await page.getByTestId('tab-settings').click()
+    await openMode(page, 'overview')
     await expect(panel.getByTestId('project-settings')).toBeVisible()
     await shot(page, 'layout-settings-tab.png')
 
@@ -119,7 +119,7 @@ test('the chat stays in the middle; the right panel has the tabs; both side colu
       await page.mouse.move(box.x + box.width / 2 + dx, y, { steps: 4 })
       await page.mouse.up()
     }
-    await page.getByTestId('tab-source').click()
+    await openMode(page, 'source')
     await pull(-140)
     expect(await widths()).toEqual(tabs.flatMap(() => [560, chatWidth - 140]))
     // Wide enough for the list of sections beside the page: the picker is gone and the page has its title.
@@ -169,7 +169,7 @@ test('the chat stays in the middle; the right panel has the tabs; both side colu
       await shot(page, `panel-narrow-${tab}.png`)
     }
     await pull(-160)
-    await page.getByTestId('tab-overview').click()
+    await openMode(page, 'overview')
 
     // The left column drags like the right one: 220 to 440 px.
     const side = page.getByTestId('sidebar')
@@ -200,7 +200,7 @@ test('the chat stays in the middle; the right panel has the tabs; both side colu
     expect(await width(page.getByTestId('sidebar'))).toBe(300)
     await page.locator('[data-testid="project-row"][data-project="Harbor"]').click()
     expect(await width(page.getByTestId('panel'))).toBe(460)
-    await page.getByTestId('tab-source').click()
+    await openMode(page, 'source')
     expect(await width(page.getByTestId('panel'))).toBe(460)
   } finally {
     await t.close()
@@ -474,7 +474,6 @@ test('app settings are a page with tabs; models are searched in a list; fields s
     expect(rpc<{ name: string; model: string | null }[]>('bot.list').find((b) => b.name === 'Nova')?.model).toBe('acme/own-model')
 
     // The bot's own settings show exactly what it runs, in the message box's menu, and save what is picked.
-    await page.getByTestId('open-bot-settings').click()
     await openSection(page, 'agent')
     const saved = page.getByTestId('bot-run')
     await expect(saved).toHaveAttribute('data-model', 'acme/own-model')

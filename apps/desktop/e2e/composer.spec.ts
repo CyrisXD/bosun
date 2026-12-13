@@ -1,5 +1,5 @@
 import { expect, test } from '@playwright/test'
-import { launch, openSection, say, shot } from './helpers'
+import { launch, openSection, say, shot, openMode } from './helpers'
 
 interface BotRow {
   id: string
@@ -120,7 +120,6 @@ test('the message box has quick controls for approvals, and one menu for agent, 
     await expect(reply).toContainText('--effort high')
 
     // The settings page has the same menu, and a change there shows here.
-    await page.getByTestId('open-bot-settings').click()
     await openSection(page, 'agent')
     const runs = page.getByTestId('bot-run')
     await expect(runs).toHaveAttribute('data-model', 'fake-2')
@@ -150,7 +149,7 @@ test('the message box has quick controls for approvals, and one menu for agent, 
     // In a narrow message box the menu chip keeps the model; nothing spills out.
     await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0]!.setSize(920, 640))
     await page.locator('[data-testid="bot-row"][data-bot="Atlas"]').click()
-    if ((await page.getByTestId('toggle-panel').getAttribute('aria-pressed')) !== 'true') await page.getByTestId('toggle-panel').click()
+    await openMode(page, 'overview')
     await expect.poll(async () => (await box.boundingBox())!.width).toBeLessThan(380)
     // A long model name is cut short; it does not push the others out.
     rpc('bot.update', { id: made.id, model: 'anthropic/claude-opus-4-5-20251101-with-a-very-long-name' })

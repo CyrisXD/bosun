@@ -3,7 +3,7 @@ import { execFileSync } from 'node:child_process'
 import { mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { launch, openSection, ROOT, say, shot } from './helpers'
+import { launch, openSection, ROOT, say, shot, openMode } from './helpers'
 
 interface BotRow {
   id: string
@@ -99,7 +99,7 @@ test('every settings section saves and survives a restart', async () => {
     const section = (id: string) => openSection(page, id)
 
     await page.locator('[data-testid="bot-row"][data-bot="Atlas"]').click()
-    await page.getByTestId('open-bot-settings').click()
+    await openMode(page, 'overview')
     await expect(page.getByTestId('settings-nav').locator('[data-section]')).toHaveText([
       'Profile', 'Agent', 'Instructions', 'Memory', 'Skills and tools', 'Routines', 'Vault access', 'Approvals', 'Usage and budget', 'Danger',
     ])
@@ -214,7 +214,7 @@ test('every settings section saves and survives a restart', async () => {
 
     // A project manager: its sections sit under the project's, with Workers among them.
     await page.locator('[data-testid="project-row"][data-project="Harbor"]').click()
-    await page.getByTestId('tab-settings').click()
+    await openMode(page, 'overview')
     await expect(page.getByTestId('settings-nav')).toContainText('Project manager')
     await section('workers')
     await page.getByTestId('worker-harness').selectOption('fake')
@@ -226,7 +226,7 @@ test('every settings section saves and survives a restart', async () => {
     await expect.poll(() => pm().settings).toMatchObject({ worker_harness: 'fake', worker_model: 'fake-worker-9', max_workers: 1 })
     await shot(page, 'm11-settings.png')
     // Its next worker uses them, and a second one waits its turn.
-    await page.getByTestId('tab-overview').click()
+    await openMode(page, 'overview')
     await say(page, '[[do:worker_start {"name":"probe","task":"hold on [[sleep:6000]]"}]] [[show:worker_start {"name":"second","task":"wait"}]]')
     await expect(page.getByTestId('messages')).toContainText('the owner set the limit to 1')
     const worker = rpc<{ id: string; harness: string }[]>('worker.list', {})
@@ -238,7 +238,7 @@ test('every settings section saves and survives a restart', async () => {
     t = await t.restart()
     ;({ page, rpc } = t)
     await page.locator('[data-testid="bot-row"][data-bot="Atlas Prime"]').click()
-    await page.getByTestId('open-bot-settings').click()
+    await openMode(page, 'overview')
     await section('profile')
     await expect(page.getByTestId('bot-settings-name')).toHaveValue('Atlas Prime')
     await expect(page.locator('[data-colour="Violet"]')).toHaveAttribute('aria-checked', 'true')
@@ -262,7 +262,7 @@ test('every settings section saves and survives a restart', async () => {
     await expect(page.locator('[data-mode="never"]')).toHaveAttribute('aria-checked', 'true')
     await expect(page.locator('[data-testid="approval-rule"][data-tool="Bash"]')).toHaveAttribute('data-rule', 'block')
     await page.locator('[data-testid="project-row"][data-project="Harbor"]').click()
-    await page.getByTestId('tab-settings').click()
+    await openMode(page, 'overview')
     await section('workers')
     await expect(page.getByTestId('worker-harness')).toHaveValue('fake')
     await expect(page.getByTestId('worker-model')).toHaveValue('fake-worker-9')

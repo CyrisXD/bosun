@@ -155,7 +155,6 @@ test('the Library: skills written, imported and given; MCP servers pasted, kept 
 
     // A bot's own section: switches for what it has, and more from the Library.
     await page.locator('[data-testid="bot-row"][data-bot="Atlas"]').click()
-    await page.getByTestId('tab-settings').click()
     await openSection(page, 'skills')
     await expect(page.getByTestId('bot-library-item')).toHaveCount(2)
     await page.locator('[data-testid="bot-library-item"][data-name="nurb"] [data-testid="bot-library-toggle"]').uncheck()

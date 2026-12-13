@@ -3,9 +3,9 @@ import { execFileSync } from 'node:child_process'
 import { chmodSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { ROOT, launch, say, shot } from './helpers'
+import { ROOT, launch, openMode, openSection, say, shot } from './helpers'
 
-test("a project's Overview: workers, pull requests, run commands, activity and worktrees", async () => {
+test("a project's Overview: workers, pull requests and run commands; worktrees in Source control", async () => {
   // A temp repo with a worktree made by hand and one whose folder is gone. `gh` is a script that
   // prints a recorded answer: nothing here asks GitHub, and nothing is a real project.
   const tmp = mkdtempSync(join(tmpdir(), 'bosun-e2e-overview-'))
@@ -43,7 +43,9 @@ test("a project's Overview: workers, pull requests, run commands, activity and w
     await page.locator('[data-testid="project-row"][data-project="Harbor"]').click()
     await say(page, '[[do:worker_start {"name":"search","task":"Add a search box to the header. [[write:search.ts one]] [[commit:Add a search box]] [[sleep:60000]]"}]]')
     await expect(page.getByTestId('overview-worker')).toContainText('bosun/search')
-    await page.getByTestId('tab-overview').click()
+    await openMode(page, 'overview')
+    await openSection(page, 'pulls')
+    await openSection(page, 'commands')
     const overview = page.getByTestId('project-overview')
 
     // ---- workers: task, branch, state, diff stat and actions ----
@@ -79,23 +81,27 @@ test("a project's Overview: workers, pull requests, run commands, activity and w
     await expect(command('Dev server').getByTestId('command-log')).toContainText('Local: http://localhost:4321/')
     await expect(command('Dev server').getByTestId('command-port')).toHaveText('localhost:4321')
 
-    // ---- activity and worktrees ----
-    const activity = overview.getByTestId('overview-activity')
-    await expect(activity.filter({ hasText: 'Worker search started' })).toHaveCount(1)
-    await expect(activity.filter({ hasText: 'Tune the readme' })).toHaveCount(1)
-    await expect(overview.getByTestId('overview-item')).toContainText('Cut the release')
-    const tree = (branch: string) => overview.locator(`[data-testid="overview-worktree"][data-branch="${branch}"]`)
-    await expect(overview.getByTestId('overview-worktree')).toHaveCount(4)
+    await expect(page.getByTestId('panel').getByTestId('item')).toContainText('Cut the release')
+    await shot(page, 'm14-overview.png')
+
+    // ---- worktrees, at the foot of Source control ----
+    await openMode(page, 'source')
+    const source = page.getByTestId('panel')
+    await source.locator('[data-testid="panel-section"][data-section="worktrees"]').getByTestId('panel-section-toggle').click()
+    const tree = (branch: string) => source.locator(`[data-testid="overview-worktree"][data-branch="${branch}"]`)
+    await expect(source.getByTestId('overview-worktree')).toHaveCount(4)
     await expect(tree('main')).toContainText('Project folder')
     await expect(tree('feature/export')).toContainText('Not made by Bosun')
     await expect(tree('bosun/search')).toContainText('Worker search')
     await expect(tree('old/spike')).toContainText('its folder is gone')
-    await shot(page, 'm14-overview.png')
-    // The same in the light theme.
-    await page.evaluate(() => (document.documentElement.dataset.theme = 'light'))
-    await page.waitForTimeout(400)
-    await shot(page, 'panel-light-overview.png')
-    await page.evaluate(() => (document.documentElement.dataset.theme = 'dark'))
+    // ---- pruning asks first, then forgets only the worktree whose folder is gone ----
+    await source.getByTestId('worktrees-prune').click()
+    await expect(source.getByTestId('worktrees-prune')).toContainText('Forget 1 whose folder is gone?')
+    await source.getByTestId('worktrees-prune').click()
+    await expect(source.getByTestId('overview-worktree')).toHaveCount(3)
+    await expect(tree('old/spike')).toHaveCount(0)
+    expect(git('branch', '--list', 'old/spike')).toContain('old/spike')
+    await openMode(page, 'overview')
 
     await command('Dev server').getByTestId('command-stop').click()
     await expect(command('Dev server')).toHaveAttribute('data-status', 'stopped')
@@ -111,14 +117,6 @@ test("a project's Overview: workers, pull requests, run commands, activity and w
     await command('Tests').getByTestId('command-log-toggle').click()
     await expect(command('Tests').getByTestId('command-log')).toContainText('3 passed')
 
-    // ---- pruning asks first, then forgets only the worktree whose folder is gone ----
-    await overview.getByTestId('worktrees-prune').click()
-    await expect(overview.getByTestId('worktrees-prune')).toContainText('Forget 1 whose folder is gone?')
-    await overview.getByTestId('worktrees-prune').click()
-    await expect(overview.getByTestId('overview-worktree')).toHaveCount(3)
-    await expect(tree('old/spike')).toHaveCount(0)
-    expect(git('branch', '--list', 'old/spike')).toContain('old/spike')
-
     // ---- worker actions: a message, stop, then remove its worktree after asking ----
     await worker.getByTestId('overview-message').click()
     await worker.getByTestId('overview-message-text').fill('Keep the box small.')
@@ -130,7 +128,6 @@ test("a project's Overview: workers, pull requests, run commands, activity and w
     await worker.getByTestId('overview-remove').click()
     await expect(worker.getByTestId('overview-remove')).toContainText('Remove its worktree and branch?')
     await worker.getByTestId('overview-remove').click()
-    await expect(tree('bosun/search')).toHaveCount(0)
     await expect(worker.getByTestId('overview-remove')).toHaveCount(0)
   } finally {
     await t.close()

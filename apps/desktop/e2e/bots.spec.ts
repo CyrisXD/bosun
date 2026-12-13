@@ -101,7 +101,7 @@ test('every settings section saves and survives a restart', async () => {
     await page.locator('[data-testid="bot-row"][data-bot="Atlas"]').click()
     await openMode(page, 'overview')
     expect(await page.getByTestId('panel').locator('[data-testid="panel-section"]').evaluateAll((els) => els.map((e) => e.getAttribute('data-section')))).toEqual([
-      'overview', 'routines', 'usage', 'profile', 'agent', 'instructions', 'memory', 'skills', 'approvals', 'vault', 'danger',
+      'profile', 'agent', 'instructions', 'memory', 'skills', 'approvals', 'vault', 'routines', 'usage', 'danger',
     ])
 
     // Profile.

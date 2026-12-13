@@ -37,10 +37,10 @@ test('settings: the folds of the Overview, the memory sheet, and the app pages',
     const panel = page.getByTestId('panel')
     const fold = (id: string) => panel.locator(`[data-testid="panel-section"][data-section="${id}"]`)
 
-    // One column of folds, the settings under a quiet "Settings" label, in the agreed order.
-    await expect(page.getByTestId('settings-label')).toHaveText('Settings')
+    // One column of fold cards under Setup and Running, in the agreed order.
+    await expect(panel.getByTestId('panel-group-title')).toHaveText(['Setup', 'Running'])
     expect(await panel.locator('[data-testid="panel-section"]').evaluateAll((els) => els.map((e) => e.getAttribute('data-section')))).toEqual([
-      'overview', 'routines', 'usage', 'profile', 'agent', 'instructions', 'memory', 'skills', 'approvals', 'vault', 'danger',
+      'profile', 'agent', 'instructions', 'memory', 'skills', 'approvals', 'vault', 'routines', 'usage', 'danger',
     ])
     // A folded row says what is inside it, so it rarely needs opening.
     await expect(fold('skills').getByTestId('fold-summary')).toContainText('1')
@@ -48,9 +48,9 @@ test('settings: the folds of the Overview, the memory sheet, and the app pages',
     await expect(page.getByTestId('bot-library-item')).toHaveCount(1)
     await expect(page.locator('[data-testid="bot-library-item"][data-name="deploy"] [data-testid="bot-library-toggle"]')).toBeChecked()
     await themed(page, 'settings-narrow-skills')
-    // Several folds stay open at once.
+    // One fold open at a time.
     await openSection(page, 'profile')
-    await expect(fold('skills')).toHaveAttribute('data-collapsed', 'false')
+    await expect(fold('skills')).toHaveAttribute('data-collapsed', 'true')
     await themed(page, 'settings-narrow-profile')
     await openSection(page, 'approvals')
     await themed(page, 'settings-narrow-approvals')

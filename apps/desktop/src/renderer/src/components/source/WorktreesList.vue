@@ -2,6 +2,7 @@
 // The project's worktrees, at the foot of Source control: the project folder, each worker's, and
 // any made by hand. Stale ones (their folder is gone) can be forgotten after asking.
 import { UiButton } from '@bosun/ui'
+import { GitFork } from 'lucide-vue-next'
 import { computed, ref } from 'vue'
 import { refreshGit, selectedBot, selectedGit, selectedHost, selectedProject } from '../../store'
 import PanelSection from '../panel/PanelSection.vue'
@@ -32,7 +33,7 @@ const summary = computed(() => {
 </script>
 
 <template>
-  <PanelSection id="worktrees" title="Worktrees" :summary="summary">
+  <PanelSection id="worktrees" title="Worktrees" :icon="GitFork" :summary="summary">
     <template v-if="stale" #actions>
       <UiButton size="xs" :variant="pruning ? 'destructive' : 'ghost'" data-testid="worktrees-prune" @click="prune" @blur="pruning = false">
         {{ pruning ? `Forget ${stale} whose ${stale === 1 ? 'folder is' : 'folders are'} gone?` : 'Prune stale' }}

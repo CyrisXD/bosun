@@ -113,17 +113,30 @@ When a bot opens a page and the panel is hidden or on Overview, the panel switch
 says "Opened by <bot>" in the top row for a few seconds. In any other mode it does not move; the
 Browser icon gets a dot until the owner looks. A bot or worker changing files puts a dot on Files.
 
-**Overview** is one scrolling column of folds, all at the same level: Overview (what needs the
-owner, the branch line for a project, items), Workers (and how new workers start), Pull requests,
-Run, Routines, Usage and budget, then a quiet "Settings" label and Profile, Agent, Instructions,
-Memory, Skills and tools, Approvals, Vault access, Project, Danger. A fold that means nothing for
-the chat is left out. A folded row shows its summary at the right in muted ink (amber when it needs
-the owner), so most of the time nobody opens it; several folds may be open at once, and which ones
-are remembered per kind of chat. Instructions, memory and a routine's form open in the sheet over
-the chat. A group's Overview has Overview, Members, Group memory and Danger. ⌘F with focus in the
-Overview opens a filter field over the folds (by title and summary); Esc closes it. Skills and
-tools ends with "Built into Bosun": Browser, Computer, Workers, Vault requests, Messaging, Run commands and Simulators, a
-switch each (the main bot's Messaging and Vault switches are disabled).
+**Overview** (2026-12-14, from the "After — accordion" design) is one scrolling column of fold
+cards in groups, each under a small uppercase heading in faint ink (11 px, tracked):
+- **Work**: Tracking (what needs the owner, a project's branch line, items), then for a project
+  Workers, Pull requests and Run. A bot with nothing tracked has no Tracking card; the top row
+  says "Idle · Nothing tracked" instead. A lone Tracking card has no heading.
+- **Setup**: Profile, Agent, Instructions, Memory, Skills and tools, Project.
+- **Running**: Approvals, Vault access, Routines, Usage and budget.
+- **Danger** last, on its own, with no heading.
+
+A card is a 14 px rounded box in card fill with a hairline, 8 px apart, 16 px from the panel's
+edge; groups are 20 px apart. Its head (at least 62 px) is a 32 px icon tile, the title (14 px
+semibold) with, while folded, one muted line under it on what is set (amber when it needs the
+owner), and a chevron that turns over when open. The open card steps up to the popover surface
+with a stronger hairline and its icon tile takes the bot's colour (ink for a group); its body sits
+14 px in, rows with no boxes of their own. One card is open at a time: opening one folds the
+other, and folding it leaves none open. Which one is remembered per kind of chat; a project opens
+on Workers, a group on Members, a bot on Tracking, or on Agent while the remembered card is not
+drawn (nothing tracked). "Delete bot…" opens Danger for that chat only. With an action in its head
+(All usage, Edit, refresh) an open card in a narrow panel drops its icon to keep the title. A fold that means nothing for the chat is left out. Instructions, memory and a
+routine's form open in the sheet over the chat. A group's Overview has Tracking, then Setup
+(Members, Group memory), then Danger. ⌘F with focus in the Overview opens a filter field over the
+cards (by title and summary; the headings step aside); Esc closes it. Skills and tools ends with
+"Built into Bosun": Browser, Computer, Workers, Vault requests, Messaging, Run commands and
+Simulators, a switch each (the main bot's Messaging and Vault switches are disabled).
 
 **Browser** keeps its home in the panel: back, forward, reload, the address, open in my own
 browser and close in the top row, the page under it edge to edge. Nothing open: one centred block
@@ -144,9 +157,9 @@ worker's Stop and Remove sit beside the picker.
 **Computer** (automations): the screen, Take control / Give back, Start or Stop and the state in
 the top row; the computer's settings at the foot.
 
-Folds and lists share one section style: a hairline, a title in medium ink with its count or
-summary, an action at the right where there is one, then rows with no boxes of their own, text
-20 px from the panel's edge.
+Folds share one card (`components/panel/PanelSection.vue`, groups in `PanelGroup.vue`), in the
+Overview and at the foot of Source control (Worktrees): icon, title, summary, an action at the
+right of an open card where there is one, then rows with no boxes of their own.
 
 **Picture viewer** (`packages/ui/src/ImageViewer.vue`, one for the app). Every picture opens in it:
 a bot's, the owner's own attachments and the message box's previews. A click anywhere closes it,

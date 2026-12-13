@@ -74,6 +74,9 @@ impl Daemon {
     // ---- bots ----
     fn enrich(&self, mut bot: Bot) -> RpcResult<Bot> {
         bot.status = lock(&self.statuses).get(&bot.id).cloned().unwrap_or(BotStatus::Idle);
+        if let Some(at) = lock(&self.agents.limited).get(&bot.id) {
+            (bot.limited, bot.limit_resets_at) = (true, *at);
+        }
         if let Some(m) = self.db.last_message(&bot.chat_id)? {
             bot.last_message = Some(preview(&m.blocks));
             bot.last_message_at = Some(m.created_at);
@@ -90,9 +93,7 @@ impl Daemon {
     }
 
     pub fn default_harness(&self) -> String {
-        std::env::var("BOSUN_DEFAULT_HARNESS").ok().filter(|h| !h.is_empty()).unwrap_or_else(|| {
-            if self.config.fake_harness.is_some() { "fake".into() } else { "claude".into() }
-        })
+        self.best_agent()
     }
 
     pub fn create_bot(self: &std::sync::Arc<Self>, p: BotCreate) -> RpcResult<Bot> {
@@ -115,6 +116,8 @@ impl Daemon {
             BotKind::Main => Some((crate::prompt::MAIN, &[][..])),
             _ => crate::prompt::template(p.template.as_deref()),
         };
+        let (account, source) = self.split_pick(p.account, p.source);
+        let (account, source) = (account.filter(|a| !a.is_empty()), source.filter(|s| !s.is_empty()));
         let bot = Bot {
             id: new_id("bot"),
             kind: p.kind,
@@ -127,7 +130,8 @@ impl Daemon {
                 .unwrap_or_default(),
             harness: p.harness.filter(|h| !h.is_empty()).unwrap_or_else(|| self.default_harness()),
             model: p.model.filter(|m| !m.is_empty()),
-            account: p.account.filter(|a| !a.is_empty()),
+            account,
+            source,
             project_id: None,
             approval_mode: p.approval_mode.unwrap_or(ApprovalMode::Ask),
             settings: BotSettings::default(),
@@ -136,6 +140,8 @@ impl Daemon {
             last_message: None,
             last_message_at: None,
             created_at: self.now(),
+            limited: false,
+            limit_resets_at: None,
         };
         self.db.insert_bot(&bot)?;
         for (name, prompt, cron) in template.map(|(_, routines)| routines).unwrap_or_default() {
@@ -179,7 +185,9 @@ impl Daemon {
             bot.harness = h;
         }
         bot.model = clearable(p.model, bot.model);
-        bot.account = clearable(p.account, bot.account);
+        let (account, source) = self.split_pick(p.account, p.source);
+        bot.account = clearable(account, bot.account);
+        bot.source = clearable(source, bot.source);
         if p.project_id.is_some_and(|id| Some(&id) != bot.project_id.as_ref()) {
             return Err(RpcErr::refused(if bot.project_id.is_some() {
                 "a project manager stays with its project"
@@ -290,7 +298,9 @@ impl Daemon {
         let mut bot = self.manager_for(&project);
         bot.harness = p.harness.filter(|h| !h.is_empty()).unwrap_or(bot.harness);
         bot.model = p.model.filter(|m| !m.is_empty());
-        bot.account = p.account.filter(|a| !a.is_empty());
+        let (account, source) = self.split_pick(p.account, None);
+        bot.account = account.filter(|a| !a.is_empty());
+        bot.source = source.filter(|s| !s.is_empty());
         bot.approval_mode = p.approval_mode.unwrap_or(ApprovalMode::Ask);
         self.db.add_project(&project, &bot)?;
         let _ = crate::workers::ensure_project_dir(&dir);
@@ -351,6 +361,7 @@ impl Daemon {
             harness: self.default_harness(),
             model: None,
             account: None,
+            source: None,
             project_id: Some(project.id.clone()),
             approval_mode: ApprovalMode::Ask,
             settings: BotSettings::default(),
@@ -359,6 +370,8 @@ impl Daemon {
             last_message: None,
             last_message_at: None,
             created_at: self.now(),
+            limited: false,
+            limit_resets_at: None,
         }
     }
 

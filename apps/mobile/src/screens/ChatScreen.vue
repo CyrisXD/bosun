@@ -2,7 +2,7 @@
 // A chat with one bot or a group. Only the tail of a long chat is in the page; scrolling up
 // reveals more, a page at a time.
 import type { Attachment, MentionRef, Message } from '@bosun/client'
-import { BotFace, faceForStatus } from '@bosun/ui'
+import { BotFace, faceForStatus, resetsAt } from '@bosun/ui'
 import { Ellipsis, FolderGit2, UsersRound } from 'lucide-vue-next'
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import Composer from '../components/Composer.vue'
@@ -60,6 +60,7 @@ const subtitle = computed(() => {
   if (host.value && host.value.state !== 'open') return 'Not connected'
   if (clearing.value) return 'Saving to memory…'
   if (group.value) return members.value.map((m) => m.name).join(', ')
+  if (bot.value?.limited) return bot.value.limit_resets_at ? `Waiting for the limit · resets ${resetsAt(bot.value.limit_resets_at)}` : 'Waiting for the limit'
   return STATUS[bot.value?.status ?? ''] ?? ''
 })
 

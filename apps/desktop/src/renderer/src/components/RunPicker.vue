@@ -1,84 +1,84 @@
 <script setup lang="ts">
-// What runs the bot, in one menu that opens upward: agent, then the accounts that agent can run
-// on, then the models that account runs, then the thinking levels that model takes. Each column
-// shows only what the one before it allows. Agent and account are tried out here; picking a model
-// or a thinking level saves them all at once.
-import type { Bot } from '@bosun/client'
+// What runs the bot, in one menu that opens upward: agent, then the models that agent can run
+// grouped by where they run (its sign-in, a server on this Mac, OpenRouter, an API key), then the
+// thinking levels that model takes. Picking a model picks where it runs too. The agent is tried
+// out here; picking a model or a thinking level saves them all at once.
+import type { Bot, ServedModel } from '@bosun/client'
 import { Bot as BotIcon, Check, ChevronDown, Search } from 'lucide-vue-next'
 import { PopoverContent, PopoverPortal, PopoverRoot, PopoverTrigger } from 'reka-ui'
 import { computed, nextTick, ref, useId, watch } from 'vue'
-import { byEffort, choicesOf, effortLabel, filterModels, resolveRun, servedNote } from '../lib/models'
+import { byEffort, choicesOf, effortLabel, filterModels, groupsOf, resolveRun, servedNote } from '../lib/models'
 import type { HostConn } from '../store'
 
 const props = withDefaults(defineProps<{ host: HostConn; bot: Bot; disabled?: boolean; side?: 'top' | 'bottom'; testid?: string }>(), { side: 'top', testid: 'quick-run' })
 const emit = defineEmits<{
-  save: [patch: { harness: string; account: string; model: string; effort: string }]
+  save: [patch: { harness: string; source: string; model: string; effort: string }]
   closed: [e: Event]
 }>()
 
 const open = ref(false)
-const AGENT: Record<string, string> = { claude: 'Claude Code', codex: 'Codex', pi: 'Pi' }
+const AGENT: Record<string, string> = { claude: 'Claude Code', codex: 'Codex', pi: 'Pi', fake: 'Fake agent' }
 const agentName = (h: string): string => AGENT[h] ?? h
 
 // ---- what is saved ----
-const savedAccount = computed(() =>
-  props.host.accounts.find((a) => a.harness === props.bot.harness && (a.id === props.bot.account || a.name === props.bot.account)),
-)
+const savedSource = computed(() => props.bot.source ?? '')
 /** The exact model and level the bot runs, never "the default". */
-const savedList = computed(() => choicesOf(props.host, props.bot.harness, savedAccount.value?.id ?? ''))
+const savedList = computed(() => choicesOf(props.host, props.bot.harness, savedSource.value))
 const savedRun = computed(() => resolveRun(savedList.value, props.bot.model ?? '', props.bot.settings.effort))
+const savedGroup = computed(() => (groupsOf(props.host, props.bot.harness) ?? []).find((g) => g.source === savedSource.value))
 
 // ---- what is being tried in the menu ----
 const agent = ref('')
-const account = ref('')
 const typed = ref('')
+const keyOf = (source: string, id: string): string => `${source}\u0000${id}`
 watch(open, (now) => {
   if (!now) return
   agent.value = props.bot.harness
-  account.value = savedAccount.value?.id ?? ''
   typed.value = ''
-  void nextTick(() => (at.value = Math.max(0, rows.value.findIndex((r) => r.id === modelNow.value))))
+  void nextTick(() => (at.value = Math.max(0, models.value.findIndex((r) => r.key === modelNow.value))))
 })
-/** The model the menu shows as picked: the bot's own while agent and account are the saved ones,
- * else what that account runs. */
-const sameRun = computed(() => agent.value === props.bot.harness && account.value === (savedAccount.value?.id ?? ''))
-const modelNow = computed(() => (sameRun.value ? savedRun.value.model : resolveRun(found.value, '', '').model))
-
 const agents = computed(() => [...new Set([...props.host.harnesses, props.bot.harness])])
 function pickAgent(h: string): void {
   if (h === agent.value) return
   agent.value = h
-  account.value = h === props.bot.harness ? (savedAccount.value?.id ?? '') : ''
   typed.value = ''
+  chosen.value = null
 }
 
-type Acct = { id: string; label: string; note: string; provider: string }
-const KIND_NOTE: Record<string, string> = { ollama: 'This Mac', splash: 'This Mac', lmstudio: 'This Mac', openrouter: 'OpenRouter', anthropic: 'Anthropic', openai: 'OpenAI', compatible: 'API' }
-const accounts = computed<Acct[]>(() => [
-  { id: '', label: 'Own sign-in', note: `${agentName(agent.value)}’s own`, provider: '' },
-  ...props.host.accounts
-    .filter((a) => a.harness === agent.value)
-    .map((a) => ({ id: a.id, label: a.name, note: a.kind === 'api' ? (KIND_NOTE[a.provider] ?? a.provider) : 'Sign-in', provider: a.kind === 'api' ? a.provider : '' })),
-])
-function pickAccount(id: string): void {
-  if (id === account.value) return
-  account.value = id
-  typed.value = ''
-}
-
-// ---- models of that account ----
-const found = computed(() => choicesOf(props.host, agent.value, account.value))
-type Row = { id: string; label: string; note: string; efforts: string[] | null }
-/** Every level any model here takes: what a typed name is offered. */
-const anyLevels = computed(() => [...new Set((found.value ?? []).flatMap((m) => m.efforts))].sort(byEffort))
-const rows = computed<Row[]>(() => {
+// ---- models of that agent, by where they run ----
+const groups = computed(() => groupsOf(props.host, agent.value))
+type Row = { key: string; source: string; id: string; label: string; note: string; efforts: string[] | null }
+type Item = { head: string; source: string } | Row
+const listOf = (source: string): ServedModel[] => groups.value?.find((g) => g.source === source)?.models ?? []
+/** The model the menu shows as picked: the bot's own on its own agent, else what the agent's
+ * sign-in runs. */
+const modelNow = computed(() =>
+  agent.value === props.bot.harness ? keyOf(savedSource.value, savedRun.value.model) : keyOf('', resolveRun(listOf(''), '', '').model),
+)
+const items = computed<Item[]>(() => {
   const text = typed.value.trim()
-  const list = (found.value ?? []).map((m) => ({ id: m.id, label: m.name && m.name !== m.id ? m.name : m.id, note: m.name && m.name !== m.id ? m.id : m.note || servedNote(m), efforts: m.efforts }))
-  return [
-    ...filterModels(list, text, 200),
-    ...(text && !list.some((m) => m.id === text) ? [{ id: text, label: text, note: 'Use this name', efforts: null }] : []),
-  ]
+  const out: Item[] = []
+  for (const g of groups.value ?? []) {
+    const list = g.models.map((m) => ({
+      key: keyOf(g.source, m.id),
+      source: g.source,
+      id: m.id,
+      label: m.name && m.name !== m.id ? m.name : m.id,
+      note: m.name && m.name !== m.id ? m.id : m.note || servedNote(m),
+      efforts: m.efforts,
+    }))
+    const shown = filterModels(list, text, 200)
+    if (!shown.length) continue
+    out.push({ head: g.label, source: g.source }, ...shown)
+  }
+  // A name no list has is still a name: it runs where the bot runs now.
+  const here = agent.value === props.bot.harness ? savedSource.value : ''
+  if (text && !(groups.value ?? []).some((g) => g.models.some((m) => m.id === text))) {
+    out.push({ key: keyOf(here, text), source: here, id: text, label: text, note: 'Use this name', efforts: null })
+  }
+  return out
 })
+const models = computed(() => items.value.filter((i): i is Row => 'key' in i))
 const at = ref(0)
 watch(typed, () => (at.value = 0))
 const listId = useId()
@@ -88,48 +88,54 @@ function reveal(): void {
 }
 
 // ---- thinking ----
-const chosen = ref<string | null>(null)
+const chosen = ref<Row | null>(null)
 watch(open, () => (chosen.value = null))
 /** The model the thinking column is for: one just picked in this menu, or the one picked before. */
-const modelForEffort = computed(() => chosen.value ?? modelNow.value)
-const efforts = computed<string[]>(() => {
-  const row = rows.value.find((r) => r.id === modelForEffort.value) ?? (found.value ?? []).find((m) => m.id === modelForEffort.value)
-  const levels = row && 'efforts' in row ? row.efforts : null
-  return levels ?? anyLevels.value
+const rowForEffort = computed(() => chosen.value ?? models.value.find((r) => r.key === modelNow.value) ?? null)
+/** Every level any model here takes: what a typed name is offered. */
+const anyLevels = computed(() => [...new Set((groups.value ?? []).flatMap((g) => g.models.flatMap((m) => m.efforts)))].sort(byEffort))
+const efforts = computed<string[]>(() => rowForEffort.value?.efforts ?? anyLevels.value)
+const effortNow = computed(() => {
+  if (agent.value === props.bot.harness && chosen.value === null) return savedRun.value.effort
+  const r = rowForEffort.value
+  return r ? resolveRun(listOf(r.source), r.id, props.bot.settings.effort).effort : ''
 })
-const effortNow = computed(() =>
-  sameRun.value && chosen.value === null ? savedRun.value.effort : resolveRun(found.value, modelForEffort.value, props.bot.settings.effort).effort,
-)
 
-function save(model: string, effort: string): void {
-  emit('save', { harness: agent.value, account: account.value, model, effort })
+function save(r: Row, effort: string): void {
+  emit('save', { harness: agent.value, source: r.source, model: r.id, effort })
 }
-function pickModel(id: string): void {
-  chosen.value = id
+function pickModel(r: Row): void {
+  chosen.value = r
   // A level this model does not take goes to the model's own.
-  save(id, resolveRun(found.value, id, props.bot.settings.effort).effort)
+  save(r, resolveRun(listOf(r.source), r.id, props.bot.settings.effort).effort)
 }
 function pickEffort(e: string): void {
-  save(modelForEffort.value, e)
+  // A typed name is in no list: its level is saved for the model the bot runs now.
+  const own = agent.value === props.bot.harness && savedRun.value.model
+  const r = rowForEffort.value ?? (own ? { key: modelNow.value, source: savedSource.value, id: savedRun.value.model, label: '', note: '', efforts: null } : null)
+  if (r) save(r, e)
   open.value = false
 }
 function onKey(e: KeyboardEvent): void {
   if (e.isComposing) return
-  const n = rows.value.length
+  const n = models.value.length
   if ((e.key === 'ArrowDown' || e.key === 'ArrowUp') && n) {
     e.preventDefault()
     at.value = (at.value + (e.key === 'ArrowDown' ? 1 : n - 1)) % n
     void nextTick(reveal)
   } else if (e.key === 'Enter') {
     e.preventDefault()
-    const r = rows.value[at.value]
-    if (r) pickModel(r.id)
+    const r = models.value[at.value]
+    if (r) pickModel(r)
   }
 }
+const isPicked = (r: Row): boolean => (chosen.value ? chosen.value.key === r.key : r.key === modelNow.value)
 
 // ---- the chip ----
-const chipModel = computed(() => savedRun.value.known?.name || savedRun.value.model || savedAccount.value?.model || '…')
+const chipModel = computed(() => savedRun.value.known?.name || savedRun.value.model || '…')
 const chipEffort = computed(() => (savedRun.value.effort ? effortLabel(savedRun.value.effort) : ''))
+/** Where it runs, when not on the agent's sign-in. */
+const chipSource = computed(() => (savedSource.value ? (savedGroup.value?.label ?? '') : ''))
 
 const CHIP =
   'flex h-7 min-w-0 cursor-default items-center gap-1.5 rounded-lg px-2 text-[13px] text-muted-foreground outline-none hover:bg-accent hover:text-foreground focus-visible:ring-1 focus-visible:ring-ring disabled:pointer-events-none disabled:opacity-50 data-[state=open]:bg-accent data-[state=open]:text-foreground'
@@ -141,8 +147,9 @@ const ROW = 'flex min-h-8 w-full cursor-default items-center gap-2 rounded-lg px
 <template>
   <PopoverRoot v-model:open="open">
     <PopoverTrigger
-      :class="CHIP" :disabled="disabled" :aria-label="`Runs on ${agentName(bot.harness)}, ${savedAccount?.name ?? 'own sign-in'}, ${chipModel}${chipEffort ? `, thinking ${chipEffort.toLowerCase()}` : ''}`"
-      title="Agent, account, model and thinking"   :data-testid="testid" :data-agent="bot.harness" :data-model="savedRun.model" :data-thinking="savedRun.effort">
+      :class="CHIP" :disabled="disabled"
+      :aria-label="`Runs on ${agentName(bot.harness)}, ${chipModel}${chipSource ? ` from ${chipSource}` : ''}${chipEffort ? `, thinking ${chipEffort.toLowerCase()}` : ''}`"
+      :title="chipSource ? `Agent, model and thinking · ${chipSource}` : 'Agent, model and thinking'" :data-testid="testid" :data-agent="bot.harness" :data-model="savedRun.model" :data-thinking="savedRun.effort" :data-source="savedSource">
       <BotIcon :size="14" :stroke-width="1.75" class="shrink-0" />
       <span class="shrink-0 @max-[380px]:hidden">{{ agentName(bot.harness) }}</span>
       <span class="shrink-0 text-faint-foreground @max-[380px]:hidden">·</span>
@@ -156,7 +163,7 @@ const ROW = 'flex min-h-8 w-full cursor-default items-center gap-2 rounded-lg px
     <PopoverPortal>
       <PopoverContent
         :side="side" align="start" :side-offset="6" :collision-padding="12"
-        class="no-drag z-50 grid h-[min(360px,calc(100vh-120px))] w-[min(780px,calc(100vw-24px))] grid-cols-[112px_minmax(150px,200px)_minmax(0,1fr)_128px] overflow-hidden rounded-xl border border-border bg-popover text-[13px] outline-none"
+        class="no-drag z-50 grid h-[min(380px,calc(100vh-120px))] w-[min(640px,calc(100vw-24px))] grid-cols-[112px_minmax(0,1fr)_128px] overflow-hidden rounded-xl border border-border bg-popover text-[13px] outline-none"
         :data-testid="`${testid}-menu`" data-quick-menu @close-auto-focus="(e: Event) => emit('closed', e)">
         <section :class="COL" data-col="agent" aria-label="Agent">
           <div :class="HEAD">Agent</div>
@@ -167,37 +174,29 @@ const ROW = 'flex min-h-8 w-full cursor-default items-center gap-2 rounded-lg px
             </button>
           </div>
         </section>
-        <section :class="COL" data-col="account" aria-label="Account">
-          <div :class="HEAD">Account</div>
-          <div class="scroll min-h-0 flex-1 overflow-y-auto p-1">
-            <button v-for="a in accounts" :key="a.id" type="button" :class="[ROW, a.id === account && 'bg-accent text-foreground']" :data-account="a.id" :aria-pressed="a.id === account" @click="pickAccount(a.id)">
-              <span class="min-w-0 flex-1">
-                <span class="block truncate leading-5">{{ a.label }}</span>
-                <span class="block truncate text-xs leading-4 text-faint-foreground">{{ a.note }}</span>
-              </span>
-              <Check v-if="agent === bot.harness && a.id === (savedAccount?.id ?? '')" :size="14" class="shrink-0 text-muted-foreground" />
-            </button>
-          </div>
-        </section>
         <section :class="COL" data-col="model" aria-label="Model">
           <label class="m-1 mb-0 flex h-8 shrink-0 items-center gap-2 rounded-lg bg-secondary px-2.5 text-muted-foreground focus-within:text-foreground">
             <Search :size="14" :stroke-width="1.75" class="shrink-0" />
             <input
               v-model="typed" placeholder="Find a model, or type a name" aria-label="Model" role="combobox" aria-expanded="true" aria-autocomplete="list" :aria-controls="listId"
-              :aria-activedescendant="rows[at] ? `${listId}-${at}` : undefined" autocomplete="off" spellcheck="false"
+              :aria-activedescendant="models[at] ? `${listId}-${at}` : undefined" autocomplete="off" spellcheck="false"
               class="selectable min-w-0 flex-1 bg-transparent outline-none placeholder:text-faint-foreground" data-testid="quick-model-input" @keydown="onKey" />
           </label>
           <div :id="listId" ref="list" class="scroll min-h-0 flex-1 overflow-y-auto p-1" role="listbox" aria-label="Models">
-            <p v-if="found === null" class="px-2.5 py-2 text-muted-foreground" data-testid="quick-run-missing">{{ agentName(agent) }} is not installed on this computer.</p>
-            <p v-else-if="found === undefined" class="px-2.5 py-2 text-faint-foreground">Finding models…</p>
-            <button
-              v-for="(r, i) in rows" :id="`${listId}-${i}`" :key="r.id" type="button" role="option" tabindex="-1" :aria-selected="i === at" :aria-current="r.id === modelNow || undefined" :data-at="i === at ? 1 : undefined" :data-model="r.id"
-              :class="[ROW, i === at && 'bg-accent']" @mousemove="at = i" @click="pickModel(r.id)">
-              <span class="min-w-0 flex-1 truncate">{{ r.label }}</span>
-              <span v-if="r.note" class="max-w-[45%] shrink truncate text-xs text-faint-foreground">{{ r.note }}</span>
-              <Check v-if="r.id === modelNow && chosen === null || chosen === r.id" :size="14" class="shrink-0 text-muted-foreground" />
-            </button>
-            <p v-if="found && !found.length && !typed" class="px-2.5 py-2 text-xs text-faint-foreground">No list of models here. Type a name.</p>
+            <p v-if="groups === null" class="px-2.5 py-2 text-muted-foreground" data-testid="quick-run-missing">{{ agentName(agent) }} is not installed on this computer. Install it in Settings → Agents.</p>
+            <p v-else-if="groups === undefined" class="px-2.5 py-2 text-faint-foreground">Finding models…</p>
+            <template v-for="item in items" :key="'head' in item ? `head-${item.source}` : item.key">
+              <div v-if="'head' in item" role="presentation" class="truncate px-2.5 pt-2 pb-0.5 text-xs text-faint-foreground" data-testid="quick-model-group" :data-source="item.source">{{ item.head }}</div>
+              <button
+                v-else :id="`${listId}-${models.indexOf(item)}`" type="button" role="option" tabindex="-1" :aria-selected="models.indexOf(item) === at" :aria-current="item.key === modelNow || undefined"
+                :data-at="models.indexOf(item) === at ? 1 : undefined" :data-model="item.id" :data-source="item.source"
+                :class="[ROW, models.indexOf(item) === at && 'bg-accent']" @mousemove="at = models.indexOf(item)" @click="pickModel(item)">
+                <span class="min-w-0 flex-1 truncate">{{ item.label }}</span>
+                <span v-if="item.note" class="max-w-[45%] shrink truncate text-xs text-faint-foreground">{{ item.note }}</span>
+                <Check v-if="isPicked(item)" :size="14" class="shrink-0 text-muted-foreground" />
+              </button>
+            </template>
+            <p v-if="groups && !models.length && !typed" class="px-2.5 py-2 text-xs text-faint-foreground">No list of models here. Type a name.</p>
           </div>
         </section>
         <section :class="COL" data-col="effort" aria-label="Thinking">

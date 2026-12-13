@@ -48,6 +48,100 @@ export type AccountLimit = { harness: string,
  */
 account: string, limited: boolean, used_percent: number | null, resets_at: number | null, note: string, seen_at: number, };
 
+export type AgentJob = { 
+/**
+ * "install", "update" or "signin".
+ */
+action: string, 
+/**
+ * "running", "done" or "failed".
+ */
+state: string, 
+/**
+ * The last lines it printed.
+ */
+log: string, error: string, started_at: number, };
+
+export type AgentSignIn = { 
+/**
+ * The account id; empty for the agent's own sign-in.
+ */
+id: string, 
+/**
+ * "System default" or the account's name.
+ */
+name: string, 
+/**
+ * Who is signed in; empty when not signed in (or not known).
+ */
+email: string, plan: string, 
+/**
+ * Bots on this agent use it (unless pinned to another).
+ */
+in_use: boolean, 
+/**
+ * Bots pinned to it, by name.
+ */
+pinned: Array<string>, 
+/**
+ * What the agent last said about its usage limit.
+ */
+limit: AccountLimit | null, };
+
+/**
+ * One coding agent on this machine: whether it is there, its version, its sign-ins.
+ */
+export type AgentStatus = { 
+/**
+ * "claude", "codex", "pi" (or "fake" in tests).
+ */
+harness: string, 
+/**
+ * "Claude Code", "Codex", "Pi".
+ */
+name: string, 
+/**
+ * "missing" (not installed), "old" (too old for Bosun), "signin" (needs a sign-in) or "ready".
+ */
+state: string, 
+/**
+ * The installed version, like "2.1.3". Empty when missing.
+ */
+version: string, 
+/**
+ * The newest version, when it could be found out. Empty when not known.
+ */
+latest: string, 
+/**
+ * A newer version than the installed one is out.
+ */
+update: boolean, 
+/**
+ * The oldest version Bosun works with.
+ */
+min_version: string, 
+/**
+ * Bosun can install and update it with one click.
+ */
+can_install: boolean, 
+/**
+ * Bosun can run its sign-in and add more sign-ins.
+ */
+can_sign_in: boolean, 
+/**
+ * Its sign-ins: the agent's own ("System default", id "") first, then the ones Bosun
+ * added. Exactly one is `in_use`.
+ */
+signins: Array<AgentSignIn>, 
+/**
+ * An install, update or sign-in running or just failed.
+ */
+job: AgentJob | null, 
+/**
+ * What to do next, in plain words, when there is something. Empty when ready.
+ */
+hint: string, };
+
 /**
  * Settings the daemon keeps for every app and phone.
  */
@@ -95,15 +189,45 @@ raise_to_usd: number,
 /**
  * "once", "raise", "stop" or "expired" once decided.
  */
-decision: string | null, expires_at: number | null, } | { "type": "vault", card_id: string, entry: string, origin: string, decision: string | null, } | { "type": "code", card_id: string, entry: string, origin: string, page: string, answer: string | null, expires_at: number | null, } | { "type": "item", item_id: string, title: string, status: ItemStatus, } | { "type": "bot_message", direction: string, peer_bot_id: string, peer_name: string, text: string, } | { "type": "routine_event", routine_id: string, name: string, trigger: string, } | { "type": "attachment", name: string, path: string, } | { "type": "mention", kind: string, id: string, name: string, label: string, } | { "type": "error", message: string, } | { "type": "cleared", title: string, summary: string, path: string, count: number, };
+decision: string | null, expires_at: number | null, } | { "type": "vault", card_id: string, entry: string, origin: string, decision: string | null, } | { "type": "code", card_id: string, entry: string, origin: string, page: string, answer: string | null, expires_at: number | null, } | { "type": "item", item_id: string, title: string, status: ItemStatus, } | { "type": "bot_message", direction: string, peer_bot_id: string, peer_name: string, text: string, } | { "type": "routine_event", routine_id: string, name: string, trigger: string, } | { "type": "attachment", name: string, path: string, } | { "type": "mention", kind: string, id: string, name: string, label: string, } | { "type": "error", message: string, } | { "type": "limit", card_id: string, harness: string, 
+/**
+ * The sign-in's name; empty for the agent's own.
+ */
+signin: string, resets_at: number | null, answer: string | null, } | { "type": "sign_in", card_id: string, harness: string, 
+/**
+ * The sign-in's account id; empty for the agent's own.
+ */
+signin_id: string, 
+/**
+ * The sign-in's name; empty for the agent's own.
+ */
+name: string, answer: string | null, } | { "type": "cleared", title: string, summary: string, path: string, count: number, };
 
-export type Bot = { id: string, kind: BotKind, name: string, colour: string, instructions: string, harness: string, model: string | null, account: string | null, project_id: string | null, approval_mode: ApprovalMode, settings: BotSettings, 
+export type Bot = { id: string, kind: BotKind, name: string, colour: string, instructions: string, harness: string, model: string | null, 
+/**
+ * A sign-in this bot is pinned to ("Use a specific sign-in"), by account id. `null`: the
+ * sign-in in use for its agent.
+ */
+account: string | null, 
+/**
+ * Where its model runs when not on the agent's sign-in: a server on this Mac ("ollama",
+ * "splash", "lmstudio") or an API-key source's id (see [`ModelGroup`]). `null`: the sign-in.
+ */
+source: string | null, project_id: string | null, approval_mode: ApprovalMode, settings: BotSettings, 
 /**
  * The bot's own continuous chat.
  */
-chat_id: string, status: BotStatus, last_message: string | null, last_message_at: number | null, created_at: number, };
+chat_id: string, status: BotStatus, last_message: string | null, last_message_at: number | null, created_at: number, 
+/**
+ * A turn waits for its sign-in's usage limit to reset, then carries on by itself.
+ */
+limited: boolean, 
+/**
+ * When that limit resets, when the agent said.
+ */
+limit_resets_at: number | null, };
 
-export type BotCreate = { name: string, colour: string, kind: BotKind, instructions: string | null, harness: string | null, model: string | null, account: string | null, project_id: string | null, 
+export type BotCreate = { name: string, colour: string, kind: BotKind, instructions: string | null, harness: string | null, model: string | null, account: string | null, source: string | null, project_id: string | null, 
 /**
  * "researcher", "assistant", "watcher" or "daily-report": instructions and routines to start with.
  */
@@ -128,10 +252,6 @@ export type BotSettings = {
  * Thinking effort for the agent: "", "low", "medium" or "high".
  */
 effort: string, 
-/**
- * Accounts to fall back to, in order, when the bot's own hits a limit. Empty: all of them.
- */
-fallback_accounts: Array<string>, 
 /**
  * Project managers: the agent and model workers get unless a start names another.
  */
@@ -163,10 +283,11 @@ nightly_tidy: boolean, };
 export type BotStatus = "idle" | "thinking" | "working" | "coding" | "waiting" | "error";
 
 /**
- * Fields left out stay as they are. `model` and `account` accept an empty string to clear the
- * value. A bot's project cannot be changed.
+ * Fields left out stay as they are. `model`, `account` and `source` accept an empty string to
+ * clear the value. A bot's project cannot be changed. An `account` that names an API-key or
+ * local account is taken as that `source`.
  */
-export type BotUpdate = { id: string, name: string | null, colour: string | null, instructions: string | null, harness: string | null, model: string | null, account: string | null, project_id: string | null, approval_mode: ApprovalMode | null, 
+export type BotUpdate = { id: string, name: string | null, colour: string | null, instructions: string | null, harness: string | null, model: string | null, account: string | null, source: string | null, project_id: string | null, approval_mode: ApprovalMode | null, 
 /**
  * Replaces all of the bot's settings.
  */
@@ -598,6 +719,59 @@ kind: string, id: string, label: string, };
 export type Message = { id: string, chat_id: string, seq: number, role: Role, bot_id: string | null, blocks: Array<Block>, status: MessageStatus, created_at: number, };
 
 export type MessageStatus = "streaming" | "done" | "error";
+
+/**
+ * The models an agent can run from one place: its sign-in, a server on this Mac, OpenRouter
+ * or an API key. Picking a model from a group picks its `source` too.
+ */
+export type ModelGroup = { 
+/**
+ * "" (the agent's sign-in), a local server's kind ("ollama", "splash", "lmstudio"), or
+ * an API-key source's id.
+ */
+source: string, 
+/**
+ * "signin", "local", "openrouter" or "key".
+ */
+kind: string, 
+/**
+ * "Claude subscription", "On this Mac · Ollama", "OpenRouter", "Anthropic API key".
+ */
+label: string, models: Array<ServedModel>, };
+
+/**
+ * A place models run from other than an agent's sign-in, for Settings: a server on this Mac
+ * (found by itself), OpenRouter or an API key.
+ */
+export type ModelSource = { 
+/**
+ * As [`ModelGroup::source`].
+ */
+id: string, 
+/**
+ * "local", "openrouter" or "key".
+ */
+kind: string, 
+/**
+ * "Ollama", "OpenRouter", "Anthropic API key".
+ */
+name: string, 
+/**
+ * "anthropic", "openai", "openrouter", "compatible", "ollama", "splash" or "lmstudio".
+ */
+provider: string, 
+/**
+ * One line: "Running · 3 models", "Not running", "key: Work key".
+ */
+detail: string, 
+/**
+ * A local server answers; an API source has its key.
+ */
+ready: boolean, 
+/**
+ * Bots that run on it, by name.
+ */
+bots: Array<string>, };
 
 /**
  * One way to reach this host.

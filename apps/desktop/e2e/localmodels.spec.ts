@@ -11,7 +11,7 @@ interface Row {
   model?: string
 }
 
-test('a model served on this Mac becomes an account in one click and costs nothing', async () => {
+test('a model served on this Mac is a model source by itself, picked in the run menu, and costs nothing', async () => {
   // A stand-in Ollama: one model with its context, and the Messages API.
   const ollama = createServer((req, res) => {
     let body = ''
@@ -31,36 +31,44 @@ test('a model served on this Mac becomes an account in one click and costs nothi
   const t = await launch({ BOSUN_LOCAL_MODELS: `ollama=${base},splash=http://127.0.0.1:9` })
   const { page, rpc } = t
   try {
-    const bot = rpc<Row>('bot.create', { name: 'Local', colour: '#44e3ff', kind: 'personal' })
+    const bot = rpc<Row & { source: string | null }>('bot.create', { name: 'Local', colour: '#44e3ff', kind: 'personal' })
     await page.getByTestId('open-settings').click()
-    await page.locator('[data-settings-tab="accounts"]').click()
-    const local = page.getByTestId('local-models')
-    const ollamaRow = local.locator('[data-testid="local-server"][data-kind="ollama"]')
-    await expect(ollamaRow.getByTestId('local-server-status')).toHaveText('Running · 2 models')
-    await expect(ollamaRow.getByTestId('local-model')).toContainText('qwen3-coder:30b · 64k context')
+    await page.locator('[data-settings-tab="agents"]').click()
+    // Found by itself: a source under the agents, nothing to add.
+    const sources = page.getByTestId('model-sources')
+    const ollamaRow = sources.locator('[data-testid="model-source"][data-kind="local"][data-id="ollama"]')
+    await expect(ollamaRow).toContainText('Ollama on this Mac')
+    await expect(ollamaRow.getByTestId('model-source-detail')).toHaveText('Running · 2 models')
     // Splash is there but not answering: it can be started (never from a test, which says so).
-    const splashRow = local.locator('[data-testid="local-server"][data-kind="splash"]')
-    await expect(splashRow.getByTestId('local-server-status')).toHaveText('Installed, not running')
-    await expect(splashRow.getByTestId('local-server-start')).toBeVisible()
+    const splashRow = sources.locator('[data-testid="model-source"][data-id="splash"]')
+    await expect(splashRow.getByTestId('model-source-detail')).toHaveText('Installed, not running')
+    await expect(splashRow.getByTestId('model-source-start')).toBeVisible()
     await shot(page, 'local-models.png')
+    await page.keyboard.press('Escape')
 
-    // The test's agent stands in for Claude Code.
-    await ollamaRow.getByTestId('local-agent').selectOption('fake')
-    await ollamaRow.getByTestId('local-use').click()
-    await expect(local.getByTestId('local-added')).toContainText('Added Ollama: qwen3-coder:30b')
-    const row = page.locator('[data-testid="account-row"]', { hasText: 'Ollama: qwen3-coder:30b' })
-    await expect(row).toContainText('Ollama on this Mac · qwen3-coder:30b · no cost')
-    await shot(page, 'local-models-account.png')
+    // The run menu groups the models by where they run; the Mac's come with their context.
+    await page.locator('[data-testid="bot-row"][data-bot="Local"]').click()
+    await page.getByTestId('quick-run').click()
+    const menu = page.getByTestId('quick-run-menu')
+    await expect(menu.getByTestId('quick-model-group')).toHaveText(['Claude subscription', 'On this Mac · Ollama'])
+    const qwen = menu.locator('[data-model="qwen3-coder:30b"][data-source="ollama"]')
+    await expect(qwen).toContainText(/\d+K context/)
+    await shot(page, 'run-picker-groups.png')
+    await qwen.click()
+    await expect.poll(() => rpc<Row & { source: string | null }>('bot.get', { id: bot.id })).toMatchObject({ source: 'ollama', model: 'qwen3-coder:30b' })
+    await expect(page.getByTestId('quick-run')).toHaveAttribute('data-source', 'ollama')
+    await page.keyboard.press('Escape')
 
     // A bot on it answers from the local model, and the turn costs nothing.
-    const account = rpc<Row[]>('account.list').find((a) => a.provider === 'ollama')
-    rpc('bot.update', { id: bot.id, account: account?.name })
-    await page.keyboard.press('Escape')
-    await page.locator('[data-testid="bot-row"][data-bot="Local"]').click()
     await say(page, '[[api:qwen3-coder:30b]]')
     await expect(page.locator('[data-role="bot"]').last()).toContainText('api 200: local pong')
     const used = rpc<{ source: string; cost_usd: number }[]>('usage.list', { from: 0 })
     expect(used).toMatchObject([{ source: 'local', cost_usd: 0 }])
+
+    // Settings says who uses it.
+    await page.getByTestId('open-settings').click()
+    await page.locator('[data-settings-tab="agents"]').click()
+    await expect(ollamaRow.getByTestId('model-source-detail')).toHaveText('Running · 2 models · used by Local')
   } finally {
     await t.close()
     ollama.close()

@@ -12,7 +12,9 @@ import CodeCard from './CodeCard.vue'
 import DecisionCard from './DecisionCard.vue'
 import DiffSummary from './DiffSummary.vue'
 import ImageBlock from './ImageBlock.vue'
+import LimitCard from './LimitCard.vue'
 import PrCard from './PrCard.vue'
+import SignInCard from './SignInCard.vue'
 import TableBlock from './TableBlock.vue'
 import WorkerCard from './WorkerCard.vue'
 
@@ -20,6 +22,7 @@ defineProps<{ block: Block; accent?: string }>()
 defineEmits<{ 'show-earlier': []; answer: [cardId: string, answer: string]; 'open-url': [url: string]; 'open-worker': [workerId: string]; 'review-worker': [workerId: string] }>()
 const open = ref(false)
 const STATUS: Record<string, string> = { needs_you: 'Needs you', in_progress: 'In progress', waiting: 'Waiting', done: 'Done' }
+const AGENTS: Record<string, string> = { claude: 'Claude Code', codex: 'Codex', pi: 'Pi', fake: 'Claude Code' }
 </script>
 
 <template>
@@ -48,6 +51,12 @@ const STATUS: Record<string, string> = { needs_you: 'Needs you', in_progress: 'I
   <BudgetCard
     v-else-if="block.type === 'budget'" :card-id="block.card_id" :scope="block.scope" :name="block.name" :period="block.period" :spent-usd="block.spent_usd"
     :limit-usd="block.limit_usd" :raise-to-usd="block.raise_to_usd" :decision="block.decision" @answer="(c, a) => $emit('answer', c, a)" />
+  <LimitCard
+    v-else-if="block.type === 'limit'" :card-id="block.card_id" :agent="AGENTS[block.harness] ?? block.harness" :signin="block.signin" :resets-at="block.resets_at"
+    :answer="block.answer" @answer="(c, a) => $emit('answer', c, a)" />
+  <SignInCard
+    v-else-if="block.type === 'sign_in'" :card-id="block.card_id" :agent="AGENTS[block.harness] ?? block.harness" :name="block.name" :answer="block.answer"
+    @answer="(c, a) => $emit('answer', c, a)" />
   <span v-else-if="block.type === 'item'" data-block="item" class="inline-flex h-7 max-w-full items-center gap-2 rounded-full border border-border px-3 text-[13px]">
     <i class="size-1.5 rounded-full" :class="block.status === 'needs_you' ? 'bg-warning' : block.status === 'done' ? 'bg-success' : 'bg-faint-foreground'" />
     <span class="truncate">{{ block.title }}</span><span class="shrink-0 text-muted-foreground">{{ STATUS[block.status] }}</span>

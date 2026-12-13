@@ -120,7 +120,8 @@ impl Daemon {
                 .accounts()
                 .unwrap_or_default()
                 .into_iter()
-                .find(|a| a.harness == harness && (a.id == key || a.name == key))
+                // A model source serves every agent; a sign-in only its own.
+                .find(|a| (a.harness == harness || a.kind == "api") && (a.id == key || a.name == key))
         });
         let (provider, own_model, dir) = match &account {
             Some(a) if a.kind == "api" => (a.provider.clone(), a.model.clone(), None),
@@ -176,9 +177,7 @@ impl Daemon {
             return Some(vec![]);
         }
         let bin = match harness {
-            "claude" => self.config.claude_bin.clone(),
-            "codex" => self.config.codex_bin.clone(),
-            "pi" => self.config.pi_bin.clone(),
+            "claude" | "codex" | "pi" => self.agent_bin(harness),
             "fake" => self.config.fake_harness.clone()?,
             _ => return Some(vec![]),
         };

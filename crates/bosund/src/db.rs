@@ -71,7 +71,7 @@ pub struct Card {
 }
 
 const PROJECT_COLS: &str = "id, name, path, colour, icon, default_branch, worktree_root, setup_script, run_commands, env_files, fence, created_at";
-const BOT_COLS: &str = "id, kind, name, colour, instructions, harness, model, account, project_id, approval_mode, chat_id, created_at, settings";
+const BOT_COLS: &str = "id, kind, name, colour, instructions, harness, model, account, project_id, approval_mode, chat_id, created_at, settings, source";
 const MSG_COLS: &str = "id, chat_id, seq, role, bot_id, blocks, status, created_at";
 const ITEM_COLS: &str = "id, bot_id, title, body, status, comments, created_at, updated_at";
 const ROUTINE_COLS: &str = "id, bot_id, name, prompt, triggers, filters, active, timezone, in_chat, remember_items, next_run_at, last_run_at, created_at, approval_mode";
@@ -102,7 +102,7 @@ fn insert_bot_rows(c: &Connection, b: &Bot) -> rusqlite::Result<()> {
         params![b.chat_id, b.name, b.created_at],
     )?;
     c.execute(
-        &format!("INSERT INTO bots ({BOT_COLS}) VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12,?13)"),
+        &format!("INSERT INTO bots ({BOT_COLS}) VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12,?13,?14)"),
         params![
             b.id,
             es(&b.kind),
@@ -116,7 +116,8 @@ fn insert_bot_rows(c: &Connection, b: &Bot) -> rusqlite::Result<()> {
             es(&b.approval_mode),
             b.chat_id,
             b.created_at,
-            js(&b.settings)
+            js(&b.settings),
+            b.source
         ],
     )?;
     c.execute("INSERT INTO chat_members (chat_id, bot_id) VALUES (?1, ?2)", [&b.chat_id, &b.id])?;
@@ -133,6 +134,7 @@ fn bot_row(r: &Row) -> rusqlite::Result<Bot> {
         harness: r.get(5)?,
         model: r.get(6)?,
         account: r.get(7)?,
+        source: r.get(13)?,
         project_id: r.get(8)?,
         approval_mode: ed(r.get(9)?)?,
         settings: serde_json::from_str(&r.get::<_, String>(12)?).unwrap_or_default(),
@@ -141,6 +143,8 @@ fn bot_row(r: &Row) -> rusqlite::Result<Bot> {
         last_message: None,
         last_message_at: None,
         created_at: r.get(11)?,
+        limited: false,
+        limit_resets_at: None,
     })
 }
 
@@ -284,6 +288,16 @@ impl Db {
         let version: i64 = conn.query_row("PRAGMA user_version", [], |r| r.get(0))?;
         for (i, sql) in MIGRATIONS.iter().enumerate().skip(version as usize) {
             conn.execute_batch(&format!("BEGIN;\n{sql}\nPRAGMA user_version = {};\nCOMMIT;", i + 1))?;
+        }
+        // Columns added without a numbered migration, so branches that add migrations of their
+        // own do not collide: each is added once, when it is missing.
+        let has = |table: &str, column: &str| -> rusqlite::Result<bool> {
+            let mut st =
+                conn.prepare(&format!("SELECT 1 FROM pragma_table_info('{table}') WHERE name = ?1"))?;
+            st.exists([column])
+        };
+        if !has("bots", "source")? {
+            conn.execute_batch("ALTER TABLE bots ADD COLUMN source TEXT;")?;
         }
         Ok(Self { conn: Mutex::new(conn) })
     }
@@ -583,7 +597,7 @@ impl Db {
         self.with(|c| {
             c.execute(
                 "UPDATE bots SET kind=?2, name=?3, colour=?4, instructions=?5, harness=?6, model=?7, account=?8,
-                 project_id=?9, approval_mode=?10, settings=?11 WHERE id=?1",
+                 project_id=?9, approval_mode=?10, settings=?11, source=?12 WHERE id=?1",
                 params![
                     b.id,
                     es(&b.kind),
@@ -595,7 +609,8 @@ impl Db {
                     b.account,
                     b.project_id,
                     es(&b.approval_mode),
-                    js(&b.settings)
+                    js(&b.settings),
+                    b.source
                 ],
             )?;
             c.execute("UPDATE chats SET title = ?2 WHERE id = ?1", [&b.chat_id, &b.name])

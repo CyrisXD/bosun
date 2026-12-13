@@ -87,6 +87,17 @@ pub const METHODS: &[&str] = &[
     "account.signin.cancel",
     "account.signin.code",
     "account.balance",
+    "agent.list",
+    "agent.signin.add",
+    "agent.signin.again",
+    "agent.signin.use",
+    "agent.signin.remove",
+    "agent.install",
+    "agent.update",
+    "source.list",
+    "source.add_key",
+    "source.remove",
+    "source.openrouter.signin",
     "localtool.list",
     "localmodel.servers",
     "localmodel.start",
@@ -444,6 +455,10 @@ struct IdP {
     id: String,
 }
 #[derive(Deserialize)]
+struct HarnessP {
+    harness: String,
+}
+#[derive(Deserialize)]
 struct ProjectP {
     project_id: String,
 }
@@ -758,17 +773,54 @@ pub async fn dispatch(
         "prices.info" => ok(d.price_info()),
         "prices.refresh" => ok(d.refresh_prices().await?),
         "model.list" => ok(d.model_ids()),
-        "model.choices" => {
+        "model.choices" => ok(d.model_groups(&p::<HarnessP>(params)?.harness).await),
+        "agent.list" => ok(d.agent_list().await?),
+        "agent.signin.add" => ok(d.signin_start(&p::<HarnessP>(params)?.harness)?),
+        "agent.signin.again" => {
             #[derive(Deserialize)]
             struct P {
                 harness: String,
                 #[serde(default)]
-                account: Option<String>,
-                #[serde(default)]
-                provider: Option<String>,
+                id: String,
             }
-            let p: P = p(params)?;
-            ok(d.model_choices(&p.harness, p.account.as_deref(), p.provider.as_deref()).await)
+            let P { harness, id } = p(params)?;
+            ok(d.signin_again(&harness, &id)?)
+        }
+        "agent.signin.use" => {
+            #[derive(Deserialize)]
+            struct P {
+                harness: String,
+                #[serde(default)]
+                id: String,
+            }
+            let P { harness, id } = p(params)?;
+            ok(d.use_signin(&harness, &id)?)
+        }
+        "agent.signin.remove" => ok(d.remove_signin(&p::<IdP>(params)?.id).await?),
+        "agent.install" => ok(d.agent_job(&p::<HarnessP>(params)?.harness, "install")?),
+        "agent.update" => ok(d.agent_job(&p::<HarnessP>(params)?.harness, "update")?),
+        "source.list" => ok(d.model_sources().await?),
+        "source.add_key" => {
+            #[derive(Deserialize)]
+            struct P {
+                provider: String,
+                vault_key: String,
+                #[serde(default)]
+                base_url: String,
+                #[serde(default)]
+                name: String,
+            }
+            let P { provider, vault_key, base_url, name } = p(params)?;
+            ok(d.add_key_source(&provider, &vault_key, &base_url, &name)?)
+        }
+        "source.remove" => ok(d.remove_source(&p::<IdP>(params)?.id)?),
+        "source.openrouter.signin" => {
+            #[derive(Deserialize)]
+            struct P {
+                #[serde(default)]
+                paste: bool,
+            }
+            ok(d.openrouter_signin_start("", "", p::<P>(params)?.paste)?)
         }
         "account.remove" => ok(d.remove_account(&p::<IdP>(params)?.id).await?),
         "account.signin.start" => {

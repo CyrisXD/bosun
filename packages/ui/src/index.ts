@@ -10,6 +10,7 @@ export { default as CodeCard } from './blocks/CodeCard.vue'
 export { BOT_STATES, faceForStatus, ticker } from './botface'
 export { cardsLast } from './lib/blocks'
 export { cardFailed, cardText } from './lib/cardSend'
+export { resetsAt } from './lib/time'
 export type { BotFaceState } from './botface'
 
 export { BOT_COLORS } from './colours'

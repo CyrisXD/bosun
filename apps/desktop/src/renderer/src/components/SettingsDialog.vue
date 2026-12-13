@@ -2,12 +2,12 @@
 // The app's own settings, as a page over the whole window: tabs on the left, the open one beside
 // them. A bot's or a project's settings are not here; they are the Settings tab of the right panel.
 import { UiButton } from '@bosun/ui'
-import { ArrowLeft, KeyRound, Palette, Server, Settings2, Sparkles, WalletCards } from 'lucide-vue-next'
+import { ArrowLeft, Bot, KeyRound, Palette, Server, Settings2, Sparkles } from 'lucide-vue-next'
 import { DialogContent, DialogPortal, DialogRoot, DialogTitle } from 'reka-ui'
 import { type Component, computed, ref } from 'vue'
 import { app, restartDemo, selectedHost, setConfirmClear, setDemo, setShowTools, setTheme } from '../store'
 import { LIST } from '../lib/botEdit'
-import AccountsSettings from './AccountsSettings.vue'
+import AgentsSettings from './AgentsSettings.vue'
 import HostsSettings from './HostsSettings.vue'
 import LocalToolsSettings from './LocalToolsSettings.vue'
 import SettingsRow from './SettingsRow.vue'
@@ -22,7 +22,7 @@ const TABS: { id: string; label: string; icon: Component }[] = [
   { id: 'appearance', label: 'Appearance', icon: Palette },
   { id: 'hosts', label: 'Hosts', icon: Server },
   { id: 'vault', label: 'Vault', icon: KeyRound },
-  { id: 'accounts', label: 'Accounts', icon: WalletCards },
+  { id: 'agents', label: 'Agents', icon: Bot },
   { id: 'tools', label: 'Local tools', icon: Sparkles },
 ]
 const open = computed(() => TABS.find((t) => t.id === app.settingsTab) ?? TABS[0]!)
@@ -97,7 +97,7 @@ async function install(): Promise<void> {
               <HostsSettings v-else-if="open.id === 'hosts'" />
               <VaultSettings v-else-if="open.id === 'vault'" />
               <LocalToolsSettings v-else-if="open.id === 'tools'" />
-              <AccountsSettings v-else />
+              <AgentsSettings v-else />
             </div>
           </div>
         </main>

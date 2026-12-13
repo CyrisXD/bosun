@@ -378,6 +378,7 @@ impl Seeder<'_> {
             harness: Some(harness.into()),
             model: Some(model.into()),
             account: None,
+            source: None,
             project_id: None,
             template: None,
             approval_mode: None,
@@ -720,10 +721,10 @@ impl Seeder<'_> {
         // Atlas and Ledger pay as they go, so their budgets mean something.
         for bot in [&b.atlas, &b.ledger] {
             let mut bot = self.d.db.bot(&bot.id)?;
-            bot.account = Some(api.name.clone());
+            bot.source = Some(api.id.clone());
+            bot.model = Some("anthropic/claude-sonnet-4.5".into());
             if bot.harness == "codex" {
                 bot.harness = "claude".into();
-                bot.model = Some("anthropic/claude-sonnet-4.5".into());
             }
             self.d.db.save_bot(&bot)?;
         }

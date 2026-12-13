@@ -1,6 +1,10 @@
 import type {
   Account,
   AccountLimit,
+  AgentJob,
+  AgentStatus,
+  ModelGroup,
+  ModelSource,
   BotUsage,
   BudgetState,
   KeyBalance,
@@ -199,7 +203,21 @@ export interface Methods {
   'prices.info': [void, PriceInfo]
   'prices.refresh': [void, PriceInfo]
   'model.list': [void, string[]]
-  'model.choices': [{ harness: string; account?: string; provider?: string }, ServedModel[] | null]
+  /** What an agent runs, grouped by where it runs (its sign-in first). `null`: not installed. */
+  'model.choices': [{ harness: string }, ModelGroup[] | null]
+  'agent.list': [void, AgentStatus[]]
+  'agent.signin.add': [{ harness: string }, SignIn]
+  /** Sign a sign-in in again in its own folder; `id` empty: the agent's own. */
+  'agent.signin.again': [{ harness: string; id?: string }, SignIn]
+  /** `id` empty: the agent's own sign-in ("System default"). */
+  'agent.signin.use': [{ harness: string; id: string }, null]
+  'agent.signin.remove': [{ id: string }, null]
+  'agent.install': [{ harness: string }, AgentJob]
+  'agent.update': [{ harness: string }, AgentJob]
+  'source.list': [void, ModelSource[]]
+  'source.add_key': [{ provider: 'anthropic' | 'openai' | 'compatible'; vault_key: string; base_url?: string; name?: string }, Account]
+  'source.remove': [{ id: string }, null]
+  'source.openrouter.signin': [{ paste?: boolean }, SignIn]
   'bot.list': [void, Bot[]]
   'bot.get': [{ id: string }, Bot]
   'bot.create': [Loose<BotCreate>, Bot]

@@ -390,7 +390,7 @@ test('app settings are a page with tabs; models are searched in a list; fields s
     await page.getByTestId('open-settings').click()
     const settings = page.getByTestId('settings')
     await expect(settings).toHaveAttribute('data-tab', 'general')
-    await expect(settings.getByRole('tab')).toHaveText(['General', 'Appearance', 'Hosts', 'Vault', 'Accounts', 'Local tools'])
+    await expect(settings.getByRole('tab')).toHaveText(['General', 'Appearance', 'Hosts', 'Vault', 'Agents', 'Local tools'])
     const box = (await settings.boundingBox())!
     const view = page.viewportSize() ?? (await page.evaluate(() => ({ width: window.innerWidth, height: window.innerHeight })))
     expect([Math.round(box.width), Math.round(box.height)]).toEqual([view.width, view.height])
@@ -404,8 +404,8 @@ test('app settings are a page with tabs; models are searched in a list; fields s
     await shot(page, 'app-settings-hosts.png')
     await page.locator('[data-settings-tab="vault"]').click()
     await expect(settings.getByTestId('vault-add-key')).toBeVisible()
-    await page.locator('[data-settings-tab="accounts"]').click()
-    await expect(settings.getByTestId('account-add-api')).toBeVisible()
+    await page.locator('[data-settings-tab="agents"]').click()
+    await expect(settings.getByTestId('model-source-add-key')).toBeVisible()
     // Reached with the keyboard, a button and a checkbox still show where the focus is.
     await page.locator('[data-settings-tab="general"]').click()
     const shadowOf = (el: Locator): Promise<string> => el.evaluate((e) => getComputedStyle(e).boxShadow)
@@ -415,12 +415,12 @@ test('app settings are a page with tabs; models are searched in a list; fields s
     for (let i = 0; i < 12 && !(await settings.getByTestId('show-tools').evaluate((e) => e === document.activeElement)); i++) await page.keyboard.press('Tab')
     await expect(settings.getByTestId('show-tools')).toBeFocused()
     expect(await shadowOf(settings.getByTestId('show-tools'))).not.toBe('none')
-    await page.locator('[data-settings-tab="accounts"]').click()
+    await page.locator('[data-settings-tab="agents"]').click()
     // Back closes it; it opens again on the tab it was left on. Esc closes it too.
     await page.getByTestId('settings-close').click()
     await expect(settings).toHaveCount(0)
     await page.keyboard.press('ControlOrMeta+,')
-    await expect(settings).toHaveAttribute('data-tab', 'accounts')
+    await expect(settings).toHaveAttribute('data-tab', 'agents')
     await page.keyboard.press('Escape')
     await expect(settings).toHaveCount(0)
 

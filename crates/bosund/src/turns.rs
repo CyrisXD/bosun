@@ -183,41 +183,6 @@ impl Daemon {
         dir
     }
 
-    /// Accounts to try, in order: the bot's own (or the user's default), then the fallback list.
-    pub fn account_chain(&self, bot: &Bot) -> Vec<(String, Option<PathBuf>)> {
-        self.account_routes(bot).into_iter().map(|r| (r.name, r.dir)).collect()
-    }
-
-    /// The same list with each account's row, so a turn knows which are API-key accounts.
-    pub fn account_routes(&self, bot: &Bot) -> Vec<Route> {
-        let accounts: Vec<Account> =
-            self.db.accounts().unwrap_or_default().into_iter().filter(|a| a.harness == bot.harness).collect();
-        let route = |a: &Account| Route {
-            name: a.name.clone(),
-            dir: (!a.config_dir.is_empty()).then(|| PathBuf::from(&a.config_dir)),
-            account: Some(a.clone()),
-        };
-        let own =
-            bot.account.as_ref().and_then(|key| accounts.iter().find(|a| &a.id == key || &a.name == key));
-        let mut chain = match own {
-            Some(a) => vec![route(a)],
-            None => vec![Route { name: String::new(), dir: None, account: None }],
-        };
-        // Then the fallbacks: the ones this bot names, in its order, or else every account.
-        let named = &bot.settings.fallback_accounts;
-        let fallbacks: Vec<&Account> = if named.is_empty() {
-            accounts.iter().collect()
-        } else {
-            named.iter().filter_map(|key| accounts.iter().find(|a| &a.id == key || &a.name == key)).collect()
-        };
-        for a in fallbacks {
-            if !chain.iter().any(|r| r.name == a.name) {
-                chain.push(route(a));
-            }
-        }
-        chain
-    }
-
     /// How a harness that asks for approval over its own protocol reaches the owner: the bot's
     /// rules and approval mode first, then a card in the chat.
     pub fn approver(self: &Arc<Self>, ctx: &TurnCtx) -> crate::harness::Approver {
@@ -487,8 +452,22 @@ impl Daemon {
                     group: group.as_ref().map(|g| crate::memory::load_capped(&g.memory)),
                 };
                 told = memory_now.clone();
-                let chain = self.account_routes(&bot);
-                for (i, route) in chain.iter().enumerate() {
+                // One route, no fallback: a limit waits for its reset, a lost sign-in asks to sign
+                // in again. Each try reads the bot and its route afresh, so a sign-in the owner
+                // switched to in the meantime is the one used.
+                let mut bot = bot.clone();
+                loop {
+                    if let Ok(b) = self.db.bot(&bot.id) {
+                        bot = b;
+                    }
+                    let route = match self.route_for(&bot) {
+                        Ok(r) => r,
+                        Err(e) => {
+                            error = Some(e);
+                            break;
+                        }
+                    };
+                    let route = &route;
                     let (account, account_dir) = (&route.name, &route.dir);
                     usage.clear();
                     // An API-key account: the agent's model calls go through Bosun's proxy with
@@ -508,9 +487,7 @@ impl Daemon {
                     .ok()
                     .flatten();
                     if let Some(list) = listed.filter(|l| !l.is_empty()) {
-                        // A fallback account runs its own model when it does not have the bot's.
                         let named = model.as_deref().unwrap_or("");
-                        let named = if i > 0 && !list.iter().any(|m| m.id == named) { "" } else { named };
                         let (m, e) = crate::choices::resolve(&list, named, effort.as_deref().unwrap_or(""));
                         model = Some(m).filter(|m| !m.is_empty());
                         effort = Some(e).filter(|e| !e.is_empty());
@@ -732,21 +709,39 @@ impl Daemon {
                     match result {
                         Ok(Ok(())) => {
                             self.clear_limit(&bot.harness, account);
-                            error = None;
                             break;
                         }
                         Ok(Err(e)) => {
-                            if e.kind == FailKind::UsageLimit {
+                            // A sign-in's usage limit: wait for the reset, then go again. An API
+                            // key's rate limit is not a sign-in's and ends the turn as it says.
+                            if e.kind == FailKind::UsageLimit && !route.is_api() {
                                 self.note_limit_error(&bot.harness, account, &e.message);
+                                let resets_at = self.limit_resets_at(&bot.harness, account);
+                                match self.wait_for_limit(&ctx, &bot, route, resets_at).await {
+                                    crate::agents::After::Again => continue,
+                                    crate::agents::After::Stop(why) => {
+                                        error = Some(why);
+                                        break;
+                                    }
+                                }
                             }
-                            if e.kind == FailKind::UsageLimit && i + 1 < chain.len() {
-                                tracing::info!(
-                                    "account {account:?} hit its usage limit; trying the next one"
-                                );
-                                continue;
+                            // Signed out: a card to sign in again, not a failed turn.
+                            if e.kind == FailKind::Auth && !route.is_api() && !cancel.is_cancelled() {
+                                match self.wait_for_signin(&ctx, &bot, route).await {
+                                    crate::agents::After::Again => continue,
+                                    crate::agents::After::Stop(why) => {
+                                        error = Some(why);
+                                        break;
+                                    }
+                                }
                             }
                             error = Some(match e.kind {
-                                FailKind::Missing => format!("The {} CLI is not installed.", bot.harness),
+                                FailKind::Missing => {
+                                    format!(
+                                        "{} is not installed. Install it in Settings → Agents.",
+                                        crate::agents::agent_name(&bot.harness)
+                                    )
+                                }
                                 FailKind::Auth => {
                                     format!("The {} CLI is not signed in. {}", bot.harness, e.message)
                                 }

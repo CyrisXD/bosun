@@ -495,9 +495,6 @@ proto! {
         /// Thinking effort for the agent: "", "low", "medium" or "high".
         #[serde(default)]
         pub effort: String,
-        /// Accounts to fall back to, in order, when the bot's own hits a limit. Empty: all of them.
-        #[serde(default)]
-        pub fallback_accounts: Vec<String>,
         /// Project managers: the agent and model workers get unless a start names another.
         #[serde(default)]
         pub worker_harness: String,
@@ -586,7 +583,13 @@ proto! {
         pub instructions: String,
         pub harness: String,
         pub model: Option<String>,
+        /// A sign-in this bot is pinned to ("Use a specific sign-in"), by account id. `null`: the
+        /// sign-in in use for its agent.
         pub account: Option<String>,
+        /// Where its model runs when not on the agent's sign-in: a server on this Mac ("ollama",
+        /// "splash", "lmstudio") or an API-key source's id (see [`ModelGroup`]). `null`: the sign-in.
+        #[serde(default)]
+        pub source: Option<String>,
         pub project_id: Option<String>,
         pub approval_mode: ApprovalMode,
         #[serde(default)]
@@ -597,6 +600,13 @@ proto! {
         pub last_message: Option<String>,
         pub last_message_at: Option<i64>,
         pub created_at: i64,
+        /// A turn waits for its sign-in's usage limit to reset, then carries on by itself.
+        #[serde(default)]
+        pub limited: bool,
+        /// When that limit resets, when the agent said.
+        #[serde(default)]
+        #[ts(type = "number | null")]
+        pub limit_resets_at: Option<i64>,
     }
 
     pub struct BotCreate {
@@ -612,6 +622,8 @@ proto! {
         #[serde(default)]
         pub account: Option<String>,
         #[serde(default)]
+        pub source: Option<String>,
+        #[serde(default)]
         pub project_id: Option<String>,
         /// "researcher", "assistant", "watcher" or "daily-report": instructions and routines to start with.
         #[serde(default)]
@@ -623,8 +635,9 @@ proto! {
         pub hello: Option<bool>,
     }
 
-    /// Fields left out stay as they are. `model` and `account` accept an empty string to clear the
-    /// value. A bot's project cannot be changed.
+    /// Fields left out stay as they are. `model`, `account` and `source` accept an empty string to
+    /// clear the value. A bot's project cannot be changed. An `account` that names an API-key or
+    /// local account is taken as that `source`.
     pub struct BotUpdate {
         pub id: String,
         #[serde(default)]
@@ -639,6 +652,8 @@ proto! {
         pub model: Option<String>,
         #[serde(default)]
         pub account: Option<String>,
+        #[serde(default)]
+        pub source: Option<String>,
         #[serde(default)]
         pub project_id: Option<String>,
         #[serde(default)]
@@ -863,6 +878,30 @@ proto! {
         /// `kind` is "bot" or "project".
         Mention { kind: String, id: String, name: String, label: String },
         Error { message: String },
+        /// The sign-in a turn runs on hit its usage limit. The turn waits and carries on by itself
+        /// once it resets (`resets_at`, when the agent said), or when the owner says "now" or
+        /// switches sign-ins. `answer`: "now", "switched", "stop", "resumed" or "gone" once closed.
+        Limit {
+            card_id: String,
+            harness: String,
+            /// The sign-in's name; empty for the agent's own.
+            signin: String,
+            #[ts(type = "number | null")]
+            resets_at: Option<i64>,
+            answer: Option<String>,
+        },
+        /// The sign-in a turn runs on is signed out or expired. "Sign in again" runs the agent's
+        /// own login for it; the turn then carries on. `answer`: "signin" (started), "signed_in",
+        /// "failed", "stop", "expired" or "gone" once closed.
+        SignIn {
+            card_id: String,
+            harness: String,
+            /// The sign-in's account id; empty for the agent's own.
+            signin_id: String,
+            /// The sign-in's name; empty for the agent's own.
+            name: String,
+            answer: Option<String>,
+        },
         /// The chat was cleared here: what the bot saved (`summary`, about 300 words, its first
         /// line is `title`), the file it is in (`path`), and how many messages were archived.
         /// Shown as a divider; the archived messages are read with `chat.archive`.
@@ -1194,6 +1233,94 @@ proto! {
         pub done_bytes: i64,
         pub total_bytes: i64,
         pub error: String,
+    }
+
+    /// One coding agent on this machine: whether it is there, its version, its sign-ins.
+    pub struct AgentStatus {
+        /// "claude", "codex", "pi" (or "fake" in tests).
+        pub harness: String,
+        /// "Claude Code", "Codex", "Pi".
+        pub name: String,
+        /// "missing" (not installed), "old" (too old for Bosun), "signin" (needs a sign-in) or "ready".
+        pub state: String,
+        /// The installed version, like "2.1.3". Empty when missing.
+        pub version: String,
+        /// The newest version, when it could be found out. Empty when not known.
+        pub latest: String,
+        /// A newer version than the installed one is out.
+        pub update: bool,
+        /// The oldest version Bosun works with.
+        pub min_version: String,
+        /// Bosun can install and update it with one click.
+        pub can_install: bool,
+        /// Bosun can run its sign-in and add more sign-ins.
+        pub can_sign_in: bool,
+        /// Its sign-ins: the agent's own ("System default", id "") first, then the ones Bosun
+        /// added. Exactly one is `in_use`.
+        pub signins: Vec<AgentSignIn>,
+        /// An install, update or sign-in running or just failed.
+        pub job: Option<AgentJob>,
+        /// What to do next, in plain words, when there is something. Empty when ready.
+        pub hint: String,
+    }
+
+    pub struct AgentSignIn {
+        /// The account id; empty for the agent's own sign-in.
+        pub id: String,
+        /// "System default" or the account's name.
+        pub name: String,
+        /// Who is signed in; empty when not signed in (or not known).
+        pub email: String,
+        pub plan: String,
+        /// Bots on this agent use it (unless pinned to another).
+        pub in_use: bool,
+        /// Bots pinned to it, by name.
+        pub pinned: Vec<String>,
+        /// What the agent last said about its usage limit.
+        pub limit: Option<AccountLimit>,
+    }
+
+    pub struct AgentJob {
+        /// "install", "update" or "signin".
+        pub action: String,
+        /// "running", "done" or "failed".
+        pub state: String,
+        /// The last lines it printed.
+        pub log: String,
+        pub error: String,
+        pub started_at: i64,
+    }
+
+    /// The models an agent can run from one place: its sign-in, a server on this Mac, OpenRouter
+    /// or an API key. Picking a model from a group picks its `source` too.
+    pub struct ModelGroup {
+        /// "" (the agent's sign-in), a local server's kind ("ollama", "splash", "lmstudio"), or
+        /// an API-key source's id.
+        pub source: String,
+        /// "signin", "local", "openrouter" or "key".
+        pub kind: String,
+        /// "Claude subscription", "On this Mac · Ollama", "OpenRouter", "Anthropic API key".
+        pub label: String,
+        pub models: Vec<ServedModel>,
+    }
+
+    /// A place models run from other than an agent's sign-in, for Settings: a server on this Mac
+    /// (found by itself), OpenRouter or an API key.
+    pub struct ModelSource {
+        /// As [`ModelGroup::source`].
+        pub id: String,
+        /// "local", "openrouter" or "key".
+        pub kind: String,
+        /// "Ollama", "OpenRouter", "Anthropic API key".
+        pub name: String,
+        /// "anthropic", "openai", "openrouter", "compatible", "ollama", "splash" or "lmstudio".
+        pub provider: String,
+        /// One line: "Running · 3 models", "Not running", "key: Work key".
+        pub detail: String,
+        /// A local server answers; an API source has its key.
+        pub ready: bool,
+        /// Bots that run on it, by name.
+        pub bots: Vec<String>,
     }
 
     /// The sign-in an agent uses when a bot has no account: the owner's own, outside Bosun.

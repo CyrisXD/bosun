@@ -169,7 +169,7 @@ impl Daemon {
     /// an answer would do nothing. Cards that start a new turn when answered stay open.
     pub fn close_stale_waiting_cards(&self) {
         for card in self.db.pending_cards().unwrap_or_default() {
-            if matches!(card.kind.as_str(), "approval" | "vault" | "budget" | "code") {
+            if matches!(card.kind.as_str(), "approval" | "vault" | "budget" | "code" | "limit" | "signin") {
                 let _ = self.retire_card(&card.id, "gone");
             }
         }
@@ -180,7 +180,7 @@ impl Daemon {
     pub fn close_turn_cards(&self, message_id: &str) {
         for card in self.db.pending_cards().unwrap_or_default() {
             if card.message_id == message_id
-                && matches!(card.kind.as_str(), "approval" | "vault" | "budget" | "code")
+                && matches!(card.kind.as_str(), "approval" | "vault" | "budget" | "code" | "limit" | "signin")
             {
                 let _ = self.retire_card(&card.id, "gone");
                 lock(&self.turns.waiters).remove(&card.id);
@@ -188,7 +188,7 @@ impl Daemon {
         }
     }
 
-    fn set_card_block(&self, card: &Card, value: &str) -> RpcResult<()> {
+    pub(crate) fn set_card_block(&self, card: &Card, value: &str) -> RpcResult<()> {
         self.hub.changed("cards");
         let (id, value) = (card.id.clone(), value.to_string());
         self.edit_blocks(&card.chat_id, &card.message_id, move |b| match b {
@@ -197,6 +197,8 @@ impl Daemon {
             Block::Vault { card_id, decision, .. } if *card_id == id => *decision = Some(value.clone()),
             Block::Budget { card_id, decision, .. } if *card_id == id => *decision = Some(value.clone()),
             Block::Code { card_id, answer, .. } if *card_id == id => *answer = Some(value.clone()),
+            Block::Limit { card_id, answer, .. } if *card_id == id => *answer = Some(value.clone()),
+            Block::SignIn { card_id, answer, .. } if *card_id == id => *answer = Some(value.clone()),
             _ => {}
         })
     }
@@ -430,6 +432,38 @@ impl Daemon {
                 self.set_card_block(&card, shown)?;
                 self.refresh_waiting(&card.bot_id);
                 let _ = tx.send(if declined { "declined".into() } else { format!("{CODE_PREFIX}{code}") });
+            }
+            // A turn waits for a usage limit: go now, go on another sign-in ("switched", from
+            // the Agents page), or stop.
+            "limit" => {
+                if !matches!(answer, "now" | "switched" | "stop") {
+                    return Err(RpcErr::invalid("answer with now or stop"));
+                }
+                self.db.answer_card(card_id, answer)?;
+                self.set_card_block(&card, answer)?;
+                self.refresh_waiting(&card.bot_id);
+                if let Some(tx) = lock(&self.turns.waiters).remove(card_id) {
+                    let _ = tx.send(answer.to_string());
+                }
+            }
+            // A turn waits for a sign-in: "signin" runs the agent's login for it (the turn goes on
+            // once it worked), "stop" gives up.
+            "signin" => {
+                if !matches!(answer, "signin" | "stop") {
+                    return Err(RpcErr::invalid("answer with signin or stop"));
+                }
+                if answer == "signin" {
+                    // The login starts first: a refused one leaves the card open to try again.
+                    self.signin_card_start(&card)?;
+                }
+                self.db.answer_card(card_id, answer)?;
+                self.set_card_block(&card, answer)?;
+                self.refresh_waiting(&card.bot_id);
+                if answer == "stop"
+                    && let Some(tx) = lock(&self.turns.waiters).remove(card_id)
+                {
+                    let _ = tx.send("stop".into());
+                }
             }
             other => return Err(RpcErr::invalid(format!("unknown card kind {other}"))),
         }

@@ -156,7 +156,7 @@ async fn a_sign_in_can_be_cancelled_or_fail() {
     assert_eq!(failed["error"], "Login failed: the browser said no");
     assert!(c.call("account.list", json!({})).await.unwrap().as_array().unwrap().is_empty());
 
-    let bad = c.call("account.signin.start", json!({ "harness": "fake" })).await;
+    let bad = c.call("account.signin.start", json!({ "harness": "nope" })).await;
     assert!(bad.is_err());
 
     // One sign-in per agent at a time: a second start gets the one waiting.

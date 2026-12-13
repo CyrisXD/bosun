@@ -903,6 +903,7 @@ impl Daemon {
             harness: None,
             model: None,
             account: None,
+            source: None,
             project_id: None,
             approval_mode: None,
             settings: Some(settings),

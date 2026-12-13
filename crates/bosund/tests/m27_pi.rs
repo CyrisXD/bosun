@@ -33,6 +33,17 @@ async fn a_pi_turn_streams_resumes_and_gets_bosuns_tools() {
         assert!(names.to_string().contains("pi"), "{names}");
     }
 
+    // The models Pi says it can run, for the model picker.
+    let models = c.call("harness.models", json!({ "harness": "pi" })).await.unwrap();
+    assert_eq!(
+        models,
+        json!([
+            { "id": "fake/fake-pi-1", "context": 200000, "images": true },
+            { "id": "fake/fake-pi-mini", "context": 32800, "images": false }
+        ])
+    );
+    assert_eq!(c.call("harness.models", json!({ "harness": "claude" })).await.unwrap(), json!([]));
+
     let done = say(&c, &chat, "hello").await;
     assert_eq!(text_of(&done), "You said: hello");
     assert_eq!(done["status"], "done");
@@ -155,8 +166,10 @@ async fn pi_on_a_local_model_goes_through_bosuns_proxy() {
     .unwrap();
     let (bot, chat) = pi_bot(&c, "Pia").await;
     c.call("bot.update", json!({ "id": bot["id"], "account": "Splash" })).await.unwrap();
-    let done = say(&c, &chat, "[[api]] [[args]]").await;
+    let done = say(&c, &chat, "[[api]] [[args]] [[env:BOSUN_API_TOKEN]]").await;
     let text = text_of(&done);
+    // The token goes in the extension's 0600 config, not the environment Pi's commands inherit.
+    assert!(text.ends_with("(unset)"), "{text}");
     assert!(text.contains("api 200: pi pong"), "{text}");
     assert!(text.contains("--model bosun/qwen-local"), "{text}");
     let rows = c.call("usage.list", json!({ "from": 0 })).await.unwrap();
@@ -171,6 +184,8 @@ async fn a_missing_pi_says_so() {
     let home = tempfile::tempdir().unwrap();
     let h = start_with(home.path(), |c| c.pi_bin = "/nowhere/pi".into()).await;
     let c = client(&h).await;
+    // Not installed: no list at all, so the app can say so instead of "not signed in".
+    assert_eq!(c.call("harness.models", json!({ "harness": "pi" })).await.unwrap(), json!(null));
     let (_, chat) = pi_bot(&c, "Pia").await;
     let done = say(&c, &chat, "hello").await;
     assert_eq!(block(&done, "error").unwrap()["message"], "The pi CLI is not installed.");

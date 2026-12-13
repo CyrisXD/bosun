@@ -4,7 +4,7 @@
 import { Check, ChevronDown } from 'lucide-vue-next'
 import { PopoverAnchor, PopoverContent, PopoverPortal, PopoverRoot } from 'reka-ui'
 import { computed, nextTick, ref, watch } from 'vue'
-import { filterModels, loadModels, modelsOf } from '../lib/models'
+import { filterModels, loadAgentModels, loadModels, modelsOf } from '../lib/models'
 import type { HostConn } from '../store'
 
 const props = defineProps<{ host: HostConn | null | undefined; harness: string; provider?: string; placeholder?: string; label: string; testid?: string }>()
@@ -20,6 +20,7 @@ const anchor = ref<HTMLElement | null>(null)
 const list = ref<HTMLElement | null>(null)
 
 watch(() => props.host?.key, () => loadModels(props.host), { immediate: true })
+watch(() => [props.host?.key, props.harness], () => loadAgentModels(props.host, props.harness), { immediate: true })
 const all = computed(() => modelsOf(props.host, props.harness, props.provider ?? ''))
 const rows = computed(() => {
   const shown = filterModels(all.value, typed.value ?? '')
@@ -43,6 +44,7 @@ function commit(value = model.value): void {
 }
 function show(): void {
   if (open.value) return
+  loadAgentModels(props.host, props.harness)
   if (document.activeElement !== anchor.value?.querySelector('input')) saved = model.value.trim()
   typed.value = null
   // A name the list does not have highlights nothing, so Enter leaves it as it is.

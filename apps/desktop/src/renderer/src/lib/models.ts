@@ -2,6 +2,7 @@
 // can still be typed. It comes from the host's price table (`provider/model` ids) plus the short
 // names an agent takes for "the latest of this kind".
 import { reactive } from 'vue'
+import type { ServedModel } from '@bosun/client'
 import type { HostConn } from '../store'
 
 export interface ModelChoice {
@@ -26,6 +27,29 @@ export function loadModels(host: HostConn | null | undefined): void {
     .finally(() => asking.delete(key))
 }
 
+/** Models an agent says it can run (Pi lists what its sign-ins and keys allow), per host. Asked
+ * again after a minute, so a new sign-in shows up the next time a picker opens. */
+const agentModels = reactive<Record<string, ServedModel[]>>({})
+const askedAt = new Map<string, number>()
+export function loadAgentModels(host: HostConn | null | undefined, harness: string): void {
+  if (!host || harness !== 'pi') return
+  const key = `${host.key}:${harness}`
+  if (Date.now() - (askedAt.get(key) ?? 0) < 60_000) return
+  askedAt.set(key, Date.now())
+  void host.client
+    .call('harness.models', { harness })
+    .then((list) => (agentModels[key] = list ?? []))
+    .catch(() => askedAt.delete(key))
+}
+
+/** "262K context · pictures" */
+export function servedNote(m: ServedModel): string {
+  const parts: string[] = []
+  if (m.context) parts.push(`${m.context >= 1e6 ? `${+(m.context / 1e6).toFixed(1)}M` : `${Math.round(m.context / 1e3)}K`} context`)
+  if (m.images) parts.push('pictures')
+  return parts.join(' · ')
+}
+
 const CLAUDE_ALIASES: ModelChoice[] = [
   { id: 'fable', note: 'Latest Fable' },
   { id: 'opus', note: 'Latest Opus' },
@@ -38,7 +62,9 @@ const CLAUDE_ALIASES: ModelChoice[] = [
  * a provider's own API (and the agent's own sign-in) takes them without the provider in front,
  * and Anthropic writes versions with dashes.
  */
-export function modelChoices(ids: string[], harness: string, provider: string): ModelChoice[] {
+export function modelChoices(ids: string[], harness: string, provider: string, agent: ServedModel[] = []): ModelChoice[] {
+  // What Pi itself says it can run is the truest list there is.
+  if (harness === 'pi' && !provider && agent.length) return agent.map((m) => ({ id: m.id, note: servedNote(m) }))
   if (provider === 'openrouter') return ids.map((id) => ({ id, note: '' }))
   const from = (prefix: string, dashes: boolean): ModelChoice[] =>
     ids.filter((id) => id.startsWith(prefix)).map((id) => ({ id: dashes ? id.slice(prefix.length).replaceAll('.', '-') : id.slice(prefix.length), note: '' }))
@@ -53,7 +79,7 @@ export function modelChoices(ids: string[], harness: string, provider: string): 
 }
 
 export function modelsOf(host: HostConn | null | undefined, harness: string, provider: string): ModelChoice[] {
-  return modelChoices((host && known[host.key]) || [], harness, provider)
+  return modelChoices((host && known[host.key]) || [], harness, provider, (host && agentModels[`${host.key}:${harness}`]) || [])
 }
 
 /** Choices that match what was typed: every word must be in the id or the note. */

@@ -1,18 +1,36 @@
 // Written by Bosun for one Pi turn. What it needs is in the file BOSUN_PI_CONFIG names.
-import { readFileSync } from "node:fs";
+import { readFileSync, unlinkSync } from "node:fs";
+
+// Read once per process and kept, so a reload (which runs this again) still finds it.
+const KEPT = Symbol.for("bosun.pi.config");
 
 export default function (pi) {
-  const config = JSON.parse(readFileSync(process.env.BOSUN_PI_CONFIG, "utf8"));
+  if (!globalThis[KEPT]) {
+    const file = process.env.BOSUN_PI_CONFIG;
+    globalThis[KEPT] = JSON.parse(readFileSync(file, "utf8"));
+    // Gone once read: the commands Pi runs can neither find it nor read the token in it.
+    try {
+      unlinkSync(file);
+    } catch {}
+  }
+  delete process.env.BOSUN_PI_CONFIG;
+  const config = globalThis[KEPT];
 
-  // Bosun's own tools. Its permission tool is for this extension, not the model.
+  // Bosun's own tools. Its permission tool is for this extension, not the model. Without them
+  // the turn cannot work, so a refusal here stops Pi.
   pi.registerMcpServer("bosun", {
     url: config.mcp_url,
     exposure: "direct",
     toolExposure: { approval_prompt: "hidden" },
     timeout: 86400,
   });
+  // A server Pi refuses is left out rather than stopping the turn: an extension that throws stops Pi.
   for (const s of config.servers) {
-    pi.registerMcpServer(s.name, { ...s.config, exposure: "direct" });
+    try {
+      pi.registerMcpServer(s.name, { ...s.config, exposure: "direct" });
+    } catch (e) {
+      console.error(`Bosun could not add the MCP server ${s.name}: ${e.message}`);
+    }
   }
 
   if (config.provider) {
@@ -20,14 +38,15 @@ export default function (pi) {
     pi.registerProvider("bosun", {
       name: "Bosun",
       baseUrl: p.base_url,
-      apiKey: "$BOSUN_API_TOKEN",
+      // The turn's own token, given as it is, so it is in no environment the commands see.
+      apiKey: p.token,
       api: p.api,
       models: [
         {
           id: p.model,
           name: p.model,
           reasoning: true,
-          input: ["text", "image"],
+          input: p.images ? ["text", "image"] : ["text"],
           cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 },
           contextWindow: p.context || 128000,
           maxTokens: 32000,

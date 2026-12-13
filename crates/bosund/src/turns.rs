@@ -427,8 +427,8 @@ impl Daemon {
                             },
                         );
                         if bot.harness == "pi" {
-                            // Pi's extension adds a provider that sends its calls to the proxy.
-                            env.push(("BOSUN_API_TOKEN".to_string(), token.clone()));
+                            // Pi's extension adds a provider that sends its calls to the proxy,
+                            // with the token from its 0600 config: no environment variable.
                         } else if bot.harness == "codex" {
                             match self.codex_home_for(a) {
                                 Ok(dir) => account_dir = Some(dir),
@@ -447,16 +447,23 @@ impl Daemon {
                         model = model.or_else(|| Some(a.model.clone()).filter(|m| !m.is_empty()));
                         if bot.harness == "pi" {
                             let m = model.clone().unwrap_or_else(|| a.model.clone());
-                            let context = if crate::localmodels::is_local(&a.provider) {
-                                self.local_context(&crate::usage::api_base(a), &m).await
+                            // A model on this Mac says its context and whether it sees pictures;
+                            // a provider's are left to Pi's defaults (and pictures assumed).
+                            let (context, images) = if crate::localmodels::is_local(&a.provider) {
+                                match self.local_model(&a.provider, &crate::usage::api_base(a), &m).await {
+                                    Some(s) => (s.context, s.images),
+                                    None => (None, false),
+                                }
                             } else {
-                                None
+                                (None, true)
                             };
                             pi_api = Some(crate::harness::pi::PiApi {
                                 base: self.proxy_base(&a.id),
                                 api: crate::harness::pi::api_for(&a.provider),
                                 model: m,
                                 context,
+                                token: token.clone(),
+                                images,
                             });
                         } else if crate::localmodels::is_local(&a.provider) && bot.harness != "codex" {
                             // Claude Code asks for its own model names for side work; a local

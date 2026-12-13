@@ -7,7 +7,7 @@ use std::path::Path;
 use std::time::Duration;
 
 use bosun_proto::{LocalServer, ServedModel};
-use serde_json::Value;
+use serde_json::{Value, json};
 
 use crate::Daemon;
 use crate::error::{RpcErr, RpcResult};
@@ -76,7 +76,13 @@ async fn models_of(http: &reqwest::Client, base: &str) -> Option<Vec<ServedModel
                     .iter()
                     .find_map(|k| m[*k].as_i64())
                     .filter(|n| *n > 0);
-                Some(ServedModel { id, context })
+                let modalities = |k: &str| {
+                    m[k].as_array()
+                        .is_some_and(|a| a.iter().any(|x| matches!(x.as_str(), Some("image" | "vision"))))
+                };
+                let images =
+                    m["vision"] == true || modalities("input_modalities") || modalities("capabilities");
+                Some(ServedModel { id, context, images })
             })
             .collect(),
     )
@@ -114,6 +120,41 @@ impl Daemon {
     /// The context window of an account's model, when its server says.
     pub async fn local_context(&self, base: &str, model: &str) -> Option<i64> {
         models_of(&self.usage.http, base).await?.into_iter().find(|m| m.id == model)?.context
+    }
+
+    /// What a local server says about one of its models.
+    /// Whether it takes pictures comes from each server's own API where `/v1/models` does not
+    /// say: Ollama's `/api/show` capabilities, LM Studio's model type.
+    pub async fn local_model(&self, provider: &str, base: &str, model: &str) -> Option<ServedModel> {
+        let mut m = models_of(&self.usage.http, base).await?.into_iter().find(|m| m.id == model)?;
+        if !m.images {
+            let wait = Duration::from_millis(1500);
+            let http = &self.usage.http;
+            let v: Option<Value> = match provider {
+                "ollama" => match http
+                    .post(format!("{base}/api/show"))
+                    .json(&json!({ "model": model }))
+                    .timeout(wait)
+                    .send()
+                    .await
+                {
+                    Ok(r) => r.json().await.ok(),
+                    Err(_) => None,
+                },
+                "lmstudio" => {
+                    match http.get(format!("{base}/api/v0/models/{model}")).timeout(wait).send().await {
+                        Ok(r) => r.json().await.ok(),
+                        Err(_) => None,
+                    }
+                }
+                _ => None,
+            };
+            if let Some(v) = v {
+                m.images = v["type"] == "vlm"
+                    || v["capabilities"].as_array().is_some_and(|a| a.iter().any(|c| c == "vision"));
+            }
+        }
+        Some(m)
     }
 
     /// Start a server that is installed but not running: its app, which serves on its own

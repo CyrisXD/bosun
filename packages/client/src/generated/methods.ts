@@ -126,6 +126,7 @@ export const METHODS = [
   'card.pending',
   'file.upload',
   'harness.list',
+  'harness.models',
   'approval.rules',
   'approval.rule.set',
   'item.list',

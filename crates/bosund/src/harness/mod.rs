@@ -195,6 +195,32 @@ impl Daemon {
         }
     }
 
+    /// The models an agent can run, from the agent itself. Pi lists what its sign-ins and keys
+    /// allow; the others have no such list (the app offers the price table's). `None`: the agent
+    /// is not installed. Kept five minutes (thirty seconds when empty); calls at the same time
+    /// share one run.
+    pub async fn harness_models(&self, harness: &str) -> Option<Vec<bosun_proto::ServedModel>> {
+        if harness != "pi" || self.config.demo {
+            return Some(vec![]);
+        }
+        type Kept =
+            std::collections::HashMap<PathBuf, (std::time::Instant, Option<Vec<bosun_proto::ServedModel>>)>;
+        static KEPT: std::sync::LazyLock<tokio::sync::Mutex<Kept>> =
+            std::sync::LazyLock::new(Default::default);
+        let mut kept = KEPT.lock().await;
+        let bin = self.config.pi_bin.clone();
+        if let Some((at, list)) = kept.get(&bin) {
+            let full = list.as_ref().is_some_and(|l| !l.is_empty());
+            let ttl = std::time::Duration::from_secs(if full { 300 } else { 30 });
+            if at.elapsed() < ttl {
+                return list.clone();
+            }
+        }
+        let list = pi::list_models(&bin, None).await;
+        kept.insert(bin, (std::time::Instant::now(), list.clone()));
+        list
+    }
+
     pub fn harness_names(&self) -> Vec<&'static str> {
         let mut names = vec!["claude", "codex", "pi"];
         if self.config.fake_harness.is_some() {

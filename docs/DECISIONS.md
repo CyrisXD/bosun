@@ -1326,3 +1326,10 @@ that fails to load as "Picture no longer available", so they read the same.
   Bosun's. Both are the owner's own setup, not the agent's, so they are left as they are.
 - **Chat completions for compatible providers:** OpenRouter, compatible servers and the models on
   this Mac use Pi's `openai-completions`; Anthropic uses its Messages API, OpenAI Responses.
+- **Like Orca, with approvals:** Orca's Pi refuses anything but full access. Bosun keeps Pi under
+  the bot's rules and approval mode through the extension, and takes Orca's care with it: config
+  read once and removed (file and variable), each extra MCP server registered on its own so one
+  refusal does not stop Pi.
+- **Model list from Pi itself** (`--list-models`, run in a temp folder with project files
+  untrusted), kept 5 minutes (30 s when empty) with calls at the same time sharing one run; `null`
+  means Pi is not installed, so the app does not tell such owners to sign in.

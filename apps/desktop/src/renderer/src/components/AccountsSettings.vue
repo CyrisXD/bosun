@@ -64,6 +64,24 @@ watch(
 
 const keys = computed(() => host.value?.vault.filter((v) => v.kind === 'api_key') ?? [])
 const agents = computed(() => host.value?.harnesses ?? [])
+// Pi has no sign-in Bosun can start: it says what it can run, and how to sign in when nothing.
+const piModels = ref<number | null>(null)
+watch(
+  () => [host.value?.key, agents.value.includes('pi')] as const,
+  ([, hasPi]) => {
+    piModels.value = null
+    const h = host.value
+    if (!hasPi || !h) return
+    // Not installed (null): say nothing. A late answer for another host is dropped.
+    void h.client
+      .call('harness.models', { harness: 'pi' })
+      .then((list) => {
+        if (host.value?.key === h.key) piModels.value = list ? list.length : null
+      })
+      .catch(() => {})
+  },
+  { immediate: true },
+)
 // The fake agent stands in for Claude Code in tests.
 const providers = computed(() => PROVIDERS.filter((p) => p.agents.includes(form.value.harness === 'fake' ? 'claude' : form.value.harness)))
 watch(providers, (list) => {
@@ -188,6 +206,10 @@ const field = 'selectable h-8 min-w-0 flex-1 rounded-lg border border-input bg-t
       <UiButton size="sm" :variant="adding === 'api' ? 'outline' : 'secondary'" data-testid="account-add-api" @click="open('api')"><Plus :size="14" />API key account</UiButton>
       <button type="button" class="ml-auto text-[13px] text-muted-foreground hover:text-foreground" data-testid="account-add-login" @click="open('login')">Use a signed-in folder</button>
     </div>
+    <p v-if="piModels !== null" class="pt-2 text-[13px] text-muted-foreground" data-testid="account-pi">
+      <template v-if="piModels > 0">Pi uses its own sign-ins and keys: {{ piModels }} {{ piModels === 1 ? 'model' : 'models' }} ready.</template>
+      <template v-else>Pi has no sign-in yet. Run <code>pi</code> in a terminal and type <code>/login</code>, or add an API key account for Pi.</template>
+    </p>
     <div v-if="signin" class="mt-3 flex min-h-[44px] items-center gap-2 rounded-lg border border-border px-3 py-2 text-[13px] leading-[18px]" data-testid="account-signin" :data-state="signin.state">
       <template v-if="signin.state === 'waiting'">
         <LoaderCircle :size="14" class="flex-none animate-spin text-muted-foreground motion-reduce:animate-none" />

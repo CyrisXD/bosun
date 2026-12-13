@@ -45,6 +45,19 @@ The computer work that was not committed when phase 2 started is on `main`: `8ae
   two Low (a prompt starting with "@" was read as a file; the system prompt could name a file).
   Re-checked for real after the fixes: "@Pia ..." worked, the Bash card came, Deny kept it from
   running.
+- Compared with Orca's Pi (which runs it with full access, no approvals): taken from it, the
+  extension now reads its config once, deletes the file and the variable (Pi's commands see
+  neither the token nor where it was; checked for real with `env` and `find` inside a turn), and
+  a bot server Pi refuses is left out instead of stopping the turn. The provider's key is given
+  from that config, not an environment variable. New: `harness.models` asks Pi which models it
+  can run (`pi --list-models`; 380 here), the model picker shows them with context and whether
+  they take pictures, and Accounts says how many Pi has or how to sign in (`pi`, then `/login`),
+  and nothing when Pi is not installed. A local model's picture support comes from the server
+  (Splash's `/v1/models`, Ollama's `/api/show`, LM Studio's model type); Ollama's and LM Studio's
+  were not checked for real (no models downloaded).
+- Not taken from Orca: one long-running Pi per chat (`--mode rpc`), which gives Orca steering
+  mid-turn, rewind and fork. Bosun has none of those for any agent; it runs a Pi per turn and
+  resumes its session.
 - Gaps: Pi cannot run workers yet (no approvals in a worker's terminal); the owner's own Pi MCP
   servers still connect for isolated bots (their calls are blocked); reads anywhere are not asked
   about; Pi on its own sign-in is priced as a subscription.

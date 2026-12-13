@@ -859,7 +859,11 @@ export type ServedModel = { id: string,
 /**
  * The context window in tokens, when the server says.
  */
-context: number | null, };
+context: number | null, 
+/**
+ * It takes pictures, when the server says.
+ */
+images: boolean, };
 
 /**
  * A sign-in Bosun runs to add a subscription account: the CLI's own login in a folder

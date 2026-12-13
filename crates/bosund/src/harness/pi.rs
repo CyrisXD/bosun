@@ -36,6 +36,10 @@ pub struct PiApi {
     pub api: &'static str,
     pub model: String,
     pub context: Option<i64>,
+    /// The turn's token, the key Pi sends to the proxy.
+    pub token: String,
+    /// The model takes pictures.
+    pub images: bool,
 }
 
 /// The API Pi speaks to a provider: Anthropic's own, OpenAI's Responses, or chat completions
@@ -217,7 +221,7 @@ impl Harness for PiHarness {
             .collect();
         let provider = req.pi_api.as_ref().map(|a| {
             let base = if a.api.starts_with("openai") { format!("{}/v1", a.base) } else { a.base.clone() };
-            json!({ "base_url": base, "api": a.api, "model": a.model, "context": a.context })
+            json!({ "base_url": base, "api": a.api, "model": a.model, "context": a.context, "token": a.token, "images": a.images })
         });
         let config = json!({
             "mcp_url": req.mcp_url,
@@ -353,6 +357,62 @@ impl Harness for PiHarness {
     }
 }
 
+/// Pi's `--list-models` table: the models it can run with the sign-ins and keys it has, as
+/// `provider/id` with their context and whether they take pictures.
+pub fn parse_model_list(text: &str) -> Vec<bosun_proto::ServedModel> {
+    let size = |s: &str| -> Option<i64> {
+        let (n, mul) = match s.chars().last()? {
+            'K' => (&s[..s.len() - 1], 1e3),
+            'M' => (&s[..s.len() - 1], 1e6),
+            _ => (s, 1.0),
+        };
+        n.parse::<f64>().ok().map(|n| (n * mul).round() as i64).filter(|n| *n > 0)
+    };
+    text.lines()
+        .filter_map(|line| {
+            let cols: Vec<&str> = line.split_whitespace().collect();
+            // provider, model, context, max-out, thinking, images
+            // Only rows of the table: anything else Pi prints (a warning) is not a model.
+            let yes_no = |c: &str| c == "yes" || c == "no";
+            if cols.len() != 6
+                || cols[0] == "provider"
+                || cols[0].contains(':')
+                || !yes_no(cols[4])
+                || !yes_no(cols[5])
+            {
+                return None;
+            }
+            Some(bosun_proto::ServedModel {
+                id: format!("{}/{}", cols[0], cols[1]),
+                context: size(cols[2]),
+                images: cols[5] == "yes",
+            })
+        })
+        .collect()
+}
+
+/// Ask Pi which models it can run, as the owner's own Pi or an account's folder. `None`: Pi is
+/// not installed. Run outside any project, with project files untrusted, so nothing of a
+/// folder's own Pi setup loads.
+pub async fn list_models(
+    bin: &std::path::Path,
+    agent_dir: Option<&std::path::Path>,
+) -> Option<Vec<bosun_proto::ServedModel>> {
+    let mut cmd = tokio::process::Command::new(bin);
+    cmd.args(["--list-models", "--offline", "--no-approve"])
+        .current_dir(std::env::temp_dir())
+        .stdin(Stdio::null())
+        .kill_on_drop(true);
+    if let Some(dir) = agent_dir {
+        cmd.arg("--agent-dir").arg(dir);
+    }
+    match tokio::time::timeout(std::time::Duration::from_secs(20), cmd.output()).await {
+        Ok(Ok(out)) if out.status.success() => Some(parse_model_list(&String::from_utf8_lossy(&out.stdout))),
+        Ok(Err(e)) if e.kind() == std::io::ErrorKind::NotFound => None,
+        _ => Some(vec![]),
+    }
+}
+
 fn write_private(path: &std::path::Path, text: &str) -> std::io::Result<()> {
     use std::io::Write;
     use std::os::unix::fs::OpenOptionsExt;
@@ -401,6 +461,24 @@ mod tests {
         let HarnessEvent::Usage(u) = &seen[2] else { panic!("{seen:?}") };
         assert_eq!((u.input_tokens, u.cache_read_tokens, u.cost_usd), (10, 5, Some(0.001)));
         assert_eq!(u.model.as_deref(), Some("anthropic/claude-x"));
+    }
+
+    #[test]
+    fn pis_model_list_is_read() {
+        let text = "Warning: could not load extension foo from bar now\n\
+                    provider    model                         context  max-out  thinking  images\n\
+                    ollama      qwen4:35b-a3b                 262.1K   32.8K    yes       yes\n\
+                    openrouter  ~anthropic/claude-opus-latest 1M       128K     yes       no\n";
+        let m = parse_model_list(text);
+        assert_eq!(m.len(), 2);
+        assert_eq!(
+            (m[0].id.as_str(), m[0].context, m[0].images),
+            ("ollama/qwen4:35b-a3b", Some(262_100), true)
+        );
+        assert_eq!(
+            (m[1].id.as_str(), m[1].context, m[1].images),
+            ("openrouter/~anthropic/claude-opus-latest", Some(1_000_000), false)
+        );
     }
 
     #[test]

@@ -65,7 +65,7 @@ async fn a_bot_runs_on_a_local_model_server_for_free() {
     let servers = c.call("localmodel.servers", json!({})).await.unwrap();
     assert_eq!(servers[0]["kind"], "ollama");
     assert_eq!(servers[0]["running"], true);
-    assert_eq!(servers[0]["models"], json!([{ "id": "qwen3-coder:30b", "context": 65536 }]));
+    assert_eq!(servers[0]["models"], json!([{ "id": "qwen3-coder:30b", "context": 65536, "images": false }]));
     assert_eq!((&servers[1]["kind"], &servers[1]["running"]), (&json!("splash"), &json!(false)));
     // Never started from a test.
     assert!(c.call("localmodel.start", json!({ "kind": "ollama" })).await.is_err());

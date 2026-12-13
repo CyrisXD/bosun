@@ -153,6 +153,7 @@ pub const METHODS: &[&str] = &[
     "card.pending",
     "file.upload",
     "harness.list",
+    "harness.models",
     "approval.rules",
     "approval.rule.set",
     "item.list",
@@ -978,6 +979,13 @@ pub async fn dispatch(
             ok(d.save_upload(&name, &data)?)
         }
         "harness.list" => ok(d.harness_names()),
+        "harness.models" => {
+            #[derive(Deserialize)]
+            struct P {
+                harness: String,
+            }
+            ok(d.harness_models(&p::<P>(params)?.harness).await)
+        }
         "approval.rules" => {
             let rules = d.db.approval_rules(&p::<BotP>(params)?.bot_id)?;
             ok(rules

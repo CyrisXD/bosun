@@ -5,6 +5,7 @@ import type {
   BudgetState,
   KeyBalance,
   LocalServer,
+  ServedModel,
   LocalTool,
   PriceInfo,
   UsageRow,
@@ -232,6 +233,7 @@ export interface Methods {
   /** `data` is the file as base64, 8 MB at most. The result attaches to `chat.send`. */
   'file.upload': [{ name: string; data: string }, Uploaded]
   'harness.list': [void, string[]]
+  'harness.models': [{ harness: string }, ServedModel[] | null]
   'approval.rules': [{ bot_id: string }, { tool: string; rule: string }[]]
   'approval.rule.set': [{ bot_id: string; tool: string; rule: string }, null]
   'item.list': [{ bot_id?: string }, Item[]]

@@ -715,6 +715,13 @@ async fn main() {
         let task = argv.last().cloned().unwrap_or_default();
         std::process::exit(worker(&task, oneshot).await);
     }
+    if argv.iter().any(|a| a == "--list-models") {
+        // Pi's table of the models it can run.
+        println!("provider    model         context  max-out  thinking  images");
+        println!("fake        fake-pi-1     200K     32K      yes       yes");
+        println!("fake        fake-pi-mini  32.8K    8K       no        no");
+        return;
+    }
     if argv.windows(2).any(|w| w[0] == "--mode" && w[1] == "json") {
         return pi_turn(&argv).await;
     }
@@ -834,7 +841,7 @@ async fn pi_turn(argv: &[String]) {
             "api" => {
                 let p = &config["provider"];
                 let base = p["base_url"].as_str().unwrap_or("");
-                let token = std::env::var("BOSUN_API_TOKEN").unwrap_or_default();
+                let token = p["token"].as_str().unwrap_or("").to_string();
                 let body = json!({ "model": p["model"], "max_tokens": 16, "messages": [{ "role": "user", "content": "ping" }] });
                 let path =
                     if p["api"] == "anthropic-messages" { "/v1/messages" } else { "/chat/completions" };

@@ -1069,6 +1069,9 @@ proto! {
         /// The context window in tokens, when the server says.
         #[ts(type = "number | null")]
         pub context: Option<i64>,
+        /// It takes pictures, when the server says.
+        #[serde(default)]
+        pub images: bool,
     }
 
     /// A free tool that runs on this machine, which Bosun installs and gives to bots as a skill.

@@ -272,6 +272,9 @@ test('sections, folders, sorts and right-click menus in the sidebar; a row that 
     await sectionRow(page, 'Groups').click({ button: 'right' })
     await menu(page, 'move-up').click()
     expect((await listing(page)).filter((l) => l.startsWith('#'))).toEqual(['# Projects', '# Personal', '# Bots', '# Groups', '# Automations'])
+    // Dropped on the lower half of a header, a section goes after it, so one can go last.
+    await sectionRow(page, 'Groups').dragTo(sectionRow(page, 'Automations'), { targetPosition: { x: 40, y: 24 } })
+    expect((await listing(page)).filter((l) => l.startsWith('#'))).toEqual(['# Projects', '# Personal', '# Bots', '# Automations', '# Groups'])
 
     // ---- needs you: the row, its face, and its section and folder when folded ----
     const atlasRow = page.locator('[data-testid="side-row"]').filter({ has: botRow(page, 'Atlas') })
@@ -326,7 +329,7 @@ test('sections, folders, sorts and right-click menus in the sidebar; a row that 
     await expect(sectionRow(page, 'Home life')).toBeVisible()
     await sectionRow(page, 'Automations').click({ button: 'right' })
     await menu(page, 'section-delete').click()
-    await expect(dialog).toContainText('It is empty. New automations will land in “Groups”.')
+    await expect(dialog).toContainText('It is empty. New automations will land in “Bots”.')
     await submit.click()
     await expect(sectionRow(page, 'Automations')).toHaveCount(0)
 

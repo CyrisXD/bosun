@@ -43,6 +43,16 @@ describe('carrying old folders to a host', () => {
     expect(l.order.slice(3)).toEqual(['bot:b1', 'bot:p2'])
   })
 
+  it('adds to a host that is arranged already: names that clash get a number, its own order stays', () => {
+    const base = fromLocal(readLocal({ folders: [{ id: 'x', name: 'Work', host: 'local' }], place: {}, order: [], sort: 'recent' }), 'local', null, kindOf)!
+    base.rev = 3
+    base.order = ['bot:b2']
+    const l = fromLocal(local, 'local', base, kindOf)!
+    expect(l.folders.filter((f) => f.section === 's_projects').map((f) => f.name).sort()).toEqual(['Empty', 'Work', 'Work 2'])
+    expect(l.order.filter((k) => k.startsWith('bot:'))).toEqual(['bot:b2'])
+    expect(l.rev).toBe(3)
+  })
+
   it('does nothing for a host with no old folders, and forgets a host once carried', () => {
     expect(fromLocal(local, 'h_other', null, kindOf)).toBeNull()
     const left = dropHost(local, 'local')

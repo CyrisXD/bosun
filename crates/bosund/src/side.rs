@@ -106,7 +106,7 @@ pub fn validate(mut l: SideLayout) -> RpcResult<SideLayout> {
     let mut seen = HashSet::new();
     let mut places = Vec::new();
     for mut p in std::mem::take(&mut l.places) {
-        if !row_key_ok(&p.key) || !seen.insert(p.key.clone()) {
+        if !row_key_ok(&p.key) || !id_ok(&p.section) || !seen.insert(p.key.clone()) {
             continue;
         }
         if let Some(fid) = p.folder.clone() {
@@ -135,7 +135,13 @@ impl Daemon {
             .kv_get(KEY)
             .ok()
             .flatten()
-            .and_then(|s| serde_json::from_str(&s).ok())
+            .and_then(|s| {
+                serde_json::from_str(&s)
+                    .inspect_err(|e| {
+                        tracing::warn!("the bot list's layout could not be read, so it starts over: {e}")
+                    })
+                    .ok()
+            })
             .unwrap_or_else(starting_layout)
     }
 

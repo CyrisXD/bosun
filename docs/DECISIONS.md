@@ -1671,6 +1671,10 @@ that fails to load as "Picture no longer available", so they read the same.
 - **Keyboard:** Alt+↑/↓ and Move up / Move down in the menus, plus "Move to" with every section
   and folder. Dragging needs no keyboard twin beyond these.
 - **The phone shows, the Mac arranges.** Editing on the phone was left out: drag on a phone list
-  needs its own gestures, and the owner arranges on the Mac.
+  needs its own gestures, and the owner arranges on the Mac. Like every other method, `side.set`
+  takes any paired device's token; the phone's app simply does not call it.
+- **A folder that lands where its name is taken gets a number** ("Misc 2") when its section is
+  deleted or it is moved, so those never fail. Folds are kept per host (`<host>:section:<id>`),
+  since every host starts with the same section ids.
 - **Demo**: the demo daemon seeds Work (projects, Client work folder), Personal (bots, groups,
   Studio folder) and Automations, so the demo shows sections without the app doing anything.

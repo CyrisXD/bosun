@@ -16,7 +16,7 @@ export type SideAsk =
 // every app and phone on it shows the same list.
 import { UiButton } from '@bosun/ui'
 import { computed, nextTick, ref, watch } from 'vue'
-import { NAME_MAX, addFolder, addSection, folderNameError, moveRow, removeFolder, removeSection, renameFolder, renameSection, sectionNameError } from '../lib/side'
+import { NAME_MAX, newId, addFolder, addSection, folderNameError, moveRow, removeFolder, removeSection, renameFolder, renameSection, sectionNameError } from '../lib/side'
 import { app, editSide } from '../store'
 import ModalShell from './ModalShell.vue'
 
@@ -76,17 +76,20 @@ function submit(): void {
     tried.value = true
     if (error.value) return
   }
+  // Read now: the change may run later, behind others, and again if someone else saved first.
   const n = name.value
+  const target = into.value
+  const id = newId(a.mode === 'new-section' ? 's' : 'f')
   void editSide(a.host, (l) => {
     if (a.mode === 'new-section') {
-      const s = addSection(l, n, a.after)
+      const s = addSection(l, n, a.after, id)
       if (a.firstRow) moveRow(l, a.firstRow, s.id, null)
     } else if (a.mode === 'new-folder') {
-      const f = addFolder(l, a.section, n)
+      const f = addFolder(l, a.section, n, id)
       if (a.firstRow) moveRow(l, a.firstRow, a.section, f.id)
     } else if (a.mode === 'rename-section') renameSection(l, a.section.id, n)
     else if (a.mode === 'rename-folder') renameFolder(l, a.folder.id, n)
-    else if (a.mode === 'delete-section') removeSection(l, a.section.id, into.value)
+    else if (a.mode === 'delete-section') removeSection(l, a.section.id, target)
     else removeFolder(l, a.folder.id)
   })
   ask.value = null

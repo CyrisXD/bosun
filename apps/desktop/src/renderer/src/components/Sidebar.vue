@@ -33,8 +33,8 @@ interface Row extends SideEntry {
 type FolderItem = Extract<SideItem<Row>, { type: 'folder' }>
 /** One line of the list as drawn, top to bottom. */
 type Line =
-  | { t: 'section'; id: string; node: SideNode<Row>; open: boolean; first: boolean; index: number }
-  | { t: 'folder'; id: string; item: FolderItem; section: string; open: boolean; siblings: string[] }
+  | { t: 'section'; id: string; fold: string; node: SideNode<Row>; open: boolean; first: boolean; index: number; total: number; groups: number }
+  | { t: 'folder'; id: string; fold: string; item: FolderItem; section: string; open: boolean; siblings: string[] }
   | { t: 'row'; id: string; row: Row; section: string; folder: string | null; siblings: string[] }
   | { t: 'empty'; id: string; section: string; folder: string | null }
 
@@ -42,8 +42,7 @@ const filter = ref('')
 const query = computed(() => filter.value.trim().toLowerCase())
 const isFolded = (id: string): boolean => app.folded.includes(id)
 
-function rowsOf(host: HostConn): Row[] {
-  const q = query.value
+function rowsOf(host: HostConn, q: string): Row[] {
   const match = (name: string): boolean => !q || name.toLowerCase().includes(q)
   const bots: Row[] = host.bots.flatMap((bot) => {
     // The main bot has its own place at the top.
@@ -80,15 +79,21 @@ const hosts = computed(() => {
   const q = query.value
   return app.hosts.map((host) => {
     const layout = layoutOf(host)
-    const tree = sideTree(layout, rowsOf(host), app.sideSort)
+    const tree = sideTree(layout, rowsOf(host, q), app.sideSort)
+    // What each section holds whatever the search, for the delete dialog.
+    const full = q ? sideTree(layout, rowsOf(host, ''), app.sideSort) : tree
     const lines: Line[] = []
     /** Everything in the order it is drawn, for placing a dragged thing in Manual. */
     const keys: string[] = []
     tree.forEach((node, index) => {
       // Until the owner arranges anything, an empty section is not drawn, as before sections.
       if (!node.count && (q || layout.rev === 0)) return
-      const open = !!q || !isFolded(`section:${node.section.id}`)
-      lines.push({ t: 'section', id: `section:${node.section.id}`, node, open, first: !lines.length, index })
+      // Folds are per host: every host starts with sections of the same ids.
+      const fold = `${host.key}:section:${node.section.id}`
+      const open = !!q || !isFolded(fold)
+      const all = full[index]!
+      const groups = all.items.reduce((n, it) => n + (it.type === 'row' ? Number(it.row.kind === 'group') : it.rows.filter((r) => r.kind === 'group').length), 0)
+      lines.push({ t: 'section', id: `section:${node.section.id}`, fold, node, open, first: !lines.length, index, total: all.count, groups })
       const siblings = node.items.map((i) => i.key)
       keys.push(...siblings.flatMap((k) => [k, ...((node.items.find((i) => i.key === k) as FolderItem | undefined)?.rows?.map((r) => r.key) ?? [])]))
       if (!open) return
@@ -98,8 +103,9 @@ const hosts = computed(() => {
           continue
         }
         if (q && !item.rows.length) continue
-        const fopen = !!q || !isFolded(item.key)
-        lines.push({ t: 'folder', id: item.key, item, section: node.section.id, open: fopen, siblings })
+        const ffold = `${host.key}:${item.key}`
+        const fopen = !!q || !isFolded(ffold)
+        lines.push({ t: 'folder', id: item.key, fold: ffold, item, section: node.section.id, open: fopen, siblings })
         if (!fopen) continue
         const inside = item.rows.map((r) => r.key)
         for (const row of item.rows) lines.push({ t: 'row', id: row.key, row, section: node.section.id, folder: item.folder.id, siblings: inside })
@@ -190,6 +196,10 @@ function moveRowTo(h: HostView, key: string, section: string, folder: string | n
 function nudgeLine(e: KeyboardEvent, h: HostView, line: Line): void {
   if (!e.altKey || (e.key !== 'ArrowUp' && e.key !== 'ArrowDown')) return
   e.preventDefault()
+  if (line.t !== 'section' && !ordering()) {
+    announce.value = query.value ? 'Clear the search to move it.' : 'Rows and folders move with Alt+↑ and Alt+↓ in the Manual sort.'
+    return
+  }
   stepLine(h, line, e.key === 'ArrowUp' ? -1 : 1)
 }
 function canStep(h: HostView, line: Line, by: -1 | 1): boolean {
@@ -224,7 +234,8 @@ function afterLast(h: HostView, siblings: string[]): string | null {
 
 // ---- drag ----
 const drag = ref<{ kind: 'row' | 'folder' | 'section'; key: string; host: string } | null>(null)
-const over = ref<{ id: string; mark: 'line' | 'fill' } | null>(null)
+type Mark = 'line' | 'below' | 'fill'
+const over = ref<{ host: string; id: string; mark: Mark } | null>(null)
 function startDrag(e: DragEvent, h: HostView, line: Line, label: string): void {
   e.stopPropagation()
   const kind = line.t === 'row' ? 'row' : line.t === 'folder' ? 'folder' : 'section'
@@ -238,14 +249,21 @@ function endDrag(): void {
   over.value = null
 }
 /** What a drop of the dragged thing on `line` would do, and how the line shows it; null when it does nothing. */
-function dropOn(h: HostView, line: Line): { mark: 'line' | 'fill'; run: (l: SideLayout) => void } | null {
+function dropOn(h: HostView, line: Line, below = false): { mark: Mark; run: (l: SideLayout) => void } | null {
   const d = drag.value
   if (!d || d.host !== h.host.key) return null
   const manual = ordering()
   const l0 = h.layout
   if (line.t === 'section') {
     const sec = line.node.section.id
-    if (d.kind === 'section') return d.key === sec ? null : { mark: 'line', run: (l) => moveSection(l, d.key, sec) }
+    if (d.kind === 'section') {
+      if (d.key === sec) return null
+      // The lower half of a header means after it, so a section can go last.
+      const all = l0.sections
+      const before = below ? (all[all.findIndex((s) => s.id === sec) + 1]?.id ?? null) : sec
+      if (before === d.key) return null
+      return { mark: below ? 'below' : 'line', run: (l) => moveSection(l, d.key, before) }
+    }
     if (d.kind === 'folder') {
       return { mark: 'fill', run: (l) => {
         moveFolder(l, d.key, sec)
@@ -298,23 +316,28 @@ function dropOn(h: HostView, line: Line): { mark: 'line' | 'fill'; run: (l: Side
     if (manual) placeBefore(l, h.keys, `folder:${d.key}`, line.id)
   } }
 }
+/** Over the lower half of the element under the pointer. */
+function lowerHalf(e: DragEvent): boolean {
+  const box = (e.currentTarget as HTMLElement).getBoundingClientRect()
+  return e.clientY > box.top + box.height / 2
+}
 function hover(e: DragEvent, h: HostView, line: Line): void {
-  const act = dropOn(h, line)
+  const act = dropOn(h, line, lowerHalf(e))
   if (!act) return
   e.preventDefault()
   e.stopPropagation()
   if (e.dataTransfer) e.dataTransfer.dropEffect = 'move'
-  over.value = { id: line.id, mark: act.mark }
+  over.value = { host: h.host.key, id: line.id, mark: act.mark }
 }
-function leave(line: Line): void {
-  if (over.value?.id === line.id) over.value = null
+function leave(h: HostView, line: Line): void {
+  if (over.value?.host === h.host.key && over.value.id === line.id) over.value = null
 }
-function drop(h: HostView, line: Line): void {
-  const act = dropOn(h, line)
+function drop(e: DragEvent, h: HostView, line: Line): void {
+  const act = dropOn(h, line, lowerHalf(e))
   if (act) change(h, act.run)
   endDrag()
 }
-const marked = (line: Line, mark: 'line' | 'fill'): boolean => over.value?.id === line.id && over.value.mark === mark
+const marked = (h: HostView, line: Line, mark: Mark): boolean => over.value?.host === h.host.key && over.value.id === line.id && over.value.mark === mark
 
 // ---- right-click menus ----
 async function open(r: Row, then?: () => void): Promise<void> {
@@ -396,9 +419,6 @@ function folderMenu(h: HostView, line: Extract<Line, { t: 'folder' }>): MenuEntr
     { label: 'Delete folder…', id: 'folder-delete', danger: true, run: () => (ask.value = { mode: 'delete-folder', host, folder: f, rows: line.item.rows.length }) },
   ]
 }
-function groupsIn(node: SideNode<Row>): number {
-  return node.items.reduce((n, it) => n + (it.type === 'row' ? Number(it.row.kind === 'group') : it.rows.filter((r) => r.kind === 'group').length), 0)
-}
 function sectionMenu(h: HostView, line: Extract<Line, { t: 'section' }>): MenuEntry[] {
   const s = line.node.section
   const host = h.host.key
@@ -412,7 +432,7 @@ function sectionMenu(h: HostView, line: Extract<Line, { t: 'section' }>): MenuEn
     SEP,
     {
       label: 'Delete section…', id: 'section-delete', danger: true, disabled: h.layout.sections.length < 2,
-      run: () => (ask.value = { mode: 'delete-section', host, section: s, folders, rows: line.node.count, groups: groupsIn(line.node) }),
+      run: () => (ask.value = { mode: 'delete-section', host, section: s, folders, rows: line.total, groups: line.groups }),
     },
   ]
 }
@@ -532,14 +552,15 @@ const ICON_BUTTON = 'grid size-8 shrink-0 place-items-center rounded-lg text-mut
             <!-- A section: the owner's top level. Its name folds it; folded, it says how many and whether one needs the owner. -->
             <RowMenu v-if="line.t === 'section'" :items="sectionMenu(h, line)">
               <div
-                class="relative flex h-7 items-center rounded-lg" :class="[!line.first && 'mt-3', marked(line, 'fill') && 'bg-accent', drag?.kind === 'section' && drag.key === line.node.section.id && 'opacity-50']"
+                class="relative flex h-7 items-center rounded-lg" :class="[!line.first && 'mt-3', marked(h, line, 'fill') && 'bg-accent', drag?.kind === 'section' && drag.key === line.node.section.id && 'opacity-50']"
                 draggable="true" data-testid="section-row" :data-section="line.node.section.name" :data-open="line.open" @contextmenu.stop
-                @dragstart="startDrag($event, h, line, line.node.section.name)" @dragover="hover($event, h, line)" @dragleave="leave(line)" @drop.prevent.stop="drop(h, line)">
-                <i v-if="marked(line, 'line')" class="pointer-events-none absolute inset-x-2 -top-1.5 h-0.5 rounded-full bg-foreground" />
+                @dragstart="startDrag($event, h, line, line.node.section.name)" @dragover="hover($event, h, line)" @dragleave="leave(h, line)" @drop.prevent.stop="drop($event, h, line)">
+                <i v-if="marked(h, line, 'line')" class="pointer-events-none absolute inset-x-2 -top-1.5 h-0.5 rounded-full bg-foreground" />
+                <i v-if="marked(h, line, 'below')" class="pointer-events-none absolute inset-x-2 -bottom-1.5 h-0.5 rounded-full bg-foreground" />
                 <h2 class="flex h-full min-w-0 flex-1">
                 <button
                   type="button" class="group flex h-full min-w-0 flex-1 items-center gap-1 rounded-lg px-2 text-left text-xs font-medium text-muted-foreground outline-none hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring"
-                  :aria-expanded="line.open" data-testid="section-toggle" :title="query ? undefined : 'Alt+↑ or Alt+↓ moves it'" @click="toggleFolded(line.id)" @keydown="nudgeLine($event, h, line)">
+                  :aria-expanded="line.open" data-testid="section-toggle" :title="query ? undefined : 'Alt+↑ or Alt+↓ moves it'" @click="toggleFolded(line.fold)" @keydown="nudgeLine($event, h, line)">
                   <span class="truncate">{{ line.node.section.name }}</span>
                   <ChevronRight :size="12" class="shrink-0 text-faint-foreground transition-transform duration-150 group-hover:text-muted-foreground" :class="line.open && 'rotate-90'" />
                   <span v-if="!line.open && line.node.count" class="shrink-0 font-normal text-faint-foreground tabular-nums">{{ line.node.count }}</span>
@@ -552,13 +573,13 @@ const ICON_BUTTON = 'grid size-8 shrink-0 place-items-center rounded-lg text-mut
             <!-- A folder: its name, how many it holds, and whether something in it needs the owner. -->
             <RowMenu v-else-if="line.t === 'folder'" :items="folderMenu(h, line)">
               <div
-                class="relative mt-0.5 flex h-8 items-center rounded-lg text-muted-foreground" :class="[marked(line, 'fill') ? 'bg-accent text-foreground' : 'hover:bg-secondary hover:text-foreground', drag?.kind === 'folder' && drag.key === line.item.folder.id && 'opacity-50']"
+                class="relative mt-0.5 flex h-8 items-center rounded-lg text-muted-foreground" :class="[marked(h, line, 'fill') ? 'bg-accent text-foreground' : 'hover:bg-secondary hover:text-foreground', drag?.kind === 'folder' && drag.key === line.item.folder.id && 'opacity-50']"
                 draggable="true" data-testid="folder-row" :data-folder="line.item.folder.name" :data-open="line.open" @contextmenu.stop
-                @dragstart="startDrag($event, h, line, line.item.folder.name)" @dragover="hover($event, h, line)" @dragleave="leave(line)" @drop.prevent.stop="drop(h, line)">
-                <i v-if="marked(line, 'line')" class="pointer-events-none absolute inset-x-2 -top-px h-0.5 rounded-full bg-foreground" />
+                @dragstart="startDrag($event, h, line, line.item.folder.name)" @dragover="hover($event, h, line)" @dragleave="leave(h, line)" @drop.prevent.stop="drop($event, h, line)">
+                <i v-if="marked(h, line, 'line')" class="pointer-events-none absolute inset-x-2 -top-px h-0.5 rounded-full bg-foreground" />
                 <button
                   type="button" class="flex h-full min-w-0 flex-1 items-center gap-2 rounded-lg px-2 text-left outline-none focus-visible:ring-2 focus-visible:ring-ring" :aria-expanded="line.open"
-                  data-testid="folder-toggle" @click="toggleFolded(line.id)" @keydown="nudgeLine($event, h, line)">
+                  data-testid="folder-toggle" @click="toggleFolded(line.fold)" @keydown="nudgeLine($event, h, line)">
                   <ChevronRight :size="13" class="shrink-0 transition-transform duration-150" :class="line.open && 'rotate-90'" />
                   <component :is="line.open ? FolderOpen : Folder" :size="15" :stroke-width="1.75" class="shrink-0" />
                   <span class="truncate text-[13px] font-medium">{{ line.item.folder.name }}</span>
@@ -571,8 +592,8 @@ const ICON_BUTTON = 'grid size-8 shrink-0 place-items-center rounded-lg text-mut
             <!-- Nothing here yet. While something is carried it is a place to drop. -->
             <div
               v-else-if="line.t === 'empty'" class="flex h-8 items-center rounded-lg border border-dashed text-[13px]"
-              :class="[line.folder ? 'ml-3 pl-[34px]' : 'pl-2', !drag ? 'border-transparent text-faint-foreground' : marked(line, 'fill') ? 'border-foreground text-foreground' : 'border-input text-muted-foreground']"
-              :data-testid="line.folder ? 'folder-empty' : 'section-empty'" @dragover="hover($event, h, line)" @dragleave="leave(line)" @drop.prevent.stop="drop(h, line)">
+              :class="[line.folder ? 'ml-3 pl-[34px]' : 'pl-2', !drag ? 'border-transparent text-faint-foreground' : marked(h, line, 'fill') ? 'border-foreground text-foreground' : 'border-input text-muted-foreground']"
+              :data-testid="line.folder ? 'folder-empty' : 'section-empty'" @dragover="hover($event, h, line)" @dragleave="leave(h, line)" @drop.prevent.stop="drop($event, h, line)">
               {{ drag ? 'Drop here' : line.folder ? 'Empty. Drag a bot or project here.' : 'Empty' }}
             </div>
 
@@ -581,11 +602,11 @@ const ICON_BUTTON = 'grid size-8 shrink-0 place-items-center rounded-lg text-mut
                 <div
                   class="relative flex items-center rounded-xl" :class="[selected(line.row) ? 'bg-accent' : 'hover:bg-secondary', line.folder && 'ml-3', drag?.key === line.id && 'opacity-50']"
                   draggable="true" data-testid="side-row" :data-key="line.id" :data-needs="line.row.needs" @contextmenu.stop
-                  @dragstart="startDrag($event, h, line, line.row.name)" @dragover="hover($event, h, line)" @dragleave="leave(line)" @drop.prevent.stop="drop(h, line)">
+                  @dragstart="startDrag($event, h, line, line.row.name)" @dragover="hover($event, h, line)" @dragleave="leave(h, line)" @drop.prevent.stop="drop($event, h, line)">
                   <!-- Manual sort: the line says where the row will land. -->
-                  <i v-if="marked(line, 'line')" class="pointer-events-none absolute inset-x-2 -top-px h-0.5 rounded-full bg-foreground" />
+                  <i v-if="marked(h, line, 'line')" class="pointer-events-none absolute inset-x-2 -top-px h-0.5 rounded-full bg-foreground" />
                   <button
-                    v-if="line.row.group" type="button" data-testid="group-row" :data-group="line.row.name" :class="[ROW, marked(line, 'fill') && 'bg-accent']"
+                    v-if="line.row.group" type="button" data-testid="group-row" :data-group="line.row.name" :class="[ROW, marked(h, line, 'fill') && 'bg-accent']"
                     @click="openRow(line.row)" @keydown="nudgeLine($event, h, line)">
                     <!-- Group chats: the faces of the first members, stacked. -->
                     <span class="relative size-9 shrink-0">
@@ -603,7 +624,7 @@ const ICON_BUTTON = 'grid size-8 shrink-0 place-items-center rounded-lg text-mut
                   </button>
                   <button
                     v-else type="button" :data-testid="line.row.project ? 'project-row' : 'bot-row'" :data-project="line.row.project?.name" :data-bot="line.row.bot!.name"
-                    :class="[ROW, marked(line, 'fill') && 'bg-accent']" @click="openRow(line.row)" @keydown="nudgeLine($event, h, line)">
+                    :class="[ROW, marked(h, line, 'fill') && 'bg-accent']" @click="openRow(line.row)" @keydown="nudgeLine($event, h, line)">
                     <BotFace :state="line.row.needs ? 'confused' : faceForStatus(line.row.bot!.status)" :color="line.row.bot!.colour" :size="36" />
                     <span class="min-w-0 flex-1">
                       <span class="flex items-center gap-2">

@@ -215,6 +215,8 @@ export function sideKind(host: HostConn, botId: string): SideKind | null {
 const sideQueue = new Map<string, Promise<void>>()
 const sidePending = new Map<string, number>()
 const sideSaved = new Map<string, SideLayout>()
+/** Hosts whose layout changed elsewhere while this app was saving: read again when done. */
+const sideStale = new Set<string>()
 let sideNoteTimer: ReturnType<typeof setTimeout> | undefined
 
 function showSideNote(text: string): void {
@@ -261,7 +263,11 @@ export function editSide(hostKey: string, change: (l: SideLayout) => void): Prom
     } finally {
       const left = (sidePending.get(hostKey) ?? 1) - 1
       sidePending.set(hostKey, left)
-      if (!left) host.side = sideSaved.get(hostKey) ?? (await c.call('side.get').catch(() => host.side))
+      if (!left) {
+        if (sideStale.delete(hostKey)) sideSaved.delete(hostKey)
+        host.side = sideSaved.get(hostKey) ?? (await c.call('side.get').catch(() => host.side))
+        if (host.side) sideSaved.set(hostKey, host.side)
+      }
     }
   }
   const next = (sideQueue.get(hostKey) ?? Promise.resolve()).then(run)
@@ -276,18 +282,15 @@ async function readSide(host: HostConn): Promise<void> {
   if (!sidePending.get(host.key)) {
     sideSaved.set(host.key, l)
     host.side = l
-  }
-  // Folders this desktop kept before sections go to the host once, when it has none of its own.
+  } else if (l.rev > (sideSaved.get(host.key)?.rev ?? -1)) sideStale.add(host.key)
+  // Folders this desktop kept before sections go to the host once, added to what it has.
   const local = localSide()
-  if (l.rev === 0 && !sidePending.get(host.key)) {
-    const moved = fromLocal(local, host.key, l, (id) => sideKind(host, id))
-    if (moved) {
-      await editSide(host.key, (draft) => {
-        // Someone else arranged this host meanwhile: theirs stays.
-        if (draft.rev === 0) Object.assign(draft, cloneLayout(moved), { rev: 0 })
-      })
-      if (!app.sideNote) localStorage.setItem(SIDE_KEY, JSON.stringify(dropHost(localSide(), host.key)))
-    }
+  if (!sidePending.get(host.key) && fromLocal(local, host.key, l, (id) => sideKind(host, id))) {
+    await editSide(host.key, (draft) => {
+      const moved = fromLocal(local, host.key, draft, (id) => sideKind(host, id))
+      if (moved) Object.assign(draft, moved, { rev: draft.rev })
+    })
+    if (!app.sideNote) localStorage.setItem(SIDE_KEY, JSON.stringify(dropHost(localSide(), host.key)))
   }
 }
 

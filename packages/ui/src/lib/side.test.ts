@@ -79,6 +79,27 @@ describe('folders', () => {
   })
 })
 
+describe('names that clash', () => {
+  it('a folder moved or carried by a deleted section into a section with that name gets a number', () => {
+    const l = startingLayout()
+    const a = addFolder(l, 's_bots', 'Misc')
+    const b = addFolder(l, 's_groups', 'misc')
+    moveFolder(l, b.id, 's_bots')
+    expect(l.folders.find((f) => f.id === b.id)!.name).toBe('misc 2')
+    const c = addFolder(l, 's_projects', 'Misc')
+    removeSection(l, 's_projects', 's_bots')
+    expect(l.folders.map((f) => f.name)).toEqual([a.name, 'misc 2', 'Misc 3'])
+    expect(c.section).toBe('s_bots')
+  })
+
+  it('names are cut by characters, never through one', () => {
+    const l = startingLayout()
+    const s = addSection(l, '🙂'.repeat(70))
+    expect(Array.from(s.name)).toHaveLength(60)
+    expect(s.name).toBe('🙂'.repeat(60))
+  })
+})
+
 describe('sorts', () => {
   const entries = [row('bot:a', 'bot', { name: 'Zed', at: 1 }), row('bot:b', 'bot', { name: 'alpha', at: 3, busy: true }), row('bot:c', 'bot', { name: 'Mid', at: 2, needs: true })]
 

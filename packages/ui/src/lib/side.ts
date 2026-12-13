@@ -27,6 +27,19 @@ export function startingLayout(): SideLayout {
   }
 }
 
+/** A name cut to the limit by characters, never through the middle of one. */
+export function clip(name: string): string {
+  return Array.from(name.trim()).slice(0, NAME_MAX).join('')
+}
+
+/** `name`, or `name 2`, `name 3`… when `section` already has a folder by that name. */
+export function freeFolderName(l: SideLayout, section: string, name: string, except?: string): string {
+  const taken = (n: string): boolean => l.folders.some((f) => f.section === section && f.id !== except && f.name.toLowerCase() === n.toLowerCase())
+  let out = clip(name)
+  for (let i = 2; taken(out); i++) out = `${clip(name).slice(0, NAME_MAX - 1 - String(i).length)} ${i}`
+  return out
+}
+
 export function cloneLayout(l: SideLayout): SideLayout {
   return JSON.parse(JSON.stringify(l)) as SideLayout
 }
@@ -162,8 +175,8 @@ export function folderNameError(l: SideLayout, section: string, name: string, ex
 // ---- changes (each changes `l` in place; the app saves it) ----
 
 /** A new section, right after `after` (or last). */
-export function addSection(l: SideLayout, name: string, after?: string): SideSection {
-  const section: SideSection = { id: newId('s'), name: name.trim().slice(0, NAME_MAX), kinds: [] }
+export function addSection(l: SideLayout, name: string, after?: string, id = newId('s')): SideSection {
+  const section: SideSection = { id, name: clip(name), kinds: [] }
   const at = after ? l.sections.findIndex((s) => s.id === after) : -1
   l.sections.splice(at < 0 ? l.sections.length : at + 1, 0, section)
   return section
@@ -171,7 +184,7 @@ export function addSection(l: SideLayout, name: string, after?: string): SideSec
 
 export function renameSection(l: SideLayout, id: string, name: string): void {
   const s = l.sections.find((x) => x.id === id)
-  if (s) s.name = name.trim().slice(0, NAME_MAX)
+  if (s) s.name = clip(name)
 }
 
 /** Delete a section. Everything in it, folders included, moves to `into`, and so do the kinds
@@ -180,7 +193,11 @@ export function removeSection(l: SideLayout, id: string, into: string): void {
   const gone = l.sections.find((s) => s.id === id)
   const target = l.sections.find((s) => s.id === into)
   if (!gone || !target || gone === target) return
-  for (const f of l.folders) if (f.section === id) f.section = into
+  for (const f of l.folders) {
+    if (f.section !== id) continue
+    f.name = freeFolderName(l, into, f.name, f.id)
+    f.section = into
+  }
   for (const p of l.places) if (p.section === id) p.section = into
   target.kinds.push(...gone.kinds.filter((k) => !target.kinds.includes(k)))
   l.sections = l.sections.filter((s) => s.id !== id)
@@ -197,8 +214,8 @@ export function moveSection(l: SideLayout, id: string, before: string | null): v
 }
 
 /** A new folder in `section`; it leads the section in Manual. */
-export function addFolder(l: SideLayout, section: string, name: string): SideFolder {
-  const folder: SideFolder = { id: newId('f'), name: name.trim().slice(0, NAME_MAX), section }
+export function addFolder(l: SideLayout, section: string, name: string, id = newId('f')): SideFolder {
+  const folder: SideFolder = { id, name: freeFolderName(l, section, name), section }
   l.folders.push(folder)
   l.order.unshift(`folder:${folder.id}`)
   return folder
@@ -206,7 +223,7 @@ export function addFolder(l: SideLayout, section: string, name: string): SideFol
 
 export function renameFolder(l: SideLayout, id: string, name: string): void {
   const f = l.folders.find((x) => x.id === id)
-  if (f) f.name = name.trim().slice(0, NAME_MAX)
+  if (f) f.name = clip(name)
 }
 
 /** Delete a folder. What was in it stays in the section, loose. */
@@ -219,7 +236,8 @@ export function removeFolder(l: SideLayout, id: string): void {
 /** Move a folder, with what is in it, to another section. */
 export function moveFolder(l: SideLayout, id: string, section: string): void {
   const f = l.folders.find((x) => x.id === id)
-  if (!f || !l.sections.some((s) => s.id === section)) return
+  if (!f || f.section === section || !l.sections.some((s) => s.id === section)) return
+  f.name = freeFolderName(l, section, f.name, f.id)
   f.section = section
   for (const p of l.places) if (p.folder === id) p.section = section
 }

@@ -2,7 +2,7 @@
 // `@bosun/ui/lib/side`); the sort is this desktop's own. Before sections, folders were kept in
 // this desktop's storage: `fromLocal` carries them to a host the first time it is read.
 import type { SideLayout } from '@bosun/client'
-import { type SideKind, type SideSort, SORTS, addFolder, cloneLayout, homeOf, moveRow, placeBefore, startingLayout } from '@bosun/ui/lib/side'
+import { type SideKind, type SideSort, SORTS, addFolder, clip, cloneLayout, homeOf, moveRow, placeBefore, startingLayout } from '@bosun/ui/lib/side'
 
 export * from '@bosun/ui/lib/side'
 
@@ -23,7 +23,7 @@ export function readLocal(raw: unknown): LocalSide {
   for (const f of Array.isArray(r.folders) ? r.folders : []) {
     const x = f as Partial<LocalSide['folders'][number]> | null
     if (!x || typeof x.id !== 'string' || typeof x.name !== 'string' || typeof x.host !== 'string') continue
-    const name = x.name.trim().slice(0, 60)
+    const name = clip(x.name)
     if (name && !folders.some((y) => y.id === x.id)) folders.push({ id: x.id, name, host: x.host })
   }
   const place: Record<string, string> = {}
@@ -35,14 +35,16 @@ export function readLocal(raw: unknown): LocalSide {
   return { sort, folders, place, order }
 }
 
-/** A host's starting layout with this desktop's old folders of that host in it. Each folder goes
- * to the section of the kind most of its rows are (Projects when it is empty or even); rows keep
- * their folder and the Manual order. `kindOf` is null for a bot that is gone. */
+/** A host's layout with this desktop's old folders of that host added. Each folder goes to the
+ * section of the kind most of its rows are (Projects when it is empty or even; a number is added
+ * when that section has a folder by its name); rows keep their folder. The old Manual order is
+ * kept when the host has none of its own. Null when this desktop kept nothing for the host.
+ * `kindOf` is null for a bot that is gone. */
 export function fromLocal(local: LocalSide, host: string, base: SideLayout | null, kindOf: (botId: string) => SideKind | null): SideLayout | null {
   const mine = local.folders.filter((f) => f.host === host)
-  if (!mine.length) return null
-  const l = cloneLayout(base ?? startingLayout())
   const prefix = `${host}/`
+  if (!mine.length && !local.order.some((k) => k.startsWith(prefix))) return null
+  const l = cloneLayout(base ?? startingLayout())
   const botOf = (key: string): string | null => (key.startsWith(prefix) ? key.slice(prefix.length) : null)
   const shown: string[] = []
   for (const old of mine) {
@@ -55,16 +57,15 @@ export function fromLocal(local: LocalSide, host: string, base: SideLayout | nul
     const top = [...counts].sort((a, b) => b[1] - a[1])[0]
     const tie = top && [...counts.values()].filter((n) => n === top[1]).length > 1
     const section = homeOf(l, top && !tie ? top[0] : 'project')
-    let name = old.name
-    for (let n = 2; l.folders.some((f) => f.section === section && f.name.toLowerCase() === name.toLowerCase()); n++) name = `${old.name} ${n}`
-    const folder = addFolder(l, section, name)
+    const folder = addFolder(l, section, old.name)
     for (const [key, id] of Object.entries(local.place)) {
       const bot = botOf(key)
       if (id === old.id && bot && kindOf(bot)) moveRow(l, `bot:${bot}`, section, folder.id)
     }
     shown.push(`folder:${folder.id}`)
   }
-  // The old Manual order: folders first, then rows.
+  // The old Manual order: folders first, then rows. A host already in order keeps its own.
+  if (base?.order.length) return l
   l.order = []
   for (const key of shown) placeBefore(l, [], key, null)
   for (const key of local.order) {

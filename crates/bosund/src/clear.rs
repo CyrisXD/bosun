@@ -92,11 +92,24 @@ impl Daemon {
         let Some(last) = self.db.last_message(chat_id)? else {
             return Err(RpcErr::refused("Nothing to clear."));
         };
+        // Only the last divider (or Bosun's own lines) since the last clear: no summary turn, no
+        // empty summary file.
+        let live = self.db.messages(chat_id, None, i64::MAX)?;
+        let said = live
+            .iter()
+            .rev()
+            .take_while(|m| !m.blocks.iter().any(|b| matches!(b, Block::Cleared { .. })))
+            .any(|m| matches!(m.role, Role::User | Role::Bot));
+        if !said {
+            return Err(RpcErr::refused("Nothing to clear."));
+        }
         let members: Vec<String> = match chat.kind {
             ChatKind::Group => chat.bot_ids.clone(),
             _ => chat.bot_ids.iter().take(1).cloned().collect(),
         };
         let mut parts = vec![];
+        // Bots that could not sum up without a card (over budget, a usage limit, signed out).
+        let mut held = vec![];
         for bot_id in &members {
             let bot = self.db.bot(bot_id)?;
             let res = self
@@ -112,6 +125,10 @@ impl Daemon {
                     opts: TurnOpts { hidden: true, catch_up: true, ..Default::default() },
                 })
                 .await;
+            if let Some(e) = res.error.as_ref().filter(|_| res.held) {
+                held.push(format!("{}: {e}", bot.name));
+                continue;
+            }
             if let Some(e) = res.error {
                 return Err(RpcErr::refused(format!(
                     "{} could not save the chat: {e} Nothing was cleared.",
@@ -126,10 +143,14 @@ impl Daemon {
             let path = self.write_chat_summary(&self.memory_dir(&bot), &title, &summary)?;
             parts.push((bot.name.clone(), title, summary, path));
         }
-        let (title, summary, path) = if chat.kind == ChatKind::Group {
+        let note = (!held.is_empty()).then(|| format!("Archived without a summary from {}", held.join("; ")));
+        let (title, summary, path) = if parts.is_empty() {
+            ("Not saved to memory".to_string(), note.unwrap_or_default(), std::path::PathBuf::new())
+        } else if chat.kind == ChatKind::Group {
             let summary = parts
                 .iter()
                 .map(|(name, _, s, _)| format!("**{name}**\n{s}"))
+                .chain(note)
                 .collect::<Vec<_>>()
                 .join("\n\n");
             let title = format!("{} · {}", chat.title, parts.first().map(|p| p.1.as_str()).unwrap_or(""));

@@ -48,8 +48,10 @@ pub struct TurnOpts {
     pub raw: bool,
     /// No tools: Bosun's are refused and the agent's own are blocked.
     pub no_tools: bool,
-    /// Run this model instead of the bot's (a tidy-up runs the cheapest).
+    /// Run this model instead of the bot's.
     pub model: Option<String>,
+    /// Run the cheapest model the bot's route lists, at its lowest thinking level (a tidy-up).
+    pub cheap: bool,
     /// Give a catch-up of the chat when there is no session yet, even if the bot did not move
     /// (a clear's summary of a chat that has none).
     pub catch_up: bool,
@@ -87,6 +89,9 @@ pub struct TurnResult {
     /// The reply's plain text.
     pub text: String,
     pub error: Option<String>,
+    /// A hidden unattended turn that did not run because it would have had to wait on a card
+    /// nobody sees (over budget, a usage limit, signed out). `error` says which.
+    pub held: bool,
 }
 
 /// Who an MCP call belongs to. Looked up by the token in the MCP URL.
@@ -390,7 +395,12 @@ impl Daemon {
                 c.cancel();
             }
         }
-        let fail = |e: String| TurnResult { message_id: String::new(), text: String::new(), error: Some(e) };
+        let fail = |e: String| TurnResult {
+            message_id: String::new(),
+            text: String::new(),
+            error: Some(e),
+            held: false,
+        };
         let bot = match self.db.bot(&spec.bot_id) {
             Ok(b) => b,
             Err(e) => return fail(e.message),
@@ -443,10 +453,21 @@ impl Daemon {
         let mut ran_in: Option<String> = None;
         let mut told = crate::memory::Snapshot::default();
 
+        // A hidden unattended turn (tidy, idle compaction, a clear's summary) never waits on a
+        // card: nobody sees it, and the nightly pass would stop behind it.
+        let quiet = spec.opts.hidden && spec.unattended;
+        let mut held = false;
         // A bot or project that has spent its budget waits here for the owner.
-        let held = self.budget_gate(&ctx, &bot).await.err();
+        let over = if quiet {
+            self.over_budget(&bot).map(|o| {
+                format!("Over budget: {} has spent ${:.2} of ${:.2}. Not run.", o.name, o.spent, o.limit)
+            })
+        } else {
+            self.budget_gate(&ctx, &bot).await.err()
+        };
+        held |= quiet && over.is_some();
         match self.harness(&bot.harness) {
-            _ if held.is_some() => error = held,
+            _ if over.is_some() => error = over,
             Err(e) => error = Some(e.message),
             Ok(harness) => {
                 // In a group: who else is here, the shared memory, and what this bot missed.
@@ -496,6 +517,12 @@ impl Daemon {
                         let (m, e) = crate::choices::resolve(&list, named, effort.as_deref().unwrap_or(""));
                         model = Some(m).filter(|m| !m.is_empty());
                         effort = Some(e).filter(|e| !e.is_empty());
+                        if spec.opts.cheap
+                            && let Some((m, e)) = crate::choices::cheapest(&list, &lock(&self.usage.prices))
+                        {
+                            model = Some(m);
+                            effort = Some(e).filter(|e| !e.is_empty());
+                        }
                     }
                     let mut local_model = false;
                     let mut pi_api = None;
@@ -748,6 +775,11 @@ impl Daemon {
                             if e.kind == FailKind::UsageLimit && !route.is_api() {
                                 self.note_limit_error(&bot.harness, account, &e.message);
                                 let resets_at = self.limit_resets_at(&bot.harness, account);
+                                if quiet {
+                                    held = true;
+                                    error = Some("Hit the usage limit. Not run.".into());
+                                    break;
+                                }
                                 match self.wait_for_limit(&ctx, &bot, route, resets_at).await {
                                     crate::agents::After::Again => continue,
                                     crate::agents::After::Stop(why) => {
@@ -758,6 +790,14 @@ impl Daemon {
                             }
                             // Signed out: a card to sign in again, not a failed turn.
                             if e.kind == FailKind::Auth && !route.is_api() && !cancel.is_cancelled() {
+                                if quiet {
+                                    held = true;
+                                    error = Some(format!(
+                                        "{} is not signed in. Not run.",
+                                        crate::agents::agent_name(&bot.harness)
+                                    ));
+                                    break;
+                                }
                                 match self.wait_for_signin(&ctx, &bot, route).await {
                                     crate::agents::After::Again => continue,
                                     crate::agents::After::Stop(why) => {
@@ -866,7 +906,7 @@ impl Daemon {
         self.hub.changed(format!("chat:{}", spec.chat_id));
         self.hub.changed("bots");
         self.hub.changed("groups");
-        TurnResult { message_id: done.id.clone(), text: message_text(&done.blocks), error }
+        TurnResult { message_id: done.id.clone(), text: message_text(&done.blocks), error, held }
     }
 
     /// The last messages of a chat, for a bot that starts a new session in it (it moved to

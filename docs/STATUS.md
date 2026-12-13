@@ -913,3 +913,7 @@ Gaps: no confirmation email, so anyone can add someone else's address.
   marks a memory change as told.
 - A bot's MCP server that fails the library's checks stays its own and keeps working; the start-up
   moves log failures and retry next start instead of stopping the daemon.
+- Clear refuses when nothing was said since the last divider. Tidy-up, quiet compaction and a
+  clear's summary don't wait on budget, limit or sign-in cards (a clear archives without a
+  summary and says why). Tidy runs the cheapest listed model for every agent, low effort; an
+  unparseable plan isn't retried until memory changes.

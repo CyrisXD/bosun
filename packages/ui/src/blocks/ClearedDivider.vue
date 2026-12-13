@@ -15,7 +15,7 @@ const open = ref(false)
       <i class="h-px flex-1 bg-border" />
       <button type="button" class="flex min-w-0 items-center gap-1 rounded-md hover:text-foreground" :aria-expanded="open" data-testid="cleared-toggle" @click="open = !open">
         <ChevronRight :size="14" :stroke-width="1.75" class="shrink-0 transition-transform duration-150" :class="open && 'rotate-90'" />
-        <span class="shrink-0">Chat cleared · saved to memory</span>
+        <span class="shrink-0">{{ path ? "Chat cleared · saved to memory" : "Chat cleared" }}</span>
       </button>
       <i class="h-px flex-1 bg-border" />
     </div>

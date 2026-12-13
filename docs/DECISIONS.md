@@ -1580,3 +1580,15 @@ that fails to load as "Picture no longer available", so they read the same.
   per bot and step and carry on; the library move is marked done only when no step failed, so a
   failed step is tried again on the next start (equal skills and servers are reused, so nothing
   doubles). A new skill whose folder could not be written no longer leaves an empty row.
+- **Clear needs something said.** "Nothing to clear" unless a user or bot message is live after
+  the last divider, so clearing twice runs no summary turn and writes no empty file.
+- **Hidden unattended turns never wait on a card** (tidy-up, quiet `/compact`, a clear's summary):
+  over budget, a usage limit or a lost sign-in ends them at once (`TurnResult.held`). Nobody sees
+  those cards, and the nightly tidy pass would stop behind one. A clear whose summary turn was
+  held archives anyway, with "Archived without a summary from <bot>: <why>" in the divider
+  ("Chat cleared", no "saved to memory"); any other failure still refuses the clear as before.
+- **Tidy-up on the cheapest model of the bot's own route** (`TurnOpts.cheap`): by the price table
+  when it lists the models, else by a small-model name (haiku, mini, flash, nano…), at the lowest
+  thinking level it takes (Pi's `off`, Codex's `minimal`/`low`). Nothing cheaper found: the bot's
+  model. A reply that is not a plan stores the memory's hash, so the nightly pass waits for a
+  change instead of asking every night.

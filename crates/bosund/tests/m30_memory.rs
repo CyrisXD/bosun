@@ -183,6 +183,12 @@ Still open: nothing.]] [[do:memory_add {"fact":"The owner likes green tea."}]]"#
     assert_eq!(text_of(&archived[0]), "I like green tea");
     assert_eq!(h.daemon.db.session_count(chat, bot_id).unwrap(), 0);
 
+    // Cleared again with nothing said since: refused, no summary turn, no second file.
+    let e = c.call("chat.clear", json!({ "chat_id": chat })).await.unwrap_err();
+    assert!(e.to_string().contains("Nothing to clear"), "{e}");
+    assert_eq!(std::fs::read_dir(mem_dir(home.path(), &bot).join("chats")).unwrap().count(), 1);
+    assert_eq!(messages(&c, chat).await.len(), 1);
+
     // The next turn starts a new session and the prompt lists the summary.
     let done = say(&c, chat, "[[args]]").await;
     let text = text_of(&done);
@@ -284,6 +290,14 @@ async fn a_tidy_up_applies_a_checked_plan_and_keeps_what_it_took_out() {
     c.call("memory.write", json!({ "bot_id": bot["id"], "text": text })).await.unwrap();
     let id = |n: usize, l: &str| format!("L{n}#{}", bosund::memory::line_hash(l));
     let work = work_dir(home.path(), &bot);
+
+    // A reply that is no plan at all is refused, and the nightly pass doesn't ask again until
+    // memory changes.
+    let deck = || h.daemon.db.bot(bot["id"].as_str().unwrap()).unwrap();
+    assert!(h.daemon.memory_changed_since_tidy(&deck()));
+    std::fs::write(work.join(".fake-tidy"), "Sure! Here is a tidier memory: ...").unwrap();
+    assert!(c.call("memory.tidy", json!({ "bot_id": bot["id"] })).await.is_err());
+    assert!(!h.daemon.memory_changed_since_tidy(&deck()));
 
     // A plan that names a line that is not there is refused, and nothing changes.
     std::fs::write(work.join(".fake-tidy"), r#"[{"op":"retire","ref":"L1#zzzz"}]"#).unwrap();

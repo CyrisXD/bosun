@@ -81,6 +81,31 @@ pub fn resolve(list: &[ServedModel], model: &str, effort: &str) -> (String, Stri
     }
 }
 
+/// The cheapest model in a list and its lowest thinking level, for side work (the memory
+/// tidy-up). By list price when the price table has it, else by name ("haiku", "mini", "flash"…);
+/// `None` when nothing in the list looks cheaper than the rest.
+pub fn cheapest(list: &[ServedModel], prices: &crate::usage::Prices) -> Option<(String, String)> {
+    const SMALL: [&str; 7] = ["haiku", "mini", "nano", "flash", "lite", "small", "tiny"];
+    let score = |m: &ServedModel| -> f64 {
+        if let Some(p) = prices.find(&m.id) {
+            return p.input + p.output;
+        }
+        let name = format!("{} {}", m.id, m.name).to_lowercase();
+        if SMALL.iter().any(|s| name.contains(s)) { 1e6 } else { 1e9 }
+    };
+    let best = list.iter().min_by(|a, b| score(a).total_cmp(&score(b)))?;
+    if score(best) >= 1e9 {
+        return None;
+    }
+    let effort = ["off", "none", "minimal", "low"]
+        .iter()
+        .find(|e| best.efforts.iter().any(|x| x == *e))
+        .map(|e| e.to_string())
+        .or_else(|| best.efforts.first().cloned())
+        .unwrap_or_default();
+    Some((best.id.clone(), effort))
+}
+
 /// The thinking levels an agent takes, as it spells them.
 pub fn levels(harness: &str) -> Vec<String> {
     let l: &[&str] = match harness {
@@ -539,6 +564,38 @@ async fn codex_models(bin: &Path, dir: Option<&Path>) -> Option<Vec<ServedModel>
             })
             .collect(),
     )
+}
+
+#[cfg(test)]
+mod cheap_tests {
+    use super::*;
+
+    #[test]
+    fn side_work_runs_the_cheapest_model_at_its_lowest_level() {
+        let mut prices = crate::usage::Prices::default();
+        let p = |i: f64, o: f64| crate::usage::Price {
+            input: i,
+            output: o,
+            cache_read: 0.0,
+            cache_write: 0.0,
+            reasoning: None,
+            context: None,
+            images: None,
+        };
+        prices.models.insert("gpt-big".into(), p(5.0, 20.0));
+        prices.models.insert("gpt-small".into(), p(0.2, 0.8));
+        let m = |id: &str, efforts: &[&str]| ServedModel {
+            efforts: efforts.iter().map(|e| e.to_string()).collect(),
+            ..served(id)
+        };
+        let list = [m("gpt-big", &["low", "medium", "high"]), m("gpt-small", &["minimal", "low", "high"])];
+        assert_eq!(cheapest(&list, &prices), Some(("gpt-small".into(), "minimal".into())));
+        // Priced or not, a small model's name wins over a big one; Pi's "off" is lowest.
+        let list = [m("opus", &["low"]), m("haiku", &["low", "high"]), m("qwen-local", &["off", "low"])];
+        assert_eq!(cheapest(&list, &prices), Some(("haiku".into(), "low".into())));
+        // Nothing looks cheaper: keep the bot's own.
+        assert_eq!(cheapest(&[m("qwen", &[])], &prices), None);
+    }
 }
 
 #[cfg(test)]

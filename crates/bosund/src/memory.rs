@@ -604,7 +604,6 @@ impl Daemon {
         );
         let chat_id = format!("tidy-{}", bot.id);
         self.db.ensure_chat(&chat_id, &ChatKind::Direct, "Memory tidy-up", self.now())?;
-        let model = if bot.harness == "claude" { Some("haiku".to_string()) } else { None };
         let res = self
             .run_turn(crate::turns::TurnSpec {
                 chat_id,
@@ -620,7 +619,7 @@ impl Daemon {
                     fresh: true,
                     raw: true,
                     no_tools: true,
-                    model,
+                    cheap: true,
                     ..Default::default()
                 },
             })
@@ -632,7 +631,14 @@ impl Daemon {
         if self.mem_read(&owner) != text {
             return Err(RpcErr::refused("memory changed during the tidy-up; try again"));
         }
-        let ops = parse_tidy(&res.text).map_err(RpcErr::refused)?;
+        let ops = match parse_tidy(&res.text) {
+            Ok(ops) => ops,
+            Err(e) => {
+                // Not asked again every night for the same text: only once memory changes.
+                self.db.kv_set(&format!("tidy:{}", bot.id), &line_hash(&text))?;
+                return Err(RpcErr::refused(e));
+            }
+        };
         if ops.is_empty() {
             self.db.kv_set(&format!("tidy:{}", bot.id), &line_hash(&text))?;
             return Ok(done("Nothing to tidy."));

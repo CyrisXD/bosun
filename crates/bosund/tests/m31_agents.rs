@@ -571,3 +571,40 @@ async fn agents_say_what_they_need_and_install_with_one_click() {
     assert!(c.call("agent.install", json!({ "harness": "fake" })).await.is_err());
     h.stop().await;
 }
+
+/// Hidden turns nobody watches (a clear's summary, a quiet compaction) don't wait on a limit
+/// card: the clear archives without a summary and says so, the compaction just fails.
+#[tokio::test(flavor = "multi_thread")]
+async fn hidden_unattended_turns_do_not_wait_on_cards() {
+    let home = tempfile::tempdir().unwrap();
+    let h = start(home.path()).await;
+    let c = client(&h).await;
+    let main = signin_folder("main@example.com");
+    let acct = add_signin(&c, "Main", main.path()).await;
+    c.call("agent.signin.use", json!({ "harness": "fake", "id": acct["id"] })).await.unwrap();
+    let bot = make_bot(&c, "Deck").await;
+    let chat = bot["chat_id"].as_str().unwrap();
+    say(&c, chat, "hello").await;
+    std::fs::write(main.path().join("usage-limited"), (now_secs() + 3600).to_string()).unwrap();
+
+    let started = std::time::Instant::now();
+    let e = c.call("chat.compact", json!({ "chat_id": chat })).await.unwrap_err();
+    assert!(e.to_string().contains("usage limit"), "{e}");
+    let divider = tokio::time::timeout(
+        std::time::Duration::from_secs(10),
+        c.call("chat.clear", json!({ "chat_id": chat })),
+    )
+    .await
+    .expect("does not hang")
+    .unwrap();
+    assert!(started.elapsed() < std::time::Duration::from_secs(10));
+    let b = block(&divider, "cleared").unwrap();
+    assert_eq!(b["title"], "Not saved to memory");
+    assert!(b["summary"].as_str().unwrap().contains("Deck: Hit the usage limit"), "{b}");
+    assert_eq!(b["path"], "");
+    assert_eq!(b["count"], 2);
+    // No limit card was posted for it.
+    let msgs = c.call("chat.messages", json!({ "chat_id": chat })).await.unwrap();
+    assert_eq!(msgs.as_array().unwrap().len(), 1, "{msgs}");
+    h.stop().await;
+}

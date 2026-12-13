@@ -512,21 +512,17 @@ proto! {
         /// Vault entries (by id) this bot may ask for. `null`: any.
         #[serde(default)]
         pub vault_allow: Option<Vec<String>>,
+        /// Old: MCP servers kept in the bot itself. Moved into the library on first start (and
+        /// when an old client sends some); always empty after that.
         #[serde(default)]
         pub mcp_servers: Vec<McpServer>,
-        /// Skills (by name) the bot is not told about.
+        /// Old: skill files (by name) the bot was not told about. Read once, by the move into the
+        /// library.
         #[serde(default)]
         pub skills_off: Vec<String>,
         /// Tidy this bot's memory at night (3 to 6 AM) when it changed since the last tidy.
         #[serde(default = "yes")]
         pub nightly_tidy: bool,
-    }
-
-    /// One of a bot's skills: a Markdown file in its skills folder.
-    pub struct Skill {
-        pub name: String,
-        pub description: String,
-        pub enabled: bool,
     }
 
     /// One of a bot's memory files.
@@ -576,6 +572,78 @@ proto! {
         pub server: String,
         pub tools: Vec<String>,
         pub error: String,
+        /// About how many tokens its tool schemas add to every turn (characters / 4).
+        #[serde(default)]
+        pub tokens: u32,
+    }
+
+    /// One thing in the library: a skill, an MCP server or a local tool. Bots are given items by
+    /// id; nothing is copied into a bot.
+    pub struct LibraryItem {
+        /// Stable: `skill_…`, `mcp_…`, `proj_…` (a project's skill) or `tool:<id>`.
+        pub id: String,
+        /// "skill", "mcp" or "tool".
+        pub kind: String,
+        pub name: String,
+        /// One line on what it is for.
+        pub description: String,
+        /// "library", or "project" for a skill that lives in a repo's `.bosun/skills`.
+        pub source: String,
+        /// The project a project skill is in.
+        #[serde(default)]
+        pub project_id: Option<String>,
+        #[serde(default)]
+        pub project_name: String,
+        /// Who has it: "all" (new bots too), "some" (`bot_ids`) or "none".
+        pub assign: String,
+        #[serde(default)]
+        pub bot_ids: Vec<String>,
+        /// About how many tokens it adds to every turn of a bot that has it: an MCP server's tool
+        /// schemas (measured when it was last tested; 0 before), a skill's name and description.
+        pub tokens: u32,
+        /// "ok", "failing" or "" (not tested) for an MCP server; "installed", "needs_model",
+        /// "missing" or "unsupported" for a tool; "" for a skill.
+        pub health: String,
+        #[serde(default)]
+        pub health_note: String,
+        /// When an MCP server was last tested.
+        #[serde(default)]
+        pub checked_at: Option<i64>,
+        /// An MCP server's setup. Secrets are vault entries; their values never come back.
+        #[serde(default)]
+        pub mcp: Option<McpServer>,
+        /// A skill's folder (or a project's old `.md` file) on the host.
+        #[serde(default)]
+        pub path: String,
+        pub updated_at: i64,
+    }
+
+    /// A library item with what it holds: a skill's SKILL.md and the other files beside it.
+    pub struct LibraryDetail {
+        pub item: LibraryItem,
+        #[serde(default)]
+        pub text: String,
+        /// Paths of the other files, relative to the skill's folder.
+        #[serde(default)]
+        pub files: Vec<String>,
+    }
+
+    /// What an import brought in, and what it left out and why.
+    pub struct LibraryImport {
+        pub added: Vec<LibraryItem>,
+        pub skipped: Vec<String>,
+    }
+
+    /// A bot's side of the library: every item, and whether this bot has it.
+    pub struct BotLibraryItem {
+        pub item: LibraryItem,
+        pub on: bool,
+    }
+
+    pub struct BotLibrary {
+        pub items: Vec<BotLibraryItem>,
+        /// About how many tokens the items it has add to each turn.
+        pub tokens: u32,
     }
 
     pub struct Bot {
@@ -867,6 +935,18 @@ proto! {
         /// line is `title`), the file it is in (`path`), and how many messages were archived.
         /// Shown as a divider; the archived messages are read with `chat.archive`.
         Cleared { title: String, summary: String, path: String, count: u32 },
+        /// Bosun gave a bot a library item: "Added GitHub MCP to Researcher · Undo". `undone` once
+        /// the owner pressed Undo (`library.undo`).
+        LibraryAdded {
+            item_id: String,
+            /// "skill", "mcp" or "tool".
+            kind: String,
+            name: String,
+            bot_id: String,
+            bot_name: String,
+            #[serde(default)]
+            undone: bool,
+        },
     }
 
     #[serde(rename_all = "snake_case")]

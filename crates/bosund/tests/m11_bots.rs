@@ -210,34 +210,43 @@ async fn skills_and_memory_files_are_listed_edited_and_switched() {
     let chat = bot["chat_id"].as_str().unwrap();
     let id = &bot["id"];
 
-    // Skills: write two, switch one off, the bot is told only about the other.
-    for (name, text) in
-        [("deploy.md", "# Deploy\nHow to ship.\n"), ("review.md", "# Review\nHow to review.\n")]
-    {
-        c.call("skill.write", json!({ "bot_id": id, "name": name, "text": text })).await.unwrap();
+    // Skills: two in the library, given to the bot; one taken away again. Its agent loads them
+    // itself, so they are not in the system prompt.
+    let mut ids = vec![];
+    for (name, text) in [
+        ("deploy", "---\nname: deploy\ndescription: How to ship.\n---\n# Deploy\n"),
+        ("review", "---\nname: review\ndescription: How to review.\n---\n# Review\n"),
+    ] {
+        let item = c.call("library.skill.write", json!({ "name": name, "text": text })).await.unwrap();
+        assert_eq!(item["assign"], "none");
+        c.call("library.toggle", json!({ "id": item["id"], "bot_id": id, "on": true })).await.unwrap();
+        ids.push(item["id"].clone());
     }
-    let skills = c.call("skill.list", json!({ "bot_id": id })).await.unwrap();
-    assert_eq!(skills[0], json!({ "name": "deploy.md", "description": "How to ship.", "enabled": true }));
-    let after =
-        c.call("skill.set", json!({ "bot_id": id, "name": "review.md", "enabled": false })).await.unwrap();
-    assert_eq!(after[1]["enabled"], false);
-    assert_eq!(
-        c.call("skill.read", json!({ "bot_id": id, "name": "deploy.md" })).await.unwrap(),
-        "# Deploy\nHow to ship.\n"
-    );
-    let context = text_of(&say(&c, chat, "[[args]]").await);
-    assert!(context.contains("deploy.md") && !context.contains("review.md"), "{context}");
-    assert!(c.call("skill.write", json!({ "bot_id": id, "name": "../x.md", "text": "" })).await.is_err());
+    c.call("library.toggle", json!({ "id": ids[1], "bot_id": id, "on": false })).await.unwrap();
+    let mine = c.call("bot.library", json!({ "bot_id": id })).await.unwrap();
+    let on: Vec<&str> = mine["items"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter(|i| i["on"] == true)
+        .map(|i| i["item"]["name"].as_str().unwrap())
+        .collect();
+    assert_eq!(on, ["deploy"]);
+    let got = c.call("library.get", json!({ "id": ids[0] })).await.unwrap();
+    assert_eq!(got["text"], "---\nname: deploy\ndescription: How to ship.\n---\n# Deploy\n");
+    assert_eq!(got["item"]["description"], "How to ship.");
+    let args = text_of(&say(&c, chat, "[[args]]").await);
+    let laid = home.path().join("bots").join(id.as_str().unwrap()).join("agent-skills");
+    assert!(args.contains(&format!("--plugin-dir {}", laid.display())), "{args}");
+    assert!(laid.join("skills/deploy/SKILL.md").is_file() && !laid.join("skills/review").exists());
+    assert!(!args.contains("## Skills"), "{args}");
+    assert!(c.call("library.skill.write", json!({ "name": "../x", "text": "" })).await.is_err());
+    assert!(c.call("library.skill.write", json!({ "name": "deploy", "text": "x" })).await.is_err(), "taken");
 
-    // Delete: the file goes, and so does its switched-off mark; unknown or unsafe names fail.
-    let left = c.call("skill.delete", json!({ "bot_id": id, "name": "review.md" })).await.unwrap();
-    assert_eq!(left.as_array().unwrap().len(), 1);
-    assert_eq!(left[0]["name"], "deploy.md");
-    assert!(!home.path().join("bots").join(id.as_str().unwrap()).join("skills/review.md").exists());
-    let b = c.call("bot.get", json!({ "id": id })).await.unwrap();
-    assert_eq!(b["settings"]["skills_off"], json!([]));
-    assert!(c.call("skill.delete", json!({ "bot_id": id, "name": "review.md" })).await.is_err());
-    assert!(c.call("skill.delete", json!({ "bot_id": id, "name": "../deploy.md" })).await.is_err());
+    // Delete: the folder goes, and the bot no longer has it.
+    c.call("library.delete", json!({ "id": ids[1] })).await.unwrap();
+    assert!(!home.path().join("library/skills/review").exists());
+    assert!(c.call("library.get", json!({ "id": ids[1] })).await.is_err());
 
     // Memory: the main file plus others next to it.
     c.call("memory.write", json!({ "bot_id": id, "text": "- likes tea\n- lives in Lisbon\n" }))
@@ -279,7 +288,7 @@ async fn cron_preview_and_mcp_test_answer_plainly() {
     assert_eq!((bad["valid"].as_bool(), bad["next"].as_array().unwrap().len()), (Some(false), 0));
 
     let ok = c.call("mcp.test", json!({ "command": fake_mcp() })).await.unwrap();
-    assert_eq!(ok, json!({ "ok": true, "server": "fake-mcp", "tools": ["ping"], "error": "" }));
+    assert_eq!(ok, json!({ "ok": true, "server": "fake-mcp", "tools": ["ping"], "error": "", "tokens": 24 }));
     let dead = c.call("mcp.test", json!({ "command": "exit 3" })).await.unwrap();
     assert_eq!(dead["ok"], false);
     assert!(!dead["error"].as_str().unwrap().is_empty());
@@ -418,15 +427,18 @@ async fn a_bot_reads_its_own_skills_without_asking() {
     let c = client(&h).await;
     let bot = make_bot(&c, "Reader").await;
     let chat = bot["chat_id"].as_str().unwrap();
-    c.call("skill.write", json!({ "bot_id": bot["id"], "name": "draw.md", "text": "---\nname: draw\ndescription: Draw pictures on this Mac.\n---\n# Draw\n" }))
+    let item = c
+        .call(
+            "library.skill.write",
+            json!({ "text": "---\nname: draw\ndescription: Draw pictures on this Mac.\n---\n# Draw\n" }),
+        )
         .await
         .unwrap();
+    c.call("library.toggle", json!({ "id": item["id"], "bot_id": bot["id"], "on": true })).await.unwrap();
     let args = text_of(&say(&c, chat, "[[args]]").await);
-    let skills = home.path().join("bots").join(bot["id"].as_str().unwrap()).join("skills");
-    assert!(args.contains(&format!("Read(/{}/**)", skills.display())), "{args}");
+    let skill = home.path().join("library/skills/draw");
+    assert!(args.contains(&format!("Read(/{}/**)", skill.display())), "{args}");
     assert!(!args.contains("--add-dir"), "read only: {args}");
-    // Each skill is listed with what it is for, so the bot knows to use it.
-    assert!(args.contains("draw.md: Draw pictures on this Mac."), "{args}");
     // The owner's own output style is not the bot's.
     assert!(args.contains(r#"--settings {"outputStyle":"default"}"#), "{args}");
     h.stop().await;

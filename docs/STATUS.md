@@ -778,3 +778,23 @@ keeps addresses in SQLite. Runs as the Dokploy compose app "Launch page" in proj
 Dokploy), public through the Control Droplet tunnel. Ship a change with `apps/landing/deploy.sh`,
 then Deploy in Dokploy. The teaser (76 s, 1080p) is on R2 at https://cdn.sudolabs.nz/bosun/bosun-teaser.mp4 (bucket `sudolabs`, with a poster); "Watch the teaser" top right plays it in a dialog and only loads it when pressed. Sign-ups: https://bosun.sudolabs.nz/admin (behind Cloudflare Access, "Allow Cyris Only"; the server checks the Access token too) lists them and downloads a CSV. Share image and icons are rendered from `apps/landing/og/` with `og/render.sh`. The layout is checked from 320×568 to 2560×1440, phones on their side included. Below the form a "Coming soon to" row lists macOS, Windows, Linux, iOS and Android, as the teaser ends; the footer links to https://sudolabs.nz. Sign-ups pass Cloudflare Turnstile (widget "Bosun launch sign-up", invisible unless Cloudflare wants a click); its secret is `TURNSTILE_SECRET` in the Dokploy app's Environment tab. Tests: `pnpm --filter landing test`.
 Gaps: no confirmation email, so anyone can add someone else's address.
+
+## One library for skills, MCP servers and tools (2026-12-13)
+- **Library** in App settings: Skills, MCP servers and Tools pages. Each has search, a bot filter
+  and Add; rows show name, description, a health dot, the token cost and who uses it; an item
+  opens beside the list (over it below 1000 px, with Back): Used by (All bots, Some with a switch
+  per bot grouped Projects/Bots/Automations, None), Setup (SKILL.md editor with preview; MCP
+  fields with vault secrets and Test connection; the tool install page) and Delete asked in place.
+  Skills are written new or imported from a folder, a .zip, a GitHub link or `~/.claude/skills`.
+- **A bot's Skills and tools section** is switches for what it has, the token total, "Add from
+  Library…" and "Open in Library".
+- **Turns**: Claude Code loads its skills natively through a per-bot plugin folder, Pi with
+  `--skill`; Codex keeps a short index in the prompt. MCP servers come from the Library.
+- **Main bot**: `library_list`, `library_skill_add`, `library_mcp_add`, `library_give`,
+  `library_delete`; quiet changes leave an "Added X to Y · Undo" line.
+- **Migration 013** moves old per-bot skills and servers in once (old files kept).
+- Tests: `m31_library.rs` (5), updated m11/m15/m19/m21/m25; e2e `library.spec.ts`, updated bots,
+  settings and layout specs. Screenshots `docs/screenshots/library-*.png`.
+- Gaps: Codex has no native skills; a skill's files beside SKILL.md are listed but only SKILL.md
+  is edited in the app; private GitHub repos are not importable; the Tools page shows the bot
+  switches twice (Used by and the install page's list).

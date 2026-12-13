@@ -194,6 +194,11 @@ impl Daemon {
             bot.settings = self.clean_settings(s)?;
         }
         self.db.save_bot(&bot)?;
+        // Servers an old client sent go into the library, given to this bot.
+        if !bot.settings.mcp_servers.is_empty() {
+            self.library_take_mcp(&bot.id)?;
+            bot = self.db.bot(&bot.id)?;
+        }
         if let Some(pid) = &bot.project_id {
             self.write_chat_index(pid);
         }

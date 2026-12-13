@@ -16,7 +16,9 @@
 //!   that: a rename in between cannot point it at something else.
 //! - What widens what a bot may do, or spends, always asks with a card: an approval mode, an
 //!   account, an "always allow" (or clearing a rule), an MCP server, a budget. So does deleting a
-//!   skill or a routine. Skills, memory and a routine's prompt steer a bot like its instructions do.
+//!   library item or a routine. Skills, memory and a routine's prompt steer a bot like its
+//!   instructions do. Skills and MCP servers go into the library first (an equal one is reused),
+//!   then to the bot, and each one given leaves a line in its chat with Undo.
 //! - It cannot touch vault access or a project's scripts, and it cannot change or delete itself.
 //!   More tools are in `manage_fleet.rs`.
 
@@ -126,27 +128,27 @@ pub enum Op {
     RoutineAdd {
         routine: RoutineCreate,
     },
-    SkillWrite {
-        bot_id: String,
+    /// Add a skill to the library (or replace the text of `item_id`), and give it to bots.
+    LibrarySkill {
+        item_id: Option<String>,
         name: String,
         text: String,
+        bot_ids: Vec<String>,
     },
-    SkillSet {
-        bot_id: String,
-        name: String,
-        enabled: bool,
-    },
-    SkillDelete {
-        bot_id: String,
-        name: String,
-    },
-    McpAdd {
-        bot_id: String,
+    /// Add an MCP server to the library (one set up the same way is reused), and give it to bots.
+    LibraryMcp {
         server: McpServer,
+        bot_ids: Vec<String>,
     },
-    McpRemove {
+    /// Give a bot a library item, or take it away. `kind`: "skill", "mcp" or "tool".
+    LibraryGive {
+        item_id: String,
+        kind: String,
         bot_id: String,
-        name: String,
+        on: bool,
+    },
+    LibraryDelete {
+        item_id: String,
     },
     /// "allow", "block" or "clear".
     ToolRule {
@@ -192,14 +194,15 @@ impl Op {
         match self {
             Op::BotUpdate { account, approval_mode, .. } => account.is_some() || approval_mode.is_some(),
             Op::ToolRule { rule, .. } => rule != "block",
+            Op::LibraryGive { kind, on, .. } => *on && kind == "mcp",
             _ => matches!(
                 self,
                 Op::ProjectAdd { .. }
                     | Op::ProjectRemove { .. }
                     | Op::BotDelete { .. }
                     | Op::GroupDelete { .. }
-                    | Op::SkillDelete { .. }
-                    | Op::McpAdd { .. }
+                    | Op::LibraryDelete { .. }
+                    | Op::LibraryMcp { .. }
                     | Op::RoutineDelete { .. }
                     | Op::BudgetSet { .. }
             ),
@@ -521,8 +524,17 @@ impl Daemon {
                 (instructions.is_some() || harness.is_some() || model.is_some()) && free(id)
             }
             Op::RoutineAdd { routine } => free(&routine.bot_id),
-            Op::SkillWrite { bot_id, .. } | Op::MemoryWrite { bot_id, .. } => free(bot_id),
-            Op::SkillSet { bot_id, enabled: true, .. } => free(bot_id),
+            Op::MemoryWrite { bot_id, .. } => free(bot_id),
+            // A skill steers every bot that has it: the ones it goes to, and those that have it already.
+            Op::LibrarySkill { item_id, bot_ids, .. } => {
+                bot_ids.iter().any(|b| free(b))
+                    || item_id.as_ref().is_some_and(|id| {
+                        self.library_item(id)
+                            .and_then(|i| self.item_bots(&i))
+                            .is_ok_and(|users| users.iter().any(|b| free(b)))
+                    })
+            }
+            Op::LibraryGive { bot_id, on: true, .. } => free(bot_id),
             Op::RoutineUpdate { id, prompt, triggers, .. } => {
                 (prompt.is_some() || triggers.is_some()) && self.db.routine(id).is_ok_and(|r| free(&r.bot_id))
             }

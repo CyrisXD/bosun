@@ -665,13 +665,31 @@ impl Daemon {
                     );
                     let system_prompt = crate::prompt::system_prompt(&bot, &seen.bot, &extra);
                     let session_id = stored.map(|(sid, _, _)| sid);
+                    // Its library skills, where its agent loads them.
+                    let laid_out = match self.lay_out_skills(&bot) {
+                        Ok(l) => l,
+                        Err(e) => {
+                            tracing::warn!("skills of {} not laid out: {}", bot.name, e.message);
+                            None
+                        }
+                    };
+                    let mut read_dirs = vec![self.memory_dir(&bot)];
+                    let (skills_plugin, skills) = match laid_out {
+                        Some((root, list)) => {
+                            read_dirs.push(root.clone());
+                            read_dirs.extend(list.iter().filter_map(|s| s.dir.clone()));
+                            let dirs = list.iter().map(|s| root.join("skills").join(&s.name)).collect();
+                            (Some(root), dirs)
+                        }
+                        None => (None, vec![]),
+                    };
                     let req = TurnRequest {
                         prompt: prompt.clone(),
                         system_prompt: system_prompt.clone(),
                         session_id,
                         model: model.clone(),
                         effort: effort.clone(),
-                        extra_mcp: self.mcp_for_turn(&bot.settings.mcp_servers, &token),
+                        extra_mcp: self.mcp_for_turn(&self.bot_mcp(&bot.id), &token),
                         cwd: self.bot_cwd(&bot),
                         account_dir: account_dir.clone(),
                         env,
@@ -691,7 +709,9 @@ impl Daemon {
                             b
                         },
                         // Its skills, and its memory folder (chat summaries, journal).
-                        read_dirs: vec![self.skills_dir(&bot), self.memory_dir(&bot)],
+                        read_dirs,
+                        skills_plugin,
+                        skills,
                         scratch: scratch.clone(),
                         cancel: cancel.clone(),
                         approver: Some(self.approver(&ctx)),

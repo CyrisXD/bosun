@@ -33,9 +33,9 @@ test('settings: the section strip of a narrow panel, the list of a wide one, and
   try {
     await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0]!.setSize(1360, 860))
     const atlas = rpc<{ id: string }>('bot.create', { name: 'Atlas', colour: '#44e3ff', kind: 'personal' })
-    rpc('skill.write', { bot_id: atlas.id, name: 'deploy.md', text: '# Deploy\n\nShip a release: tag, build, upload, announce.\n' })
-    rpc('skill.write', { bot_id: atlas.id, name: 'triage.md', text: '# Triage\n\nSort new issues by how much they hurt.\n' })
-    rpc('skill.set', { bot_id: atlas.id, name: 'triage.md', enabled: false })
+    const deploy = rpc<{ id: string }>('library.skill.write', { name: 'deploy', text: '---\nname: deploy\ndescription: Ship a release: tag, build, upload, announce.\n---\n\n# Deploy\n' })
+    rpc('library.skill.write', { name: 'triage', text: '---\nname: triage\ndescription: Sort new issues by how much they hurt.\n---\n\n# Triage\n' })
+    rpc('library.toggle', { id: deploy.id, bot_id: atlas.id, on: true })
     rpc('vault.add', { kind: 'api_key', name: 'Echo key', origin: 'http://127.0.0.1:9', secret: 'fake-secret' })
     rpc('project.add', { path: repo, name: 'Harbor', colour: '#3d8bff', hello: false })
 
@@ -49,8 +49,8 @@ test('settings: the section strip of a narrow panel, the list of a wide one, and
     expect(await strip.evaluate((el) => el.scrollWidth > el.clientWidth)).toBe(true)
     await openSection(page, 'skills')
     await expect(strip.locator('[aria-current="page"]')).toHaveAttribute('data-section', 'skills')
-    await expect(page.locator('[data-testid="skill"]')).toHaveCount(2)
-    await expect(page.locator('[data-testid="skill"][data-name="triage.md"] [data-testid="skill-toggle"]')).not.toBeChecked()
+    await expect(page.getByTestId('bot-library-item')).toHaveCount(1)
+    await expect(page.locator('[data-testid="bot-library-item"][data-name="deploy"] [data-testid="bot-library-toggle"]')).toBeChecked()
     await themed(page, 'settings-narrow-skills')
     await openSection(page, 'danger')
     await expect.poll(() => inView(strip, strip.locator('[data-section="danger"]'))).toBe(true)
@@ -202,7 +202,8 @@ esac
 
     const row = page.locator(`[data-testid="local-tool-bot"][data-bot="${bot.id}"]`)
     await row.locator('input').check()
-    await expect.poll(() => rpc<{ name: string }[]>('skill.list', { bot_id: bot.id }).map((s) => s.name)).toContain('local-image-generation.md')
+    const onFor = (): string[] => rpc<{ items: { item: { id: string }; on: boolean }[] }>('bot.library', { bot_id: bot.id }).items.filter((i) => i.on).map((i) => i.item.id)
+    await expect.poll(onFor).toContain('tool:images')
     await expect(row.locator('input')).toBeChecked()
     await themed(page, 'local-tools-ready')
 
@@ -214,7 +215,7 @@ esac
     await zimage.getByTestId('local-model-download').click()
     await expect(zimage).toHaveAttribute('data-selected', 'true', { timeout: 20_000 })
     await expect(zimage).toContainText('In use')
-    await expect.poll(() => rpc<string>('skill.read', { bot_id: bot.id, name: 'local-image-generation.md' })).toContain('-m z-image-turbo')
+    await expect.poll(() => rpc<{ text: string }>('library.get', { id: 'tool:images' }).text).toContain('-m z-image-turbo')
     await themed(page, 'local-tools-models')
     await klein.getByTestId('local-model-use').click()
     await expect(klein).toHaveAttribute('data-selected', 'true')

@@ -227,7 +227,7 @@ pub fn tool_defs() -> Vec<Value> {
         ),
         tool(
             "sim_act",
-            "Use a booted device, in order. Coordinates are 0..1 from the top left of the screen (x across, y down). iOS taps and typing need the helper set up in Settings, Local tools.",
+            "Use a booted device, in order. Coordinates are 0..1 from the top left of the screen (x across, y down). iOS taps and typing need the helper set up in Settings, Tools.",
             json!({ "device": s("Device id or name. Leave out when one device is booted."),
                 "actions": { "type": "array", "description": "Up to 20 actions: {\"type\":\"tap\",\"x\":0.5,\"y\":0.5}, {\"type\":\"swipe\",\"x\":0.5,\"y\":0.8,\"x2\":0.5,\"y2\":0.2} (to scroll down the page, swipe up), {\"type\":\"type\",\"text\":\"...\"}, {\"type\":\"button\",\"name\":\"home|back|lock|enter|delete|volume_up|volume_down\"} (back is Android only), {\"type\":\"wait\",\"ms\":500}.", "items": { "type": "object" } } }),
             &["actions"],
@@ -565,7 +565,7 @@ pub async fn call_tool(d: &Arc<Daemon>, ctx: &TurnCtx, name: &str, args: Value) 
                 let label = if p.platform == "ios" { "iOS simulators" } else { "Android emulators" };
                 if p.state == "unavailable" || (p.state == "setup" && p.devices.is_empty()) {
                     out.push_str(&format!(
-                        "{label}: not available. {} The owner can set it up in Settings, Local tools.\n",
+                        "{label}: not available. {} The owner can set it up in Settings, Tools.\n",
                         p.reason
                     ));
                     continue;
@@ -573,7 +573,7 @@ pub async fn call_tool(d: &Arc<Daemon>, ctx: &TurnCtx, name: &str, args: Value) 
                 out.push_str(&format!(
                     "{label}:{}\n",
                     if p.state == "setup" {
-                        " (view only until the owner sets up the helper in Settings, Local tools)"
+                        " (view only until the owner sets up the helper in Settings, Tools)"
                     } else {
                         ""
                     }

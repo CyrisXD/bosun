@@ -61,7 +61,11 @@ import type {
   SimStatus,
   SimView,
   DefaultAccount,
-  Skill,
+  LibraryItem,
+  LibraryDetail,
+  LibraryImport,
+  BotLibrary,
+  McpServer,
   Trigger,
   VaultAdd,
   VaultEntry,
@@ -258,12 +262,18 @@ export interface Methods {
   'memory.tidy': [{ bot_id: string }, TidyResult]
   'settings.get': [void, AppSettings]
   'settings.set': [Partial<AppSettings>, AppSettings]
-  'skill.list': [{ bot_id: string }, Skill[]]
-  'skill.read': [{ bot_id: string; name: string }, string]
-  'skill.write': [{ bot_id: string; name: string; text: string }, null]
-  'skill.set': [{ bot_id: string; name: string; enabled: boolean }, Skill[]]
-  'skill.delete': [{ bot_id: string; name: string }, Skill[]]
-  'mcp.test': [{ name?: string; command?: string; url?: string; headers?: McpVar[]; env?: McpVar[] }, McpTest]
+  'library.list': [{ kind?: 'skill' | 'mcp' | 'tool' } | undefined, LibraryItem[]]
+  'library.get': [{ id: string }, LibraryDetail]
+  'library.skill.write': [{ id?: string; name?: string; text: string; files?: { path: string; text: string }[] }, LibraryItem]
+  'library.skill.import': [{ source: string }, LibraryImport]
+  'library.mcp.add': [{ server: McpServer; bot_ids?: string[] }, LibraryItem]
+  'library.mcp.update': [{ id: string; server: McpServer }, LibraryItem]
+  'library.delete': [{ id: string }, Record<string, never>]
+  'library.assign': [{ id: string; mode: 'all' | 'some' | 'none'; bot_ids?: string[] }, LibraryItem]
+  'library.toggle': [{ id: string; bot_id: string; on: boolean }, LibraryItem]
+  'library.undo': [{ message_id: string }, Message]
+  'bot.library': [{ bot_id: string }, BotLibrary]
+  'mcp.test': [{ id?: string; name?: string; command?: string; url?: string; headers?: McpVar[]; env?: McpVar[] }, McpTest]
   'routine.preview': [{ expr: string; timezone?: string }, CronPreview]
   'routine.list': [{ bot_id?: string }, Routine[]]
   'routine.create': [Loose<RoutineCreate>, Routine]

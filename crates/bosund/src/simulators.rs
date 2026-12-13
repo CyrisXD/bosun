@@ -619,8 +619,7 @@ impl Daemon {
     async fn serve_sim(&self, args: &[&str]) -> Result<(), String> {
         if self.sim_program("serve-sim").is_none() {
             return Err(
-                "touch and typing on iOS need the helper: set it up in Settings, Local tools, iOS Simulator"
-                    .into(),
+                "touch and typing on iOS need the helper: set it up in Settings, Tools, iOS Simulator".into(),
             );
         }
         self.sim_run("serve-sim", args).await.map(|_| ())

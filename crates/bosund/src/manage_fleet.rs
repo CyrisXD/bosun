@@ -1,4 +1,5 @@
-//! More of the main bot's tools: skills, bot settings, routines of any bot, usage and budgets,
+//! More of the main bot's tools: the library (skills, MCP servers, tools) and who has what, bot
+//! settings, routines of any bot, usage and budgets,
 //! account limits, and a view over workers, cards, memory and project status.
 //!
 //! Reading runs at once. Changing goes through the same rules as the rest of `manage`: what
@@ -18,7 +19,7 @@ pub(super) const MAX_FILE: usize = 100_000;
 const MAX_RULE: usize = 200;
 
 pub(super) const READ_TOOLS: [&str; 9] = [
-    "bot_skills",
+    "library_list",
     "bot_routines",
     "usage_report",
     "budget_get",
@@ -29,12 +30,11 @@ pub(super) const READ_TOOLS: [&str; 9] = [
     "project_status",
 ];
 
-pub(super) const CHANGE_TOOLS: [&str; 12] = [
-    "skill_write",
-    "skill_set",
-    "skill_delete",
-    "bot_mcp_add",
-    "bot_mcp_remove",
+pub(super) const CHANGE_TOOLS: [&str; 11] = [
+    "library_skill_add",
+    "library_mcp_add",
+    "library_give",
+    "library_delete",
     "bot_tool_rule",
     "routine_update",
     "routine_run",
@@ -46,45 +46,46 @@ pub(super) const CHANGE_TOOLS: [&str; 12] = [
 
 pub(super) fn tool_defs() -> Vec<Value> {
     let bot = || s("Bot name or id.");
-    let skill = || s("Skill file name, like deploy.md (.md is added if left out).");
+    let bots = || json!({ "type": "array", "items": { "type": "string" }, "description": "Bot names or ids to give it to." });
     vec![
         tool(
-            "bot_skills",
-            "List a bot's skills (Markdown files it is told about), or read one in full.",
-            json!({ "bot": bot(), "skill": s("A skill to read in full. Leave out to list.") }),
-            &["bot"],
+            "library_list",
+            "The library: skills, MCP servers and local tools, with who has each (all bots, some, none) and what \
+             each adds to a turn in tokens. Give `bot` for one bot's items, or `item` to read a skill in full.",
+            json!({ "kind": { "type": "string", "enum": ["skill", "mcp", "tool"] }, "bot": s("Only what this bot has."),
+                "item": s("A skill's name or id: read its SKILL.md.") }),
+            &[],
         ),
         tool(
-            "skill_write",
-            "Write a skill for a bot: a Markdown file of know-how it is told about. Replaces a skill of that name. \
-             A project's skills are shared by its manager and workers. Asks the owner first when that bot acts without asking.",
-            json!({ "bot": bot(), "skill": skill(), "text": s("The whole skill, in Markdown.") }),
-            &["bot", "skill", "text"],
+            "library_skill_add",
+            "Add a skill to the library and give it to bots: know-how as a SKILL.md (front matter with name and \
+             description, then the text; added if left out). A skill with the same text is reused, never copied; one \
+             with this name gets the new text (every bot that has it gets the change). Asks the owner first when a bot \
+             that has it or gets it acts without asking.",
+            json!({ "name": s("Short name: lower case letters, digits and -."), "text": s("The whole SKILL.md."), "bots": bots() }),
+            &["name", "text"],
         ),
         tool(
-            "skill_set",
-            "Turn one of a bot's skills on or off.",
-            json!({ "bot": bot(), "skill": skill(), "enabled": { "type": "boolean" } }),
-            &["bot", "skill", "enabled"],
+            "library_mcp_add",
+            "Add an MCP server to the library (a command to start on this computer, or a URL) and give it to bots. \
+             One set up the same way is reused. Always asks the owner with a card first. Never put a token here: \
+             the owner adds secrets in Settings, Library, MCP servers, where they go in the vault.",
+            json!({ "name": s("Short name: letters, digits, - and _."), "command": s("Command that starts the server."),
+                "url": s("Or the server's URL."), "bots": bots() }),
+            &["name"],
         ),
         tool(
-            "skill_delete",
-            "Delete a bot's skill file. Always asks the owner with a card first.",
-            json!({ "bot": bot(), "skill": skill() }),
-            &["bot", "skill"],
+            "library_give",
+            "Give a bot a library item (on) or take it away (off). Giving an MCP server always asks the owner with a \
+             card; giving a skill or tool asks first when that bot acts without asking. Taking away runs at once.",
+            json!({ "item": s("The item's name or id (from library_list)."), "bot": bot(), "on": { "type": "boolean" } }),
+            &["item", "bot", "on"],
         ),
         tool(
-            "bot_mcp_add",
-            "Give a bot an MCP server: a command to start on this computer, or a URL. Always asks the owner with a card first.",
-            json!({ "bot": bot(), "name": s("Short name: letters, digits, - and _."),
-                "command": s("Command that starts the server."), "url": s("Or the server's URL.") }),
-            &["bot", "name"],
-        ),
-        tool(
-            "bot_mcp_remove",
-            "Take an MCP server away from a bot.",
-            json!({ "bot": bot(), "name": s("The server's name.") }),
-            &["bot", "name"],
+            "library_delete",
+            "Delete a skill or MCP server from the library, for every bot that has it. Always asks the owner with a card first.",
+            json!({ "item": s("The item's name or id.") }),
+            &["item"],
         ),
         tool(
             "bot_tool_rule",
@@ -186,18 +187,6 @@ pub(super) fn tool_defs() -> Vec<Value> {
     ]
 }
 
-/// `deploy` and `deploy.md` both name deploy.md.
-fn skill_name(args: &Value) -> Result<String, String> {
-    let raw = text_arg(args, "skill")?;
-    let name = if raw.ends_with(".md") { raw } else { format!("{raw}.md") };
-    let ok = name.len() > 3
-        && name.len() <= 80
-        && !name.starts_with('.')
-        && !name.contains(['/', '\\'])
-        && !name.chars().any(char::is_control);
-    if ok { Ok(name) } else { Err(format!("{name:?} is not a skill file name")) }
-}
-
 fn file_name(args: &Value) -> Result<Option<String>, String> {
     let Some(raw) = text_opt(args, "file", false) else { return Ok(None) };
     let name = if raw.ends_with(".md") { raw } else { format!("{raw}.md") };
@@ -205,6 +194,11 @@ fn file_name(args: &Value) -> Result<Option<String>, String> {
         return Err(format!("{name:?} is not a memory file name"));
     }
     Ok(Some(name))
+}
+
+/// Bots as card lines, one each.
+fn names_of(ids: &[String], who: &dyn Fn(&str) -> Result<String, String>) -> Result<String, String> {
+    Ok(ids.iter().map(|id| who(id).map(|w| format!("- {w}"))).collect::<Result<Vec<_>, _>>()?.join("\n"))
 }
 
 fn money(v: f64) -> String {
@@ -272,20 +266,55 @@ impl Daemon {
     ) -> Result<String, String> {
         let bot_name = |id: &str| self.db.bot(id).map(|b| b.name).unwrap_or_else(|_| id.to_string());
         match name {
-            "bot_skills" => {
-                let bot = self.find_bot(&text_arg(args, "bot")?)?;
-                if text_opt(args, "skill", false).is_some() {
-                    let name = skill_name(args)?;
-                    return self.skill_read(&bot.id, &name).map_err(msg);
+            "library_list" => {
+                if let Some(key) = text_opt(args, "item", false) {
+                    let item = self.find_item(&key)?;
+                    let d = self.library_get(&item.id).map_err(msg)?;
+                    return Ok(if d.text.is_empty() {
+                        format!("{} has no text to read.", item.name)
+                    } else {
+                        d.text
+                    });
                 }
-                let skills = self.skills(&bot.id).map_err(msg)?;
-                if skills.is_empty() {
-                    return Ok(format!("{} has no skills.", bot.name));
+                let kind = text_opt(args, "kind", false);
+                let mut items = self.library_list(kind.as_deref()).await.map_err(msg)?;
+                let only = match text_opt(args, "bot", false) {
+                    Some(b) => Some(self.find_bot(&b)?),
+                    None => None,
+                };
+                if let Some(b) = &only {
+                    items.retain(|i| i.assign == "all" || i.bot_ids.contains(&b.id));
                 }
-                Ok(skills
+                if items.is_empty() {
+                    return Ok(match only {
+                        Some(b) => format!("{} has nothing from the library.", b.name),
+                        None => "The library is empty.".into(),
+                    });
+                }
+                Ok(items
                     .iter()
-                    .map(|k| {
-                        format!("- {}{}: {}", k.name, if k.enabled { "" } else { " (off)" }, k.description)
+                    .map(|i| {
+                        let who = match i.assign.as_str() {
+                            "all" => "all bots".to_string(),
+                            "some" if !i.bot_ids.is_empty() => {
+                                i.bot_ids.iter().map(|b| bot_name(b)).collect::<Vec<_>>().join(", ")
+                            }
+                            _ => "no bot".to_string(),
+                        };
+                        format!(
+                            "- {} {} ({}){}: {}; given to {who}; about {} tokens a turn{}",
+                            i.kind,
+                            i.name,
+                            i.id,
+                            if i.source == "project" {
+                                format!(", in the project {}", i.project_name)
+                            } else {
+                                String::new()
+                            },
+                            one_line(&i.description.chars().take(160).collect::<String>()),
+                            i.tokens,
+                            if i.health.is_empty() { String::new() } else { format!("; {}", i.health) }
+                        )
                     })
                     .collect::<Vec<_>>()
                     .join("\n"))
@@ -500,19 +529,23 @@ impl Daemon {
             super::pick("routine", &key, all, |r| &r.id, |r| &r.name).map(|r| r.id)
         };
         Ok(Some(match name {
-            "skill_write" => Op::SkillWrite {
-                bot_id: bot_id()?,
-                name: skill_name(args)?,
-                text: args.get("text").and_then(Value::as_str).unwrap_or("").to_string(),
-            },
-            "skill_set" => Op::SkillSet {
-                bot_id: bot_id()?,
-                name: skill_name(args)?,
-                enabled: args.get("enabled").and_then(Value::as_bool).ok_or("missing `enabled`")?,
-            },
-            "skill_delete" => Op::SkillDelete { bot_id: bot_id()?, name: skill_name(args)? },
-            "bot_mcp_add" => Op::McpAdd {
-                bot_id: bot_id()?,
+            "library_skill_add" => {
+                let name = crate::library::slug(&text_arg(args, "name")?);
+                let text = args.get("text").and_then(Value::as_str).unwrap_or("").to_string();
+                let item_id = self
+                    .library_items()
+                    .map_err(msg)?
+                    .into_iter()
+                    .find(|i| i.kind == "skill" && i.source == "library" && i.name == name)
+                    .map(|i| i.id);
+                Op::LibrarySkill {
+                    item_id,
+                    text: crate::library::to_skill_md(&name, &text),
+                    name,
+                    bot_ids: self.bot_ids(args)?,
+                }
+            }
+            "library_mcp_add" => Op::LibraryMcp {
                 server: McpServer {
                     name: text_arg(args, "name")?,
                     command: text_opt(args, "command", false).unwrap_or_default(),
@@ -521,8 +554,18 @@ impl Daemon {
                     headers: vec![],
                     env: vec![],
                 },
+                bot_ids: self.bot_ids(args)?,
             },
-            "bot_mcp_remove" => Op::McpRemove { bot_id: bot_id()?, name: text_arg(args, "name")? },
+            "library_give" => {
+                let item = self.find_item(&text_arg(args, "item")?)?;
+                Op::LibraryGive {
+                    item_id: item.id,
+                    kind: item.kind,
+                    bot_id: bot_id()?,
+                    on: args.get("on").and_then(Value::as_bool).ok_or("missing `on`")?,
+                }
+            }
+            "library_delete" => Op::LibraryDelete { item_id: self.find_item(&text_arg(args, "item")?)?.id },
             "bot_tool_rule" => Op::ToolRule {
                 bot_id: bot_id()?,
                 tool: text_arg(args, "tool")?,
@@ -581,19 +624,24 @@ impl Daemon {
             Ok(r)
         };
         match op {
-            Op::SkillWrite { bot_id, text, .. } => {
-                not_main(bot_id)?;
+            Op::LibrarySkill { name, text, bot_ids, .. } => {
+                for b in bot_ids {
+                    not_main(b)?;
+                }
+                if !crate::library::skill_name_ok(name) {
+                    return Err("a skill's name is lower case letters, digits and -".into());
+                }
                 if text.len() > MAX_FILE {
                     return Err("that skill is too long".into());
                 }
             }
-            Op::SkillSet { bot_id, .. } | Op::SkillDelete { bot_id, .. } | Op::McpRemove { bot_id, .. } => {
-                not_main(bot_id)?
-            }
-            Op::McpAdd { bot_id, server } => {
-                not_main(bot_id)?;
+            Op::LibraryMcp { server, bot_ids } => {
+                for b in bot_ids {
+                    not_main(b)?;
+                }
                 let name_ok = !server.name.is_empty()
                     && server.name.len() <= 40
+                    && server.name != "bosun"
                     && server.name.chars().all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_');
                 if !name_ok {
                     return Err("an MCP server's name is letters, digits, - and _".into());
@@ -604,6 +652,15 @@ impl Daemon {
                 if server.command.chars().any(|c| c.is_control()) || server.url.chars().any(char::is_control)
                 {
                     return Err("one line, please".into());
+                }
+            }
+            Op::LibraryGive { item_id, bot_id, .. } => {
+                not_main(bot_id)?;
+                self.library_item(item_id).map_err(msg)?;
+            }
+            Op::LibraryDelete { item_id } => {
+                if self.library_item(item_id).map_err(msg)?.kind == "tool" {
+                    return Err("a tool is not deleted: the owner removes it in Settings, Tools".into());
                 }
             }
             Op::ToolRule { bot_id, tool, rule } => {
@@ -671,33 +728,55 @@ impl Daemon {
         let bot_name = |id: &str| self.db.bot(id).map(|b| shown(&b.name)).unwrap_or_default();
         let routine = |id: &str| self.db.routine(id).map_err(msg);
         Ok(Some(match op {
-            Op::SkillWrite { bot_id, name, text } => (
-                format!("Write the skill {name} for {}", bot_name(bot_id)),
-                format!("{}\nThe whole skill:\n{text}", who(bot_id)?),
-            ),
-            Op::SkillSet { bot_id, name, enabled } => (
+            Op::LibrarySkill { item_id, name, text, bot_ids } => {
+                let mut lines = vec![];
+                if let Some(id) = item_id {
+                    let users = self.library_item(id).and_then(|i| self.item_bots(&i)).map_err(msg)?;
+                    if !users.is_empty() {
+                        lines.push(format!(
+                            "Every bot that has it gets the new text:\n{}",
+                            names_of(&users, who)?
+                        ));
+                    }
+                }
+                if !bot_ids.is_empty() {
+                    lines.push(format!("Given to:\n{}", names_of(bot_ids, who)?));
+                }
+                lines.push(format!("The whole skill:\n{text}"));
+                (
+                    if item_id.is_some() {
+                        format!("Change the skill {name} in the library")
+                    } else if bot_ids.is_empty() {
+                        format!("Add the skill {name} to the library")
+                    } else {
+                        format!(
+                            "Add the skill {name} to the library and give it to {}",
+                            bot_ids.iter().map(|b| bot_name(b)).collect::<Vec<_>>().join(", ")
+                        )
+                    },
+                    lines.join("\n"),
+                )
+            }
+            Op::LibraryMcp { server, bot_ids } => (
+                if bot_ids.is_empty() {
+                    format!("Add the MCP server {} to the library", server.name)
+                } else {
+                    format!(
+                        "Add the MCP server {} and give it to {}",
+                        server.name,
+                        bot_ids.iter().map(|b| bot_name(b)).collect::<Vec<_>>().join(", ")
+                    )
+                },
                 format!(
-                    "Turn the skill {name} {} for {}",
-                    if *enabled { "on" } else { "off" },
-                    bot_name(bot_id)
-                ),
-                who(bot_id)?,
-            ),
-            Op::SkillDelete { bot_id, name } => (
-                format!("Delete the skill {name} of {}", bot_name(bot_id)),
-                format!(
-                    "{}\nThe file is deleted (for all of a project's bots). This cannot be undone.",
-                    who(bot_id)?
-                ),
-            ),
-            Op::McpAdd { bot_id, server } => (
-                format!("Give {} the MCP server {}", bot_name(bot_id), server.name),
-                format!(
-                    "{}\n{}",
-                    who(bot_id)?,
+                    "{}{}",
+                    if bot_ids.is_empty() {
+                        String::new()
+                    } else {
+                        format!("Given to:\n{}\n", names_of(bot_ids, who)?)
+                    },
                     if server.url.is_empty() {
                         format!(
-                            "Runs this command on this computer whenever the bot works:\n{}",
+                            "Runs this command on this computer whenever a bot that has it works:\n{}",
                             server.command
                         )
                     } else {
@@ -705,8 +784,46 @@ impl Daemon {
                     }
                 ),
             ),
-            Op::McpRemove { bot_id, name } => {
-                (format!("Take the MCP server {name} from {}", bot_name(bot_id)), who(bot_id)?)
+            Op::LibraryGive { item_id, kind, bot_id, on } => {
+                let item = self.library_item(item_id).map_err(msg)?;
+                let what = match kind.as_str() {
+                    "mcp" => format!("the MCP server {}", item.name),
+                    "tool" => format!("the tool {}", item.name),
+                    _ => format!("the skill {}", item.name),
+                };
+                let extra = match (&item.mcp, on) {
+                    (Some(m), true) if m.url.is_empty() => {
+                        format!("\nRuns this command on this computer whenever the bot works:\n{}", m.command)
+                    }
+                    (Some(m), true) => format!("\nConnects to: {}", m.url),
+                    _ => String::new(),
+                };
+                (
+                    if *on {
+                        format!("Give {} {what}", bot_name(bot_id))
+                    } else {
+                        format!("Take {what} from {}", bot_name(bot_id))
+                    },
+                    format!("{}{extra}", who(bot_id)?),
+                )
+            }
+            Op::LibraryDelete { item_id } => {
+                let item = self.library_item(item_id).map_err(msg)?;
+                let users = self.item_bots(&item).map_err(msg)?;
+                (
+                    format!("Delete {} from the library", item.name),
+                    format!(
+                        "{} {} ({}){}\nEvery bot that has it loses it. This cannot be undone.",
+                        if item.kind == "mcp" { "MCP server" } else { "Skill" },
+                        item.name,
+                        item.id,
+                        if users.is_empty() {
+                            String::new()
+                        } else {
+                            format!("\nUsed by:\n{}", names_of(&users, who)?)
+                        }
+                    ),
+                )
             }
             Op::ToolRule { bot_id, tool, rule } => (
                 match rule.as_str() {
@@ -802,40 +919,56 @@ impl Daemon {
     pub(super) async fn run_more(self: &std::sync::Arc<Self>, op: &Op) -> Result<Option<String>, String> {
         let bot = |id: &str| self.db.bot(id).map_err(msg);
         Ok(Some(match op.clone() {
-            Op::SkillWrite { bot_id, name, text } => {
-                self.skill_write(&bot_id, &name, &text).map_err(msg)?;
-                format!("Wrote the skill {name} for {}.", bot(&bot_id)?.name)
-            }
-            Op::SkillSet { bot_id, name, enabled } => {
-                self.skill_set(&bot_id, &name, enabled).map_err(msg)?;
+            Op::LibrarySkill { item_id, name, text, bot_ids } => {
+                let (item, added) = match &item_id {
+                    Some(id) => (self.library_skill_write(Some(id), None, &text, &[]).map_err(msg)?, false),
+                    None => self.library_skill_add(&name, &text).map_err(msg)?,
+                };
+                let given = self.give_and_note(&item, &bot_ids)?;
                 format!(
-                    "The skill {name} is {} for {}.",
-                    if enabled { "on" } else { "off" },
-                    bot(&bot_id)?.name
+                    "{} the skill {} in the library{}.",
+                    if added {
+                        "Added"
+                    } else if item_id.is_some() {
+                        "Changed"
+                    } else {
+                        "Reused"
+                    },
+                    item.name,
+                    given
                 )
             }
-            Op::SkillDelete { bot_id, name } => {
-                self.skill_delete(&bot_id, &name).map_err(msg)?;
-                format!("Deleted the skill {name}.")
+            Op::LibraryMcp { server, bot_ids } => {
+                let (item, added) = self.library_mcp_add(server, &[], false).map_err(msg)?;
+                let given = self.give_and_note(&item, &bot_ids)?;
+                format!(
+                    "{} the MCP server {} in the library{}. A token it needs the owner adds in Settings, Library, MCP servers.",
+                    if added { "Added" } else { "Reused" },
+                    item.name,
+                    given
+                )
             }
-            Op::McpAdd { bot_id, server } => {
-                let b = bot(&bot_id)?;
-                let mut settings = b.settings.clone();
-                settings.mcp_servers.retain(|m| m.name != server.name);
-                settings.mcp_servers.push(server.clone());
-                self.set_settings(&bot_id, settings)?;
-                format!("{} has the MCP server {} from its next turn.", b.name, server.name)
-            }
-            Op::McpRemove { bot_id, name } => {
-                let b = bot(&bot_id)?;
-                let mut settings = b.settings.clone();
-                let before = settings.mcp_servers.len();
-                settings.mcp_servers.retain(|m| m.name != name);
-                if settings.mcp_servers.len() == before {
-                    return Err(format!("{} has no MCP server called {name}", b.name));
+            Op::LibraryGive { item_id, bot_id, on, .. } => {
+                let item = self.library_item(&item_id).map_err(msg)?;
+                if on {
+                    let given = self.give_and_note(&item, std::slice::from_ref(&bot_id))?;
+                    if given.is_empty() {
+                        format!("{} has {} already.", bot(&bot_id)?.name, item.name)
+                    } else {
+                        format!("{} has {} from its next turn.", bot(&bot_id)?.name, item.name)
+                    }
+                } else {
+                    self.library_toggle(&item_id, &bot_id, false).map_err(msg)?;
+                    if item_id.starts_with("tool:") {
+                        self.hub.changed("localtools");
+                    }
+                    format!("Took {} from {}.", item.name, bot(&bot_id)?.name)
                 }
-                self.set_settings(&bot_id, settings)?;
-                format!("Took the MCP server {name} from {}.", b.name)
+            }
+            Op::LibraryDelete { item_id } => {
+                let item = self.library_item(&item_id).map_err(msg)?;
+                self.library_delete(&item_id).map_err(msg)?;
+                format!("Deleted {} from the library.", item.name)
             }
             Op::ToolRule { bot_id, tool, rule } => {
                 if rule == "clear" {
@@ -894,20 +1027,58 @@ impl Daemon {
         }))
     }
 
-    fn set_settings(&self, bot_id: &str, settings: BotSettings) -> Result<(), String> {
-        self.update_bot(BotUpdate {
-            id: bot_id.to_string(),
-            name: None,
-            colour: None,
-            instructions: None,
-            harness: None,
-            model: None,
-            account: None,
-            project_id: None,
-            approval_mode: None,
-            settings: Some(settings),
-        })
-        .map_err(msg)?;
-        Ok(())
+    /// A library item by id or name.
+    fn find_item(&self, key: &str) -> Result<LibraryItem, String> {
+        super::pick("library item", key, self.library_items().map_err(msg)?, |i| &i.id, |i| &i.name)
+    }
+
+    /// `bots`: names or ids, as ids.
+    fn bot_ids(&self, args: &Value) -> Result<Vec<String>, String> {
+        let names: Vec<String> = match args.get("bots") {
+            None | Some(Value::Null) => vec![],
+            Some(v) => serde_json::from_value(v.clone())
+                .map_err(|_| "`bots` must be a list of bot names".to_string())?,
+        };
+        let mut ids: Vec<String> = vec![];
+        for n in names {
+            let id = self.find_bot(&n)?.id;
+            if !ids.contains(&id) {
+                ids.push(id);
+            }
+        }
+        Ok(ids)
+    }
+
+    /// Give an item to bots that lack it, with a line in the owner's chat with Bosun for each:
+    /// "Added X to Y · Undo". What to add to the answer: " and gave it to A, B", or "".
+    fn give_and_note(&self, item: &LibraryItem, bot_ids: &[String]) -> Result<String, String> {
+        let mut names = vec![];
+        let chat = self.main_bot().map(|b| b.chat_id);
+        for b in bot_ids {
+            let bot = self.db.bot(b).map_err(msg)?;
+            let now = self.library_item(&item.id).map_err(msg)?;
+            if now.assign == "all" || now.bot_ids.contains(b) {
+                continue;
+            }
+            self.library_toggle(&item.id, b, true).map_err(msg)?;
+            if let Some(chat) = &chat {
+                self.post_message(
+                    chat,
+                    Role::System,
+                    None,
+                    vec![Block::LibraryAdded {
+                        item_id: item.id.clone(),
+                        kind: item.kind.clone(),
+                        name: item.name.clone(),
+                        bot_id: bot.id.clone(),
+                        bot_name: bot.name.clone(),
+                        undone: false,
+                    }],
+                )
+                .map_err(msg)?;
+            }
+            names.push(bot.name);
+        }
+        Ok(if names.is_empty() { String::new() } else { format!(" and gave it to {}", names.join(", ")) })
     }
 }

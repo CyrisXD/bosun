@@ -43,7 +43,7 @@ re-read what they show:
 ```
 Topics: `bots`, `groups`, `projects`, `accounts`, `host`, `items`, `cards`, `chat:<chat id>`,
 `memory:<bot id>`, `routines`, `runs`, `workers`, `vault`, `approvals`, `computers`, `devices`,
-`usage`, `git:<project id>`. Topic `*` means "you missed signals, re-read everything". Reconnect is
+`usage`, `git:<project id>`, `library`. Topic `*` means "you missed signals, re-read everything". Reconnect is
 the catch-up: after connecting, read once.
 
 Live chat turns stream as events to clients that called `chat.subscribe {chat_id}`:
@@ -58,7 +58,8 @@ live message as it stands.
 ## Messages and blocks
 A message is a list of typed blocks (`Block` in the proto): `text`, `tools`, `pr`, `worker`, `diff`,
 `table`, `chart`, `image`, `decision`, `approval`, `vault`, `item`, `bot_message`, `routine_event`,
-`attachment`, `error`, `cleared`. Cards (`decision`, `approval`, `vault`) carry a `card_id`; answer with
+`attachment`, `error`, `cleared`, `library_added` (`{item_id, kind, name, bot_id, bot_name,
+undone}`: the main bot gave an item; Undo is `library.undo`). Cards (`decision`, `approval`, `vault`) carry a `card_id`; answer with
 `card.answer {card_id, answer}`. Cards never block the chat. A card that waits for an answer
 (`approval`, `vault`, `budget`) closes as `"gone"` ("No longer waiting") when the bot that
 asked stops waiting (its call was dropped, its turn ended), and when the daemon starts: nothing
@@ -230,20 +231,56 @@ run_commands?, env_files?, fence?}`, `project.remove {id}`.
 ## Bots: settings, skills, memory files (M11)
 - `Bot.settings` (`BotSettings`): `effort` ("", low, medium, high), `fallback_accounts`,
   `worker_harness`, `worker_model`, `max_workers` (1..10, default 3), `workers_open_prs`,
-  `vault_allow` (`null` or entry ids), `mcp_servers` (`{name, command, url, enabled}`),
-  `skills_off`. `bot.update {id, settings}` replaces all of it and refuses bad values.
+  `vault_allow` (`null` or entry ids), `mcp_servers` and `skills_off`. `bot.update {id, settings}`
+  replaces all of it and refuses bad values. `mcp_servers` and `skills_off` are old: skills and
+  servers live in the Library (below); servers an old client still sends in `mcp_servers` are moved
+  into the Library and the list is emptied.
 - `bot.create` also takes `template` (researcher, assistant, watcher, daily-report),
   `approval_mode` and `hello` (start a first turn in which the bot greets the owner).
-- `skill.list {bot_id}` → `Skill[]`; `skill.read {bot_id, name}`; `skill.write {bot_id, name, text}`;
-  `skill.set {bot_id, name, enabled}`. Names are plain `*.md` file names.
 - `memory.files {bot_id}` → `MemoryFile[]` (main file first); `memory.read` and `memory.write`
   take an optional `name`; `memory.delete {bot_id, name}` (not the main file).
-- `mcp.test {command?, url?}` → `McpTest {ok, server, tools, error}`: starts the command (stdio)
-  or calls the URL, shakes hands and lists tools; eight seconds at most.
+- `mcp.test {id?, name?, command?, url?, headers?, env?}` → `McpTest {ok, server, tools, error,
+  tokens}`: starts the command (stdio) or calls the URL, shakes hands and lists tools; eight
+  seconds at most. `tokens` is about what the tool list costs a turn. With `id` (a Library server)
+  the result is stored on the item as its health and cost.
 - `routine.preview {expr, timezone?}` → `CronPreview {valid, words, next}` (3 run times, ms).
 - `Routine.approval_mode` (`null`: the bot's own); `routine.create` and `routine.update` take it,
   `routine.update {approval_mode: null}` clears it.
 - Change signals: `memory:<bot>`, `skills:<bot>`.
+
+## The Library (cleanup)
+One place for skills, MCP servers and tools; each item is given to all bots (new ones too), some
+or none.
+- `LibraryItem {id, kind, name, description, source, project_id, project_name, assign, bot_ids,
+  tokens, health, health_note, checked_at, mcp, path, updated_at}`. `kind`: `skill`, `mcp`,
+  `tool`. `source`: `library`, or `project` for a skill from a repo's `.bosun/skills` (it stays in
+  the repo; id `proj_…`). `assign`: `all`, `some` (`bot_ids`), `none`. `tokens`: a skill's
+  name and description (what an agent loads until the skill is used), a server's tool list (from
+  its last test). `health`: `ok`/`failing` (servers, from a test), `installed`/`needs_model`/
+  `missing`/`unsupported` (tools), or empty. Tool ids are `tool:<name>` (`tool:images`).
+- `library.list {kind?}` → `LibraryItem[]`; `library.get {id}` → `LibraryDetail {item, text,
+  files}` (a skill's or tool's SKILL.md and the files beside it).
+- `library.skill.write {id?, name?, text, files?}` → `LibraryItem`: changes a skill, or makes one
+  (name: lower-case letters, digits, `-`). `library.skill.import {source}` → `LibraryImport {added,
+  skipped}`: `source` is a folder (one skill or a folder of them), a `.zip`, an `https://github.com/`
+  link (repo, `tree/<ref>/<path>` or `blob/…/SKILL.md`), or `claude` for `~/.claude/skills`. A skill
+  with the same text as one in the Library is skipped; a taken name gets `-2`. Links inside, paths
+  out of the folder and oversized files are refused.
+- `library.mcp.add {server, bot_ids?}`, `library.mcp.update {id, server}` → `LibraryItem`. A server
+  set up the same way as one in the Library (name aside) is reused.
+- `library.assign {id, mode, bot_ids?}`, `library.toggle {id, bot_id, on}` → `LibraryItem`.
+  `toggle` off on an `all` item makes it `some` without that bot.
+- `library.delete {id}`: a skill's folder (a project skill's file in the repo) or a server. Tools
+  are removed in Settings, Tools (`localtool.remove`), not here.
+- `bot.library {bot_id}` → `BotLibrary {items: [{item, on}], tokens}`: every item and whether the
+  bot has it; `tokens` is the total for what it has.
+- `library.undo {message_id}`: undoes a "Added X to Y" line (`library_added` block) the main bot
+  posted, and marks it `undone`.
+- Turns: a Claude Code bot's skills are a plugin folder of its own (`--plugin-dir`, skills named
+  `bosun:<name>`), Pi gets `--skill <dir>` each; both load them natively, so the system prompt has
+  no skill index for them. Other agents (Codex) get a short index of names and paths to read.
+  A bot's MCP servers are the Library's servers it has.
+- Change signal: `library`.
 
 ## Project git state (M12)
 - `project.status {id}` → `ProjectStatus {branch, upstream, ahead, behind, changed, worktrees}`.
@@ -372,6 +409,11 @@ block (`tool` is empty, so there is no "always"). `card.answer` takes `allow` or
 remembered); on `allow` the daemon makes the change the card describes and tells the bot in a new
 turn. A card is answered once: a second answer is refused. Clients
 need nothing new to show or answer them.
+
+Library tools of the main bot: `library_list` (read), `library_skill_add`, `library_mcp_add`,
+`library_give` and `library_delete`. Adding a skill, or giving an item to a bot that is not
+working, happens without a card and leaves an "Added X to Y · Undo" line (`library_added`) in its
+chat; giving an MCP server, adding a server and deleting always ask with a card.
 
 ## The browser pane (M20)
 

@@ -2,14 +2,14 @@
 // The app's own settings, as a page over the whole window: tabs on the left, the open one beside
 // them. A bot's or a project's settings are not here; they are the Settings tab of the right panel.
 import { UiButton } from '@bosun/ui'
-import { ArrowLeft, KeyRound, Palette, Server, Settings2, Sparkles, WalletCards } from 'lucide-vue-next'
+import { ArrowLeft, BookOpen, KeyRound, Palette, Plug, Server, Settings2, Wrench, WalletCards } from 'lucide-vue-next'
 import { DialogContent, DialogPortal, DialogRoot, DialogTitle } from 'reka-ui'
 import { type Component, computed, ref } from 'vue'
 import { app, restartDemo, selectedHost, setConfirmClear, setDemo, setShowTools, setTheme } from '../store'
 import { LIST } from '../lib/botEdit'
 import AccountsSettings from './AccountsSettings.vue'
 import HostsSettings from './HostsSettings.vue'
-import LocalToolsSettings from './LocalToolsSettings.vue'
+import LibraryPage from './library/LibraryPage.vue'
 import SettingsRow from './SettingsRow.vue'
 import Segmented from './settings/Segmented.vue'
 import SettingsGroup from './settings/SettingsGroup.vue'
@@ -23,8 +23,12 @@ const TABS: { id: string; label: string; icon: Component }[] = [
   { id: 'hosts', label: 'Hosts', icon: Server },
   { id: 'vault', label: 'Vault', icon: KeyRound },
   { id: 'accounts', label: 'Accounts', icon: WalletCards },
-  { id: 'tools', label: 'Local tools', icon: Sparkles },
+  { id: 'skills', label: 'Skills', icon: BookOpen },
+  { id: 'mcp', label: 'MCP servers', icon: Plug },
+  { id: 'tools', label: 'Tools', icon: Wrench },
 ]
+/** The Library pages, which are wider: a list with the open item beside it. */
+const LIBRARY: Record<string, 'skill' | 'mcp' | 'tool'> = { skills: 'skill', mcp: 'mcp', tools: 'tool' }
 const open = computed(() => TABS.find((t) => t.id === app.settingsTab) ?? TABS[0]!)
 const service = ref('')
 
@@ -59,7 +63,7 @@ async function install(): Promise<void> {
         <main class="flex min-w-0 flex-1 flex-col">
           <div class="drag h-11 shrink-0" />
           <div class="scroll min-h-0 flex-1">
-            <div class="@container mx-auto w-full max-w-2xl px-8 pt-2 pb-16" role="tabpanel" :aria-label="open.label">
+            <div class="@container mx-auto w-full px-8 pt-2 pb-16" :class="LIBRARY[open.id] ? 'max-w-[1100px]' : 'max-w-2xl'" role="tabpanel" :aria-label="open.label">
               <h2 class="pb-5 text-[17px] leading-6 font-medium" data-testid="app-settings-title">{{ open.label }}</h2>
               <SettingsGroup v-if="open.id === 'general'">
                 <div :class="LIST">
@@ -96,7 +100,7 @@ async function install(): Promise<void> {
               </SettingsGroup>
               <HostsSettings v-else-if="open.id === 'hosts'" />
               <VaultSettings v-else-if="open.id === 'vault'" />
-              <LocalToolsSettings v-else-if="open.id === 'tools'" />
+              <LibraryPage v-else-if="LIBRARY[open.id]" :kind="LIBRARY[open.id]!" />
               <AccountsSettings v-else />
             </div>
           </div>

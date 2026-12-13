@@ -216,6 +216,10 @@ impl Harness for ClaudeHarness {
         if let Some(effort) = &req.effort {
             cmd.args(["--effort", effort]);
         }
+        // The bot's skills, as a plugin for this run only: the owner's own config is untouched.
+        if let Some(dir) = &req.skills_plugin {
+            cmd.arg("--plugin-dir").arg(dir);
+        }
         if req.auto_review {
             cmd.args(["--permission-mode", "auto"]);
         }

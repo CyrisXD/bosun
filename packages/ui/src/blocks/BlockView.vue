@@ -2,7 +2,7 @@
 // Renders one typed block of a chat message. Text blocks are left to the app (markdown) via the
 // `text` slot; tool steps via the `tools` slot so the app can hide them.
 import type { Block } from '@bosun/client'
-import { ArrowLeftRight, CircleAlert, Clock, Paperclip } from 'lucide-vue-next'
+import { ArrowLeftRight, CircleAlert, Clock, Library, Paperclip } from 'lucide-vue-next'
 import { ref } from 'vue'
 import ApprovalCard from './ApprovalCard.vue'
 import BudgetCard from './BudgetCard.vue'
@@ -17,7 +17,7 @@ import TableBlock from './TableBlock.vue'
 import WorkerCard from './WorkerCard.vue'
 
 defineProps<{ block: Block; accent?: string }>()
-defineEmits<{ 'show-earlier': []; answer: [cardId: string, answer: string]; 'open-url': [url: string]; 'open-worker': [workerId: string]; 'review-worker': [workerId: string] }>()
+defineEmits<{ 'show-earlier': []; 'library-undo': []; answer: [cardId: string, answer: string]; 'open-url': [url: string]; 'open-worker': [workerId: string]; 'review-worker': [workerId: string] }>()
 const open = ref(false)
 const STATUS: Record<string, string> = { needs_you: 'Needs you', in_progress: 'In progress', waiting: 'Waiting', done: 'Done' }
 </script>
@@ -71,6 +71,16 @@ const STATUS: Record<string, string> = { needs_you: 'Needs you', in_progress: 'I
   <ClearedDivider
     v-else-if="block.type === 'cleared'" :title="block.title" :summary="block.summary" :count="block.count" :path="block.path"
     @show-earlier="$emit('show-earlier')" />
+  <!-- Bosun gave a bot something from the library: one quiet line with Undo. -->
+  <div v-else-if="block.type === 'library_added'" data-block="library_added" class="flex max-w-full min-w-0 items-center gap-1.5 text-[13px] leading-[18px] text-muted-foreground">
+    <Library :size="13" :stroke-width="1.75" class="shrink-0" />
+    <span class="min-w-0 truncate" :class="block.undone && 'line-through'">Added {{ block.name }}{{ block.kind === 'mcp' ? ' MCP' : '' }} to {{ block.bot_name }}</span>
+    <template v-if="!block.undone">
+      <span class="text-faint-foreground" aria-hidden="true">·</span>
+      <button type="button" class="shrink-0 rounded-md hover:text-foreground hover:underline" data-testid="library-undo" @click="$emit('library-undo')">Undo</button>
+    </template>
+    <span v-else class="shrink-0 text-faint-foreground">Undone</span>
+  </div>
   <div v-else-if="block.type === 'error'" data-block="error" class="flex max-w-full min-w-0 items-start gap-2 text-[13px] leading-[18px] text-destructive">
     <CircleAlert :size="14" :stroke-width="1.75" class="mt-0.5 shrink-0" /><span class="min-w-0 [overflow-wrap:anywhere]">{{ block.message }}</span>
   </div>

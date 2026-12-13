@@ -95,7 +95,11 @@ raise_to_usd: number,
 /**
  * "once", "raise", "stop" or "expired" once decided.
  */
-decision: string | null, expires_at: number | null, } | { "type": "vault", card_id: string, entry: string, origin: string, decision: string | null, } | { "type": "code", card_id: string, entry: string, origin: string, page: string, answer: string | null, expires_at: number | null, } | { "type": "item", item_id: string, title: string, status: ItemStatus, } | { "type": "bot_message", direction: string, peer_bot_id: string, peer_name: string, text: string, } | { "type": "routine_event", routine_id: string, name: string, trigger: string, } | { "type": "attachment", name: string, path: string, } | { "type": "mention", kind: string, id: string, name: string, label: string, } | { "type": "error", message: string, } | { "type": "cleared", title: string, summary: string, path: string, count: number, };
+decision: string | null, expires_at: number | null, } | { "type": "vault", card_id: string, entry: string, origin: string, decision: string | null, } | { "type": "code", card_id: string, entry: string, origin: string, page: string, answer: string | null, expires_at: number | null, } | { "type": "item", item_id: string, title: string, status: ItemStatus, } | { "type": "bot_message", direction: string, peer_bot_id: string, peer_name: string, text: string, } | { "type": "routine_event", routine_id: string, name: string, trigger: string, } | { "type": "attachment", name: string, path: string, } | { "type": "mention", kind: string, id: string, name: string, label: string, } | { "type": "error", message: string, } | { "type": "cleared", title: string, summary: string, path: string, count: number, } | { "type": "library_added", item_id: string, 
+/**
+ * "skill", "mcp" or "tool".
+ */
+kind: string, name: string, bot_id: string, bot_name: string, undone: boolean, };
 
 export type Bot = { id: string, kind: BotKind, name: string, colour: string, instructions: string, harness: string, model: string | null, account: string | null, project_id: string | null, approval_mode: ApprovalMode, settings: BotSettings, 
 /**
@@ -119,6 +123,17 @@ hello: boolean | null, };
  * a host that manages Bosun itself for the owner (projects, bots, groups).
  */
 export type BotKind = "project" | "personal" | "automation" | "main";
+
+export type BotLibrary = { items: Array<BotLibraryItem>, 
+/**
+ * About how many tokens the items it has add to each turn.
+ */
+tokens: number, };
+
+/**
+ * A bot's side of the library: every item, and whether this bot has it.
+ */
+export type BotLibraryItem = { item: LibraryItem, on: boolean, };
 
 /**
  * What a bot is set up with beyond its core fields.
@@ -147,9 +162,15 @@ workers_open_prs: boolean,
 /**
  * Vault entries (by id) this bot may ask for. `null`: any.
  */
-vault_allow: Array<string> | null, mcp_servers: Array<McpServer>, 
+vault_allow: Array<string> | null, 
 /**
- * Skills (by name) the bot is not told about.
+ * Old: MCP servers kept in the bot itself. Moved into the library on first start (and
+ * when an old client sends some); always empty after that.
+ */
+mcp_servers: Array<McpServer>, 
+/**
+ * Old: skill files (by name) the bot was not told about. Read once, by the move into the
+ * library.
  */
 skills_off: Array<string>, 
 /**
@@ -410,6 +431,72 @@ export type KeyBalance = { account_id: string, label: string, usage_usd: number,
 error: string, };
 
 /**
+ * A library item with what it holds: a skill's SKILL.md and the other files beside it.
+ */
+export type LibraryDetail = { item: LibraryItem, text: string, 
+/**
+ * Paths of the other files, relative to the skill's folder.
+ */
+files: Array<string>, };
+
+/**
+ * What an import brought in, and what it left out and why.
+ */
+export type LibraryImport = { added: Array<LibraryItem>, skipped: Array<string>, };
+
+/**
+ * One thing in the library: a skill, an MCP server or a local tool. Bots are given items by
+ * id; nothing is copied into a bot.
+ */
+export type LibraryItem = { 
+/**
+ * Stable: `skill_…`, `mcp_…`, `proj_…` (a project's skill) or `tool:<id>`.
+ */
+id: string, 
+/**
+ * "skill", "mcp" or "tool".
+ */
+kind: string, name: string, 
+/**
+ * One line on what it is for.
+ */
+description: string, 
+/**
+ * "library", or "project" for a skill that lives in a repo's `.bosun/skills`.
+ */
+source: string, 
+/**
+ * The project a project skill is in.
+ */
+project_id: string | null, project_name: string, 
+/**
+ * Who has it: "all" (new bots too), "some" (`bot_ids`) or "none".
+ */
+assign: string, bot_ids: Array<string>, 
+/**
+ * About how many tokens it adds to every turn of a bot that has it: an MCP server's tool
+ * schemas (measured when it was last tested; 0 before), a skill's name and description.
+ */
+tokens: number, 
+/**
+ * "ok", "failing" or "" (not tested) for an MCP server; "installed", "needs_model",
+ * "missing" or "unsupported" for a tool; "" for a skill.
+ */
+health: string, health_note: string, 
+/**
+ * When an MCP server was last tested.
+ */
+checked_at: number | null, 
+/**
+ * An MCP server's setup. Secrets are vault entries; their values never come back.
+ */
+mcp: McpServer | null, 
+/**
+ * A skill's folder (or a project's old `.md` file) on the host.
+ */
+path: string, updated_at: number, };
+
+/**
  * A model a local tool can run.
  */
 export type LocalModel = { 
@@ -560,7 +647,11 @@ env: Array<McpVar>, };
 /**
  * The outcome of trying an MCP server.
  */
-export type McpTest = { ok: boolean, server: string, tools: Array<string>, error: string, };
+export type McpTest = { ok: boolean, server: string, tools: Array<string>, error: string, 
+/**
+ * About how many tokens its tool schemas add to every turn (characters / 4).
+ */
+tokens: number, };
 
 /**
  * A header or environment variable of an MCP server: a plain value, or a vault entry
@@ -981,11 +1072,6 @@ stream_url: string,
  * Taps, swipes, typing and buttons work.
  */
 input: boolean, };
-
-/**
- * One of a bot's skills: a Markdown file in its skills folder.
- */
-export type Skill = { name: string, description: string, enabled: boolean, };
 
 /**
  * What a memory tidy-up did.

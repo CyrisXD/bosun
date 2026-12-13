@@ -1411,3 +1411,37 @@ that fails to load as "Picture no longer available", so they read the same.
   cache life, only when the last turn was past 150k tokens. Other agents are left alone.
 - **Catch-up on a move** only in bot chats; groups already send each bot what it missed.
 
+
+## 2026-12-13 One library for skills, MCP servers and tools
+- **Storage**: a library skill is a folder `<home>/library/skills/<name>/SKILL.md` (Agent Skills
+  layout, files beside it allowed); servers are rows in `library_items` (config JSON); who has
+  what is `assign` (`all`/`some`/`none`) plus `library_bots`. `all` covers bots made later.
+- **Project skills stay in the repo** (`.bosun/skills`), shown in the Library with their project,
+  not copied into `<home>/library`. The plan said migrate them; copying would split one file in
+  two and stop them travelling with the repo. They start as `some`, given to the project's bots
+  (minus the old `skills_off`).
+- **Migration** (once, kv `library.migrated`, safe to rerun): personal bots' `.md` skills become
+  library skills (`<name>/SKILL.md` with front matter), identical texts merge into one item given
+  to every bot that had it, a different text under a taken name becomes `<name>-2`; `skills_off`
+  is respected; each bot's MCP servers move in, equal servers (name aside) merge, a clashing name
+  becomes `-2` and its vault entries' origin follows; the old "local image generation" skill
+  becomes `tool:images`. Old files are left where they were and no longer read;
+  `settings.mcp_servers` is emptied.
+- **Native skills**: Claude Code gets a per-bot plugin folder (`<home>/bots/<id>/agent-skills`,
+  `.claude-plugin/plugin.json` + `skills/<name>` links) via `--plugin-dir`; checked with `claude
+  plugin validate`. It never touches the owner's `~/.claude`. Skills show as `bosun:<name>`.
+  Pi gets `--skill <dir>` per skill (loads even with `--no-skills`). Codex reads skills only from
+  its own home, which for accounts links to the owner's, so it keeps the old index in the prompt.
+- **Token cost**: a skill is its name + description (what loads until used), a server is its
+  tool list from the last test; both as characters / 4. No tokenizer call.
+- **Health**: servers from `mcp.test` (stored when tested by id); tools from `localtool.list`.
+  No "needs update" state yet: nothing reports one.
+- **Imports** use the system `tar` and `unzip`: entries are listed and checked (paths, link types,
+  sizes) before extracting, and the result is walked again refusing links. GitHub is https only,
+  public repos, through the tarball API (50 MB cap).
+- **MCP setup text** is still parsed in the client (`mcpPaste.ts`); the daemon checks the result.
+- **Main bot**: adding a skill and giving an item to a free bot need no card (an Undo line
+  instead); MCP servers and deletes always ask, since a server runs code with the bot's rights.
+- **UI**: the Library is three App settings pages (Skills, MCP servers, Tools; Tools replaced
+  Local tools and keeps its install page under the list). A bot's "Skills and tools" section only
+  switches items on and off; making and setting up is in the Library.

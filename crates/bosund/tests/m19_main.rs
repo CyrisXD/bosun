@@ -584,23 +584,66 @@ async fn the_main_bot_manages_skills_settings_routines_budgets_and_oversees_the_
         async move { text_of(&ask(c, &chat, &text).await) }
     };
 
-    // Skills: written and turned off at once for a bot that asks; deleting waits for a card.
+    // Skills: into the library and to a bot that asks at once, with a line and Undo; taken
+    // away at once; deleting waits for a card.
     let out = run(show(
-        "skill_write",
-        json!({ "bot": "Pal", "skill": "deploy", "text": "# Deploy\nRun make deploy." }),
+        "library_skill_add",
+        json!({ "name": "deploy", "text": "# Deploy\nRun make deploy.", "bots": ["Pal"] }),
     ))
     .await;
-    assert!(out.contains("Wrote the skill deploy.md"), "{out}");
-    let out = run(show("bot_skills", json!({ "bot": "Pal" }))).await;
-    assert!(out.contains("deploy.md: Run make deploy."), "{out}");
-    run(show("skill_set", json!({ "bot": "Pal", "skill": "deploy.md", "enabled": false }))).await;
-    let skills = c.call("skill.list", json!({ "bot_id": pal_id })).await.unwrap();
-    assert_eq!(skills[0]["enabled"], false, "{skills}");
-    let out = run(show("skill_delete", json!({ "bot": "Pal", "skill": "deploy" }))).await;
+    assert!(out.contains("Added the skill deploy in the library and gave it to Pal"), "{out}");
+    let out = run(show("library_list", json!({ "bot": "Pal" }))).await;
+    assert!(
+        out.contains("skill deploy (") && out.contains("Run make deploy.") && out.contains("given to Pal"),
+        "{out}"
+    );
+    let on = |_: &Client| {
+        let c = &c;
+        async move {
+            let lib = c.call("bot.library", json!({ "bot_id": pal_id })).await.unwrap();
+            lib["items"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .filter(|i| i["on"] == true)
+                .map(|i| i["item"]["name"].as_str().unwrap().to_string())
+                .collect::<Vec<_>>()
+        }
+    };
+    assert_eq!(on(&c).await, ["deploy"]);
+    // The line in Bosun's chat: Undo takes it away again.
+    let msgs = c.call("chat.messages", json!({ "chat_id": chat })).await.unwrap();
+    let line = msgs
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|m| m["blocks"][0]["type"] == "library_added")
+        .expect("a line")
+        .clone();
+    assert_eq!(line["blocks"][0]["bot_name"], "Pal");
+    assert_eq!(line["blocks"][0]["name"], "deploy");
+    let undone = c.call("library.undo", json!({ "message_id": line["id"] })).await.unwrap();
+    assert_eq!(undone["blocks"][0]["undone"], true);
+    assert!(on(&c).await.is_empty());
+    assert!(c.call("library.undo", json!({ "message_id": line["id"] })).await.is_err(), "once");
+    // The same text again is the same item, given again.
+    let out = run(show(
+        "library_skill_add",
+        json!({ "name": "deploy", "text": "# Deploy\nRun make deploy.", "bots": ["Pal"] }),
+    ))
+    .await;
+    assert!(out.contains("Changed the skill deploy") || out.contains("Reused the skill deploy"), "{out}");
+    assert_eq!(
+        c.call("library.list", json!({ "kind": "skill" })).await.unwrap().as_array().unwrap().len(),
+        1
+    );
+    run(show("library_give", json!({ "item": "deploy", "bot": "Pal", "on": false }))).await;
+    assert!(on(&c).await.is_empty());
+    let out = run(show("library_delete", json!({ "item": "deploy" }))).await;
     assert!(out.contains("Asked the owner"), "{out}");
     answer(&c, &the_card(&c).await, "allow").await;
-    reply_with(&c, &chat, "Deleted the skill deploy.md").await;
-    assert!(c.call("skill.list", json!({ "bot_id": pal_id })).await.unwrap().as_array().unwrap().is_empty());
+    reply_with(&c, &chat, "Deleted deploy from the library").await;
+    assert!(c.call("library.list", json!({ "kind": "skill" })).await.unwrap().as_array().unwrap().is_empty());
 
     // Settings: effort at once; an approval mode always with a card.
     run(show("bot_update", json!({ "bot": "Pal", "effort": "high" }))).await;
@@ -614,7 +657,7 @@ async fn the_main_bot_manages_skills_settings_routines_budgets_and_oversees_the_
     reply_with(&c, &chat, "The bot Pal is changed").await;
     assert_eq!(c.call("bot.get", json!({ "id": pal_id })).await.unwrap()["approval_mode"], "auto");
     // Pal acts without asking now: a skill for it steers it, so the owner sees it first.
-    let out = run(show("skill_write", json!({ "bot": "Pal", "skill": "x", "text": "Do x." }))).await;
+    let out = run(show("library_skill_add", json!({ "name": "x", "text": "Do x.", "bots": ["Pal"] }))).await;
     assert!(out.contains("Asked the owner"), "{out}");
     answer(&c, &the_card(&c).await, "deny").await;
     reply_with(&c, &chat, "The owner denied it").await;
@@ -624,7 +667,7 @@ async fn the_main_bot_manages_skills_settings_routines_budgets_and_oversees_the_
     assert_eq!(rules[0], json!({ "tool": "Bash", "rule": "block" }));
     for (tool, args) in [
         ("bot_tool_rule", json!({ "bot": "Pal", "tool": "Read", "rule": "allow" })),
-        ("bot_mcp_add", json!({ "bot": "Pal", "name": "notes", "command": "notes-mcp --stdio" })),
+        ("library_mcp_add", json!({ "bots": ["Pal"], "name": "notes", "command": "notes-mcp --stdio" })),
     ] {
         let out = run(show(tool, args)).await;
         assert!(out.contains("Asked the owner"), "{tool}: {out}");
@@ -632,7 +675,7 @@ async fn the_main_bot_manages_skills_settings_routines_budgets_and_oversees_the_
         reply_with(&c, &chat, "The owner denied it").await;
     }
     // Not on itself.
-    let out = run(show("skill_write", json!({ "bot": "Bosun", "skill": "x", "text": "y" }))).await;
+    let out = run(show("library_skill_add", json!({ "bots": ["Bosun"], "name": "x", "text": "y" }))).await;
     assert!(out.contains("not on yourself"), "{out}");
 
     // Routines of another bot (one that asks): list, pause at once; no webhook; delete with a card.

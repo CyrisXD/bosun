@@ -1,7 +1,7 @@
 <script setup lang="ts">
 // iOS simulators and Android emulators on this Mac, live. Pick one, boot it, and use it with the
 // mouse: a click taps, a drag swipes, the field types. Bots drive the same devices with their
-// sim_* tools. Setting up what is missing is one click here or in Settings, Local tools.
+// sim_* tools. Setting up what is missing is one click here or in Settings, Tools.
 import type { SimDevice, SimPlatform, SimStatus, SimView } from '@bosun/client'
 import { UiButton } from '@bosun/ui'
 import { ChevronLeft, Circle, House, LoaderCircle, Lock, Power, Smartphone } from 'lucide-vue-next'

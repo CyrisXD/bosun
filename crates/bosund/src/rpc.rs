@@ -175,11 +175,17 @@ pub const METHODS: &[&str] = &[
     "memory.tidy",
     "settings.get",
     "settings.set",
-    "skill.list",
-    "skill.read",
-    "skill.write",
-    "skill.set",
-    "skill.delete",
+    "library.list",
+    "library.get",
+    "library.skill.write",
+    "library.skill.import",
+    "library.mcp.add",
+    "library.mcp.update",
+    "library.delete",
+    "library.assign",
+    "library.toggle",
+    "library.undo",
+    "bot.library",
     "mcp.test",
     "routine.preview",
     "routine.list",
@@ -1154,40 +1160,111 @@ pub async fn dispatch(
             let P { bot_id, name } = p::<NamedP>(params)?;
             ok(d.memory_file_delete(&bot_id, &name.unwrap_or_default())?)
         }
-        "skill.list" => ok(d.skills(&p::<BotP>(params)?.bot_id)?),
-        "skill.read" => {
-            let P { bot_id, name } = p::<NamedP>(params)?;
-            ok(d.skill_read(&bot_id, &name.unwrap_or_default())?)
-        }
-        "skill.write" => {
-            #[derive(Deserialize)]
+        "library.list" => {
+            #[derive(Deserialize, Default)]
             struct P {
-                bot_id: String,
-                name: String,
+                #[serde(default)]
+                kind: Option<String>,
+            }
+            let P { kind } = if params.is_null() { P::default() } else { p(params)? };
+            ok(d.library_list(kind.as_deref()).await?)
+        }
+        "library.get" => ok(d.library_get(&p::<IdP>(params)?.id)?),
+        "library.skill.write" => {
+            #[derive(Deserialize)]
+            struct F {
+                path: String,
                 text: String,
             }
-            let P { bot_id, name, text } = p(params)?;
-            ok(d.skill_write(&bot_id, &name, &text)?)
-        }
-        "skill.set" => {
             #[derive(Deserialize)]
             struct P {
-                bot_id: String,
-                name: String,
-                enabled: bool,
+                #[serde(default)]
+                id: Option<String>,
+                #[serde(default)]
+                name: Option<String>,
+                text: String,
+                #[serde(default)]
+                files: Vec<F>,
             }
-            let P { bot_id, name, enabled } = p(params)?;
-            ok(d.skill_set(&bot_id, &name, enabled)?)
+            let P { id, name, text, files } = p(params)?;
+            let files: Vec<(String, String)> = files.into_iter().map(|f| (f.path, f.text)).collect();
+            ok(d.library_skill_write(id.as_deref(), name.as_deref(), &text, &files)?)
         }
-        "skill.delete" => {
-            let P { bot_id, name } = p::<NamedP>(params)?;
-            ok(d.skill_delete(&bot_id, &name.unwrap_or_default())?)
+        "library.skill.import" => {
+            #[derive(Deserialize)]
+            struct P {
+                source: String,
+            }
+            ok(d.library_skill_import(&p::<P>(params)?.source).await?)
         }
+        "library.mcp.add" => {
+            #[derive(Deserialize)]
+            struct P {
+                server: McpServer,
+                #[serde(default)]
+                bot_ids: Vec<String>,
+            }
+            let P { server, bot_ids } = p(params)?;
+            ok(d.library_mcp_add(server, &bot_ids, false)?.0)
+        }
+        "library.mcp.update" => {
+            #[derive(Deserialize)]
+            struct P {
+                id: String,
+                server: McpServer,
+            }
+            let P { id, server } = p(params)?;
+            ok(d.library_mcp_update(&id, server)?)
+        }
+        "library.delete" => {
+            d.library_delete(&p::<IdP>(params)?.id)?;
+            ok(json!({}))
+        }
+        "library.assign" => {
+            #[derive(Deserialize)]
+            struct P {
+                id: String,
+                mode: String,
+                #[serde(default)]
+                bot_ids: Vec<String>,
+            }
+            let P { id, mode, bot_ids } = p(params)?;
+            let item = d.library_assign(&id, &mode, &bot_ids)?;
+            if id.starts_with("tool:") && mode != "none" {
+                let _ = d.refresh_tool_skill().await;
+            }
+            ok(item)
+        }
+        "library.toggle" => {
+            #[derive(Deserialize)]
+            struct P {
+                id: String,
+                bot_id: String,
+                on: bool,
+            }
+            let P { id, bot_id, on } = p(params)?;
+            let item = d.library_toggle(&id, &bot_id, on)?;
+            if id.starts_with("tool:") && on {
+                let _ = d.refresh_tool_skill().await;
+            }
+            ok(item)
+        }
+        "library.undo" => {
+            #[derive(Deserialize)]
+            struct P {
+                message_id: String,
+            }
+            ok(d.library_undo(&p::<P>(params)?.message_id)?)
+        }
+        "bot.library" => ok(d.bot_library(&p::<BotP>(params)?.bot_id)?),
         "mcp.test" => {
             // The server as the settings page has it, headers and variables included; values kept
             // in the vault are filled in here and never sent back.
             #[derive(Deserialize)]
             struct P {
+                /// A library server: test it as stored, and keep the result.
+                #[serde(default)]
+                id: Option<String>,
                 #[serde(default)]
                 name: String,
                 #[serde(default)]
@@ -1199,7 +1276,10 @@ pub async fn dispatch(
                 #[serde(default)]
                 env: Vec<bosun_proto::McpVar>,
             }
-            let P { name, command, url, headers, env } = p(params)?;
+            let P { id, name, command, url, headers, env } = p(params)?;
+            if let Some(id) = id.filter(|i| !i.is_empty()) {
+                return ok(d.library_mcp_test(&id).await?);
+            }
             // The name matters to a variable kept in the vault: only its own server may use it.
             let name = if name.is_empty() { "test".into() } else { name };
             let server = bosun_proto::McpServer { name, command, url, enabled: true, headers, env };

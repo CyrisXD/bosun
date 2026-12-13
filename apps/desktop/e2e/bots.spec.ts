@@ -1,8 +1,6 @@
 import { expect, test } from '@playwright/test'
 import { execFileSync } from 'node:child_process'
 import { mkdtempSync, rmSync, writeFileSync } from 'node:fs'
-import { createServer } from 'node:http'
-import type { AddressInfo } from 'node:net'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { launch, openSection, ROOT, say, shot } from './helpers'
@@ -148,74 +146,22 @@ test('every settings section saves and survives a restart', async () => {
     await page.getByTestId('memory-delete').click()
     await expect(page.getByTestId('memory-file')).toHaveCount(1)
 
-    // Skills and tools: a skill written and switched off, an MCP server added and tested.
+    // Skills and tools: the bot takes items from the Library, a switch for each. Making and
+    // setting them up is the Library's (library.spec.ts).
+    rpc('library.skill.write', { name: 'deploy', text: '---\nname: deploy\ndescription: Run the release script.\n---\n\n# Deploy\n' })
+    rpc('library.mcp.add', { server: { name: 'notes', command: `${FAKE} --mcp-server`, url: '', enabled: true, headers: [], env: [] } })
     await section('skills')
-    await page.getByTestId('skill-new-name').fill('Deploy')
-    await page.getByTestId('skill-add').click()
-    await expect(page.getByTestId('skill-text')).toHaveValue('# Deploy\n\n')
-    await page.getByTestId('skill-text').fill('# Deploy\n\nRun the release script.\n')
-    await page.getByTestId('skill-text').blur()
-    await expect(page.getByTestId('skill')).toContainText('Run the release script.')
-    await page.getByTestId('skill-toggle').uncheck()
-    await expect.poll(() => rpc<{ name: string; enabled: boolean }[]>('skill.list', { bot_id: atlas.id })).toMatchObject([{ name: 'deploy.md', enabled: false }])
-    await page.getByTestId('mcp-name').fill('notes')
-    await page.getByTestId('mcp-target').fill(`${FAKE} --mcp-server`)
-    await page.getByTestId('mcp-add').click()
-    await expect(page.getByTestId('mcp-server')).toHaveCount(1)
-    await page.getByTestId('mcp-test').click()
-    await expect(page.getByTestId('mcp-result')).toHaveText('Connected to fake-mcp: 1 tool (ping)')
-    await page.getByTestId('mcp-name').fill('bosun')
-    await page.getByTestId('mcp-target').fill('https://example.invalid/mcp')
-    await page.getByTestId('mcp-add').click()
-    await expect(page.getByTestId('skills-error')).toContainText('bosun')
-    await expect(page.getByTestId('mcp-server')).toHaveCount(1)
-
-    // A server that needs a token: its setup text is pasted, the token goes to the vault, and the
-    // test reaches the server with it. The bot's settings keep only the vault entry.
-    const nurb = createServer((req, res) => {
-      let body = ''
-      req.on('data', (c) => (body += c))
-      req.on('end', () => {
-        if (req.headers.authorization !== 'Bearer fake-nurb-token') return void res.writeHead(401).end()
-        const msg = JSON.parse(body || '{}') as { id?: number; method?: string }
-        const result = msg.method === 'initialize' ? { serverInfo: { name: 'nurb' }, capabilities: {} } : { tools: [{ name: 'build_part' }] }
-        res.writeHead(200, { 'content-type': 'application/json' }).end(JSON.stringify({ jsonrpc: '2.0', id: msg.id ?? null, result }))
-      })
-    })
-    await new Promise<void>((done) => nurb.listen(0, '127.0.0.1', done))
-    const nurbUrl = `http://127.0.0.1:${(nurb.address() as AddressInfo).port}/mcp`
-    await page.getByTestId('mcp-paste').fill(`claude mcp add --transport http --scope user nurb ${nurbUrl} --header "Authorization: Bearer fake-nurb-token"`)
-    await expect(page.getByTestId('mcp-paste-note')).toHaveText('Read a URL server with 1 header; the secret goes in the vault.')
-    await expect(page.getByTestId('mcp-name')).toHaveValue('nurb')
-    await expect(page.getByTestId('mcp-target')).toHaveValue(nurbUrl)
-    await expect(page.getByTestId('mcp-var-name')).toHaveValue('Authorization')
-    await expect(page.getByTestId('mcp-var-secret')).toHaveAttribute('aria-pressed', 'true')
-    await shot(page, 'mcp-paste.png')
-    await page.getByTestId('mcp-add').click()
-    const nurbRow = page.locator('[data-testid="mcp-server"][data-name="nurb"]')
-    await expect(nurbRow.getByTestId('mcp-vars')).toHaveText('Authorization · 1 in the vault')
-    await expect(page.getByTestId('mcp-var')).toHaveCount(0)
-    await nurbRow.getByTestId('mcp-test').click()
-    await expect(nurbRow.getByTestId('mcp-result')).toHaveText('Connected to nurb: 1 tool (build_part)')
-    const saved = JSON.stringify(rpc<BotRow[]>('bot.list').find((b) => b.id === atlas.id)?.settings)
-    expect(saved).toContain('"vault":"')
-    expect(saved).not.toContain('fake-nurb-token')
-    await shot(page, 'mcp-servers.png')
-    // Changing it shows the kept secret as kept, not its value.
-    await nurbRow.getByTestId('mcp-edit').click()
-    await expect(page.getByTestId('mcp-var-value')).toHaveValue('')
-    await expect(page.getByTestId('mcp-var-value')).toHaveAttribute('placeholder', 'Kept in the vault. Type to replace it.')
-    await page.getByTestId('mcp-cancel').click()
-    nurb.close()
-    // A command server's secret variable is kept in the vault too, and the test starts it with it.
-    await page.getByTestId('mcp-paste').fill(`claude mcp add tools -e TOOLS_TOKEN=fake-tools-token -- ${FAKE} --mcp-server`)
-    await expect(page.getByTestId('mcp-var-secret')).toHaveAttribute('aria-pressed', 'true')
-    await page.getByTestId('mcp-add').click()
-    const toolsRow = page.locator('[data-testid="mcp-server"][data-name="tools"]')
-    await expect(toolsRow.getByTestId('mcp-vars')).toHaveText('TOOLS_TOKEN · 1 in the vault')
-    await toolsRow.getByTestId('mcp-test').click()
-    await expect(toolsRow.getByTestId('mcp-result')).toHaveText('Connected to fake-mcp: 1 tool (ping)')
-    expect(JSON.stringify(bot().settings)).not.toContain('fake-tools-token')
+    await expect(page.getByTestId('bot-library-empty')).toBeVisible()
+    await page.getByTestId('library-picker-open').click()
+    await page.locator('[data-testid="library-picker-item"][data-name="deploy"]').click()
+    await page.locator('[data-testid="library-picker-item"][data-name="notes"]').click()
+    await expect(page.getByTestId('bot-library-item')).toHaveCount(2)
+    await expect(page.getByTestId('bot-library-tokens')).toBeVisible()
+    await page.locator('[data-testid="bot-library-item"][data-name="deploy"] [data-testid="bot-library-toggle"]').uncheck()
+    const onNow = (): string[] => rpc<{ items: { item: { name: string }; on: boolean }[] }>('bot.library', { bot_id: atlas.id }).items.filter((i) => i.on).map((i) => i.item.name)
+    await expect.poll(onNow).toEqual(['notes'])
+    // Switched off, it stays in the list while the page is open, so a slip is one click back.
+    await expect(page.getByTestId('bot-library-item')).toHaveCount(2)
 
     // Routines: the form says in words what a schedule means and when it next runs.
     await section('routines')
@@ -307,19 +253,8 @@ test('every settings section saves and survives a restart', async () => {
     await section('memory')
     await expect(page.getByTestId('memory-text')).toHaveValue('- lives in Lisbon\n')
     await section('skills')
-    await expect(page.getByTestId('skill-toggle')).not.toBeChecked()
-    await expect(page.locator('[data-testid="mcp-server"][data-name="notes"]')).toBeVisible()
-    // A skill is deleted only on the second press; Cancel leaves it be.
-    await page.getByTestId('skill-delete').click()
-    await expect(page.getByTestId('skill-confirm')).toContainText('Delete deploy?')
-    await page.getByTestId('skill-delete-cancel').click()
-    await expect(page.getByTestId('skill-confirm')).toHaveCount(0)
-    expect(rpc<unknown[]>('skill.list', { bot_id: atlas.id })).toHaveLength(1)
-    await page.getByTestId('skill-delete').click()
-    await page.getByTestId('skill-delete-confirm').click()
-    await expect(page.getByTestId('skills-empty')).toBeVisible()
-    await expect.poll(() => rpc<unknown[]>('skill.list', { bot_id: atlas.id })).toEqual([])
-    expect(rpc<{ settings: { skills_off: string[] } }>('bot.get', { id: atlas.id }).settings.skills_off).toEqual([])
+    await expect(page.getByTestId('bot-library-item')).toHaveCount(1)
+    await expect(page.locator('[data-testid="bot-library-item"][data-name="notes"] [data-testid="bot-library-toggle"]')).toBeChecked()
     await section('routines')
     await expect(page.locator('[data-testid="settings-routine"][data-name="Morning"]')).toBeVisible()
     await section('vault')

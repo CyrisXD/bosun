@@ -20,6 +20,8 @@ pub mod groups;
 pub mod harness;
 pub mod hub;
 pub mod images;
+pub mod library;
+pub mod library_import;
 pub mod localmodels;
 pub mod localtools;
 pub mod manage;
@@ -250,6 +252,11 @@ pub async fn start(config: Config) -> anyhow::Result<Handle> {
     });
 
     daemon.settle_projects().context("settle projects")?;
+    // Bots' own skill files and MCP servers move into the library once.
+    daemon
+        .library_migrate()
+        .map_err(|e| anyhow::anyhow!(e.message))
+        .context("move skills and MCP servers into the library")?;
     daemon.watch_projects();
     daemon.trust_projects();
 

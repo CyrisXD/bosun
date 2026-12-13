@@ -49,6 +49,11 @@ pub struct TurnRequest {
     pub blocked_tools: Vec<String>,
     /// Folders outside `cwd` the agent may read (not write) without asking: the bot's own skills.
     pub read_dirs: Vec<PathBuf>,
+    /// The bot's skills laid out as a Claude Code plugin (`.claude-plugin/` and `skills/<name>`):
+    /// Claude Code loads it with `--plugin-dir`. `None`: no skills.
+    pub skills_plugin: Option<PathBuf>,
+    /// Each skill's folder in that layout, for agents that take them one by one (Pi's `--skill`).
+    pub skills: Vec<PathBuf>,
     /// Scratch dir for config files the harness needs.
     pub scratch: PathBuf,
     pub cancel: CancellationToken,

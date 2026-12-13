@@ -115,6 +115,9 @@ pub struct Config {
     pub price_url: Option<String>,
     /// OpenRouter, for signing in (`BOSUN_OPENROUTER_URL` in debug builds, for tests).
     pub openrouter_url: String,
+    /// GitHub's API, where a skill imported from a GitHub link is downloaded from (tests serve
+    /// their own).
+    pub github_api: String,
     /// How often a tool call that is still running sends a line to say so (`BOSUN_MCP_KEEPALIVE_MS`).
     /// 0 turns this off: every answer is plain JSON, and a call no one answers for five minutes is lost.
     pub mcp_keepalive_ms: u64,
@@ -161,6 +164,7 @@ impl Config {
             safe_storage_password: None,
             price_url: None,
             openrouter_url: "https://openrouter.ai".into(),
+            github_api: "https://api.github.com".into(),
             mcp_keepalive_ms: 15_000,
             pane_take_ms: 6_000,
         }

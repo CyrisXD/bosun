@@ -476,6 +476,8 @@ impl Daemon {
                 let memory_now = crate::memory::Snapshot {
                     bot: crate::memory::load_capped(&self.memory_read(&bot.id).unwrap_or_default()),
                     group: group.as_ref().map(|g| crate::memory::load_capped(&g.memory)),
+                    chats: Some(self.chat_index(&bot)),
+                    skills: Some(self.skills_context(&bot)),
                 };
                 told = memory_now.clone();
                 // One route, no fallback: a limit waits for its reset, a lost sign-in asks to sign
@@ -633,6 +635,7 @@ impl Daemon {
                     let seen = stored
                         .as_ref()
                         .and_then(|(_, seen, _)| seen.as_deref().and_then(crate::memory::Snapshot::from_json))
+                        .map(|s| s.filled(&memory_now))
                         .unwrap_or_else(|| memory_now.clone());
                     let mut before = vec![];
                     if !spec.opts.raw {
@@ -640,6 +643,7 @@ impl Daemon {
                             let last = t
                                 .as_deref()
                                 .and_then(crate::memory::Snapshot::from_json)
+                                .map(|s| s.filled(&memory_now))
                                 .unwrap_or(seen.clone());
                             before.extend(crate::memory::diff_note(&last, &memory_now));
                         }
@@ -671,8 +675,8 @@ impl Daemon {
                     let extra = format!(
                         "{}\n\n{}\n\n{}\n\n{group_system}\n\n{}",
                         self.project_context(&bot),
-                        self.skills_context(&bot),
-                        self.chat_index(&bot),
+                        seen.skills.as_deref().unwrap_or(""),
+                        seen.chats.as_deref().unwrap_or(""),
                         spec.extra_system
                     );
                     let system_prompt = crate::prompt::system_prompt(&bot, &seen.bot, &extra);
@@ -838,6 +842,8 @@ impl Daemon {
                 group: told.group.as_ref().map(|_| {
                     crate::memory::load_capped(&self.group_memory_read(&spec.chat_id).unwrap_or_default())
                 }),
+                chats: Some(self.chat_index(&bot)),
+                skills: Some(self.skills_context(&bot)),
             };
             let _ = self.db.set_memory_told(&spec.chat_id, &bot.id, &bot.harness, account, &now.to_json());
         }

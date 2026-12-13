@@ -45,9 +45,25 @@ pub struct Snapshot {
     pub bot: String,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub group: Option<String>,
+    /// The "Earlier chats" index and (for agents that don't load skills) the skills list: in the
+    /// system prompt too, so kept as the session saw them. `None` in sessions from before.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub chats: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub skills: Option<String>,
 }
 
 impl Snapshot {
+    /// What an older snapshot did not keep, taken from `now`.
+    pub fn filled(mut self, now: &Snapshot) -> Self {
+        if self.chats.is_none() {
+            self.chats = now.chats.clone();
+        }
+        if self.skills.is_none() {
+            self.skills = now.skills.clone();
+        }
+        self
+    }
     pub fn to_json(&self) -> String {
         serde_json::to_string(self).unwrap_or_default()
     }
@@ -88,6 +104,12 @@ pub fn diff_note(before: &Snapshot, now: &Snapshot) -> Option<String> {
     };
     lines(&before.bot, &now.bot, "");
     lines(before.group.as_deref().unwrap_or(""), now.group.as_deref().unwrap_or(""), "(group) ");
+    // Only list entries: their headings are the same each time.
+    let entries = |s: &Option<String>| {
+        s.as_deref().unwrap_or("").lines().filter(|l| l.starts_with("- ")).collect::<Vec<_>>().join("\n")
+    };
+    lines(&entries(&before.chats), &entries(&now.chats), "(earlier chats) ");
+    lines(&entries(&before.skills), &entries(&now.skills), "(skills) ");
     if out.is_empty() {
         return None;
     }
@@ -777,8 +799,8 @@ mod tests {
 
     #[test]
     fn diff_and_load_cap() {
-        let a = Snapshot { bot: "- x\n- y".into(), group: None };
-        let b = Snapshot { bot: "- x\n- z".into(), group: Some("- g".into()) };
+        let a = Snapshot { bot: "- x\n- y".into(), ..Default::default() };
+        let b = Snapshot { bot: "- x\n- z".into(), group: Some("- g".into()), ..Default::default() };
         let n = diff_note(&a, &b).unwrap();
         assert!(n.contains("+ - z") && n.contains("− - y") && n.contains("+ (group) - g"), "{n}");
         assert_eq!(diff_note(&a, &a), None);

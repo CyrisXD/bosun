@@ -438,3 +438,29 @@ async fn idle_compaction_goes_by_the_last_calls_context() {
     assert!(h.daemon.compact_waiting(g, beta["id"].as_str().unwrap()));
     h.stop().await;
 }
+
+/// A summary written by a clear elsewhere (here: a group) doesn't change the system prompt of a
+/// session already running in another chat; the new entry comes as a note in the next turn.
+#[tokio::test]
+async fn a_new_chat_summary_keeps_other_sessions_prompts_stable() {
+    let home = tempfile::tempdir().unwrap();
+    let h = start(home.path()).await;
+    let c = client(&h).await;
+    let (deck, mate) = (make_bot(&c, "Deck").await, make_bot(&c, "Mate").await);
+    let own = deck["chat_id"].as_str().unwrap();
+    say(&c, own, "hello").await;
+    let g =
+        c.call("group.create", json!({ "name": "Crew", "bot_ids": [deck["id"], mate["id"]] })).await.unwrap();
+    let g = g["id"].as_str().unwrap();
+    say(&c, g, "@Deck ahoy").await;
+    c.call("chat.clear", json!({ "chat_id": g })).await.unwrap();
+
+    let text = text_of(&say(&c, own, "[[context]] [[args]]").await);
+    let system = text.split("--append-system-prompt").nth(1).unwrap_or("");
+    assert!(!system.contains("Earlier chats"), "the session's prompt is as it started: {system}");
+    assert!(text.contains("+ (earlier chats) - "), "{text}");
+    // Told once.
+    let text = text_of(&say(&c, own, "[[context]]").await);
+    assert!(!text.contains("earlier chats"), "{text}");
+    h.stop().await;
+}

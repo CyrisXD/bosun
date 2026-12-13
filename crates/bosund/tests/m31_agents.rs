@@ -608,3 +608,33 @@ async fn hidden_unattended_turns_do_not_wait_on_cards() {
     assert_eq!(msgs.as_array().unwrap().len(), 1, "{msgs}");
     h.stop().await;
 }
+
+/// A restart while a turn waits for a usage limit says so on the message, with the reset.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_restart_during_a_limit_wait_says_what_it_waited_for() {
+    let home = tempfile::tempdir().unwrap();
+    let h = start(home.path()).await;
+    let c = client(&h).await;
+    let main = signin_folder("main@example.com");
+    std::fs::write(main.path().join("usage-limited"), (now_secs() + 3600).to_string()).unwrap();
+    let acct = add_signin(&c, "Main", main.path()).await;
+    c.call("agent.signin.use", json!({ "harness": "fake", "id": acct["id"] })).await.unwrap();
+    let bot = make_bot(&c, "Deck").await;
+    let chat = bot["chat_id"].as_str().unwrap();
+    c.call("chat.subscribe", json!({ "chat_id": chat })).await.unwrap();
+    c.call("chat.send", json!({ "chat_id": chat, "text": "hello" })).await.unwrap();
+    open_card(&c, chat, "limit").await;
+    h.stop().await;
+
+    let h = start(home.path()).await;
+    let c = client(&h).await;
+    let msgs = c.call("chat.messages", json!({ "chat_id": chat })).await.unwrap();
+    let last = msgs.as_array().unwrap().last().unwrap().clone();
+    let err = block(&last, "error").unwrap();
+    let text = err["message"].as_str().unwrap();
+    assert!(
+        text.contains("waited for the usage limit (resets ") && text.ends_with("Send it again."),
+        "{text}"
+    );
+    h.stop().await;
+}

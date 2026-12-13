@@ -1592,3 +1592,12 @@ that fails to load as "Picture no longer available", so they read the same.
   thinking level it takes (Pi's `off`, Codex's `minimal`/`low`). Nothing cheaper found: the bot's
   model. A reply that is not a plan stores the memory's hash, so the nightly pass waits for a
   change instead of asking every night.
+- **The "Earlier chats" index and the skills list are part of the session snapshot.** They sit in
+  the system prompt, so a summary written by a clear elsewhere (a group the bot is in) changed
+  every other session's prompt and broke its cache. They are kept with the memory a session
+  started with (`Snapshot.chats`, `.skills`); a change comes in the next user turn as
+  "+ (earlier chats) …" / "(skills)" lines of the memory note. Sessions from before keep what
+  they have (the missing fields are filled from now, so no note and no cache break).
+- **A restart during a limit wait says so**: the stale message gets "Interrupted: the daemon
+  stopped while this waited for the usage limit (resets 3:00 pm). Send it again." (from its
+  limit card), not the plain "interrupted".

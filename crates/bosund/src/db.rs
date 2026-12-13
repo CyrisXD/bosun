@@ -36,6 +36,16 @@ pub fn new_id(prefix: &str) -> String {
     format!("{prefix}_{}", &hex[..12])
 }
 
+/// A time as the owner reads it: "3:00 pm", with the day when it is not today.
+pub fn local_time(ms: i64) -> String {
+    let tz: chrono_tz::Tz = crate::routines::host_timezone().parse().unwrap_or(chrono_tz::UTC);
+    let Some(t) = chrono::DateTime::from_timestamp_millis(ms) else { return String::new() };
+    let t = t.with_timezone(&tz);
+    let today = chrono::Utc::now().with_timezone(&tz).date_naive();
+    let clock = t.format("%-I:%M %P").to_string();
+    if t.date_naive() == today { clock } else { format!("{} {clock}", t.format("%a %-d %b")) }
+}
+
 /// A snake_case/kebab-case enum as its string form.
 fn es<T: Serialize>(v: &T) -> String {
     serde_json::to_value(v).ok().and_then(|v| v.as_str().map(str::to_string)).unwrap_or_default()
@@ -872,8 +882,25 @@ impl Db {
         })?;
         for mut m in stale {
             m.status = MessageStatus::Error;
-            m.blocks
-                .push(Block::Error { message: "Interrupted: the daemon stopped during this turn.".into() });
+            // Waiting for a usage limit is not something the next start picks up again.
+            let waited: Option<Option<i64>> = self.with(|c| {
+                c.query_row(
+                    "SELECT payload FROM cards WHERE message_id = ?1 AND kind = 'limit' AND status != 'answered' \
+                     ORDER BY created_at DESC LIMIT 1",
+                    [&m.id],
+                    |r| r.get::<_, String>(0),
+                )
+                .optional()
+            })?
+            .map(|p| serde_json::from_str::<serde_json::Value>(&p).ok().and_then(|v| v["resets_at"].as_i64()));
+            let message = match waited {
+                Some(resets_at) => format!(
+                    "Interrupted: the daemon stopped while this waited for the usage limit{}. Send it again.",
+                    resets_at.map(|t| format!(" (resets {})", local_time(t))).unwrap_or_default()
+                ),
+                None => "Interrupted: the daemon stopped during this turn.".into(),
+            };
+            m.blocks.push(Block::Error { message });
             self.save_message(&m)?;
         }
         Ok(())

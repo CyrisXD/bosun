@@ -917,3 +917,5 @@ Gaps: no confirmation email, so anyone can add someone else's address.
   clear's summary don't wait on budget, limit or sign-in cards (a clear archives without a
   summary and says why). Tidy runs the cheapest listed model for every agent, low effort; an
   unparseable plan isn't retried until memory changes.
+- The earlier-chats index and skills list stay as the session saw them (changes come as a note);
+  a restart during a usage-limit wait says what the message waited for.

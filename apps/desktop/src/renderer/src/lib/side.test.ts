@@ -43,14 +43,23 @@ describe('carrying old folders to a host', () => {
     expect(l.order.slice(3)).toEqual(['bot:b1', 'bot:p2'])
   })
 
-  it('adds to a host that is arranged already: names that clash get a number, its own order stays', () => {
+  it('adds to a host that is arranged already: a folder of the same name is joined, its own order stays', () => {
     const base = fromLocal(readLocal({ folders: [{ id: 'x', name: 'Work', host: 'local' }], place: {}, order: [], sort: 'recent' }), 'local', null, kindOf)!
     base.rev = 3
     base.order = ['bot:b2']
     const l = fromLocal(local, 'local', base, kindOf)!
-    expect(l.folders.filter((f) => f.section === 's_projects').map((f) => f.name).sort()).toEqual(['Empty', 'Work', 'Work 2'])
+    expect(l.folders.filter((f) => f.section === 's_projects').map((f) => f.name).sort()).toEqual(['Empty', 'Work'])
     expect(l.order.filter((k) => k.startsWith('bot:'))).toEqual(['bot:b2'])
     expect(l.rev).toBe(3)
+  })
+
+  it('a second run adds nothing, and a row the host placed stays put', () => {
+    const once = fromLocal(local, 'local', null, kindOf)!
+    once.rev = 1
+    once.places = once.places.map((p) => (p.key === 'bot:b2' ? { key: 'bot:b2', section: 's_groups', folder: null } : p))
+    const twice = fromLocal(local, 'local', once, kindOf)!
+    expect(twice.folders.map((f) => f.name).sort()).toEqual(['Empty', 'Home', 'Work'])
+    expect(twice.places.find((p) => p.key === 'bot:b2')).toEqual({ key: 'bot:b2', section: 's_groups', folder: null })
   })
 
   it('does nothing for a host with no old folders, and forgets a host once carried', () => {

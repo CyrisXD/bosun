@@ -36,7 +36,7 @@ export function clip(name: string): string {
 export function freeFolderName(l: SideLayout, section: string, name: string, except?: string): string {
   const taken = (n: string): boolean => l.folders.some((f) => f.section === section && f.id !== except && f.name.toLowerCase() === n.toLowerCase())
   let out = clip(name)
-  for (let i = 2; taken(out); i++) out = `${clip(name).slice(0, NAME_MAX - 1 - String(i).length)} ${i}`
+  for (let i = 2; taken(out); i++) out = `${Array.from(clip(name)).slice(0, NAME_MAX - 1 - String(i).length).join('')} ${i}`
   return out
 }
 

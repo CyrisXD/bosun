@@ -212,7 +212,7 @@ export function sideKind(host: HostConn, botId: string): SideKind | null {
 // Changes to a host's layout go one at a time: each is made on the last saved layout and sent
 // with its version. The list shows the change at once; if someone else saved first, the change is
 // made again on theirs.
-const sideQueue = new Map<string, Promise<void>>()
+const sideQueue = new Map<string, Promise<boolean>>()
 const sidePending = new Map<string, number>()
 const sideSaved = new Map<string, SideLayout>()
 /** Hosts whose layout changed elsewhere while this app was saving: read again when done. */
@@ -225,12 +225,13 @@ function showSideNote(text: string): void {
   sideNoteTimer = setTimeout(() => (app.sideNote = ''), 6000)
 }
 
-export function editSide(hostKey: string, change: (l: SideLayout) => void): Promise<void> {
+/** Make a change to a host's layout; true once it is saved. */
+export function editSide(hostKey: string, change: (l: SideLayout) => void): Promise<boolean> {
   const host = app.hosts.find((h) => h.key === hostKey)
-  if (!host) return Promise.resolve()
+  if (!host) return Promise.resolve(false)
   if (!host.side) {
     showSideNote(host.state === 'open' ? 'This host keeps no sections yet. Update Bosun there.' : 'This host is not reachable, so the list cannot change now.')
-    return Promise.resolve()
+    return Promise.resolve(false)
   }
   const shown = cloneLayout(host.side)
   change(shown)
@@ -239,8 +240,9 @@ export function editSide(hostKey: string, change: (l: SideLayout) => void): Prom
   shown.rev += 1
   host.side = shown
   sidePending.set(hostKey, (sidePending.get(hostKey) ?? 0) + 1)
-  const run = async (): Promise<void> => {
+  const run = async (): Promise<boolean> => {
     const c = host.client
+    let saved = false
     try {
       for (let tries = 0; ; tries++) {
         const base = sideSaved.get(hostKey) ?? (await c.call('side.get'))
@@ -248,6 +250,7 @@ export function editSide(hostKey: string, change: (l: SideLayout) => void): Prom
         change(draft)
         try {
           sideSaved.set(hostKey, await c.call('side.set', draft))
+          saved = true
           break
         } catch (e) {
           if (e instanceof RpcError && e.code === SIDE_CONFLICT && tries < 2) {
@@ -265,12 +268,17 @@ export function editSide(hostKey: string, change: (l: SideLayout) => void): Prom
       sidePending.set(hostKey, left)
       if (!left) {
         if (sideStale.delete(hostKey)) sideSaved.delete(hostKey)
-        host.side = sideSaved.get(hostKey) ?? (await c.call('side.get').catch(() => host.side))
-        if (host.side) sideSaved.set(hostKey, host.side)
+        const fresh = sideSaved.get(hostKey) ?? (await c.call('side.get').catch(() => null))
+        // A change started while that was read shows its own layout until it is saved.
+        if (fresh && !sidePending.get(hostKey)) {
+          sideSaved.set(hostKey, fresh)
+          host.side = fresh
+        }
       }
     }
+    return saved
   }
-  const next = (sideQueue.get(hostKey) ?? Promise.resolve()).then(run)
+  const next = (sideQueue.get(hostKey) ?? Promise.resolve(true)).then(run)
   sideQueue.set(hostKey, next)
   return next
 }
@@ -286,11 +294,11 @@ async function readSide(host: HostConn): Promise<void> {
   // Folders this desktop kept before sections go to the host once, added to what it has.
   const local = localSide()
   if (!sidePending.get(host.key) && fromLocal(local, host.key, l, (id) => sideKind(host, id))) {
-    await editSide(host.key, (draft) => {
+    const saved = await editSide(host.key, (draft) => {
       const moved = fromLocal(local, host.key, draft, (id) => sideKind(host, id))
       if (moved) Object.assign(draft, moved, { rev: draft.rev })
     })
-    if (!app.sideNote) localStorage.setItem(SIDE_KEY, JSON.stringify(dropHost(localSide(), host.key)))
+    if (saved) localStorage.setItem(SIDE_KEY, JSON.stringify(dropHost(localSide(), host.key)))
   }
 }
 

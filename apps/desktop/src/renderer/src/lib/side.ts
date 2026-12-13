@@ -57,10 +57,12 @@ export function fromLocal(local: LocalSide, host: string, base: SideLayout | nul
     const top = [...counts].sort((a, b) => b[1] - a[1])[0]
     const tie = top && [...counts.values()].filter((n) => n === top[1]).length > 1
     const section = homeOf(l, top && !tie ? top[0] : 'project')
-    const folder = addFolder(l, section, old.name)
+    // Carried before (or the owner made one by that name): rows join it, so a second run adds nothing.
+    const folder = l.folders.find((f) => f.section === section && f.name.toLowerCase() === clip(old.name).toLowerCase()) ?? addFolder(l, section, old.name)
     for (const [key, id] of Object.entries(local.place)) {
       const bot = botOf(key)
-      if (id === old.id && bot && kindOf(bot)) moveRow(l, `bot:${bot}`, section, folder.id)
+      // A row the host has placed already stays where it is.
+      if (id === old.id && bot && kindOf(bot) && !base?.places.some((p) => p.key === `bot:${bot}`)) moveRow(l, `bot:${bot}`, section, folder.id)
     }
     shown.push(`folder:${folder.id}`)
   }

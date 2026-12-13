@@ -34,7 +34,8 @@ Not done: a real phone. That needs an Apple developer team for signing, which th
 - **Home**: Needs you (cards and items waiting for the owner, a worker's permission requests and
   questions among them), Projects (manager face, live worker count, "Needs you" when the manager
   or one of its workers waits), then the host's sections as the owner arranged them on the Mac
-  (`side.get`): each folds with a tap (remembered on the phone), folders show as small headings
+  (`side.get`) as a strip of chips (icon, name, count or amber dot); the picked one (remembered on
+  the phone) shows below, folders show as small headings
   with their rows under them, in the owner's Manual order. The phone does not edit them. Pull to
   refresh; updates live.
 - **Chat**: streaming replies, every block the desktop draws, cards answered with one tap, `@`

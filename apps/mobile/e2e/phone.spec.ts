@@ -57,32 +57,43 @@ test('the phone pairs, shows what needs the owner, chats, answers cards, follows
     await expect(home.getByTestId('need')).toHaveCount(1)
     await expect(home.getByTestId('need')).toContainText('Renew the domain')
     await expect(page.getByTestId('badge')).toHaveText('1')
-    await expect(home.locator('[data-testid="project-row"][data-project="Harbor"]')).toBeVisible()
-    await expect(home.locator('[data-testid="home-section"][data-section="Bots"]').getByTestId('bot-row')).toHaveText([/Ada/, /Juno/])
-    await expect(home.locator('[data-testid="home-section"][data-section="Automations"]').getByTestId('bot-row')).toHaveText([/Nightwatch/])
-    await expect(home.locator('[data-testid="group-row"][data-group="Launch"]')).toBeVisible()
-    // Every row is a 44 pt touch target or more.
-    const heights = await home.locator('[data-testid="bot-row"], [data-testid="need"], [data-testid="project-row"]').evaluateAll((els) => els.map((e) => e.getBoundingClientRect().height))
+    // One section at a time, picked from a strip of chips; at first a chip a kind that has something.
+    const chip = (name: string) => home.locator(`[data-testid="home-section-chip"][data-section="${name}"]`)
+    const section = home.getByTestId('home-section')
+    const chips = () => home.getByTestId('home-section-chip').evaluateAll((els) => els.map((e) => e.getAttribute('data-section')))
+    expect(await chips()).toEqual(['Projects', 'Bots', 'Automations', 'Groups'])
+    await expect(section.locator('[data-testid="project-row"][data-project="Harbor"]')).toBeVisible()
+    await chip('Bots').tap()
+    await expect(section.getByTestId('bot-row')).toHaveText([/Ada/, /Juno/])
+    await chip('Automations').tap()
+    await expect(section.getByTestId('bot-row')).toHaveText([/Nightwatch/])
+    await chip('Groups').tap()
+    await expect(section.locator('[data-testid="group-row"][data-group="Launch"]')).toBeVisible()
+    await chip('Projects').tap()
+    // Every row and chip is a 44 pt touch target or more (a chip's box is 36, its pad makes 44).
+    const heights = await home.locator('[data-testid="need"], [data-testid="project-row"]').evaluateAll((els) => els.map((e) => e.getBoundingClientRect().height))
     expect(Math.min(...heights)).toBeGreaterThanOrEqual(44)
 
-    // ---- the sections the owner made on the Mac, with their folders; a section folds ----
+    // ---- the sections the owner made on the Mac, with their icons and folders ----
     const side = rpc<Record<string, unknown> & { sections: unknown[] }>('side.get', {})
     rpc('side.set', {
       ...side,
-      sections: [{ id: 's_mine', name: 'Personal', kinds: [] }, ...side.sections],
+      sections: [{ id: 's_mine', name: 'Personal', kinds: [], icon: 'house' }, ...side.sections],
       folders: [{ id: 'f_home', name: 'Home', section: 's_mine' }],
       places: [{ key: `bot:${ada.id}`, section: 's_mine', folder: 'f_home' }, { key: `bot:${juno.id}`, section: 's_mine', folder: null }],
     })
-    const personal = home.locator('[data-testid="home-section"][data-section="Personal"]')
-    await expect(personal.getByTestId('home-folder')).toHaveText('Home')
-    await expect(personal.getByTestId('bot-row')).toHaveText([/Ada/, /Juno/])
-    expect(await home.getByTestId('home-section').evaluateAll((els) => els.map((e) => e.getAttribute('data-section')))).toEqual(['Personal', 'Projects', 'Automations', 'Groups'])
+    await expect.poll(chips).toEqual(['Personal', 'Projects', 'Bots', 'Automations', 'Groups'])
+    await chip('Personal').tap()
+    await expect(section).toHaveAttribute('data-section', 'Personal')
+    await expect(section.getByTestId('home-folder')).toHaveText('Home')
+    // Ada needs the owner, so its section's chip carries the amber dot.
+    await expect(chip('Personal').getByTestId('home-section-needs')).toBeVisible()
+    await expect(section.getByTestId('bot-row')).toHaveText([/Ada/, /Juno/])
     await shot(page, 'phone-sections.png')
-    await personal.getByTestId('home-section-toggle').tap()
-    await expect(personal).toHaveAttribute('data-open', 'false')
-    await expect(personal.getByTestId('bot-row')).toHaveCount(0)
-    await expect(personal.getByTestId('home-section-toggle')).toContainText('2')
-    await personal.getByTestId('home-section-toggle').tap()
+    // An arranged section with nothing in it says so.
+    await chip('Bots').tap()
+    await expect(section.getByTestId('home-section-empty')).toHaveText('Nothing in Bots yet.')
+    await chip('Personal').tap()
 
     // ---- chat: a reply streams, with a table, a chart and a PR card ----
     await home.locator('[data-testid="bot-row"][data-bot="Ada"]').tap()

@@ -15,15 +15,35 @@ export type SideAsk =
 // New, rename and delete for sections and folders of the bot list. They are kept on the host, so
 // every app and phone on it shows the same list.
 import { UiButton } from '@bosun/ui'
+import { SECTION_ICONS } from '@bosun/ui/lib/sectionIcons'
 import { computed, nextTick, ref, watch } from 'vue'
-import { NAME_MAX, newId, addFolder, addSection, folderNameError, moveRow, removeFolder, removeSection, renameFolder, renameSection, sectionNameError } from '../lib/side'
-import { app, editSide } from '../store'
+import { NAME_MAX, iconOf, newId, addFolder, addSection, folderNameError, moveRow, removeFolder, removeSection, renameFolder, renameSection, sectionNameError } from '../lib/side'
+import { app, editSide, setActiveSection } from '../store'
 import ModalShell from './ModalShell.vue'
 
 const ask = defineModel<SideAsk | null>('ask', { required: true })
 const name = ref('')
 const tried = ref(false)
 const into = ref('')
+/** The tile picture picked, or '' while a new section's follows its name. */
+const icon = ref('')
+/** A first guess from the name, until the owner picks one. */
+const GUESS: [RegExp, string][] = [
+  [/work|job|client|office|business/i, 'briefcase'],
+  [/home|personal|family|life|me\b/i, 'house'],
+  [/auto|schedul|routine|cron/i, 'clock'],
+  [/code|dev|eng/i, 'code'],
+  [/team|people|group|shared/i, 'users'],
+  [/project/i, 'folder'],
+  [/idea|side/i, 'sparkles'],
+  [/research|lab|experiment/i, 'flask'],
+  [/learn|read|study|book/i, 'book'],
+  [/game|play/i, 'gamepad'],
+  [/music|sound/i, 'music'],
+  [/shop|store|buy/i, 'shopping'],
+]
+const shownIcon = computed(() => icon.value || GUESS.find(([re]) => re.test(name.value))?.[1] || 'layers')
+const isSection = computed(() => ask.value?.mode === 'new-section' || ask.value?.mode === 'rename-section')
 const input = ref<HTMLInputElement | null>(null)
 
 const layout = computed(() => app.hosts.find((h) => h.key === ask.value?.host)?.side ?? null)
@@ -41,6 +61,7 @@ const targets = computed(() => {
 watch(ask, async (a) => {
   if (!a) return
   name.value = a.mode === 'rename-section' ? a.section.name : a.mode === 'rename-folder' ? a.folder.name : ''
+  icon.value = a.mode === 'rename-section' ? iconOf(a.section) : ''
   tried.value = false
   into.value = targets.value[0]?.id ?? ''
   await nextTick()
@@ -58,7 +79,7 @@ const error = computed(() => {
 })
 const title = computed(() => {
   const m = ask.value?.mode ?? 'new-folder'
-  const verb = m.startsWith('new') ? 'New' : m.startsWith('rename') ? 'Rename' : 'Delete'
+  const verb = m.startsWith('new') ? 'New' : m === 'rename-section' ? 'Edit' : m.startsWith('rename') ? 'Rename' : 'Delete'
   return `${verb} ${what.value}`
 })
 const KIND_NAMES: Record<string, string> = { project: 'projects', bot: 'bots', automation: 'automations', group: 'groups' }
@@ -78,26 +99,31 @@ function submit(): void {
   }
   // Read now: the change may run later, behind others, and again if someone else saved first.
   const n = name.value
+  const pic = shownIcon.value
   const target = into.value
   const id = newId(a.mode === 'new-section' ? 's' : 'f')
   void editSide(a.host, (l) => {
     if (a.mode === 'new-section') {
-      const s = addSection(l, n, a.after, id)
+      const s = addSection(l, n, a.after, id, pic)
       if (a.firstRow) moveRow(l, a.firstRow, s.id, null)
     } else if (a.mode === 'new-folder') {
       const f = addFolder(l, a.section, n, id)
       if (a.firstRow) moveRow(l, a.firstRow, a.section, f.id)
-    } else if (a.mode === 'rename-section') renameSection(l, a.section.id, n)
+    } else if (a.mode === 'rename-section') renameSection(l, a.section.id, n, pic)
     else if (a.mode === 'rename-folder') renameFolder(l, a.folder.id, n)
     else if (a.mode === 'delete-section') removeSection(l, a.section.id, target)
     else removeFolder(l, a.folder.id)
   })
+  // A new section is shown at once, so what goes in it next is seen landing there.
+  if (a.mode === 'new-section') setActiveSection(a.host, id)
+  // A deleted section on screen gives way to where its contents went.
+  if (a.mode === 'delete-section' && app.sideActive[a.host] === a.section.id) setActiveSection(a.host, target)
   ask.value = null
 }
 </script>
 
 <template>
-  <ModalShell :open="!!ask" :title="title" width="380px" top="22%" @update:open="(o) => !o && (ask = null)">
+  <ModalShell :open="!!ask" :title="title" :width="isSection ? '400px' : '380px'" top="22%" @update:open="(o) => !o && (ask = null)">
     <form v-if="ask" class="p-5" data-testid="side-dialog" :data-mode="ask.mode" @submit.prevent="submit">
       <h2 class="text-[15px] font-medium">{{ title }}</h2>
       <template v-if="ask.mode === 'delete-section'">
@@ -126,11 +152,22 @@ function submit(): void {
         <p v-else class="mt-1.5 text-[13px] text-faint-foreground">
           {{ what === 'section' ? 'Sections hold folders and bots. Every app and phone on this host shows them.' : 'Folders sit in a section. Every app and phone on this host shows them.' }}
         </p>
+        <fieldset v-if="isSection" class="mt-3">
+          <legend class="text-[13px] text-muted-foreground">Icon</legend>
+          <div class="mt-1.5 grid grid-cols-10 gap-1" role="radiogroup" aria-label="Icon" data-testid="side-icons">
+            <button
+              v-for="i in SECTION_ICONS" :key="i.id" type="button" role="radio" :aria-checked="shownIcon === i.id" :aria-label="i.label" :title="i.label" :data-icon="i.id"
+              class="grid aspect-square place-items-center rounded-lg text-muted-foreground outline-none hover:bg-secondary hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring"
+              :class="shownIcon === i.id && 'bg-accent text-foreground ring-1 ring-input'" @click="icon = i.id">
+              <component :is="i.icon" :size="16" :stroke-width="1.75" />
+            </button>
+          </div>
+        </fieldset>
       </template>
       <div class="mt-4 flex justify-end gap-2">
         <UiButton type="button" variant="ghost" @click="ask = null">Cancel</UiButton>
         <UiButton type="submit" :variant="ask.mode.startsWith('delete') ? 'destructive' : 'primary'" data-testid="side-submit">
-          {{ ask.mode.startsWith('new') ? 'Create' : ask.mode.startsWith('rename') ? 'Rename' : 'Delete' }}
+          {{ ask.mode.startsWith('new') ? 'Create' : ask.mode === 'rename-section' ? 'Save' : ask.mode.startsWith('rename') ? 'Rename' : 'Delete' }}
         </UiButton>
       </div>
     </form>

@@ -28,36 +28,46 @@ the first click makes it and opens its chat. The first-run screen offers it as a
 With several hosts there is one row per host, tagged with the host. On the phone it is the first
 row of Home once it exists (it is made on the Mac).
 
-**Sidebar** (left; drag its edge, 220 to 440 px). Search, a sort menu and a `+` menu on top. Then
-the owner's **sections**, an accordion: each is a quiet label (12 px, medium, muted ink) with a
-chevron after the name; a click folds it, and folded it shows how many it holds and the amber dot
-when one of them needs the owner. Sections hold folders and rows in any mix. A new host starts with
-Projects, Bots, Automations, Groups, and until the owner arranges anything an empty one is not
-drawn (the list looks as it did before sections); after that every section shows, an empty one
-with a faint "Empty" that becomes a dashed drop place while something
-is carried (same height, so nothing jumps). With more than one host, each host gets its own block under its name and an online dot. A
-project row shows its manager's face; its running workers sit under it as small rows and can be
-folded. The foot has three icons: Settings, Computers, Usage.
-- **Sections and folders** are kept on the host, so every app and phone on it shows them. Make
-  one from the `+` menu, the list's right-click, a section's right-click or a row's "Move to".
-  A name is needed, 60 characters at most; no two sections share one, nor two folders in one
-  section. Rows of any kind (projects, bots, automations, groups) move with "Move to" (each
-  section, its folders indented under it, then New folder…, New section…) or by dragging onto a
-  section, a folder or another row. A folder moves with "Move to section" or by dragging, and
-  takes its rows along. A new row lands loose in the section of its kind. Deleting a folder leaves
-  its rows loose in its section; deleting a section asks where its folders and rows go (the
-  section above by default) and its kinds go there too, so nothing is ever deleted with it. The
-  last section cannot be deleted.
+**Sidebar** (left; drag its edge, 220 to 440 px for the list). On its far left the **sections
+rail** (76 px): a tile a section, top to bottom in the owner's order, each its icon over its name
+(11 px; a long name is cut), with a small count of what it holds, or an amber count of what needs
+the owner. The section on screen has the accent fill. A dashed `+` tile at the end makes a section.
+The rail hides and shows with the button at the foot or ⌘⇧S (remembered); hidden, the section's
+name above the list picks another. Beside the rail: the main bot, the search and the sort, then the
+section on screen: its icon and name (15 px, medium; a menu to pick another section) and a `+` menu
+(New project, bot, group, folder, section), then its folders and rows. An empty section says so in
+a dashed box that is also a drop place. A new host starts with Projects, Bots, Automations, Groups,
+and until the owner arranges anything a section with nothing in it gets no tile; after that every
+section has one. With more than one host, the rail lists each host's tiles under its name and an
+online dot. A project row shows its manager's face; its running workers sit under it as small rows
+and can be folded. The foot has the rail button, Settings, Computers, Devices, Usage. No colour
+accent bar: the app's only colour stays the bot glow and the amber of needs-you.
+- **Sections and folders** are kept on the host, so every app and phone on it shows them. Make a
+  section from the rail's `+`, the `+` menu, a tile's right-click or a row's "Move to"; it gets a
+  name (needed, 60 characters at most, no two alike) and an icon from twenty (guessed from the
+  name until one is picked: Work → briefcase, Home → house…). A tile's right-click: Edit… (name and
+  icon), New folder…, New section…, Move up / Move down, Delete section…. Tiles move by drag (the
+  lower half of a tile means after it) or Alt+↑/↓. No two folders in one section share a name. Rows
+  of any kind (projects, bots, automations, groups) move with "Move to" (each section, its folders
+  indented under it, then New folder…, New section…), by dragging onto a tile (into that section,
+  loose), onto a folder or onto another row. A folder moves with "Move to section" or onto a tile,
+  and takes its rows along. Something made on this desktop lands in the section on screen; made
+  elsewhere (phone, CLI, a bot) it lands loose in its kind's home. Opening a chat from elsewhere
+  (palette, search, a notice) brings its section on screen. Deleting a folder leaves its rows loose
+  in its section; deleting a section asks where its folders and rows go (the section above by
+  default) and its kinds go there too, so nothing is ever deleted with it; the list then shows that
+  section. The last section cannot be deleted.
 - **Sort** (this desktop only): Recent (the default), Activity (what needs the owner, then what is
-  working), Name, Manual. It orders rows inside each folder and section; sections always keep the
-  owner's order. Manual mixes folders and rows where they were dropped; the other sorts put
-  folders first. A search opens every section and folder with a match and hides the rest.
-- **Moving with the keyboard**: Alt+↑ / Alt+↓ on a focused section moves it; in Manual it moves a
-  focused row or folder among its neighbours. Sections (always) and rows and folders (in Manual)
-  have Move up / Move down in their right-click menu. A polite live region says what moved.
+  working), Name, Manual. It orders rows inside each folder and section. Manual mixes folders and
+  rows where they were dropped; the other sorts put folders first. A **search** looks in every
+  section of every host: matches come under a small label with their section's icon and name.
+- **Keyboard**: the rail is a vertical tab list; ↑/↓, Home and End go from tile to tile and show
+  each one's section; Alt+↑/↓ moves the focused tile. In Manual, Alt+↑/↓ moves a focused row or
+  folder among its neighbours, and its right-click has Move up / Move down. A polite live region
+  says what moved.
 - **Needs you.** A bot needs the owner when it waits, one of its workers waits, or one of its
   items is marked "needs you". Its row then shows the confused face in amber, "Needs you" in
-  amber as its line, and an amber count (items) or dot. A folded folder or section shows the dot for its
+  amber as its line, and an amber count (items) or dot. A folded folder, and a tile, show amber for its
   rows. The chat header and the panel say "Needs you" too.
   Wherever it can, "Needs you" says what for: the row's line and the panel's line are the thing
   itself ("Wants to use Bash", the question asked, "gfx-tune is waiting in its terminal", an
@@ -206,7 +216,7 @@ project, bot and group dialogs are sheets over the window. Terminals are a mode 
 None of them is open until asked for.
 
 **Phone** (`apps/mobile`, see `docs/MOBILE.md`). One column: Home is the sidebar's sections (as arranged
-on the Mac, folding with a tap) with "Needs you" first, then a chat or a project pushed over it. Same tokens, faces and blocks as the
+on the Mac, a strip of chips that picks the one shown, amber dot where something needs the owner) with "Needs you" first, then a chat or a project pushed over it. Same tokens, faces and blocks as the
 desktop. No sidebar, no panel, no editing. A project's screen has the panel's modes as a segmented
 strip at the top: Overview, Files (read only) and Terminal.
 

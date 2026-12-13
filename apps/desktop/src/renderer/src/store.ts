@@ -1,13 +1,13 @@
 // App state. The daemon owns the truth; this is a cache of what the app shows, refreshed when the
 // daemon signals a change. Several hosts can be connected at once.
 import {
-  type Account, type AgentStatus, type AppSettings, type SideLayout, type Attachment, type Bot, BosunClient, type Message, type ChatEvent, type ChatState, chatEvents, type ConnState, type Device, type Group, type HostInfo, isOldPairLink,
+  type Account, type AgentStatus, type AppSettings, type SideLayout, type SideSection, type Attachment, type Bot, BosunClient, type Message, type ChatEvent, type ChatState, chatEvents, type ConnState, type Device, type Group, type HostInfo, isOldPairLink,
   type Item, type Loose, type BotCreate, type MentionRef, type Methods, mergeFresh, parsePairLink, type PendingCard, type Project, type ProjectStatus, type Routine, RpcError, type Run, type Sandbox, SIDE_CONFLICT, UNAUTHORIZED, upsertMessage, type VaultEntry, type Worker,
 } from '@bosun/client'
 import { cardFailed, cardText, pictureUrl } from '@bosun/ui'
 import { type Raw, computed, markRaw, reactive, watch } from 'vue'
 import { refreshChoices } from './lib/models'
-import { type LocalSide, type SideKind, type SideSort, cloneLayout, dropHost, fromLocal, readLocal } from './lib/side'
+import { type LocalSide, type SideKind, type SideSort, cloneLayout, dropHost, fromLocal, moveRow, placeOf, readLocal, startingLayout } from './lib/side'
 
 export type { ChatState }
 
@@ -100,6 +100,12 @@ export const app = reactive({
   sideSort: readLocal(readJson<unknown>(SIDE_KEY, null)).sort as SideSort,
   /** A change to the list that did not save, shown under it for a moment. */
   sideNote: '',
+  /** Whether the sections rail shows beside the list (this desktop only). */
+  rail: localStorage.getItem('bosun.rail') !== '0',
+  /** The section the list shows, by host (this desktop only). */
+  sideActive: readJson<Record<string, string>>('bosun.sideActive', {}),
+  /** With several hosts, the one whose section the list shows. */
+  sideHost: localStorage.getItem('bosun.sideHost') ?? '',
   /** The app's own settings page: closed, or the tab that is open. */
   settingsTab: 'general',
   /** Where each project's repo stands, by `host:project`. Read while a project is on screen. */
@@ -200,6 +206,56 @@ function localSide(): LocalSide {
 export function setSideSort(sort: SideSort): void {
   app.sideSort = sort
   localStorage.setItem(SIDE_KEY, JSON.stringify({ ...localSide(), sort }))
+}
+
+export function toggleRail(): void {
+  app.rail = !app.rail
+  localStorage.setItem('bosun.rail', app.rail ? '1' : '0')
+}
+
+/** Show one of a host's sections in the list. */
+export function setActiveSection(hostKey: string, section: string): void {
+  app.sideActive = { ...app.sideActive, [hostKey]: section }
+  app.sideHost = hostKey
+  localStorage.setItem('bosun.sideActive', JSON.stringify(app.sideActive))
+  localStorage.setItem('bosun.sideHost', hostKey)
+}
+
+/** A host's sections that get a tile. Until the owner arranges anything, an empty one is left
+ * out (a host with no groups shows no Groups); after that every one shows. */
+export function shownSections(host: HostConn): SideSection[] {
+  const l = host.side ?? startingLayout()
+  if (l.rev > 0) return l.sections
+  const used = new Set([
+    ...host.bots.flatMap((b) => {
+      const kind = sideKind(host, b.id)
+      return kind ? [placeOf(l, `bot:${b.id}`, kind).section] : []
+    }),
+    ...host.groups.map((g) => placeOf(l, `group:${g.id}`, 'group').section),
+  ])
+  const shown = l.sections.filter((s) => used.has(s.id))
+  return shown.length ? shown : l.sections.slice(0, 1)
+}
+
+/** The id of the section a host's list shows: the one picked last, else the first. */
+export function activeSection(host: HostConn): string {
+  const shown = shownSections(host)
+  return (shown.find((s) => s.id === app.sideActive[host.key]) ?? shown[0])!.id
+}
+
+/** The host whose section the list shows. */
+export function sideHostKey(): string {
+  return app.hosts.find((h) => h.key === app.sideHost)?.key ?? app.hosts[0]?.key ?? ''
+}
+
+/** Something just made on this desktop lands in the section on screen, so it shows where it was
+ * made. Made elsewhere (a phone, the CLI, a bot), it lands in its kind's home. */
+function landHere(hostKey: string, key: string, kind: SideKind): void {
+  const host = app.hosts.find((h) => h.key === hostKey)
+  if (!host?.side || sideHostKey() !== hostKey) return
+  const here = activeSection(host)
+  if (placeOf(host.side, key, kind).section === here) return
+  void editSide(hostKey, (l) => moveRow(l, key, here, null))
 }
 
 /** What kind of row a bot makes in the list (null for the main bot or one that is gone). */
@@ -463,13 +519,20 @@ export const PANEL_MIN = 300
 const CHAT_MIN = 380
 /** The chat's thin strip while the panel has the whole window. */
 export const STRIP = 48
-/** The sidebar as drawn: what the owner set, less whatever a small window cannot spare. */
-export const sidebarWidth = computed(() => Math.max(SIDEBAR_MIN, Math.min(app.sidebarWidth, app.winWidth - CHAT_MIN - (app.panelOpen && (selectedBot.value || selectedGroup.value) ? PANEL_MIN : 0))))
+/** The sections rail beside the list, when it shows. */
+export const RAIL = 76
+const railWidth = (): number => (app.rail ? RAIL : 0)
+/** The list as drawn: what the owner set, less whatever a small window cannot spare. */
+export const sidebarWidth = computed(() =>
+  Math.max(SIDEBAR_MIN, Math.min(app.sidebarWidth, app.winWidth - railWidth() - CHAT_MIN - (app.panelOpen && (selectedBot.value || selectedGroup.value) ? PANEL_MIN : 0))),
+)
+/** The whole left column: the rail and the list. */
+const leftWidth = (): number => sidebarWidth.value + railWidth()
 /** The widest the right panel can be in this window. */
-export const panelMax = computed(() => Math.max(PANEL_MIN, app.winWidth - sidebarWidth.value - CHAT_MIN))
+export const panelMax = computed(() => Math.max(PANEL_MIN, app.winWidth - leftWidth() - CHAT_MIN))
 /** The panel as drawn: the width the owner gave this mode, or everything but the chat's strip while expanded. */
 export const panelWidth = computed(() => {
-  if (app.panelExpanded) return Math.max(PANEL_MIN, app.winWidth - sidebarWidth.value - STRIP)
+  if (app.panelExpanded) return Math.max(PANEL_MIN, app.winWidth - leftWidth() - STRIP)
   const want = app.modeWidths[mode.value] ?? PANEL_DEFAULT
   return Math.min(panelMax.value, Math.max(PANEL_MIN, Math.round(want)))
 })
@@ -735,6 +798,7 @@ export async function createGroup(hostKey: string, name: string, botIds: string[
   if (!host) return
   const group = await host.client.call('group.create', { name, bot_ids: botIds })
   host.groups = await host.client.call('group.list')
+  landHere(hostKey, `group:${group.id}`, 'group')
   await selectGroup(hostKey, group.id)
 }
 
@@ -860,6 +924,7 @@ export async function createBot(hostKey: string, params: Loose<BotCreate>): Prom
   if (!host) return
   const bot = await host.client.call('bot.create', params)
   host.bots = await host.client.call('bot.list')
+  if (bot.kind !== 'main') landHere(hostKey, `bot:${bot.id}`, bot.kind === 'automation' ? 'automation' : 'bot')
   await selectBot(hostKey, bot.id)
 }
 
@@ -885,6 +950,7 @@ export async function addProject(hostKey: string, params: Methods['project.add']
   const added = await host.client.call('project.add', params)
   host.projects = await host.client.call('project.list')
   host.bots = await host.client.call('bot.list')
+  landHere(hostKey, `bot:${added.bot.id}`, 'project')
   await selectBot(hostKey, added.bot.id)
 }
 

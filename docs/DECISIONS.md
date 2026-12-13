@@ -1676,5 +1676,25 @@ that fails to load as "Picture no longer available", so they read the same.
 - **A folder that lands where its name is taken gets a number** ("Misc 2") when its section is
   deleted or it is moved, so those never fail. Folds are kept per host (`<host>:section:<id>`),
   since every host starts with the same section ids.
+- **Reworked the same day into a rail (the owner's concept):** sections are no longer stacked
+  accordions; a narrow rail of tiles picks the one section the list shows. Kept: the layout on the
+  daemon, the starting layout, drag and "Move to" (now onto tiles too), the needs-you amber, search
+  (now across every section, labelled by section). Added: an icon per section (`SideSection.icon`,
+  a name from the apps' set of twenty; empty means one from its kinds; the daemon keeps only plain
+  lowercase names), the `+` tile, Edit… (name and icon), hiding the rail (button, ⌘⇧S, kept per
+  desktop) with the section name as the way to switch while it is hidden.
+- **The main bot sits above the list in every section**, not on a tile: it manages all of them.
+- **New things land where the owner is looking.** Made on this desktop, a project, bot, automation
+  or group goes loose into the section on screen (one extra `side.set`); made elsewhere it lands in
+  its kind's home as before. Why: with one section shown, a bot made from Work's `+` that appeared
+  in Bots would look lost.
+- **The picked section is per desktop** (`bosun.sideActive`, `bosun.sideHost`), like the sort:
+  two Macs can look at different sections of the same layout.
+- **No cyan accent bar** on the section heading as in the concept: DESIGN keeps one accent colour
+  (the bot glow); the heading carries the section's icon instead.
+- **Phone: a strip of chips** over Home's list, one section at a time, the picked one in ink, an
+  amber dot on a chip whose section needs the owner; remembered on the phone.
+- **Tests** start every host with one "All" section (a real layout) unless a test asks for the
+  starting one, so tests about one thing need not walk sections.
 - **Demo**: the demo daemon seeds Work (projects, Client work folder), Personal (bots, groups,
   Studio folder) and Automations, so the demo shows sections without the app doing anything.

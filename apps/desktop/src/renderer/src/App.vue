@@ -16,7 +16,7 @@ import SettingsDialog from './components/SettingsDialog.vue'
 import SettingsSheet from './components/settings/SettingsSheet.vue'
 import Sidebar from './components/Sidebar.vue'
 import UsageView from './components/UsageView.vue'
-import { MAIN_BOT, allBots, app, modes, selectedBot, selectedGroup, setDemo, setView, startMain, toggleExpanded, togglePanel } from './store'
+import { MAIN_BOT, allBots, app, modes, selectedBot, selectedGroup, setDemo, setView, startMain, toggleExpanded, togglePanel, toggleRail } from './store'
 import ChatStrip from './components/panel/ChatStrip.vue'
 import { sheet } from './lib/sheet'
 
@@ -63,6 +63,8 @@ function onKey(e: KeyboardEvent): void {
     else return
   } else if (key === 'n') app.createOpen = true
   else if (key === ',') app.settingsOpen = true
+  // ⌘⇧S: the sections rail beside the bot list.
+  else if (key === 's' && e.shiftKey && !e.altKey) toggleRail()
   // ⌘⇧. (the key reads ">" with Shift held): the panel takes the whole window, or gives it back.
   else if (key === '>' || (key === '.' && e.shiftKey)) toggleExpanded()
   else if (key === '.') togglePanel()

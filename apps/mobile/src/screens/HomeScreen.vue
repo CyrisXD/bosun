@@ -1,14 +1,15 @@
 <script setup lang="ts">
-// Home: the main bot, what needs the owner, then every host's sections as the owner arranged them
-// on the Mac: folders in them, projects, bots, automations and groups in those. A section folds.
+// Home: the main bot, what needs the owner, then the owner's sections as a strip of chips (as the
+// rail on the Mac): the one picked shows its folders, projects, bots, automations and groups.
 import type { Bot, Group, Project } from '@bosun/client'
 import { BotFace, faceForStatus } from '@bosun/ui'
 import { shortTime } from '@bosun/ui/lib/time'
 import { type SideEntry, sideTree, startingLayout } from '@bosun/ui/lib/side'
-import { ChevronRight, Folder, LoaderCircle, UsersRound } from 'lucide-vue-next'
+import { sectionIcon } from '@bosun/ui/lib/sectionIcons'
+import { Folder, LoaderCircle, UsersRound } from 'lucide-vue-next'
 import { computed, ref } from 'vue'
 import ListRow from '../components/ListRow.vue'
-import { type Host, type Need, RUNNING, app, needs, openChat, push, refreshAll, toggleFolded } from '../store'
+import { type Host, type Need, RUNNING, app, needs, openChat, push, refreshAll, setHomeSection } from '../store'
 
 interface BotRow {
   host: Host
@@ -24,6 +25,8 @@ interface Entry extends SideEntry {
   project: Project | null
   live: number
 }
+/** A bot that waits on the owner: it asks, or has something on the Needs you list. */
+const waiting = (host: Host, id?: string): boolean => !!id && needs.value.some((n) => n.host.key === host.key && n.bot?.id === id)
 /** Each host's sections, in the order the owner keeps them on the Mac (the phone shows, the Mac arranges). */
 const sections = computed(() =>
   app.hosts.flatMap((host) => {
@@ -31,19 +34,23 @@ const sections = computed(() =>
       ...host.projects.map((project) => {
         const bot = host.bots.find((b) => b.project_id === project.id) ?? null
         const live = host.workers.filter((w) => w.project_id === project.id && RUNNING.includes(w.status)).length
-        return { key: `bot:${bot?.id ?? project.id}`, kind: 'project' as const, name: project.name, at: bot?.last_message_at ?? 0, needs: false, busy: false, bot, group: null, project, live }
+        return { key: `bot:${bot?.id ?? project.id}`, kind: 'project' as const, name: project.name, at: bot?.last_message_at ?? 0, needs: waiting(host, bot?.id), busy: false, bot, group: null, project, live }
       }),
       ...host.bots
         .filter((b) => b.kind !== 'main' && !b.project_id)
-        .map((bot) => ({ key: `bot:${bot.id}`, kind: bot.kind === 'automation' ? ('automation' as const) : ('bot' as const), name: bot.name, at: bot.last_message_at ?? 0, needs: false, busy: false, bot, group: null, project: null, live: 0 })),
+        .map((bot) => ({ key: `bot:${bot.id}`, kind: bot.kind === 'automation' ? ('automation' as const) : ('bot' as const), name: bot.name, at: bot.last_message_at ?? 0, needs: waiting(host, bot.id), busy: false, bot, group: null, project: null, live: 0 })),
       ...host.groups.map((group) => ({ key: `group:${group.id}`, kind: 'group' as const, name: group.name, at: group.last_message_at ?? 0, needs: false, busy: false, bot: null, group, project: null, live: 0 })),
     ]
     // Manual: the owner's order where they set one, else the host's.
-    return sideTree(host.side ?? startingLayout(), entries, 'manual')
-      .filter((n) => n.count)
-      .map((node) => ({ host, node, id: `${host.key}:${node.section.id}`, open: !app.folded.includes(`${host.key}:${node.section.id}`) }))
+    // Until the owner arranges anything, an empty section gets no chip (as on the Mac).
+    const layout = host.side ?? startingLayout()
+    const tree = sideTree(layout, entries, 'manual')
+    const shown = layout.rev > 0 ? tree : tree.filter((n) => n.count)
+    return (shown.length ? shown : tree.slice(0, 1)).map((node) => ({ host, node, id: `${host.key}:${node.section.id}` }))
   }),
 )
+/** The section on screen: the one picked last, else the first. */
+const current = computed(() => sections.value.find((s) => s.id === app.homeSection) ?? sections.value[0] ?? null)
 const many = computed(() => app.hosts.length > 1)
 const loading = computed(() => app.hosts.some((h) => !h.loaded && h.state !== 'unauthorized'))
 const offline = computed(() => app.hosts.filter((h) => h.state === 'unauthorized' || (h.loaded && h.state !== 'open')))
@@ -130,40 +137,47 @@ async function onEnd(): Promise<void> {
       </ListRow>
     </section>
 
-    <section v-for="s in sections" :key="s.id" class="pt-4" data-testid="home-section" :data-section="s.node.section.name" :data-open="s.open">
-      <button type="button" class="press flex h-11 w-full items-center gap-1 px-4 text-left text-[13px] text-muted-foreground" :aria-expanded="s.open" data-testid="home-section-toggle" @click="toggleFolded(s.id)">
-        <span class="truncate">{{ s.node.section.name }}</span>
-        <span v-if="many" class="truncate text-faint-foreground">· {{ s.host.info?.name }}</span>
-        <ChevronRight :size="14" class="shrink-0 text-faint-foreground transition-transform duration-150" :class="s.open && 'rotate-90'" />
-        <span v-if="!s.open" class="ml-auto shrink-0 text-faint-foreground tabular-nums">{{ s.node.count }}</span>
+    <!-- The sections: a chip each, the picked one lit; it scrolls sideways when there are many. -->
+    <nav v-if="sections.length > 1" style="scrollbar-width: none" class="sticky top-0 z-10 flex scroll-px-4 gap-2 overflow-x-auto bg-background px-4 pt-3 pb-2" aria-label="Sections" data-testid="home-sections">
+      <button
+        v-for="s in sections" :key="s.id" type="button" :aria-pressed="current?.id === s.id" data-testid="home-section-chip" :data-section="s.node.section.name"
+        class="press flex h-9 shrink-0 items-center gap-1.5 rounded-full border px-3 text-[14px]"
+        :class="current?.id === s.id ? 'border-transparent bg-foreground text-background' : 'border-border text-muted-foreground'" @click="setHomeSection(s.id)">
+        <component :is="sectionIcon(s.node.section)" :size="15" :stroke-width="1.75" class="shrink-0" />
+        <span class="max-w-[140px] truncate">{{ s.node.section.name }}</span>
+        <span v-if="many" class="truncate opacity-60">· {{ s.host.info?.name }}</span>
+        <i v-if="s.node.needs" class="size-2 shrink-0 rounded-full bg-warning" data-testid="home-section-needs" />
+        <span v-else-if="s.node.count" class="tabular-nums opacity-60">{{ s.node.count }}</span>
       </button>
-      <template v-if="s.open">
-        <template v-for="item in s.node.items" :key="item.key">
-          <h3 v-if="item.type === 'folder'" v-show="item.rows.length" class="flex items-center gap-2 px-4 pt-2 pb-1 text-[13px] font-medium text-muted-foreground" data-testid="home-folder" :data-folder="item.folder.name">
-            <Folder :size="14" :stroke-width="1.75" class="shrink-0" />
-            <span class="truncate">{{ item.folder.name }}</span>
-          </h3>
-          <!-- A folder's rows sit in from its name, so the loose rows after them read as outside it. -->
-          <div v-for="e in item.type === 'folder' ? item.rows : [item.row]" :key="e.key" :class="item.type === 'folder' && 'pl-6'">
-            <ListRow
-              v-if="e.project" :title="e.project.name"
-              :line="e.bot?.status === 'waiting' ? 'Needs you' : e.live ? `${e.live} ${e.live === 1 ? 'worker' : 'workers'} running` : e.bot ? line(e.bot) : ''" :tone="e.bot?.status === 'waiting' ? 'warn' : 'plain'"
-              :side="side(s.host, e.bot?.last_message_at ?? null)" data-testid="project-row" :data-project="e.project.name" :data-live="e.live"
-              @click="push({ name: 'project', host: s.host.key, projectId: e.project.id })">
-              <template #lead><BotFace :state="faceForStatus(e.bot?.status ?? 'idle')" :color="e.bot?.colour ?? e.project.colour" :size="40" :still="e.bot?.status === 'idle'" /></template>
-            </ListRow>
-            <ListRow
-              v-else-if="e.bot" :title="e.bot.name" :line="line(e.bot)" :tone="e.bot.status === 'waiting' ? 'warn' : 'plain'"
-              :side="side(s.host, e.bot.last_message_at)" data-testid="bot-row" :data-bot="e.bot.name" :data-status="e.bot.status" @click="openChat(s.host, { bot: e.bot })">
-              <template #lead><BotFace :state="faceForStatus(e.bot.status)" :color="e.bot.colour" :size="40" :still="e.bot.status === 'idle'" /></template>
-            </ListRow>
-            <ListRow
-              v-else-if="e.group" :title="e.group.name" :line="e.group.last_message?.replace(/\s+/g, ' ') ?? `${e.group.bot_ids.length} bots`"
-              :side="side(s.host, e.group.last_message_at)" data-testid="group-row" :data-group="e.group.name" @click="openGroup(s.host, e.group)">
-              <template #lead><span class="grid size-10 shrink-0 place-items-center rounded-full bg-secondary text-muted-foreground"><UsersRound :size="18" :stroke-width="1.75" /></span></template>
-            </ListRow>
-          </div>
-        </template>
+    </nav>
+    <section v-if="current" class="pt-2" data-testid="home-section" :data-section="current.node.section.name">
+      <h2 class="sr-only">{{ current.node.section.name }}</h2>
+      <p v-if="!current.node.count" class="px-4 py-6 text-center text-[14px] text-muted-foreground" data-testid="home-section-empty">Nothing in {{ current.node.section.name }} yet.</p>
+      <template v-for="item in current.node.items" :key="item.key">
+        <h3 v-if="item.type === 'folder'" v-show="item.rows.length" class="flex items-center gap-2 px-4 pt-2 pb-1 text-[13px] font-medium text-muted-foreground" data-testid="home-folder" :data-folder="item.folder.name">
+          <Folder :size="14" :stroke-width="1.75" class="shrink-0" />
+          <span class="truncate">{{ item.folder.name }}</span>
+        </h3>
+        <!-- A folder's rows sit in from its name, so the loose rows after them read as outside it. -->
+        <div v-for="e in item.type === 'folder' ? item.rows : [item.row]" :key="e.key" :class="item.type === 'folder' && 'pl-6'">
+          <ListRow
+            v-if="e.project" :title="e.project.name"
+            :line="e.bot?.status === 'waiting' ? 'Needs you' : e.live ? `${e.live} ${e.live === 1 ? 'worker' : 'workers'} running` : e.bot ? line(e.bot) : ''" :tone="e.bot?.status === 'waiting' ? 'warn' : 'plain'"
+            :side="side(current.host, e.bot?.last_message_at ?? null)" data-testid="project-row" :data-project="e.project.name" :data-live="e.live"
+            @click="push({ name: 'project', host: current.host.key, projectId: e.project.id })">
+            <template #lead><BotFace :state="faceForStatus(e.bot?.status ?? 'idle')" :color="e.bot?.colour ?? e.project.colour" :size="40" :still="e.bot?.status === 'idle'" /></template>
+          </ListRow>
+          <ListRow
+            v-else-if="e.bot" :title="e.bot.name" :line="line(e.bot)" :tone="e.bot.status === 'waiting' ? 'warn' : 'plain'"
+            :side="side(current.host, e.bot.last_message_at)" data-testid="bot-row" :data-bot="e.bot.name" :data-status="e.bot.status" @click="openChat(current.host, { bot: e.bot })">
+            <template #lead><BotFace :state="faceForStatus(e.bot.status)" :color="e.bot.colour" :size="40" :still="e.bot.status === 'idle'" /></template>
+          </ListRow>
+          <ListRow
+            v-else-if="e.group" :title="e.group.name" :line="e.group.last_message?.replace(/\s+/g, ' ') ?? `${e.group.bot_ids.length} bots`"
+            :side="side(current.host, e.group.last_message_at)" data-testid="group-row" :data-group="e.group.name" @click="openGroup(current.host, e.group)">
+            <template #lead><span class="grid size-10 shrink-0 place-items-center rounded-full bg-secondary text-muted-foreground"><UsersRound :size="18" :stroke-width="1.75" /></span></template>
+          </ListRow>
+        </div>
       </template>
     </section>
 

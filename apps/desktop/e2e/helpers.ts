@@ -78,13 +78,20 @@ export async function launch(extraEnv: Record<string, string> = {}, sameHome?: s
   await page.waitForSelector('[data-ready="1"]')
   const started = await page.evaluate(() => window.bosunShell.started())
   const coldStartMs = Date.now() - started
+  const rpc = <T>(method: string, params: unknown = {}): T =>
+    JSON.parse(execFileSync(join(BIN, 'bosun'), ['--home', env.BOSUN_HOME, 'rpc', method, JSON.stringify(params)], { encoding: 'utf8' })) as T
+  // The list shows one section at a time. Most tests are about what is in it, so a new home keeps
+  // everything in one section (a layout an owner can have too); tests of sections ask for the
+  // starting layout with BOSUN_E2E_SECTIONS=default.
+  if (!sameHome && extraEnv.BOSUN_E2E_SECTIONS !== 'default') {
+    rpc('side.set', { rev: 0, sections: [{ id: 's_all', name: 'All', icon: 'layers', kinds: ['project', 'bot', 'automation', 'group'] }], folders: [], places: [], order: [] })
+  }
   return {
     app,
     page,
     home,
     coldStartMs,
-    rpc: <T>(method: string, params: unknown = {}) =>
-      JSON.parse(execFileSync(join(BIN, 'bosun'), ['--home', env.BOSUN_HOME, 'rpc', method, JSON.stringify(params)], { encoding: 'utf8' })) as T,
+    rpc,
     close: async () => {
       await app.close()
       rmSync(home, { recursive: true, force: true })

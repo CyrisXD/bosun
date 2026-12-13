@@ -1246,7 +1246,12 @@ export type SideSection = { id: string, name: string,
  * Kinds whose rows land here until the owner moves them: `project`, `bot`, `automation`,
  * `group`. Every kind has exactly one home section.
  */
-kinds: Array<string>, };
+kinds: Array<string>, 
+/**
+ * The picture on its tile in the sections rail: a name from the apps' own set
+ * (`folder`, `briefcase`, `house`…). Empty means the apps pick one from its kinds.
+ */
+icon: string, };
 
 /**
  * A sign-in Bosun runs to add a subscription account: the CLI's own login in a folder

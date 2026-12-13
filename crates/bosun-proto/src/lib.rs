@@ -574,6 +574,10 @@ proto! {
         /// `group`. Every kind has exactly one home section.
         #[serde(default)]
         pub kinds: Vec<String>,
+        /// The picture on its tile in the sections rail: a name from the apps' own set
+        /// (`folder`, `briefcase`, `house`…). Empty means the apps pick one from its kinds.
+        #[serde(default)]
+        pub icon: String,
     }
 
     /// A folder inside a section.

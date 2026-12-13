@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import {
   type SideEntry, type SideKind, addFolder, addSection, folderNameError, homeOf, moveFolder, moveRow, moveSection, placeBefore, placeOf, removeFolder, removeSection,
-  sectionNameError, sideTree, sortRows, startingLayout,
+  iconOf, renameSection, sectionNameError, sideTree, sortRows, startingLayout,
 } from './side'
 
 const row = (key: string, kind: SideKind = 'bot', over: Partial<SideEntry> = {}): SideEntry => ({ key, kind, name: key, at: 0, needs: false, busy: false, ...over })
@@ -132,5 +132,18 @@ describe('sorts', () => {
     const bots = sideTree(l, entries, 'recent')[1]!
     expect([bots.count, bots.needs]).toEqual([3, 1])
     expect(bots.items[0]).toMatchObject({ type: 'folder', needs: 1 })
+  })
+})
+
+describe('section icons', () => {
+  it('uses its own icon, else one from what lands in it', () => {
+    const l = startingLayout()
+    expect(l.sections.map(iconOf)).toEqual(['folder', 'bot', 'clock', 'users'])
+    const s = addSection(l, 'Work', undefined, 's_w', 'briefcase')
+    expect(iconOf(s)).toBe('briefcase')
+    renameSection(l, 's_w', 'Office', 'house')
+    expect(l.sections.find((x) => x.id === 's_w')).toMatchObject({ name: 'Office', icon: 'house' })
+    expect(iconOf({ id: 'x', name: 'x', kinds: [], icon: '' })).toBe('layers')
+    expect(iconOf({ id: 'x', name: 'x', kinds: ['automation'], icon: '' })).toBe('clock')
   })
 })

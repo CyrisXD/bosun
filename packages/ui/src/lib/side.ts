@@ -17,10 +17,15 @@ export const NAME_MAX = 60
 
 /** The list before the owner changed anything (the daemon's own starting layout). */
 export function startingLayout(): SideLayout {
-  const s = (id: string, name: string, kind: SideKind): SideSection => ({ id, name, kinds: [kind] })
+  const s = (id: string, name: string, kind: SideKind, icon: string): SideSection => ({ id, name, kinds: [kind], icon })
   return {
     rev: 0,
-    sections: [s('s_projects', 'Projects', 'project'), s('s_bots', 'Bots', 'bot'), s('s_automations', 'Automations', 'automation'), s('s_groups', 'Groups', 'group')],
+    sections: [
+      s('s_projects', 'Projects', 'project', 'folder'),
+      s('s_bots', 'Bots', 'bot', 'bot'),
+      s('s_automations', 'Automations', 'automation', 'clock'),
+      s('s_groups', 'Groups', 'group', 'users'),
+    ],
     folders: [],
     places: [],
     order: [],
@@ -49,6 +54,12 @@ export function newId(prefix: 's' | 'f'): string {
 }
 
 // ---- where things are ----
+
+const KIND_ICON: Record<SideKind, string> = { project: 'folder', bot: 'bot', automation: 'clock', group: 'users' }
+/** The name of a section's tile picture: its own, else the one for the first kind that lands in it. */
+export function iconOf(s: SideSection): string {
+  return s.icon || KIND_ICON[s.kinds[0] as SideKind] || 'layers'
+}
 
 /** The section rows of this kind land in until moved. */
 export function homeOf(l: SideLayout, kind: SideKind): string {
@@ -175,16 +186,18 @@ export function folderNameError(l: SideLayout, section: string, name: string, ex
 // ---- changes (each changes `l` in place; the app saves it) ----
 
 /** A new section, right after `after` (or last). */
-export function addSection(l: SideLayout, name: string, after?: string, id = newId('s')): SideSection {
-  const section: SideSection = { id, name: clip(name), kinds: [] }
+export function addSection(l: SideLayout, name: string, after?: string, id = newId('s'), icon = 'layers'): SideSection {
+  const section: SideSection = { id, name: clip(name), kinds: [], icon }
   const at = after ? l.sections.findIndex((s) => s.id === after) : -1
   l.sections.splice(at < 0 ? l.sections.length : at + 1, 0, section)
   return section
 }
 
-export function renameSection(l: SideLayout, id: string, name: string): void {
+export function renameSection(l: SideLayout, id: string, name: string, icon?: string): void {
   const s = l.sections.find((x) => x.id === id)
-  if (s) s.name = clip(name)
+  if (!s) return
+  s.name = clip(name)
+  if (icon !== undefined) s.icon = icon
 }
 
 /** Delete a section. Everything in it, folders included, moves to `into`, and so do the kinds

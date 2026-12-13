@@ -15,21 +15,23 @@ function makeRepo(): string {
   return repo
 }
 
-/** The sidebar's list, top to bottom: sections, folders and rows. */
+/** The sidebar's list, top to bottom: folders (`> `), rows, and while searching the section labels (`# `). */
 const listing = (page: Page): Promise<string[]> =>
   page
     .getByTestId('sidebar-list')
-    .locator('[data-testid="section-row"], [data-testid="folder-row"], [data-testid="project-row"], [data-testid="bot-row"], [data-testid="group-row"]')
+    .locator('[data-testid="search-section"], [data-testid="folder-row"], [data-testid="project-row"], [data-testid="bot-row"], [data-testid="group-row"]')
     .evaluateAll((els) =>
       els.map((e) =>
-        e.matches('[data-testid="section-row"]')
+        e.matches('[data-testid="search-section"]')
           ? `# ${e.getAttribute('data-section')}`
           : e.matches('[data-testid="folder-row"]')
             ? `> ${e.getAttribute('data-folder')}`
             : (e.getAttribute('data-project') ?? e.getAttribute('data-bot') ?? e.getAttribute('data-group') ?? ''),
       ),
     )
-const sectionRow = (page: Page, name: string): Locator => page.locator(`[data-testid="section-row"][data-section="${name}"]`)
+/** The rail's tiles, top to bottom. */
+const tiles = (page: Page): Promise<string[]> => page.getByTestId('section-tile').evaluateAll((els) => els.map((e) => e.getAttribute('data-section') ?? ''))
+const tile = (page: Page, name: string): Locator => page.locator(`[data-testid="section-tile"][data-section="${name}"]`)
 const botRow = (page: Page, name: string): Locator => page.locator(`[data-testid="bot-row"][data-bot="${name}"]`)
 const folderRow = (page: Page, name: string): Locator => page.locator(`[data-testid="folder-row"][data-folder="${name}"]`)
 const menu = (page: Page, id: string): Locator => page.locator(`[data-menu="${id}"]`)
@@ -199,9 +201,9 @@ test('the chat stays in the middle; the right panel has modes; both side columns
   }
 })
 
-test('sections, folders, sorts and right-click menus in the sidebar; a row that needs the owner says so', async () => {
+test('sections in a rail, folders, sorts and right-click menus in the sidebar; a row that needs the owner says so', async () => {
   const repo = makeRepo()
-  let t: Launched = await launch()
+  let t: Launched = await launch({ BOSUN_E2E_SECTIONS: 'default' })
   try {
     let { page, rpc } = t
     // Made in this order, so "Recent" lists the newest first: Zed, Juno, Atlas.
@@ -210,73 +212,101 @@ test('sections, folders, sorts and right-click menus in the sidebar; a row that 
     rpc('bot.create', { name: 'Zed', colour: '#2fd9c4', kind: 'personal' })
     rpc('project.add', { path: repo, name: 'Harbor', colour: '#3d8bff', hello: false })
     rpc('group.create', { name: 'Crew', bot_ids: [atlas.id, juno.id] })
-    await expect(botRow(page, 'Zed')).toBeVisible()
+    await expect(tile(page, 'Groups')).toBeVisible()
     const dialog = page.getByTestId('side-dialog')
     const nameField = page.getByTestId('side-name')
     const submit = page.getByTestId('side-submit')
+    const list = page.getByTestId('sidebar-list')
+    const search = page.getByTestId('side-search')
 
-    // ---- to start, one section a kind; one with nothing in it is not drawn ----
+    // ---- to start, a tile a kind (one with nothing in it is left out); the list shows one section ----
     await page.getByTestId('sort-menu').click()
     await page.locator('[data-sort="name"]').click()
-    expect(await listing(page)).toEqual(['# Projects', 'Harbor', '# Bots', 'Atlas', 'Juno', 'Zed', '# Groups', 'Crew'])
+    expect(await tiles(page)).toEqual(['Projects', 'Bots', 'Groups'])
+    await expect(tile(page, 'Bots').getByTestId('tile-count')).toHaveText('3')
+    await expect(tile(page, 'Projects')).toHaveAttribute('aria-selected', 'true')
+    expect(await listing(page)).toEqual(['Harbor'])
+    await tile(page, 'Bots').click()
+    await expect(list).toHaveAttribute('data-section', 'Bots')
+    await expect(page.getByTestId('section-head')).toContainText('Bots')
+    expect(await listing(page)).toEqual(['Atlas', 'Juno', 'Zed'])
 
-    // ---- a section: the name is needed and must be new; it goes last ----
-    await page.getByTestId('new-menu').click()
-    await page.getByTestId('new-section').click()
+    // ---- a section: from the rail's +; the name is needed and must be new; an icon is guessed, then picked ----
+    await page.getByTestId('rail-new').click()
     await submit.click()
     await expect(page.getByTestId('side-error')).toHaveText('Give the section a name.')
     await nameField.fill('bots')
     await submit.click()
     await expect(page.getByTestId('side-error')).toHaveText('There is already a section with that name.')
     await nameField.fill('Personal')
+    await expect(page.locator('[data-testid="side-icons"] [data-icon="house"]')).toHaveAttribute('aria-checked', 'true')
+    await page.locator('[data-testid="side-icons"] [data-icon="heart"]').click()
+    await expect(page.locator('[data-testid="side-icons"] [data-icon="heart"]')).toHaveAttribute('aria-checked', 'true')
     await nameField.press('Enter')
     await expect(dialog).toHaveCount(0)
-    // Once the owner arranges the list, every section shows, empty ones too.
-    expect(await listing(page)).toEqual(['# Projects', 'Harbor', '# Bots', 'Atlas', 'Juno', 'Zed', '# Automations', '# Groups', 'Crew', '# Personal'])
-    await expect(page.getByTestId('section-empty')).toHaveCount(2)
+    // Once the owner arranges the list, every section gets a tile, empty ones too; the new one is on screen.
+    expect(await tiles(page)).toEqual(['Projects', 'Bots', 'Automations', 'Groups', 'Personal'])
+    await expect(tile(page, 'Personal')).toHaveAttribute('aria-selected', 'true')
+    await expect(page.getByTestId('section-empty')).toContainText('Nothing in Personal yet.')
 
-    // ---- moving rows: the "Move to" menu, and a drag onto a section ----
+    // ---- moving rows: the "Move to" menu, and a drag onto a tile ----
+    await tile(page, 'Bots').click()
     await botRow(page, 'Atlas').click({ button: 'right' })
     await menu(page, 'move-to').hover()
     await expect(page.getByTestId('row-submenu').locator('[data-menu]')).toHaveText(['Projects', 'Bots', 'Automations', 'Groups', 'Personal', 'New folder…', 'New section…'])
     await menu(page, 'move-section-Personal').click()
-    await botRow(page, 'Juno').dragTo(sectionRow(page, 'Personal'))
-    await page.locator('[data-testid="group-row"][data-group="Crew"]').dragTo(sectionRow(page, 'Personal'))
-    expect((await listing(page)).slice(-5)).toEqual(['# Groups', '# Personal', 'Atlas', 'Crew', 'Juno'])
+    await expect(botRow(page, 'Atlas')).toHaveCount(0)
+    await botRow(page, 'Juno').dragTo(tile(page, 'Personal'))
+    await expect(botRow(page, 'Juno')).toHaveCount(0)
+    await tile(page, 'Groups').click()
+    await page.locator('[data-testid="group-row"][data-group="Crew"]').dragTo(tile(page, 'Personal'))
+    await expect(page.getByTestId('section-empty')).toBeVisible()
+    await expect(tile(page, 'Personal').getByTestId('tile-count')).toHaveText('3')
+    await tile(page, 'Personal').click()
+    expect(await listing(page)).toEqual(['Atlas', 'Crew', 'Juno'])
 
     // ---- folders: made from a row (which goes in), names new within their section ----
+    await tile(page, 'Bots').click()
     await botRow(page, 'Zed').click({ button: 'right' })
     await menu(page, 'move-to').hover()
     await menu(page, 'move-new-folder').click()
     await nameField.fill('Home')
     await submit.click()
-    expect((await listing(page)).slice(0, 5)).toEqual(['# Projects', 'Harbor', '# Bots', '> Home', 'Zed'])
-    await sectionRow(page, 'Bots').click({ button: 'right' })
-    await menu(page, 'section-new-folder').click()
+    expect(await listing(page)).toEqual(['> Home', 'Zed'])
+    await page.getByTestId('new-menu').click()
+    await page.getByTestId('new-folder').click()
     await nameField.fill('home')
     await submit.click()
     await expect(page.getByTestId('side-error')).toHaveText('There is already a folder with that name in this section.')
     await page.keyboard.press('Escape')
-    // A folder dragged onto a section takes what is in it along.
-    await folderRow(page, 'Home').dragTo(sectionRow(page, 'Personal'))
-    expect((await listing(page)).slice(-6)).toEqual(['# Personal', '> Home', 'Zed', 'Atlas', 'Crew', 'Juno'])
+    // A folder dragged onto a tile takes what is in it along.
+    await folderRow(page, 'Home').dragTo(tile(page, 'Personal'))
+    await expect(folderRow(page, 'Home')).toHaveCount(0)
+    await tile(page, 'Personal').click()
+    expect(await listing(page)).toEqual(['> Home', 'Zed', 'Atlas', 'Crew', 'Juno'])
     await shot(page, 'sidebar-sections.png')
 
-    // ---- sections move: by drag, by Alt+↑/↓, by their menu ----
-    await sectionRow(page, 'Personal').dragTo(sectionRow(page, 'Projects'))
-    expect((await listing(page)).filter((l) => l.startsWith('#'))).toEqual(['# Personal', '# Projects', '# Bots', '# Automations', '# Groups'])
-    await sectionRow(page, 'Personal').getByTestId('section-toggle').focus()
+    // ---- tiles move: by drag, by Alt+↑/↓, by their menu; the arrows walk them ----
+    await tile(page, 'Personal').dragTo(tile(page, 'Projects'))
+    expect(await tiles(page)).toEqual(['Personal', 'Projects', 'Bots', 'Automations', 'Groups'])
+    await tile(page, 'Personal').focus()
     await page.keyboard.press('Alt+ArrowDown')
-    expect((await listing(page)).filter((l) => l.startsWith('#'))).toEqual(['# Projects', '# Personal', '# Bots', '# Automations', '# Groups'])
-    await expect(sectionRow(page, 'Personal').getByTestId('section-toggle')).toBeFocused()
-    await sectionRow(page, 'Groups').click({ button: 'right' })
+    expect(await tiles(page)).toEqual(['Projects', 'Personal', 'Bots', 'Automations', 'Groups'])
+    await expect(tile(page, 'Personal')).toBeFocused()
+    await tile(page, 'Groups').click({ button: 'right' })
     await menu(page, 'move-up').click()
-    expect((await listing(page)).filter((l) => l.startsWith('#'))).toEqual(['# Projects', '# Personal', '# Bots', '# Groups', '# Automations'])
-    // Dropped on the lower half of a header, a section goes after it, so one can go last.
-    await sectionRow(page, 'Groups').dragTo(sectionRow(page, 'Automations'), { targetPosition: { x: 40, y: 24 } })
-    expect((await listing(page)).filter((l) => l.startsWith('#'))).toEqual(['# Projects', '# Personal', '# Bots', '# Automations', '# Groups'])
+    expect(await tiles(page)).toEqual(['Projects', 'Personal', 'Bots', 'Groups', 'Automations'])
+    // Dropped on the lower half of a tile, a tile goes after it, so one can go last.
+    await tile(page, 'Groups').dragTo(tile(page, 'Automations'), { targetPosition: { x: 20, y: 46 } })
+    expect(await tiles(page)).toEqual(['Projects', 'Personal', 'Bots', 'Automations', 'Groups'])
+    await tile(page, 'Personal').focus()
+    await page.keyboard.press('ArrowUp')
+    await expect(tile(page, 'Projects')).toBeFocused()
+    await expect(tile(page, 'Projects')).toHaveAttribute('aria-selected', 'true')
+    await page.keyboard.press('ArrowDown')
+    await expect(tile(page, 'Personal')).toHaveAttribute('aria-selected', 'true')
 
-    // ---- needs you: the row, its face, and its section and folder when folded ----
+    // ---- needs you: the row, its face, its folder when folded, and its tile from any section ----
     const atlasRow = page.locator('[data-testid="side-row"]').filter({ has: botRow(page, 'Atlas') })
     await expect(atlasRow).toHaveAttribute('data-needs', 'false')
     rpc('item.add', { bot_id: atlas.id, title: 'Renew the domain', status: 'needs_you' })
@@ -284,79 +314,115 @@ test('sections, folders, sorts and right-click menus in the sidebar; a row that 
     await expect(atlasRow.locator('svg[data-state]')).toHaveAttribute('data-state', 'confused')
     await expect(atlasRow.getByTestId('row-line')).toHaveText('Renew the domain')
     await expect(atlasRow.getByTestId('needs-badge')).toHaveText('1')
+    await expect(tile(page, 'Personal').getByTestId('tile-needs')).toHaveText('1')
+    await tile(page, 'Bots').click()
+    await expect(tile(page, 'Personal')).toHaveAttribute('data-needs', 'true')
     if (process.env.BOSUN_SHOTS) await page.waitForTimeout(1500)
     await shot(page, 'sidebar-needs-you.png')
-    await expect(page.getByTestId('section-needs')).toHaveCount(0)
-    await sectionRow(page, 'Personal').getByTestId('section-toggle').click()
-    await expect(sectionRow(page, 'Personal')).toHaveAttribute('data-open', 'false')
-    await expect(botRow(page, 'Atlas')).toHaveCount(0)
-    await expect(sectionRow(page, 'Personal').getByTestId('section-needs')).toBeVisible()
-    await expect(sectionRow(page, 'Personal')).toContainText('4')
-    // A search opens what it finds and hides sections with no match.
-    await page.getByTestId('sidebar').getByPlaceholder('Search').fill('at')
+    // A search looks in every section and says which each match is in.
+    await search.fill('at')
     expect(await listing(page)).toEqual(['# Personal', 'Atlas'])
-    await page.getByTestId('sidebar').getByPlaceholder('Search').fill('')
-    await sectionRow(page, 'Personal').getByTestId('section-toggle').click()
-    await expect(botRow(page, 'Atlas')).toBeVisible()
+    await search.fill('r')
+    expect(await listing(page)).toEqual(['# Projects', 'Harbor', '# Personal', 'Crew'])
+    await search.fill('')
+    await expect(list).toHaveAttribute('data-section', 'Bots')
+    // A chat opened from somewhere else brings its section on screen.
+    await page.keyboard.press('ControlOrMeta+k')
+    await page.getByTestId('palette').getByPlaceholder('Jump to a bot or run a command').fill('Juno')
+    await page.keyboard.press('Enter')
+    await expect(page.getByTestId('chat-title')).toHaveText('Juno')
+    await expect(tile(page, 'Personal')).toHaveAttribute('aria-selected', 'true')
 
     // ---- Manual: rows and folders go where they are dropped, or with Alt+↑/↓ ----
     await page.getByTestId('sort-menu').click()
     await page.locator('[data-sort="manual"]').click()
     await botRow(page, 'Juno').dragTo(botRow(page, 'Atlas'))
-    expect((await listing(page)).slice(2, 8)).toEqual(['# Personal', '> Home', 'Zed', 'Juno', 'Atlas', 'Crew'])
+    expect(await listing(page)).toEqual(['> Home', 'Zed', 'Juno', 'Atlas', 'Crew'])
     await botRow(page, 'Juno').focus()
     await page.keyboard.press('Alt+ArrowDown')
-    expect((await listing(page)).slice(2, 8)).toEqual(['# Personal', '> Home', 'Zed', 'Atlas', 'Juno', 'Crew'])
+    expect(await listing(page)).toEqual(['> Home', 'Zed', 'Atlas', 'Juno', 'Crew'])
     // A folder can sit among the rows.
     await folderRow(page, 'Home').dragTo(page.locator('[data-testid="group-row"][data-group="Crew"]'))
-    expect((await listing(page)).slice(2, 8)).toEqual(['# Personal', 'Atlas', 'Juno', '> Home', 'Zed', 'Crew'])
+    expect(await listing(page)).toEqual(['Atlas', 'Juno', '> Home', 'Zed', 'Crew'])
     // While a search hides rows, a drop moves between places but never reorders.
-    await page.getByTestId('sidebar').getByPlaceholder('Search').fill('e')
+    await search.fill('e')
     await expect(botRow(page, 'Atlas')).toHaveCount(0)
     await page.locator('[data-testid="group-row"][data-group="Crew"]').dragTo(folderRow(page, 'Home'))
-    await page.getByTestId('sidebar').getByPlaceholder('Search').fill('')
-    expect((await listing(page)).slice(2, 8)).toEqual(['# Personal', 'Atlas', 'Juno', '> Home', 'Zed', 'Crew'])
+    await search.fill('')
+    expect(await listing(page)).toEqual(['Atlas', 'Juno', '> Home', 'Zed', 'Crew'])
     await expect(folderRow(page, 'Home')).toContainText('2')
     await page.getByTestId('sort-menu').click()
     await page.locator('[data-sort="name"]').click()
 
-    // ---- rename and delete; nothing in them is lost ----
-    await sectionRow(page, 'Personal').click({ button: 'right' })
-    await menu(page, 'section-rename').click()
+    // ---- the rail hides and shows (a button, ⌘⇧S); hidden, the section's name picks another ----
+    await page.getByTestId('rail-toggle').click()
+    await expect(page.getByTestId('section-rail')).toHaveCount(0)
+    await page.getByTestId('section-switch').click()
+    await page.locator('[data-testid="switch-section"][data-section="Bots"]').click()
+    await expect(list).toHaveAttribute('data-section', 'Bots')
+    await page.keyboard.press('ControlOrMeta+Shift+s')
+    await expect(page.getByTestId('section-rail')).toBeVisible()
+    await tile(page, 'Personal').click()
+
+    // ---- edit and delete; nothing in them is lost ----
+    await tile(page, 'Personal').click({ button: 'right' })
+    await menu(page, 'section-edit').click()
     await expect(nameField).toHaveValue('Personal')
+    await expect(page.locator('[data-testid="side-icons"] [data-icon="heart"]')).toHaveAttribute('aria-checked', 'true')
     await nameField.fill('Home life')
+    await page.locator('[data-testid="side-icons"] [data-icon="star"]').click()
     await submit.click()
-    await expect(sectionRow(page, 'Home life')).toBeVisible()
-    await sectionRow(page, 'Automations').click({ button: 'right' })
+    await expect(tile(page, 'Home life')).toBeVisible()
+    await expect(page.getByTestId('section-head')).toContainText('Home life')
+    await tile(page, 'Automations').click({ button: 'right' })
     await menu(page, 'section-delete').click()
     await expect(dialog).toContainText('It is empty. New automations will land in “Bots”.')
     await submit.click()
-    await expect(sectionRow(page, 'Automations')).toHaveCount(0)
+    await expect(tile(page, 'Automations')).toHaveCount(0)
 
-    // Quit and start again: sections, folders, what is in them and the sort are as they were left.
+    // Quit with the rail hidden and start again: sections, folders, what is in them, the sort, the
+    // section on screen and the hidden rail are as they were left.
+    await page.getByTestId('rail-toggle').click()
     const before = await listing(page)
     t = await t.restart()
     ;({ page, rpc } = t)
-    await expect(botRow(page, 'Zed')).toBeVisible()
+    await expect(botRow(page, 'Atlas')).toBeVisible()
+    await expect(page.getByTestId('section-rail')).toHaveCount(0)
     expect(await listing(page)).toEqual(before)
+    await page.getByTestId('rail-toggle').click()
+    expect(await tiles(page)).toEqual(['Projects', 'Home life', 'Bots', 'Groups'])
     // The host keeps them, so every app and phone reads the same.
-    const kept = rpc<{ sections: { name: string }[] }>('side.get', {})
-    expect(kept.sections.map((x) => x.name)).toEqual(['Projects', 'Home life', 'Bots', 'Groups'])
+    const kept = rpc<{ sections: { name: string; icon: string }[] }>('side.get', {})
+    expect(kept.sections.map((x) => `${x.name}:${x.icon}`)).toEqual(['Projects:folder', 'Home life:star', 'Bots:bot', 'Groups:users'])
 
     const dialog2 = page.getByTestId('side-dialog')
-    await sectionRow(page, 'Home life').click({ button: 'right' })
+    await tile(page, 'Home life').click({ button: 'right' })
     await menu(page, 'section-delete').click()
     await expect(dialog2).toContainText('Its 1 folder, 3 bots and 1 group move to:')
     await page.getByTestId('side-into').selectOption({ label: 'Bots' })
     await page.getByTestId('side-submit').click()
-    expect(await listing(page)).toEqual(['# Projects', 'Harbor', '# Bots', '> Home', 'Crew', 'Zed', 'Atlas', 'Juno', '# Groups'])
+    // The section on screen gives way to where its contents went.
+    await expect(tile(page, 'Bots')).toHaveAttribute('aria-selected', 'true')
+    expect(await listing(page)).toEqual(['> Home', 'Crew', 'Zed', 'Atlas', 'Juno'])
     await folderRow(page, 'Home').click({ button: 'right' })
     await menu(page, 'folder-delete').click()
     await expect(dialog2).toContainText('stays in its section')
     await page.getByTestId('side-submit').click()
-    expect(await listing(page)).toEqual(['# Projects', 'Harbor', '# Bots', 'Atlas', 'Crew', 'Juno', 'Zed', '# Groups'])
+    expect(await listing(page)).toEqual(['Atlas', 'Crew', 'Juno', 'Zed'])
+
+    // ---- a bot made from a section's + lands in that section ----
+    await tile(page, 'Projects').click()
+    await page.getByTestId('new-menu').click()
+    await page.getByTestId('new-bot').click()
+    await page.locator('[data-testid="create-bot-kind"] [data-kind="personal"]').click()
+    await page.getByTestId('bot-name').fill('Nova')
+    await page.getByTestId('create-bot-submit').click()
+    await expect(page.getByTestId('chat-title')).toHaveText('Nova')
+    await expect(tile(page, 'Projects')).toHaveAttribute('aria-selected', 'true')
+    expect(await listing(page)).toEqual(['Harbor', 'Nova'])
 
     // ---- other right-click menus ----
+    await tile(page, 'Bots').click()
     await botRow(page, 'Atlas').click({ button: 'right' })
     await expect(page.getByTestId('row-menu').locator('[data-menu]')).toHaveText(['Open chat', 'Settings', 'Move to', 'Copy name', 'Delete bot…'])
     await menu(page, 'open-settings').click()
@@ -386,6 +452,7 @@ test('sections, folders, sorts and right-click menus in the sidebar; a row that 
     await page.locator('[data-theme-choice="light"]').click()
     await shot(page, 'app-settings-light.png')
     await page.getByTestId('settings-close').click()
+    await shot(page, 'sidebar-sections-light.png')
     await botRow(page, 'Atlas').click({ button: 'right' })
     await menu(page, 'move-to').hover()
     await expect(page.getByTestId('row-submenu')).toBeVisible()

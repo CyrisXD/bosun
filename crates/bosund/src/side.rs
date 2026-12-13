@@ -18,18 +18,19 @@ const MAX_ROWS: usize = 10_000;
 
 /// The list before the owner changed anything: one section a kind, as the list always looked.
 pub fn starting_layout() -> SideLayout {
-    let section = |id: &str, name: &str, kind: &str| SideSection {
+    let section = |id: &str, name: &str, kind: &str, icon: &str| SideSection {
         id: id.into(),
         name: name.into(),
         kinds: vec![kind.into()],
+        icon: icon.into(),
     };
     SideLayout {
         rev: 0,
         sections: vec![
-            section("s_projects", "Projects", "project"),
-            section("s_bots", "Bots", "bot"),
-            section("s_automations", "Automations", "automation"),
-            section("s_groups", "Groups", "group"),
+            section("s_projects", "Projects", "project", "folder"),
+            section("s_bots", "Bots", "bot", "bot"),
+            section("s_automations", "Automations", "automation", "clock"),
+            section("s_groups", "Groups", "group", "users"),
         ],
         folders: vec![],
         places: vec![],
@@ -82,6 +83,12 @@ pub fn validate(mut l: SideLayout) -> RpcResult<SideLayout> {
             return Err(RpcErr::invalid("There is already a section with that name."));
         }
         s.kinds.retain(|k| KINDS.contains(&k.as_str()) && homed.insert(k.clone()));
+        // An icon the apps do not know is drawn as their default; one that is not a plain name is dropped.
+        if s.icon.len() > 32
+            || !s.icon.bytes().all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'-')
+        {
+            s.icon.clear();
+        }
     }
     for k in KINDS {
         if !homed.contains(k) {
@@ -183,6 +190,16 @@ mod tests {
 
     fn folder(id: &str, name: &str, section: &str) -> SideFolder {
         SideFolder { id: id.into(), name: name.into(), section: section.into() }
+    }
+
+    #[test]
+    fn icons_are_plain_names_or_nothing() {
+        let mut l = starting_layout();
+        l.sections[0].icon = "briefcase".into();
+        l.sections[1].icon = "<svg>".into();
+        let l = validate(l).unwrap();
+        assert_eq!(l.sections[0].icon, "briefcase");
+        assert_eq!(l.sections[1].icon, "");
     }
 
     #[test]

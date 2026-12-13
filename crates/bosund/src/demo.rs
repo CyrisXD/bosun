@@ -1380,10 +1380,11 @@ impl Seeder<'_> {
     /// The bot list the way an owner might keep it: sections for work and for home, folders in
     /// them, automations on their own.
     fn layout(&self, b: &Bots) -> RpcResult<()> {
-        let section = |id: &str, name: &str, kinds: &[&str]| SideSection {
+        let section = |id: &str, name: &str, kinds: &[&str], icon: &str| SideSection {
             id: id.into(),
             name: name.into(),
             kinds: kinds.iter().map(|k| k.to_string()).collect(),
+            icon: icon.into(),
         };
         let folder = |id: &str, name: &str, section: &str| SideFolder {
             id: id.into(),
@@ -1409,9 +1410,9 @@ impl Seeder<'_> {
         self.d.set_side_layout(SideLayout {
             rev: self.d.side_layout()?.rev,
             sections: vec![
-                section("s_work", "Work", &["project"]),
-                section("s_personal", "Personal", &["bot", "group"]),
-                section("s_automations", "Automations", &["automation"]),
+                section("s_work", "Work", &["project"], "briefcase"),
+                section("s_personal", "Personal", &["bot", "group"], "house"),
+                section("s_automations", "Automations", &["automation"], "clock"),
             ],
             folders: vec![
                 folder("f_clients", "Client work", "s_work"),

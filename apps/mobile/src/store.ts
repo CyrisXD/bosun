@@ -49,8 +49,8 @@ export const app = reactive({
   stack: [] as Screen[],
   chats: {} as Record<string, ChatState>,
   theme: (localStorage.getItem('bosun.theme') ?? 'dark') as 'dark' | 'light',
-  /** Sections of Home folded on this phone. */
-  folded: JSON.parse(localStorage.getItem('bosun.folded') ?? '[]') as string[],
+  /** The section Home shows, as `host:section`. */
+  homeSection: localStorage.getItem('bosun.homeSection') ?? '',
   /** A card that just arrived somewhere else in the app. */
   banner: null as null | { host: string; card: PendingCard; text: string; who: string },
   /** The last save of the hosts failed (no Keychain access). */
@@ -72,11 +72,9 @@ export function pop(): void {
 }
 
 /** Fold or unfold a section of Home (this phone only). */
-export function toggleFolded(id: string): void {
-  const i = app.folded.indexOf(id)
-  if (i >= 0) app.folded.splice(i, 1)
-  else app.folded.push(id)
-  localStorage.setItem('bosun.folded', JSON.stringify(app.folded))
+export function setHomeSection(id: string): void {
+  app.homeSection = id
+  localStorage.setItem('bosun.homeSection', id)
 }
 
 export function setTheme(theme: 'dark' | 'light'): void {

@@ -102,7 +102,7 @@ test('source control: the graph, commit details, diffs, and staging and committi
     await expect(row('Fix a typo').locator('[data-testid="ref-pill"][data-worktree="1"]')).toHaveText('fix/typo')
 
     // ---- one commit in the right panel ----
-    await expect(page.getByTestId('panel')).toHaveAttribute('data-kind', 'source')
+    await expect(page.getByTestId('panel')).toHaveAttribute('data-mode', 'source')
     await expect(page.getByTestId('panel-source-empty')).toBeVisible()
     await row('Merge feature/search').click()
     await expect(page.getByTestId('panel-commit-subject')).toHaveText('Merge feature/search')

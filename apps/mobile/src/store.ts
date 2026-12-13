@@ -140,7 +140,7 @@ async function refresh(host: Host, topic: string): Promise<void> {
     if (all || topic === 'cards') noteCards(host, await c.call('card.pending'), !host.loaded)
     if (all || topic === 'host') host.info = await c.call('host.info')
     if (all || topic === 'usage') app.usageTick++
-    if (all || topic === 'workers' || topic.startsWith('git:')) app.gitTick++
+    if (all || topic === 'workers' || topic.startsWith('git:') || topic.startsWith('files:')) app.gitTick++
     if (topic.startsWith('chat:')) await reloadChat(host, topic.slice(5))
     if (all) {
       for (const key of Object.keys(app.chats)) if (key.startsWith(`${host.key}:`)) await reloadChat(host, key.slice(host.key.length + 1))

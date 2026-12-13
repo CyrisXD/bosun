@@ -1,7 +1,7 @@
 import { type Page, expect, test } from '@playwright/test'
 import { join } from 'node:path'
 import { INDEX, PAGES, settingKey } from '../src/renderer/src/lib/settingsIndex'
-import { launch, ROOT, shot } from './helpers'
+import { launch, openSection, ROOT, shot } from './helpers'
 
 const FAKE = join(ROOT, 'target/debug/bosun-fake-harness')
 
@@ -152,9 +152,8 @@ test('a bot\'s long editors open in a sheet over the chat, and folds have one-li
     await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0]!.setSize(1280, 820))
     rpc('bot.create', { name: 'Atlas', colour: '#44e3ff', kind: 'personal', instructions: '# Job\n\nKeep **short** notes.' })
     await page.locator('[data-testid="bot-row"][data-bot="Atlas"]').click()
-    await page.getByTestId('tab-settings').click()
-    const list = (await page.getByTestId('settings-picker').isVisible()) ? page.getByTestId('settings-picker') : page.getByTestId('settings-nav')
-    await list.locator('[data-section="instructions"]').click()
+    await openSection(page, 'instructions')
+    await expect(page.locator('[data-section="instructions"]').getByTestId('fold-summary')).toHaveText('Job')
     await expect(page.getByTestId('instructions-peek').locator('h1')).toHaveText('Job')
     await page.getByTestId('instructions-edit').click()
     const sheet = page.getByTestId('settings-sheet')
@@ -164,7 +163,7 @@ test('a bot\'s long editors open in a sheet over the chat, and folds have one-li
     await themed(page, 'settings-sheet-instructions')
     await page.keyboard.press('Escape')
     await expect(sheet).toHaveCount(0)
-    await list.locator('[data-section="routines"]').click()
+    await openSection(page, 'routines')
     await page.getByTestId('routine-new').click()
     await expect(sheet).toHaveAttribute('data-sheet', 'New routine')
     await themed(page, 'settings-sheet-routine')

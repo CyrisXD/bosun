@@ -57,7 +57,7 @@ folded. The foot has three icons: Settings, Computers, Usage.
   again." A card whose asker stopped waiting closes as "No longer waiting".
 
 **Middle.** The chat of the selected bot, project manager or group, whatever the panel shows. The
-header's right side holds terminals, search and the panel toggle.
+header's right side holds search, the chat's menu, a hairline and the panel's mode icons.
 
 **Message box.** The text on top; under it one row: attach, the bot's quick controls, send. The
 controls are four quiet buttons, each an icon and what is set now: approvals (Ask, Auto, Never
@@ -69,42 +69,55 @@ that is running; agent, model and thinking from its next turn. Changing the agen
 Settings, puts the model back to that agent's default. When the row has under 380 px, the agent and thinking keep
 only their icons. A group's message box has no controls: its bots each have their own.
 
-**Right panel** (⌘. or the toggle; drag its edge). It has one width, whatever tab is open: 420 px
-to start, from 300 px up to what leaves the chat 380 px. A tab never moves the panel's edge;
-each tab lays itself out for the width it is given, as a side bar does in an editor.
+**Right panel: modes** (2026-12-14). The panel shows one mode at a time, picked from icons at the
+right of the chat header, after a hairline: Overview, Browser, Files and Source control (projects),
+Terminal, Computer (automations). A chat only shows the icons that mean something for it; a group
+has only Overview. The open mode's icon is in ink; a click on it again hides the panel, any icon
+brings it back. ⌘1 to ⌘6 are the icons in order, ⌘. hides and shows the panel. Each chat opens
+on the mode it was left in. Each mode keeps its own width (drag the edge): 420 px to start, from
+300 px up to what leaves the chat 380 px. The expand button at the panel's top right (⌘⇧.) gives
+the panel the whole window but the sidebar; the chat becomes a 48 px strip with the bot's face,
+and a click on it gives the chat its room back.
 
-**Browser tab** (project bots; also the globe in the chat header). A tool row: back, forward,
-reload (a cross while loading), the address, open in my own browser, close. The address reads as
-the owner typed it: `localhost:5173`, or a project file by its path. Under it the page, edge to
-edge. When the bot opens a page and its chat is on screen, the panel switches to this tab.
-Nothing open: one centred block that says so and offers the ways in as buttons, the most useful
-one filled: "Open dev · localhost:5173" for a running command, "Start dev" for a stopped one
-(the page opens when it is up), "Add `npm run dev`" when the project has none. A page that
-did not load gets one line above it with why, "Start dev" if that is the likely cause, and
-"Try again". Info's **Run** section has the same commands as rows: Start or Stop, and Open once
-it prints a port.
+The panel's top row is the mode's own: the face, name and state for Overview; the address and
+tools for Browser; open file tabs for Files; the branch scope for Source control; the terminal
+picker for Terminal; Take control and Start/Stop for Computer. Nothing else repeats a heading.
 
-Info, the Overview and a group's panel are built from the same section: a hairline across the panel, a title in medium ink
-with its count, an action at the title's right where there is one (All usage, Check again,
-Prune stale), then rows. Rows have no boxes of their own; text sits 20 px from the panel's edge
-on every tab and a row's hover tint reaches to 12 px. The line and the space above a title are
-what set one section apart from the next, so nothing inside a section draws a border. A title
-folds its section. Source control's lists take the same titles and edge; Settings is a form, so
-its rows stay in one bordered list. Tabs on top:
-- **Info**: the bot's face, state, usage, items and routines; for a project also the branch line,
-  workers, pull requests and run commands; for a group its members, shared memory and items.
-- **Overview** (projects): workers (task, branch, +/−, cost, with Terminal, Review, Message,
-  Stop), pull requests with their checks, run commands, items, activity, worktrees.
-- **Source** (projects): the branch, the commit box, Staged and Changes; History (the graph) or
-  one diff. Stacked until the panel is 900 px wide, side by side from there. A diff is unified
-  while it has less than 560 px and can be split when it has more.
-- **Settings**: one section at a time, each with an icon. In a panel under 540 px a strip of tabs
-  sits on top under a hairline: icon and name, the open one in ink with a 2 px ink bar under it.
-  It scrolls sideways (a mouse wheel turns it too), fades at an edge with more past it, keeps the
-  open tab in view and steps with the arrow keys; a hairline splits Project, Project manager and
-  Danger. From 540 px the same list stands beside the page with the group headings. A bot that is
-  not a manager has the same without the Project entries. Rows stack in a narrow panel.
-Picking another bot keeps the tab when that bot has it. Asking for a tab opens the panel.
+When a bot opens a page and the panel is hidden or on Overview, the panel switches to Browser and
+says "Opened by <bot>" in the top row for a few seconds. In any other mode it does not move; the
+Browser icon gets a dot until the owner looks. A bot or worker changing files puts a dot on Files.
+
+**Overview** is one scrolling column of folds, all at the same level: Overview (what needs the
+owner, the branch line for a project, items), Workers (and how new workers start), Pull requests,
+Run, Routines, Usage and budget, then a quiet "Settings" label and Profile, Agent, Instructions,
+Memory, Skills and tools, Approvals, Vault access, Project, Danger. A fold that means nothing for
+the chat is left out. A folded row shows its summary at the right in muted ink (amber when it needs
+the owner), so most of the time nobody opens it; several folds may be open at once, and which ones
+are remembered per kind of chat. Instructions, memory and a routine's form open in the sheet over
+the chat. A group's Overview has Overview, Members, Group memory and Danger.
+
+**Browser** keeps its home in the panel: back, forward, reload, the address, open in my own
+browser and close in the top row, the page under it edge to edge. Nothing open: one centred block
+with the ways in ("Open dev · localhost:5173", "Start dev", "Add `npm run dev`"). Every bot has a
+browser for the owner; only a project's opens project files and is driven by the bot's tools.
+
+**Files** (projects): the tree above the editor while narrow, beside it from 640 px; open files are
+tabs in the top row with a dot while unsaved. CodeMirror 6, loaded on first use, with the app's
+colours; ⌘S saves, ⌘P finds a file by name, ⌘F searches. A file changed on disk reloads by itself
+when it has no edits; with edits, one line says who changed it and offers Reload or Keep mine.
+
+**Source control**: Changes and History stacked, side by side from 900 px; a diff is unified under
+560 px. Worktrees are a fold at its foot (Prune stale asks first).
+
+**Terminal**: one terminal at a time (workers and run commands), picked from the top row; a
+worker's Stop and Remove sit beside the picker.
+
+**Computer** (automations): the screen, Take control / Give back, Start or Stop and the state in
+the top row; the computer's settings at the foot.
+
+Folds and lists share one section style: a hairline, a title in medium ink with its count or
+summary, an action at the right where there is one, then rows with no boxes of their own, text
+20 px from the panel's edge.
 
 **Picture viewer** (`packages/ui/src/ImageViewer.vue`, one for the app). Every picture opens in it:
 a bot's, the owner's own attachments and the message box's previews. A click anywhere closes it,
@@ -115,7 +128,7 @@ between fit and the picture's own pixels; a drag moves a zoomed picture; 0 or Es
 Copy, Save to Downloads and Open in Preview (Share on the phone) sit at the top right. It fades
 over 120 ms, the page behind does not scroll, and closing gives the keyboard back.
 
-**Right-click menus.** Sidebar rows (open, a tab, move to folder, copy, remove), folders, workers,
+**Right-click menus.** Sidebar rows (open, a mode, move to folder, copy, remove), folders, workers,
 groups, the list itself (new, sort), chat messages (copy), changed files (open, stage, discard,
 copy path) and commits (open, compare, copy). Text fields get the system's Cut, Copy, Paste.
 
@@ -170,12 +183,13 @@ budgets" link at the foot that opens the Usage sheet. The page column starts rig
 720 px for forms, up to 1100 px for the Library. Below 900 px the nav folds into a "Settings"
 menu button at the top left that opens it as a drawer (Esc closes the drawer first), and the page
 takes the full width. Usage, Computers, the command palette (⌘K), the settings sheet and the new
-project, bot and group dialogs are sheets over the window. Terminals are a drawer under the chat.
+project, bot and group dialogs are sheets over the window. Terminals are a mode of the panel.
 None of them is open until asked for.
 
 **Phone** (`apps/mobile`, see `docs/MOBILE.md`). One column: Home is the sidebar's sections with
 "Needs you" first, then a chat or a project pushed over it. Same tokens, faces and blocks as the
-desktop. No sidebar, no panel, no editing.
+desktop. No sidebar, no panel, no editing. A project's screen has the panel's modes as a segmented
+strip at the top: Overview, Files (read only) and Terminal.
 
 ## Tokens
 `packages/ui/src/tokens.css`. Names follow shadcn (`--background`, `--foreground`, `--card`,

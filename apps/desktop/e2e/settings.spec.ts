@@ -58,10 +58,10 @@ test('settings: the folds of the Overview, the memory sheet, and the app pages',
     // Memory and instructions are long edits: they open in a sheet over the chat.
     await openSection(page, 'memory')
     await page.getByTestId('memory-open').click()
-    await expect(page.getByTestId('panel-sheet')).toHaveAttribute('data-sheet', 'memory')
+    await expect(page.getByTestId('settings-sheet')).toHaveAttribute('data-sheet', 'Memory')
     await themed(page, 'settings-wide-memory')
     await page.keyboard.press('Escape')
-    await expect(page.getByTestId('panel-sheet')).toHaveCount(0)
+    await expect(page.getByTestId('settings-sheet')).toHaveCount(0)
 
     // Wide: the same column, wider.
     const resize = page.getByTestId('panel-resize')

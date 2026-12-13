@@ -77,7 +77,7 @@ test('add a project, meet its manager, use each tab, change settings and remove 
     await expect(page.getByTestId('project-row')).toHaveCount(1)
     await expect(page.getByTestId('bot-row')).toHaveCount(0)
     await expect(page.getByTestId('messages')).toContainText("Hello. I'm the project manager for Harbor.")
-    await expect(page.getByTestId('tab-overview')).toHaveAttribute('aria-expanded', 'true')
+    await expect(page.getByTestId('mode-overview')).toHaveAttribute('aria-pressed', 'true')
     const project = rpc<Project[]>('project.list')[0]!
     expect(project).toMatchObject({ name: 'Harbor', icon: 'anchor', default_branch: 'main', fence: true })
 
@@ -97,8 +97,7 @@ test('add a project, meet its manager, use each tab, change settings and remove 
     // Overview: the manager's workers and items.
     await openMode(page, 'overview')
     await expect(page.getByTestId('overview-no-workers')).toBeVisible()
-    await expect(page.getByTestId('overview-item')).toHaveText([/Approve the release plan/, /the billing page rollout/])
-    await openMode(page, 'overview')
+    await expect(page.getByTestId('panel').getByTestId('item')).toHaveText([/Approve the release plan/, /the billing page rollout/])
     await say(page, 'Start a worker to add release notes')
     await expect(page.locator('[data-block="worker"]')).toHaveAttribute('data-status', 'done')
     await openMode(page, 'overview')
@@ -148,7 +147,7 @@ test('add a project, meet its manager, use each tab, change settings and remove 
     await expect(page.getByTestId('project-error')).toContainText('inside the project')
     // The manager's own settings are sections of the same page; it cannot be deleted on its own.
     await openSection(page, 'instructions')
-    const manager = page.getByTestId('bot-settings')
+    const manager = page.getByTestId('panel')
     await manager.getByTestId('instructions-edit').click()
     await page.getByTestId('bot-instructions').fill('Keep STATUS.md true.')
     await page.getByTestId('bot-instructions').blur()
@@ -159,16 +158,13 @@ test('add a project, meet its manager, use each tab, change settings and remove 
     await expect.poll(() => rpc<{ instructions: string; approval_mode: string }[]>('bot.list').find((b) => b.instructions === 'Keep STATUS.md true.')?.approval_mode).toBe('auto')
     await expect(page.getByTestId('bot-delete')).toHaveCount(0)
 
-    // A personal bot's settings are a tab of the panel, beside its chat.
+    // A personal bot's settings are folds of its Overview, beside its chat; it has no Source control.
     await page.locator('[data-testid="bot-row"][data-bot="Atlas"]').click()
-    await openMode(page, 'overview')
-    await expect(page.getByTestId('bot-settings-page')).toBeVisible()
     await openSection(page, 'danger')
     await expect(page.getByTestId('bot-delete')).toBeVisible()
     await expect(page.getByTestId('composer')).toBeVisible()
-    await expect(page.getByTestId('tab-source')).toHaveCount(0)
-    await openMode(page, 'overview')
-    await expect(page.getByTestId('bot-settings-page')).toHaveCount(0)
+    await expect(page.getByTestId('mode-source')).toHaveCount(0)
+    await expect(page.getByTestId('mode-files')).toHaveCount(0)
 
     // Remove the project: its manager goes, every file stays, its memory is saved first.
     rpc('memory.write', { bot_id: pm.id, text: 'ships on Fridays\n' })

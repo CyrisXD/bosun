@@ -18,7 +18,6 @@ import Sidebar from './components/Sidebar.vue'
 import UsageView from './components/UsageView.vue'
 import { MAIN_BOT, allBots, app, modes, selectedBot, selectedGroup, setDemo, setView, startMain, toggleExpanded, togglePanel } from './store'
 import ChatStrip from './components/panel/ChatStrip.vue'
-import PanelSheet from './components/panel/PanelSheet.vue'
 
 // The picture viewer's Save and Open: the bytes go to the main process, which writes them.
 async function pictureBytes(url: string): Promise<ArrayBuffer> {
@@ -97,7 +96,6 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onKey))
       </main>
     </template>
     <PaneLayer />
-    <PanelSheet />
     <ImageViewer />
     <CreateBotDialog />
     <NewProjectDialog />

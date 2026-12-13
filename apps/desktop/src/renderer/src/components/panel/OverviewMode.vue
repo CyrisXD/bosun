@@ -3,13 +3,15 @@
 // doing and what it tracks, then its work (workers, pull requests, run commands, routines), its
 // usage, and under a quiet "Settings" label everything about how it is set up. A fold that means
 // nothing for this kind of chat is left out. Each folded row says what is set, so most of the time
-// nobody has to open it. Long edits (instructions, memory) open in a sheet over the chat.
+// nobody has to open it. Long edits (instructions, memory, routines) open in a sheet over the chat
+// (lib/sheet.ts); the summaries are lib/summaries.ts.
 import type { BotLibrary } from '@bosun/client'
-import { BotFace, MarkdownText, UiButton, faceForStatus } from '@bosun/ui'
+import { BotFace, faceForStatus } from '@bosun/ui'
 import { ArrowDown, ArrowUp, GitBranch } from 'lucide-vue-next'
 import { computed, ref, watch } from 'vue'
 import { limitLine } from '../../lib/limit'
 import { choicesOf, effortLabel, resolveRun } from '../../lib/models'
+import { approvalsSummary, instructionsSummary, memorySummary as memoryLine, profileSummary, projectSummary, routinesSummary, skillsSummary as skillsLine, vaultSummary as vaultLine } from '../../lib/summaries'
 import { budgetBars, live, usd } from '../../lib/usage'
 import { RUNNING, app, needsLine, needsOf, needsYou, selectedBot, selectedGit, selectedHost, selectedProject } from '../../store'
 import ProjectOverview from '../ProjectOverview.vue'
@@ -18,6 +20,8 @@ import SectionAgent from '../settings/SectionAgent.vue'
 import SectionApprovals from '../settings/SectionApprovals.vue'
 import SectionBudget from '../settings/SectionBudget.vue'
 import SectionDanger from '../settings/SectionDanger.vue'
+import SectionInstructions from '../settings/SectionInstructions.vue'
+import SectionMemory from '../settings/SectionMemory.vue'
 import SectionProfile from '../settings/SectionProfile.vue'
 import SectionProject from '../settings/SectionProject.vue'
 import SectionSkills from '../settings/SectionSkills.vue'
@@ -67,35 +71,25 @@ const overviewSummary = computed(() => {
   if (needList.value.length) return `Needs you${needList.value.length > 1 ? ` · ${needList.value.length}` : ''}`
   return n ? plural(n, 'open item') : 'Nothing tracked'
 })
-const routineSummary = computed(() => {
-  const active = routines.value.filter((r) => r.active).length
-  if (!routines.value.length) return 'None'
-  return active === routines.value.length ? plural(active, 'routine') : `${active} of ${routines.value.length} on`
-})
+const routineSummary = computed(() => routinesSummary(routines.value))
 const month = computed(() => (live.bot ? budgetBars(live.bot.bot).find((b) => b.label === 'This month') : undefined))
 const usageSummary = computed(() => {
   const m = month.value
   if (!m) return ''
   return m.limit ? `${usd(m.spent)} of ${usd(m.limit)} this month` : `${usd(m.spent)} this month`
 })
-const AGENT: Record<string, string> = { claude: 'Claude Code', codex: 'Codex', pi: 'Pi', fake: 'Fake agent' }
+// What actually runs, as the message box says it (the bot's default model resolved), not "Default model".
 const agentSummary = computed(() => {
   const b = bot.value
   if (!b || !host.value) return ''
   const run = resolveRun(choicesOf(host.value, b.harness, b.source ?? ''), b.model ?? '', b.settings.effort)
-  const name = host.value.agents.find((a) => a.harness === b.harness)?.name || AGENT[b.harness] || b.harness
+  const name = host.value.agents.find((a) => a.harness === b.harness)?.name || b.harness
   return [name, run.known?.name || run.model || 'Default model', run.effort && effortLabel(run.effort)].filter(Boolean).join(' · ')
 })
-const instructionLines = computed(() => (bot.value?.instructions ?? '').split('\n').filter((l) => l.trim()).length)
-const APPROVAL: Record<string, string> = { ask: 'Ask', auto: 'Auto', never: 'Never ask' }
-const vaultSummary = computed(() => {
-  const n = bot.value?.settings.vault_allow?.length ?? 0
-  return n ? plural(n, 'entry', 'entries') : 'None'
-})
-
+const vaultSummary = computed(() => (bot.value && host.value ? vaultLine(bot.value.settings.vault_allow ?? null, host.value.vault ?? []) : ''))
 // Read once per bot (and when the library or memory changes): what the skills fold and the memory fold say.
 const library = ref<BotLibrary | null>(null)
-const memoryLines = ref<number | null>(null)
+const memoryText = ref<string | null>(null)
 async function readExtras(): Promise<void> {
   const h = host.value
   const b = bot.value
@@ -106,20 +100,11 @@ async function readExtras(): Promise<void> {
   ])
   if (bot.value?.id !== b.id) return
   library.value = lib
-  memoryLines.value = mem === null ? null : mem.split('\n').filter((l) => l.trim()).length
+  memoryText.value = mem
 }
 watch([() => bot.value?.id, () => app.libraryTick, () => app.memoryTick], () => void readExtras(), { immediate: true })
-const skillsSummary = computed(() => {
-  const on = (library.value?.items ?? []).filter((i) => i.on)
-  if (!library.value) return ''
-  const count = (k: string): number => on.filter((i) => i.item.kind === k).length
-  const parts = [count('skill') && plural(count('skill'), 'skill'), count('mcp') && `${count('mcp')} MCP`, count('tool') && plural(count('tool'), 'tool')].filter(Boolean)
-  if (!parts.length) return 'None'
-  const t = library.value.tokens
-  return [...parts, t ? `~${t >= 1000 ? `${Math.round(t / 100) / 10}k` : t} tokens` : ''].filter(Boolean).join(' · ')
-})
-const memorySummary = computed(() => (memoryLines.value === null ? '' : memoryLines.value ? plural(memoryLines.value, 'line') : 'Empty'))
-const tail = (path: string): string => path.split('/').filter(Boolean).slice(-1)[0] ?? path
+const skillsSummary = computed(() => skillsLine(library.value))
+const memorySummary = computed(() => (memoryText.value === null ? '' : memoryLine(memoryText.value)))
 </script>
 
 <template>
@@ -176,37 +161,28 @@ const tail = (path: string): string => path.split('/').filter(Boolean).slice(-1)
       </PanelSection>
 
       <h2 class="px-5 pt-7 pb-1 text-xs text-muted-foreground" data-testid="settings-label">Settings</h2>
-      <PanelSection id="profile" title="Profile">
+      <PanelSection id="profile" title="Profile" :summary="profileSummary(bot)">
         <div class="px-2"><SectionProfile :host="host" :bot="bot" /></div>
       </PanelSection>
       <PanelSection id="agent" title="Agent" :summary="agentSummary">
         <div class="px-2"><SectionAgent :host="host" :bot="bot" /></div>
       </PanelSection>
-      <PanelSection id="instructions" title="Instructions" :summary="instructionLines ? plural(instructionLines, 'line') : 'None yet'">
-        <div class="px-2" data-testid="instructions-fold">
-          <div v-if="bot.instructions.trim()" class="selectable relative max-h-40 overflow-hidden text-[13px] leading-5 text-muted-foreground [mask-image:linear-gradient(to_bottom,#000_70%,transparent)]">
-            <MarkdownText :text="bot.instructions" :dark="app.theme === 'dark'" />
-          </div>
-          <p v-else class="text-[13px] text-muted-foreground">Nothing written yet. The bot reads this at the start of every turn.</p>
-          <UiButton size="sm" class="mt-2" data-testid="instructions-edit" @click="app.sheet = 'instructions'">{{ bot.instructions.trim() ? 'Edit instructions' : 'Write instructions' }}</UiButton>
-        </div>
+      <PanelSection id="instructions" title="Instructions" :summary="instructionsSummary(bot.instructions)">
+        <div class="px-2"><SectionInstructions :host="host" :bot="bot" /></div>
       </PanelSection>
       <PanelSection id="memory" title="Memory" :summary="memorySummary">
-        <div class="px-2">
-          <p class="text-[13px] leading-[18px] text-muted-foreground">What {{ bot.name }} keeps between chats. It reads its main file every turn.</p>
-          <UiButton size="sm" class="mt-2" data-testid="memory-open" @click="app.sheet = 'memory'">Open memory</UiButton>
-        </div>
+        <div class="px-2"><SectionMemory :host="host" :bot="bot" /></div>
       </PanelSection>
       <PanelSection id="skills" title="Skills and tools" :summary="skillsSummary">
         <div class="px-2"><SectionSkills :host="host" :bot="bot" /></div>
       </PanelSection>
-      <PanelSection id="approvals" title="Approvals" :summary="APPROVAL[bot.approval_mode] ?? bot.approval_mode" :warn="bot.approval_mode === 'never'">
+      <PanelSection id="approvals" title="Approvals" :summary="approvalsSummary(bot.approval_mode)" :warn="bot.approval_mode === 'never'">
         <div class="px-2"><SectionApprovals :host="host" :bot="bot" /></div>
       </PanelSection>
       <PanelSection id="vault" title="Vault access" :summary="vaultSummary">
         <div class="px-2"><SectionVault :host="host" :bot="bot" /></div>
       </PanelSection>
-      <PanelSection v-if="project" id="project" title="Project" :summary="tail(project.path)">
+      <PanelSection v-if="project" id="project" title="Project" :summary="projectSummary(project)">
         <div class="px-2" data-testid="project-settings"><SectionProject /></div>
       </PanelSection>
       <PanelSection id="danger" title="Danger">

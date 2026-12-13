@@ -100,11 +100,12 @@ test('every settings section saves and survives a restart', async () => {
 
     await page.locator('[data-testid="bot-row"][data-bot="Atlas"]').click()
     await openMode(page, 'overview')
-    await expect(page.getByTestId('settings-nav').locator('[data-section]')).toHaveText([
-      'Profile', 'Agent', 'Instructions', 'Memory', 'Skills and tools', 'Routines', 'Vault access', 'Approvals', 'Usage and budget', 'Danger',
+    expect(await page.getByTestId('panel').locator('[data-testid="panel-section"]').evaluateAll((els) => els.map((e) => e.getAttribute('data-section')))).toEqual([
+      'overview', 'routines', 'usage', 'profile', 'agent', 'instructions', 'memory', 'skills', 'approvals', 'vault', 'danger',
     ])
 
     // Profile.
+    await section('profile')
     await page.getByTestId('bot-settings-name').fill('Atlas Prime')
     await page.getByTestId('bot-settings-name').blur()
     await page.locator('[data-colour="Violet"]').click()
@@ -191,18 +192,19 @@ test('every settings section saves and survives a restart', async () => {
     await shot(page, 'm11-routine-form.png')
     await page.getByTestId('routine-save').click()
     await expect(page.getByTestId('settings-sheet')).toHaveCount(0)
-    const row = page.locator('[data-testid="settings-routine"][data-name="Morning"]')
-    await expect(row.getByTestId('settings-routine-when')).toContainText('Next')
+    const row = page.getByTestId('routine').filter({ hasText: 'Morning' })
+    await expect(row.getByTestId('routine-when')).toHaveText(/^in /)
     expect(rpc<{ name: string; approval_mode: string; triggers: unknown[] }[]>('routine.list', { bot_id: atlas.id })).toMatchObject([
       { name: 'Morning', approval_mode: 'never', triggers: [{ type: 'cron', expr: '30 7 * * 1' }] },
     ])
     // Edit keeps what was saved; run now runs it.
-    await row.getByTestId('settings-routine-edit').click()
+    await row.getByRole('button', { name: /Morning/ }).click()
+    await row.getByTestId('routine-edit').click()
     await expect(page.getByTestId('routine-cron')).toHaveValue('30 7 * * 1')
     await expect(page.getByTestId('routine-approval')).toHaveValue('never')
     await page.getByTestId('routine-cancel').click()
     await expect(page.getByTestId('settings-sheet')).toHaveCount(0)
-    await row.getByTestId('settings-routine-run').click()
+    await row.getByTestId('routine-run').click()
     await expect.poll(() => rpc<{ status: string }[]>('run.list', {}).map((r) => r.status)).toEqual(['done'])
 
     // Vault access: only the ticked entries.
@@ -225,10 +227,10 @@ test('every settings section saves and survives a restart', async () => {
     await expect(page.locator('[data-testid="approval-rule"][data-tool="Bash"]')).toHaveAttribute('data-rule', 'block')
     expect(bot().approval_mode).toBe('never')
 
-    // A project manager: its sections sit under the project's, with Workers among them.
+    // A project manager: the same folds plus Project, and its worker defaults in the Workers fold.
     await page.locator('[data-testid="project-row"][data-project="Harbor"]').click()
     await openMode(page, 'overview')
-    await expect(page.getByTestId('settings-nav')).toContainText('Project manager')
+    await expect(page.locator('[data-testid="panel-section"][data-section="project"]')).toHaveCount(1)
     await section('workers')
     await page.getByTestId('worker-harness').selectOption('fake')
     await page.getByTestId('worker-model').fill('fake-worker-9')
@@ -272,7 +274,7 @@ test('every settings section saves and survives a restart', async () => {
     await expect(page.getByTestId('bot-library-item')).toHaveCount(1)
     await expect(page.locator('[data-testid="bot-library-item"][data-name="notes"] [data-testid="bot-library-toggle"]')).toBeChecked()
     await section('routines')
-    await expect(page.locator('[data-testid="settings-routine"][data-name="Morning"]')).toBeVisible()
+    await expect(page.getByTestId('routine').filter({ hasText: 'Morning' })).toBeVisible()
     await section('vault')
     await expect(page.locator('[data-testid="vault-allow"][data-entry="Echo key"]')).toBeChecked()
     await section('approvals')

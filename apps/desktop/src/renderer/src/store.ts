@@ -90,7 +90,6 @@ export const app = reactive({
   /** A fold to bring into view (and open) on the Overview. */
   focusFold: '',
   /** A long edit open in a sheet over the chat: which part, for the bot on screen. */
-  sheet: '' as '' | 'instructions' | 'memory',
   /** Width of the left column in px. */
   sidebarWidth: clampSidebar(Number(localStorage.getItem('bosun.sidebarWidth')) || 272),
   /** The window's width, to keep room for the chat between the two columns. */
@@ -630,7 +629,6 @@ export async function selectBot(hostKey: string, botId: string): Promise<void> {
   // Each chat opens on the mode it was left in.
   if (app.sel?.botId !== botId) {
     app.view = app.modeByChat[`${hostKey}:${botId}`] ?? 'overview'
-    app.sheet = ''
   }
   app.sel = { host: hostKey, botId }
   await openChat(host, bot.chat_id)
@@ -641,7 +639,6 @@ export async function selectGroup(hostKey: string, groupId: string): Promise<voi
   if (!host?.groups.some((g) => g.id === groupId)) return
   app.sel = { host: hostKey, botId: '', groupId }
   app.view = 'overview'
-  app.sheet = ''
   await openChat(host, groupId)
 }
 

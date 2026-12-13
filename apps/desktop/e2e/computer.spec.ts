@@ -1,6 +1,6 @@
 import { execFileSync } from 'node:child_process'
 import { type Locator, expect, test } from '@playwright/test'
-import { launch, say, shot } from './helpers'
+import { launch, openMode, say, shot } from './helpers'
 
 // Starts a real container, so it only runs when asked for: BOSUN_DOCKER_E2E=1 pnpm e2e computer
 test.skip(!process.env.BOSUN_DOCKER_E2E, 'needs Docker: set BOSUN_DOCKER_E2E=1')
@@ -33,6 +33,7 @@ test('the owner watches a bot work on its desktop and takes control', async () =
   const replies = page.locator('[data-role="bot"][data-status="done"]')
   try {
     await page.locator('[data-testid="bot-row"][data-bot="Scout"]').click()
+    await openMode(page, 'computer')
     await expect(page.getByTestId('computer-status')).toHaveText('Not started yet')
     await expect(page.locator('[data-computer-mode="private"]')).toHaveAttribute('aria-checked', 'true')
 

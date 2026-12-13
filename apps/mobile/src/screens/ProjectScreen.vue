@@ -1,8 +1,9 @@
 <script setup lang="ts">
-// One project, to look at: its workers, pull requests and items. Nothing here changes the repo.
-import type { ProjectPulls, ProjectStatus, PullRequest } from '@bosun/client'
+// One project, to look at, in the desktop panel's modes as a segmented strip: Overview (workers,
+// pull requests, items), Files (read only) and Terminal. Nothing here changes the repo.
+import type { FileEntry, FileText, ProjectPulls, ProjectStatus, PullRequest } from '@bosun/client'
 import { shortTime } from '@bosun/ui/lib/time'
-import { ChevronRight, CircleCheck, CircleDashed, CircleX, GitBranch, MessageCircle, SquareTerminal } from 'lucide-vue-next'
+import { ChevronLeft, ChevronRight, CircleCheck, CircleDashed, CircleX, File, Folder, GitBranch, MessageCircle, SquareTerminal } from 'lucide-vue-next'
 import { computed, ref, watch } from 'vue'
 import TopBar from '../components/TopBar.vue'
 import { RUNNING, type Screen, app, hostOf, openChat, push } from '../store'
@@ -16,6 +17,41 @@ const items = computed(() => (host.value?.items ?? []).filter((i) => i.bot_id ==
 const status = ref<ProjectStatus | null>(null)
 const pulls = ref<ProjectPulls | null>(null)
 const openPull = ref(0)
+const MODES = [
+  { id: 'overview', label: 'Overview' },
+  { id: 'files', label: 'Files' },
+  { id: 'terminal', label: 'Terminal' },
+] as const
+const mode = ref<(typeof MODES)[number]['id']>('overview')
+
+// ---- Files: one folder at a time, a file opens as text ----
+const dir = ref('')
+const entries = ref<FileEntry[] | null>(null)
+const file = ref<FileText | null>(null)
+const fileError = ref('')
+async function readDir(): Promise<void> {
+  const h = host.value
+  if (!h || mode.value !== 'files') return
+  const path = dir.value
+  const list = await h.client.call('file.tree', { project_id: props.screen.projectId, path }).catch((e: Error) => ((fileError.value = e.message), null))
+  if (path === dir.value) entries.value = list
+}
+async function openEntry(e: FileEntry): Promise<void> {
+  fileError.value = ''
+  if (e.dir) return void ((dir.value = e.path), (entries.value = null), void readDir())
+  file.value = await host.value!.client.call('file.read', { project_id: props.screen.projectId, path: e.path }).catch((err: Error) => ((fileError.value = err.message), null))
+}
+function up(): void {
+  if (file.value) return void (file.value = null)
+  dir.value = dir.value.split('/').slice(0, -1).join('/')
+  entries.value = null
+  void readDir()
+}
+watch([mode, () => app.gitTick], () => {
+  void readDir()
+  const f = file.value
+  if (f && mode.value === 'files') void host.value?.client.call('file.read', { project_id: props.screen.projectId, path: f.path }).then((t) => file.value?.path === t.path && (file.value = t), () => {})
+})
 
 async function load(): Promise<void> {
   const h = host.value
@@ -43,7 +79,43 @@ function pullLine(p: PullRequest): string {
         <MessageCircle :size="20" :stroke-width="1.75" />
       </button>
     </TopBar>
-    <div class="scroll min-h-0 flex-1 overflow-y-auto pb-8">
+    <div class="flex gap-1 border-b border-border px-4 pb-2" role="tablist" aria-label="Project" data-testid="project-modes">
+      <button
+        v-for="m in MODES" :key="m.id" type="button" role="tab" class="press h-9 flex-1 rounded-lg text-[14px]" :class="mode === m.id ? 'bg-secondary font-medium text-foreground' : 'text-muted-foreground'"
+        :aria-selected="mode === m.id" :data-mode="m.id" @click="mode = m.id">
+        {{ m.label }}
+      </button>
+    </div>
+
+    <div v-if="mode === 'files'" class="scroll min-h-0 flex-1 overflow-y-auto pb-8" data-testid="project-files" :data-dir="dir">
+      <button v-if="dir || file" type="button" class="press flex h-11 w-full items-center gap-1.5 px-3 text-[15px] text-muted-foreground" data-testid="files-up" @click="up">
+        <ChevronLeft :size="18" :stroke-width="1.75" /><span class="min-w-0 truncate">{{ file ? file.path : dir }}</span>
+      </button>
+      <p v-if="fileError" class="px-4 py-2 text-[15px] text-destructive">{{ fileError }}</p>
+      <template v-if="file">
+        <p v-if="file.binary || file.too_large" class="px-4 py-2 text-[15px] text-muted-foreground">{{ file.binary ? 'A binary file.' : 'Too large to show here.' }}</p>
+        <pre v-else class="selectable px-4 py-2 font-mono text-[12px] leading-[18px] whitespace-pre-wrap break-words" data-testid="file-text">{{ file.text }}</pre>
+      </template>
+      <template v-else>
+        <p v-if="entries && !entries.length" class="px-4 py-2 text-[15px] text-muted-foreground">An empty folder.</p>
+        <button v-for="e in entries ?? []" :key="e.path" type="button" class="press flex min-h-11 w-full items-center gap-3 border-b border-border px-4 text-left" data-testid="file-entry" :data-path="e.path" @click="openEntry(e)">
+          <component :is="e.dir ? Folder : File" :size="18" :stroke-width="1.75" class="shrink-0 text-muted-foreground" />
+          <span class="min-w-0 flex-1 truncate text-[15px]">{{ e.name }}</span>
+          <ChevronRight v-if="e.dir" :size="16" :stroke-width="1.75" class="shrink-0 text-faint-foreground" />
+        </button>
+      </template>
+    </div>
+
+    <div v-else-if="mode === 'terminal'" class="scroll min-h-0 flex-1 overflow-y-auto pb-8" data-testid="project-terminals">
+      <p v-if="!workers.length" class="px-4 py-3 text-[15px] text-muted-foreground">No terminals. A worker's terminal shows here while it works.</p>
+      <button v-for="w in workers" :key="w.id" type="button" class="press flex min-h-[60px] w-full items-center gap-3 border-b border-border px-4 text-left" data-testid="terminal-row" @click="push({ name: 'terminal', host: screen.host, workerId: w.id })">
+        <SquareTerminal :size="18" :stroke-width="1.75" class="shrink-0 text-muted-foreground" />
+        <span class="min-w-0 flex-1"><span class="block truncate font-medium">{{ w.name }}</span><span class="block truncate text-[14px] text-muted-foreground">{{ WORKER[w.status] ?? w.status }} · {{ w.branch }}</span></span>
+        <ChevronRight :size="16" :stroke-width="1.75" class="shrink-0 text-faint-foreground" />
+      </button>
+    </div>
+
+    <div v-else class="scroll min-h-0 flex-1 overflow-y-auto pb-8">
       <section class="pt-4" data-testid="project-workers">
         <h2 class="px-4 pb-1 text-[13px] text-muted-foreground">Workers</h2>
         <p v-if="!workers.length" class="px-4 py-2 text-[15px] text-muted-foreground">No workers. Ask the project manager to start one.</p>

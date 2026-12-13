@@ -36,7 +36,7 @@ async function carry(page: Page, from: Locator, to: Locator): Promise<void> {
   await page.mouse.up()
 }
 
-test('the chat stays in the middle; the right panel has the tabs; both side columns resize', async () => {
+test('the chat stays in the middle; the right panel has modes; both side columns resize', async () => {
   const repo = makeRepo()
   let t: Launched = await launch()
   try {
@@ -46,20 +46,21 @@ test('the chat stays in the middle; the right panel has the tabs; both side colu
     const panel = page.getByTestId('panel')
     const chat = page.getByTestId('chat')
 
-    // A project: four sections one under the other, the overview open, and the chat is there
-    // beside every one of them.
+    // A project: its modes are icons in the chat header, Overview first and open, and the chat is
+    // there beside every one of them.
     await page.locator('[data-testid="project-row"][data-project="Harbor"]').click()
-    await expect(panel.locator('[data-testid^="tab-"]')).toHaveText(['Overview', 'Browser', 'Source control', 'Settings'])
-    await expect(page.getByTestId('tab-overview')).toHaveAttribute('aria-expanded', 'true')
-    await expect(panel).toHaveAttribute('data-kind', 'project')
-    for (const [tab, kind] of [['browser', 'browser'], ['source', 'source'], ['settings', 'settings'], ['overview', 'project']] as const) {
-      await page.getByTestId(`tab-${tab}`).click()
-      await expect(panel).toHaveAttribute('data-kind', kind)
+    const modes = page.getByTestId('mode-bar').locator('button[data-testid^="mode-"]')
+    expect(await modes.evaluateAll((els) => els.map((e) => e.getAttribute('data-testid')))).toEqual(['mode-overview', 'mode-browser', 'mode-files', 'mode-source', 'mode-terminal'])
+    await expect(page.getByTestId('mode-overview')).toHaveAttribute('aria-pressed', 'true')
+    await expect(panel).toHaveAttribute('data-mode', 'overview')
+    for (const mode of ['browser', 'files', 'source', 'terminal', 'overview'] as const) {
+      await openMode(page, mode)
+      await expect(page.getByTestId(`mode-${mode}`)).toHaveAttribute('aria-pressed', 'true')
       await expect(chat).toBeVisible()
       await expect(page.getByTestId('composer')).toBeVisible()
       await expect(page.getByTestId('chat-title')).toHaveText('Harbor')
     }
-    // The chat works while a tab is open beside it.
+    // The chat works while a mode is open beside it.
     await openMode(page, 'source')
     await say(page, 'hello there')
     await expect(page.locator('[data-role="bot"][data-status="done"]').last()).toBeVisible()
@@ -69,48 +70,41 @@ test('the chat stays in the middle; the right panel has the tabs; both side colu
     await expect(panel.getByTestId('project-overview')).toBeVisible()
     await shot(page, 'layout-overview-tab.png')
 
-    // An open section's header folds it back to the overview.
-    await openMode(page, 'source')
-    await openMode(page, 'source')
-    await expect(page.getByTestId('tab-overview')).toHaveAttribute('aria-expanded', 'true')
+    // The open mode's icon again hides the panel; any icon brings it back.
+    await page.getByTestId('mode-overview').click()
+    await expect(panel).toHaveCount(0)
+    await expect(chat).toBeVisible()
+    await page.getByTestId('mode-source').click()
+    await expect(panel).toHaveAttribute('data-mode', 'source')
 
-    // A bot that is not a project has Overview and Settings. Opening another chat or project
-    // opens its overview.
+    // A bot that is not a project has Overview, Browser and Terminal; its settings are folds of the
+    // Overview. Each chat opens on the mode it was left in.
     await botRow(page, 'Atlas').click()
-    await expect(panel.locator('[data-testid^="tab-"]')).toHaveText(['Overview', 'Settings'])
-    await expect(panel).toHaveAttribute('data-kind', 'personal')
+    expect(await modes.evaluateAll((els) => els.map((e) => e.getAttribute('data-testid')))).toEqual(['mode-overview', 'mode-browser', 'mode-terminal'])
+    await expect(panel).toHaveAttribute('data-mode', 'overview')
     await shot(page, 'layout-bot-overview.png')
-    await openMode(page, 'overview')
-    await expect(panel.getByTestId('bot-settings-page')).toBeVisible()
+    await openSection(page, 'profile')
     await page.locator('[data-testid="project-row"][data-project="Harbor"]').click()
-    await expect(panel).toHaveAttribute('data-kind', 'project')
-    await openMode(page, 'overview')
+    await expect(panel).toHaveAttribute('data-mode', 'source')
+    await openSection(page, 'project')
     await expect(panel.getByTestId('project-settings')).toBeVisible()
     await shot(page, 'layout-settings-tab.png')
 
-    // Closing the panel leaves the chat alone; a tab asked for opens it again.
-    await page.getByTestId('toggle-panel').click()
+    // ⌘. hides the panel and leaves the chat alone; a mode asked for from a menu opens it again.
+    await page.keyboard.press('Meta+Period')
     await expect(panel).toHaveCount(0)
     await expect(chat).toBeVisible()
     await page.locator('[data-testid="project-row"][data-project="Harbor"]').click({ button: 'right' })
     await menu(page, 'open-source').click()
-    await expect(panel).toHaveAttribute('data-kind', 'source')
+    await expect(panel).toHaveAttribute('data-mode', 'source')
+    // ⌘1 is the first icon.
+    await page.keyboard.press('Meta+1')
+    await expect(panel).toHaveAttribute('data-mode', 'overview')
 
-    // One width for every tab: switching tabs never moves the panel's edge or the chat's.
+    // Each mode keeps its own width; the chat takes what is left.
     const width = async (el: Locator): Promise<number> => Math.round((await el.boundingBox())?.width ?? 0)
-    const tabs = ['overview', 'browser', 'source', 'settings'] as const
-    const widths = async (): Promise<number[]> => {
-      const seen: number[] = []
-      for (const tab of tabs) {
-        await page.getByTestId(`tab-${tab}`).click()
-        await expect(page.getByTestId(`tab-${tab}`)).toHaveAttribute('aria-expanded', 'true')
-        seen.push(await width(panel), await width(chat))
-      }
-      return seen
-    }
     const chatWidth = await width(chat)
-    expect(await widths()).toEqual(tabs.flatMap(() => [420, chatWidth]))
-    // Dragged wider on one tab, it is that wide on all of them, and for a bot that is not a project.
+    expect(await width(panel)).toBe(420)
     const pull = async (dx: number): Promise<void> => {
       const box = (await page.getByTestId('panel-resize').boundingBox())!
       const y = box.y + box.height / 2
@@ -121,55 +115,54 @@ test('the chat stays in the middle; the right panel has the tabs; both side colu
     }
     await openMode(page, 'source')
     await pull(-140)
-    expect(await widths()).toEqual(tabs.flatMap(() => [560, chatWidth - 140]))
-    // Wide enough for the list of sections beside the page: the picker is gone and the page has its title.
-    await expect(page.getByTestId('settings-picker')).toBeHidden()
-    await expect(page.getByTestId('settings-nav')).toBeVisible()
-    await expect(page.getByTestId('settings-title')).toBeVisible()
-    await shot(page, 'panel-wide-settings.png')
-    await botRow(page, 'Atlas').click()
     expect(await width(panel)).toBe(560)
+    expect(await width(chat)).toBe(chatWidth - 140)
+    await openMode(page, 'overview')
+    expect(await width(panel)).toBe(420)
+    await openMode(page, 'source')
+    expect(await width(panel)).toBe(560)
+    await botRow(page, 'Atlas').click()
+    await openMode(page, 'overview')
+    expect(await width(panel)).toBe(420)
     await page.locator('[data-testid="project-row"][data-project="Harbor"]').click()
-    // At its narrowest every tab still fits: nothing runs off the side.
+
+    // The whole window: the panel takes it and the chat becomes a thin strip; the strip brings it back.
+    await page.getByTestId('panel-expand').click()
+    await expect(panel).toHaveAttribute('data-expanded', 'true')
+    await expect(page.getByTestId('chat-strip')).toBeVisible()
+    await expect(chat).toBeHidden()
+    await page.keyboard.press('Meta+Shift+Period')
+    await expect(panel).toHaveAttribute('data-expanded', 'false')
+    await expect(chat).toBeVisible()
+
+    // At its narrowest every mode still fits: nothing runs off the side.
     const spill = (): Promise<string[]> =>
       panel.evaluate((el) => {
         const box = el.getBoundingClientRect()
         return [...el.querySelectorAll('*')]
           .filter((e) => {
-            // The strip of settings tabs scrolls sideways: its tabs may sit past the edge, the strip may not.
-            if (!e.getClientRects().length || e.closest('pre, .cm-editor') || e.parentElement?.closest('[data-testid="settings-picker"]')) return false
+            if (!e.getClientRects().length || e.closest('pre, .cm-editor')) return false
             const r = e.getBoundingClientRect()
             return r.width > 0 && (r.right > box.right + 0.5 || r.left < box.left - 3.5)
           })
           .slice(0, 5)
           .map((e) => `${e.tagName.toLowerCase()}[${e.getAttribute('data-testid') ?? ''}] ${(e.textContent ?? '').trim().slice(0, 40)}`)
       })
-    await pull(400)
-    for (const tab of tabs) {
-      await page.getByTestId(`tab-${tab}`).click()
+    for (const mode of ['browser', 'files', 'source', 'terminal', 'overview'] as const) {
+      await openMode(page, mode)
+      await pull(600)
       expect(await width(panel)).toBe(300)
-      // Nothing is drawn past the panel's edges, and the tab strip fits.
-      expect(await spill(), tab).toEqual([])
-      if (tab !== 'settings') {
-        await shot(page, `panel-narrow-${tab}.png`)
-        continue
-      }
-      // Narrow: a strip of tabs names the section, so there is no list and no second title.
-      await expect(page.getByTestId('settings-picker')).toBeVisible()
-      await expect(page.getByTestId('settings-nav')).toBeHidden()
-      await expect(page.getByTestId('settings-title')).toBeHidden()
-      // Every settings section fits too.
-      const sections = await panel.locator('[data-testid="settings-nav"] [data-section]').evaluateAll((els) => els.map((e) => e.getAttribute('data-section') ?? ''))
-      expect(sections.length).toBeGreaterThan(8)
-      for (const id of sections) {
-        await openSection(page, id)
-        expect(await spill(), `settings: ${id}`).toEqual([])
-      }
-      await openSection(page, 'project')
-      await shot(page, `panel-narrow-${tab}.png`)
+      expect(await spill(), mode).toEqual([])
+      await shot(page, `panel-narrow-${mode}.png`)
+    }
+    // Every fold of the Overview fits too.
+    const folds = await panel.locator('[data-testid="panel-section"]').evaluateAll((els) => els.map((e) => e.getAttribute('data-section') ?? ''))
+    expect(folds.length).toBeGreaterThan(10)
+    for (const id of folds) {
+      await openSection(page, id)
+      expect(await spill(), `fold: ${id}`).toEqual([])
     }
     await pull(-160)
-    await openMode(page, 'overview')
 
     // The left column drags like the right one: 220 to 440 px.
     const side = page.getByTestId('sidebar')
@@ -200,8 +193,9 @@ test('the chat stays in the middle; the right panel has the tabs; both side colu
     expect(await width(page.getByTestId('sidebar'))).toBe(300)
     await page.locator('[data-testid="project-row"][data-project="Harbor"]').click()
     expect(await width(page.getByTestId('panel'))).toBe(460)
+    // Each mode keeps its own: Source control was left at its narrowest.
     await openMode(page, 'source')
-    expect(await width(page.getByTestId('panel'))).toBe(460)
+    expect(await width(page.getByTestId('panel'))).toBe(300)
   } finally {
     await t.close()
   }
@@ -341,17 +335,17 @@ test('folders, sorts and right-click menus in the sidebar; a row that needs the 
     await botRow(page, 'Atlas').click({ button: 'right' })
     await expect(page.getByTestId('row-menu').locator('[data-menu]')).toHaveText(['Open chat', 'Settings', 'Move to folder', 'Copy name', 'Delete bot…'])
     await menu(page, 'open-settings').click()
-    await expect(page.getByTestId('panel')).toHaveAttribute('data-kind', 'settings')
+    await expect(page.getByTestId('panel')).toHaveAttribute('data-mode', 'overview')
+    await expect(page.locator('[data-testid="panel-section"][data-section="profile"]')).toHaveAttribute('data-collapsed', 'false')
     await expect(page.getByTestId('chat-title')).toHaveText('Atlas')
-    // "Delete bot…" opens that bot's Danger page; another bot opens on its overview.
+    // "Delete bot…" opens that bot's Danger fold; another bot opens on its Overview.
     await botRow(page, 'Zed').click()
     await botRow(page, 'Atlas').click({ button: 'right' })
     await menu(page, 'remove').click()
     await expect(page.getByTestId('chat-title')).toHaveText('Atlas')
     await expect(page.getByTestId('panel').getByTestId('bot-delete')).toBeVisible()
     await botRow(page, 'Juno').click()
-    await expect(page.getByTestId('panel')).toHaveAttribute('data-kind', 'personal')
-    await expect(page.getByTestId('panel').getByTestId('bot-delete')).toHaveCount(0)
+    await expect(page.getByTestId('panel')).toHaveAttribute('data-mode', 'overview')
     await botRow(page, 'Atlas').click()
     await say(page, 'copy me')
     const mine = page.locator('[data-role="user"]').last()
@@ -489,7 +483,7 @@ test('app settings are a page with a grouped nav; models are searched in a list;
     await openSection(page, 'approvals')
 
     // ---- every dropdown has the one chevron with room; a field in focus has no outline ----
-    const select = page.locator('[data-testid="bot-settings-page"] select').first()
+    const select = page.getByTestId('panel').locator('select').first()
     await expect(select).toBeVisible()
     const look = await select.evaluate((el) => {
       const s = getComputedStyle(el)

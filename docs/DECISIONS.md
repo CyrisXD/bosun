@@ -1495,3 +1495,24 @@ that fails to load as "Picture no longer available", so they read the same.
 - **Summaries are pure functions** (`lib/summaries.ts`) that take what the caller already has
   (a bot, `BotLibrary`, `BudgetState`, routines, vault entries), so the panel can show folded
   rows without each section loading its data twice.
+
+## 2026-12-14 Right panel modes and the Files mode
+- **Modes, not tabs and sections**: the header icons pick one mode; Settings is not a mode but the
+  lower half of Overview, so a bot's whole state is one scroll. ⌘n follows the icon's position for
+  the chat, so ⌘3 is Files in a project and Terminal for a personal bot.
+- **Attention never steals a mode the owner chose**: only a hidden panel or Overview switches to
+  Browser; anything else gets a dot. File edits by bots only ever dot Files.
+- **Every bot has a browser for the owner** (`pane_project()` may be none); only a project's pane
+  opens project files and is driven by the bot's browser tools.
+- **File security in the daemon**: a path is checked in words first (no leading `/` or `~`, no
+  `..`, no backslash or control characters, no `.git`) and then canonicalised and required to stay
+  under the project root; a write refuses a symlink target and a missing parent; `base_hash`
+  refuses a save over a file changed on disk. Listing uses `git ls-files` so `.gitignore` holds.
+- **CodeMirror 6, lazy**: `FilesMode` is an async component so the editor and its languages are
+  their own chunk; languages are imported per file type on first use.
+- **Removed**: the Activity fold (the chat and Source control's history say the same), the
+  per-panel Settings strip/nav, `SettingsPage.vue`, `TerminalDrawer.vue`, the old compact usage
+  rows (the Usage fold shows `SectionBudget`), `SectionRoutines.vue` (one routines list,
+  `RoutineList`, with Edit and New in the sheet). Run commands are edited in the Project fold.
+- **The sidebar stays when the panel is expanded**: navigation keeps working; the chat is the
+  48 px strip.

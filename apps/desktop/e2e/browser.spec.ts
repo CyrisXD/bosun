@@ -4,7 +4,7 @@ import { mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { createServer } from 'node:net'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { launch, say, shot, openMode } from './helpers'
+import { launch, openMode, openSection, say, shot } from './helpers'
 
 /** A port nothing listens on right now. */
 function freePort(): Promise<number> {
@@ -108,6 +108,23 @@ createServer((req, res) => {
     await page.getByTestId('browser-back').click()
     await expect(address).toHaveValue('index.html')
 
+    // Busy in another mode, a page the bot opens only puts a dot on the Browser icon.
+    await openMode(page, 'source')
+    await say(page, '[[show:browser_open {"url":"about.html"}]]')
+    await expect(lastReply).toContainText('About this demo')
+    await expect(page.getByTestId('panel')).toHaveAttribute('data-mode', 'source')
+    await expect(page.getByTestId('mode-browser')).toHaveAttribute('data-dot', 'true')
+    await openMode(page, 'browser')
+    await expect(page.getByTestId('mode-browser')).not.toHaveAttribute('data-dot', 'true')
+    await expect(address).toHaveValue('about.html')
+    // With the panel hidden, the page comes on screen, marked with who opened it.
+    await page.keyboard.press('Meta+Period')
+    await expect(page.getByTestId('panel')).toHaveCount(0)
+    await say(page, '[[show:browser_open {"url":"index.html"}]]')
+    await expect(page.getByTestId('panel')).toHaveAttribute('data-mode', 'browser')
+    await expect(page.getByTestId('opened-by')).toContainText('Opened by')
+    await expect(address).toHaveValue('index.html')
+
     // Not a file of the project: neither the owner nor the bot gets a hidden file.
     await address.fill('.env')
     await address.press('Enter')
@@ -130,7 +147,7 @@ createServer((req, res) => {
     await expect(web).toHaveCount(0)
 
     // Info > Run: one click adds what the project looks like it runs with, one starts it, one opens it.
-    await openMode(page, 'overview')
+    await openSection(page, 'commands')
     const run = page.locator('[data-testid="panel-section"][data-section="commands"]')
     await expect(run.getByTestId('panel-command-suggested')).toContainText('npm run dev')
     await run.getByTestId('panel-command-add').click()

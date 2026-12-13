@@ -849,3 +849,28 @@ Gaps: no confirmation email, so anyone can add someone else's address.
   and `settings-sheet-*`.
 - Gaps: the right panel's folds (builder A) are not wired to the summaries or the sheet yet; the
   search index lists app Settings only, not a bot's sections.
+
+## Right panel modes and Files (2026-12-14, branch `cleanup-dec`)
+- **Modes from header icons**: Overview, Browser, Files and Source control (projects), Terminal,
+  Computer (automations). Open icon in ink; a click on it again hides the panel; ⌘1 to ⌘6, ⌘.
+  hides and shows; ⌘⇧. or the expand button gives the panel the whole window with the chat as a
+  48 px strip. Width per mode (Overview 420 to start), mode per chat, folds per kind of chat, all
+  remembered. A bot opening a page switches to Browser only when the panel is hidden or on
+  Overview ("Opened by <bot>" for a few seconds); otherwise the icon gets a dot.
+- **Overview** is one column of folds with a summary on each folded row (`lib/summaries.ts`) and a
+  quiet "Settings" label before the settings folds; the separate Settings tab (`SettingsPage.vue`)
+  and the Activity list are gone. Instructions, memory and routines edit in the sheet.
+- **Terminal** and **Computer** are modes (`TerminalDrawer.vue` is gone). Worktrees moved to the
+  foot of Source control.
+- **Files**: daemon `file.tree`, `file.read`, `file.write`, `file.find` and a `files:<project>`
+  signal from the folder watcher; paths stay inside the project (no `..`, absolute, `~`, `.git`,
+  no write through a link); a stale save is refused. The app has a tree, tabs and a CodeMirror 6
+  editor (its own chunk, loaded on first use), ⌘S, ⌘P, a dirty dot, live reload of a clean file
+  and "changed by" with Reload or Keep mine for an edited one.
+- **Phone**: a project's screen has a segmented strip: Overview, Files (read only), Terminal.
+- Tests: `crates/bosund/tests/files.rs` (2, traversal included); desktop e2e 51 specs' tests pass
+  (computer skipped without Docker); phone e2e: the files and terminal strip pass; its photo
+  attachment step fails on this branch before this change too.
+- Gaps: there is no bot tool to open a file, so Files only gets a dot; a worktree outside the
+  project folder sends no `files:` signal; "changed by" names the working worker or bot, a guess;
+  a group has no Usage fold; with the panel expanded the mode icons are hidden (⌘1 to ⌘6 still work).

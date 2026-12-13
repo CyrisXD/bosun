@@ -60,9 +60,9 @@ test('the right panel: one mode at a time, folds that say what is set, widths an
     await expect(fold('overview').getByTestId('item')).toHaveText('Renew the domain')
     await expect(fold('agent')).toHaveAttribute('data-collapsed', 'true')
     await expect(summary('agent')).toContainText('Fake')
-    await expect(summary('instructions')).toHaveText('2 lines')
+    await expect(summary('instructions')).toHaveText('Keep the house in order.')
     await expect(summary('approvals')).toHaveText('Ask')
-    await expect(summary('vault')).toHaveText('None')
+    await expect(summary('vault')).toHaveText('Any entry')
     await expect(summary('routines')).toHaveText('None')
     await shot(page, 'panel-mode-overview-dark.png')
 
@@ -72,11 +72,11 @@ test('the right panel: one mode at a time, folds that say what is set, widths an
     await expect(fold('agent')).toHaveAttribute('data-collapsed', 'false')
     await expect(fold('overview')).toHaveAttribute('data-collapsed', 'false')
     await fold('instructions').getByTestId('instructions-edit').click()
-    await expect(page.getByTestId('panel-sheet')).toHaveAttribute('data-sheet', 'instructions')
+    await expect(page.getByTestId('settings-sheet')).toHaveAttribute('data-sheet', 'Instructions')
     await expect(page.getByTestId('bot-instructions')).toHaveValue(/Ask before you buy/)
     await expect(panel).toBeVisible()
     await page.keyboard.press('Escape')
-    await expect(page.getByTestId('panel-sheet')).toHaveCount(0)
+    await expect(page.getByTestId('settings-sheet')).toHaveCount(0)
 
     // ---- an automation adds Computer; its routines are a fold ----
     await page.locator('[data-testid="bot-row"][data-bot="Nightwatch"]').click()

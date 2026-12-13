@@ -103,14 +103,15 @@ test('usage and cost: the Usage page, a budget bar and the over-budget card', as
     await expect(reply).toHaveAttribute('data-cost', '0.42')
     await expect(reply).toHaveAttribute('title', /\$0\.42, included in a subscription · 1\.2k in, 300 out/)
     const panel = page.getByTestId('panel')
-    const today = panel.locator('[data-testid="panel-usage"][data-period="Today"]')
-    await expect(today).toContainText('$0.00')
-    await expect(today).toContainText('$0.42 covered by a subscription')
-    await expect(panel.getByTestId('budget-bar')).toHaveCount(0)
+    // The Usage fold's row says what was charged; a subscription's turn costs nothing here.
+    await expect(panel.locator('[data-testid="panel-section"][data-section="usage"]').getByTestId('fold-summary')).toHaveText('$0.00 this month')
+    await openSection(page, 'usage')
+    const today = panel.locator('[data-testid="budget-section"][data-scope="bot"] [data-testid="budget-spent"][data-period="Today"]')
+    await expect(today).toHaveText('$0.00')
 
     // ---- a budget, set in the bot's settings ----
     await page.locator('[data-testid="bot-row"][data-bot="Penny"]').click()
-    await openSection(page, 'budget')
+    await openSection(page, 'usage')
     await expect(page.getByTestId('budget-section')).toHaveAttribute('data-state', 'ok')
     await page.getByTestId('budget-daily').fill('1')
     await page.getByTestId('budget-daily').blur()
@@ -120,15 +121,15 @@ test('usage and cost: the Usage page, a budget bar and the over-budget card', as
 
     // 85% of it: a quiet warning in the panel, and the turn still runs.
     await say(page, 'Read it aloud [[do:usage_record {"provider":"speechco","what":"speech","quantity":1200,"unit":"characters","cost_usd":0.85}]]')
-    await expect(today).toHaveAttribute('data-state', 'warn')
-    await expect(today).toContainText('$0.85 of $1.00')
-    await expect(today.getByTestId('budget-bar')).toHaveAttribute('aria-valuenow', '85')
-    await expect(panel.getByTestId('panel-budget-warning')).toHaveText("Penny has spent 85% of today's budget.")
+    const budget = panel.locator('[data-testid="budget-section"][data-scope="bot"]')
+    await expect(budget).toHaveAttribute('data-state', 'warn')
+    await expect(today).toHaveText('$0.85 of $1.00')
+    await expect(budget.getByTestId('budget-warning')).toHaveText("Penny has spent 85% of today's budget.")
 
     // Over it: the next turn waits behind a card.
     await say(page, 'And this [[do:usage_record {"provider":"speechco","what":"speech","cost_usd":0.3}]]')
-    await expect(today).toHaveAttribute('data-state', 'over')
-    await expect(panel.getByTestId('panel-budget-warning')).toContainText("over today's budget")
+    await expect(budget).toHaveAttribute('data-state', 'over')
+    await expect(budget.getByTestId('budget-warning')).toContainText("over today's budget")
     await say(page, 'one more thing')
     const card = page.locator('[data-block="budget"]')
     await expect(card.getByTestId('budget-card-text')).toContainText('Penny has spent $1.15 of its $1.00 budget for today')

@@ -70,6 +70,11 @@ pub struct FindP {
     pub limit: Option<usize>,
 }
 
+/// `.git` in any case.
+fn is_git(part: &std::ffi::OsStr) -> bool {
+    part.to_str().is_some_and(|p| p.eq_ignore_ascii_case(".git"))
+}
+
 /// The words of a path inside the folder: relative, plain parts only, never `.git`. Empty means
 /// the folder itself (allowed only where `root_ok`).
 fn plain(path: &str, root_ok: bool) -> RpcResult<PathBuf> {
@@ -87,7 +92,8 @@ fn plain(path: &str, root_ok: bool) -> RpcResult<PathBuf> {
     let mut out = PathBuf::new();
     for c in p.components() {
         match c {
-            Component::Normal(part) if part != ".git" => out.push(part),
+            // Any case: on a case-insensitive disk `.GIT` is `.git`.
+            Component::Normal(part) if !is_git(part) => out.push(part),
             Component::Normal(_) => return Err(RpcErr::refused("files inside .git are not opened here")),
             _ => return Err(RpcErr::invalid(format!("not a path inside the project: {path}"))),
         }
@@ -105,7 +111,7 @@ fn inside(root: &Path, rel: &Path) -> RpcResult<PathBuf> {
 
 fn check_real(root: &Path, real: &Path) -> RpcResult<()> {
     let rel = real.strip_prefix(root).map_err(|_| RpcErr::refused("that path leads outside the project"))?;
-    if rel.components().any(|c| c.as_os_str() == ".git") {
+    if rel.components().any(|c| is_git(c.as_os_str())) {
         return Err(RpcErr::refused("files inside .git are not opened here"));
     }
     Ok(())
@@ -365,11 +371,31 @@ mod tests {
     fn paths_are_checked_by_their_words() {
         assert!(plain("src/app.rs", false).is_ok());
         assert!(plain("", true).is_ok());
-        for bad in
-            ["", "../x", "src/../../x", "/etc/passwd", ".git/config", "a/.git/HEAD", "./a", "a\\b", "a\nb"]
-        {
+        for bad in [
+            "",
+            "../x",
+            "src/../../x",
+            "/etc/passwd",
+            ".git/config",
+            "a/.git/HEAD",
+            ".GIT",
+            ".Git/config",
+            "a/.gIt",
+            "./a",
+            "a\\b",
+            "a\nb",
+        ] {
             assert!(plain(bad, false).is_err(), "{bad:?}");
         }
+    }
+
+    #[test]
+    fn a_worktrees_git_file_cant_be_reached_in_another_case() {
+        let root = Path::new("/p");
+        for bad in ["/p/.GIT", "/p/.Git/config", "/p/a/.git"] {
+            assert!(check_real(root, Path::new(bad)).is_err(), "{bad}");
+        }
+        assert!(check_real(root, Path::new("/p/.github/x.yml")).is_ok());
     }
 
     #[test]

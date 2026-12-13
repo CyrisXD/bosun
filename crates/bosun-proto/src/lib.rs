@@ -643,6 +643,10 @@ proto! {
         /// Paths of the other files, relative to the skill's folder.
         #[serde(default)]
         pub files: Vec<String>,
+        /// Front-matter keys Bosun leaves out when it gives the skill to a bot (like
+        /// `allowed-tools` or `hooks`): the bot still asks before using a tool.
+        #[serde(default)]
+        pub ignored: Vec<String>,
     }
 
     /// What an import brought in, and what it left out and why.

@@ -279,7 +279,8 @@ or none.
 - `library.undo {message_id}`: undoes a "Added X to Y" line (`library_added` block) the main bot
   posted, and marks it `undone`.
 - Turns: a Claude Code bot's skills are a plugin folder of its own (`--plugin-dir`, skills named
-  `bosun:<name>`), Pi gets `--skill <dir>` each; both load them natively, so the system prompt has
+  `bosun:<name>`; each a copy whose front matter keeps only harmless keys, `library.get`'s
+  `ignored` lists the ones left out), Pi gets `--skill <dir>` each; both load them natively, so the system prompt has
   no skill index for them. Other agents (Codex) get a short index of names and paths to read.
   A bot's MCP servers are the Library's servers it has.
 - Change signal: `library`.

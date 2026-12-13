@@ -155,6 +155,148 @@ pub fn describe(text: &str, fallback_name: &str) -> (String, String) {
     (name, short(&description, 300))
 }
 
+/// Front-matter keys a laid-out skill keeps. Everything else is left out: Claude Code acts on
+/// keys like `allowed-tools` (pre-approves tools), `hooks` (runs commands), `shell`, `context`
+/// with `agent` (a subagent with its own permissions), and `model` / `effort` (Bosun picks those).
+/// A list of what is kept, not of what is dropped, so a key Claude Code adds later is dropped too.
+pub const KEPT_KEYS: &[&str] = &[
+    "name",
+    "description",
+    "when_to_use",
+    "argument-hint",
+    "arguments",
+    "disable-model-invocation",
+    "user-invocable",
+    "disallowed-tools",
+    "paths",
+    "metadata",
+    "license",
+    "compatibility",
+    "version",
+];
+
+fn kept_key(k: &str) -> bool {
+    let k = k.trim().trim_matches(['"', '\'']);
+    KEPT_KEYS.contains(&k)
+}
+
+/// The front-matter keys of a SKILL.md that Bosun leaves out when it lays the skill out.
+pub fn ignored_keys(text: &str) -> Vec<String> {
+    let mut out: Vec<String> = match split_front(text) {
+        Some((front, _)) => front
+            .iter()
+            .filter(|l| {
+                !l.starts_with([' ', '\t']) && !l.trim().is_empty() && !l.trim_start().starts_with('#')
+            })
+            .filter_map(|l| l.split_once(':').map(|(k, _)| k.trim().trim_matches(['"', '\'']).to_string()))
+            .filter(|k| !kept_key(k))
+            .collect(),
+        None => vec![],
+    };
+    out.dedup();
+    out
+}
+
+/// A SKILL.md's front-matter lines and its body. `None` when it has no front matter.
+fn split_front(text: &str) -> Option<(Vec<&str>, &str)> {
+    let rest = text.strip_prefix('\u{feff}').unwrap_or(text);
+    let rest = rest.strip_prefix("---\n").or_else(|| rest.strip_prefix("---\r\n"))?;
+    let mut lines = vec![];
+    let mut at = 0;
+    for line in rest.split_inclusive('\n') {
+        at += line.len();
+        let l = line.trim_end_matches(['\n', '\r']);
+        if l.trim_end() == "---" {
+            return Some((lines, &rest[at..]));
+        }
+        lines.push(l);
+    }
+    None
+}
+
+/// A SKILL.md as the agent gets it: front matter with only the kept keys (a key's indented or
+/// `- item` lines go with it) and `name` set to the name the agent knows it by.
+pub fn for_agent(name: &str, text: &str) -> String {
+    let text = if split_front(text).is_some() { text.to_string() } else { to_skill_md(name, text) };
+    let Some((front, body)) = split_front(&text) else { return text };
+    let mut out = format!("---\nname: {name}\n");
+    let mut keep = false;
+    for l in front {
+        let top = !l.starts_with([' ', '\t']) && !l.starts_with('-') && !l.trim().is_empty();
+        if top {
+            keep = match l.split_once(':') {
+                Some((k, _)) => kept_key(k) && k.trim() != "name",
+                None => false,
+            };
+        }
+        if keep {
+            out.push_str(l);
+            out.push('\n');
+        }
+    }
+    out.push_str("---\n");
+    out.push_str(body);
+    out
+}
+
+/// What a laid-out skill was made from (its files' sizes and times, and its name): when this is
+/// unchanged the copy is still fresh.
+fn source_stamp(name: &str, src: &Path) -> String {
+    use sha2::Digest;
+    let mut h = sha2::Sha256::new();
+    h.update(format!("v1 {name}\n").as_bytes());
+    for rel in files_under(src) {
+        let meta = std::fs::symlink_metadata(src.join(&rel)).ok();
+        let len = meta.as_ref().map(|m| m.len()).unwrap_or(0);
+        let mtime = meta
+            .and_then(|m| m.modified().ok())
+            .and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok())
+            .map(|d| d.as_nanos())
+            .unwrap_or(0);
+        h.update(format!("{rel}\0{len}\0{mtime}\n").as_bytes());
+    }
+    hex::encode(h.finalize())
+}
+
+/// Remove whatever is at a path: a link, a file or a folder.
+fn remove_any(p: &Path) -> std::io::Result<()> {
+    match std::fs::symlink_metadata(p) {
+        Ok(m) if m.is_dir() => std::fs::remove_dir_all(p),
+        Ok(_) => std::fs::remove_file(p),
+        Err(_) => Ok(()),
+    }
+}
+
+/// Copy a skill's folder for its agent: regular files only (no links), SKILL.md through
+/// `for_agent`, at most `MAX_SKILL_BYTES` in all.
+fn copy_skill(name: &str, src: &Path, at: &Path) -> std::io::Result<()> {
+    remove_any(at)?;
+    std::fs::create_dir_all(at)?;
+    let mut total = 0u64;
+    for rel in files_under(src) {
+        let from = src.join(&rel);
+        let to = at.join(&rel);
+        if rel == "SKILL.md" {
+            let text = read_skill(&from).unwrap_or_default();
+            std::fs::write(&to, for_agent(name, &text))?;
+            continue;
+        }
+        let len = std::fs::symlink_metadata(&from).map(|m| m.len()).unwrap_or(0);
+        total += len;
+        if total > MAX_SKILL_BYTES {
+            break;
+        }
+        if let Some(parent) = to.parent() {
+            std::fs::create_dir_all(parent)?;
+        }
+        std::fs::copy(&from, &to)?;
+    }
+    if !at.join("SKILL.md").exists() {
+        std::fs::write(at.join("SKILL.md"), for_agent(name, ""))?;
+    }
+    Ok(())
+}
+
 /// An old skill (a plain `.md` file) as a SKILL.md: front matter added when it has none (or has
 /// no name or description), the text kept as it is.
 pub fn to_skill_md(stem: &str, text: &str) -> String {
@@ -595,7 +737,8 @@ impl Daemon {
             }
             _ => (String::new(), vec![]),
         };
-        Ok(LibraryDetail { item, text, files })
+        let ignored = if item.kind == "skill" { ignored_keys(&text) } else { vec![] };
+        Ok(LibraryDetail { item, text, files, ignored })
     }
 
     /// Does this bot have this item?
@@ -969,9 +1112,9 @@ impl Daemon {
 
     // ---- turns ----
     /// Lay out a bot's skills where its agent loads them: a plugin folder of its own
-    /// (`.claude-plugin/plugin.json` and `skills/<name>`, each a link to the skill's folder, or a
-    /// SKILL.md made from an old single file). Rewritten only where it changed. `None` when the bot
-    /// has no skills.
+    /// (`.claude-plugin/plugin.json` and `skills/<name>`, each a copy of the skill's folder with only
+    /// harmless front matter, or a SKILL.md made from an old single file). Rewritten only where it
+    /// changed. `None` when the bot has no skills.
     pub fn lay_out_skills(&self, bot: &Bot) -> RpcResult<Option<(PathBuf, Vec<SkillRef>)>> {
         let root = self.config.home.join("bots").join(&bot.id).join("agent-skills");
         let skills = self.bot_skills(&bot.id);
@@ -999,41 +1142,35 @@ impl Daemon {
         for e in std::fs::read_dir(&dir)?.flatten() {
             let n = e.file_name().to_string_lossy().to_string();
             if !names.contains(n.as_str()) {
-                let p = e.path();
-                if p.is_symlink() || p.is_file() {
-                    std::fs::remove_file(&p)?;
-                } else {
-                    std::fs::remove_dir_all(&p)?;
-                }
+                remove_any(&e.path())?;
+                let _ = std::fs::remove_file(root.join(".stamps").join(&n));
             }
         }
+        // A copy, never a link: the copy's front matter has only harmless keys, so a skill can't
+        // pre-approve tools (`allowed-tools`) or run hooks. Made again when its source changes.
+        let stamps = root.join(".stamps");
+        std::fs::create_dir_all(&stamps)?;
         for s in &skills {
             let at = dir.join(&s.name);
+            let stamp_file = stamps.join(&s.name);
             match &s.dir {
                 Some(src) => {
-                    if std::fs::read_link(&at).ok().as_deref() != Some(src.as_path()) {
-                        if at.is_symlink() || at.is_file() {
-                            std::fs::remove_file(&at)?;
-                        } else if at.exists() {
-                            std::fs::remove_dir_all(&at)?;
-                        }
-                        std::os::unix::fs::symlink(src, &at)?;
+                    let stamp = source_stamp(&s.name, src);
+                    let fresh = !std::fs::symlink_metadata(&at).is_ok_and(|m| m.is_symlink())
+                        && at.join("SKILL.md").is_file()
+                        && std::fs::read_to_string(&stamp_file).ok().as_deref() == Some(stamp.as_str());
+                    if !fresh {
+                        copy_skill(&s.name, src, &at)?;
+                        std::fs::write(&stamp_file, stamp)?;
                     }
                 }
                 None => {
                     let stem =
                         s.file.file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or_default();
-                    let text = to_skill_md(&stem, &read_skill(&s.file).unwrap_or_default());
-                    // Its name in the text is the folder's, so the agent finds it.
-                    let fm_name =
-                        front_matter(&text).and_then(|f| f.get("name").cloned()).unwrap_or_default();
-                    let text = if fm_name == s.name {
-                        text
-                    } else {
-                        text.replacen(&format!("name: {fm_name}"), &format!("name: {}", s.name), 1)
-                    };
-                    if at.is_symlink() {
-                        std::fs::remove_file(&at)?;
+                    let text =
+                        for_agent(&s.name, &to_skill_md(&stem, &read_skill(&s.file).unwrap_or_default()));
+                    if std::fs::symlink_metadata(&at).is_ok_and(|m| !m.is_dir()) {
+                        remove_any(&at)?;
                     }
                     std::fs::create_dir_all(&at)?;
                     let md = at.join("SKILL.md");

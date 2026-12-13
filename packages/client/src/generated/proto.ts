@@ -578,7 +578,12 @@ export type LibraryDetail = { item: LibraryItem, text: string,
 /**
  * Paths of the other files, relative to the skill's folder.
  */
-files: Array<string>, };
+files: Array<string>, 
+/**
+ * Front-matter keys Bosun leaves out when it gives the skill to a bot (like
+ * `allowed-tools` or `hooks`): the bot still asks before using a tool.
+ */
+ignored: Array<string>, };
 
 /**
  * What an import brought in, and what it left out and why.

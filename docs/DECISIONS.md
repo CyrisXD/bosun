@@ -1428,7 +1428,7 @@ that fails to load as "Picture no longer available", so they read the same.
   becomes `tool:images`. Old files are left where they were and no longer read;
   `settings.mcp_servers` is emptied.
 - **Native skills**: Claude Code gets a per-bot plugin folder (`<home>/bots/<id>/agent-skills`,
-  `.claude-plugin/plugin.json` + `skills/<name>` links) via `--plugin-dir`; checked with `claude
+  `.claude-plugin/plugin.json` + `skills/<name>` copies, see the review fixes below) via `--plugin-dir`; checked with `claude
   plugin validate`. It never touches the owner's `~/.claude`. Skills show as `bosun:<name>`.
   Pi gets `--skill <dir>` per skill (loads even with `--no-skills`). Codex reads skills only from
   its own home, which for accounts links to the owner's, so it keeps the old index in the prompt.
@@ -1539,3 +1539,20 @@ that fails to load as "Picture no longer available", so they read the same.
   line to remove. **`/usage`** is a quiet line under the field for a bot; in a group it opens the
   Usage page. The phone runs `/clear`, `/compact`, `/remember`, `/usage` and `/stop`; model,
   approvals and memory stay on the desktop, where their controls are.
+
+## Review fixes on the cleanup (2026-12-14)
+- **A skill can't grant its bot anything.** Claude Code acts on SKILL.md front matter:
+  `allowed-tools` pre-approves tools while the skill runs, `hooks` runs commands, `shell` picks the
+  interpreter of `` !`cmd` `` blocks, `context: fork` + `agent` runs a subagent, `model`/`effort`
+  change the turn (checked on code.claude.com/docs/en/skills). The main bot may give an Ask bot a
+  skill without a card, so a skill with `allowed-tools: Bash` was card-free Bash. Now each skill
+  is laid out as a **copy** (regular files only, links not followed, 5 MB cap) whose front matter
+  keeps only a list of harmless keys (`name`, `description`, `when_to_use`, `argument-hint`,
+  `arguments`, `disable-model-invocation`, `user-invocable`, `disallowed-tools`, `paths`,
+  `metadata`, `license`, `compatibility`, `version`). An allow list, so a key Claude Code adds
+  later is dropped too. The copy is made again when the source's files (paths, sizes, mtimes)
+  change (a stamp in `agent-skills/.stamps/`). `` !`cmd` `` blocks are left as they are: without
+  `allowed-tools` Claude Code aborts any that its permission rules don't already allow, which is
+  "the bot still asks". `library.get` returns `ignored` (the keys left out) and the skill's Setup
+  says "Bosun ignores allowed-tools; the bot still asks." Pi gets the same copies.
+- **`.git` in any case** is refused by the Files mode (`.GIT` is `.git` on APFS).

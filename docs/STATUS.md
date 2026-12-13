@@ -899,3 +899,8 @@ Gaps: no confirmation email, so anyone can add someone else's address.
   and Codex, including the new `claude_code_cleanup_journey`: a Library skill run natively
   (`/bosun:flamingo` → "FLAMINGO"), clear chat with a real summary that kept the fact, recall after
   the clear ("Teal"), `memory.add`, `memory.tidy` and `chat.compact`.
+
+## Review fixes on the cleanup (2026-12-14)
+- Skills are laid out for agents as copies with only harmless front matter (no `allowed-tools`,
+  `hooks`, `shell`, `context`, `agent`, `model`); the Library notes what Bosun ignores.
+- The Files mode refuses `.git` in any case.

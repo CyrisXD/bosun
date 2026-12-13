@@ -34,6 +34,9 @@ watch(() => props.detail, (d) => (text.value = d.text))
         <li v-for="f in detail.files" :key="f" class="flex h-7 items-center gap-2 font-mono text-muted-foreground"><FileText :size="13" :stroke-width="1.75" class="shrink-0" /><span class="truncate">{{ f }}</span></li>
       </ul>
     </div>
-    <p class="pt-2 text-xs text-faint-foreground selectable truncate" :title="detail.item.path">{{ detail.item.path }}</p>
+    <p v-if="detail.ignored?.length" class="pt-2 text-xs text-muted-foreground" data-testid="skill-ignored">
+      Bosun ignores {{ detail.ignored.join(', ') }}; the bot still asks.
+    </p>
+    <p class="pt-2 text-xs text-faint-foreground selectable truncate" :title="detail.item.path">{{ detail.item.path.split('/').slice(-2).join('/') }}</p>
   </div>
 </template>

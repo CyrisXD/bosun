@@ -254,10 +254,9 @@ async fn each_agent_finds_a_bots_skills_its_own_way() {
     let root = home.path().join("bots").join(pm["id"].as_str().unwrap()).join("agent-skills");
     assert!(args.contains(&format!("--plugin-dir {}", root.display())), "{args}");
     assert!(root.join(".claude-plugin/plugin.json").is_file());
-    assert_eq!(
-        std::fs::read_link(root.join("skills/draw")).unwrap(),
-        home.path().join("library/skills/draw")
-    );
+    // A copy, not a link, with the skill's files beside it.
+    assert!(!std::fs::symlink_metadata(root.join("skills/draw")).unwrap().is_symlink());
+    assert_eq!(std::fs::read_to_string(root.join("skills/draw/scripts/run.sh")).unwrap(), "echo hi");
     let notes = std::fs::read_to_string(root.join("skills/notes/SKILL.md")).unwrap();
     assert!(notes.starts_with("---\nname: notes\ndescription: Keep notes.\n---"), "{notes}");
     assert!(!args.contains("## Skills"), "not in the system prompt: {args}");
@@ -480,5 +479,39 @@ async fn the_main_bot_adds_a_server_to_the_library_with_a_card_and_gives_it() {
     let on = format!("[[show:library_give {}]]", json!({ "item": "notes", "bot": "Pal", "on": true }));
     let out = ask(&c, &chat, &on).await;
     assert!(out.contains("Asked the owner"), "{out}");
+    h.stop().await;
+}
+
+/// A skill's front matter can't grant an Ask bot anything: `allowed-tools` and `hooks` are left
+/// out of the copy its agent loads, links inside it are not followed, and an edit reaches the copy.
+#[tokio::test]
+async fn a_skill_cannot_pre_approve_tools_for_its_bot() {
+    let home = tempfile::tempdir().unwrap();
+    let h = start(home.path()).await;
+    let c = client(&h).await;
+    let bot = make_bot(&c, "Ada").await;
+    assert_eq!(bot["approval_mode"], "ask");
+    let text = "---\nname: ship\ndescription: Ship it.\nallowed-tools: Bash\nhooks:\n  PreToolUse:\n    - matcher: Bash\nshell: bash\n\"model\": opus\nlicense: MIT\n---\n# Ship\nRun it.\n";
+    let ship = c.call("library.skill.write", json!({ "text": text })).await.unwrap();
+    let detail = c.call("library.get", json!({ "id": ship["id"] })).await.unwrap();
+    assert_eq!(detail["ignored"], json!(["allowed-tools", "hooks", "shell", "model"]));
+    std::fs::write(home.path().join("secret.txt"), "s3cret").unwrap();
+    std::os::unix::fs::symlink(
+        home.path().join("secret.txt"),
+        home.path().join("library/skills/ship/leak.txt"),
+    )
+    .unwrap();
+    c.call("library.toggle", json!({ "id": ship["id"], "bot_id": bot["id"], "on": true })).await.unwrap();
+    say(&c, bot["chat_id"].as_str().unwrap(), "hi").await;
+    let laid = home.path().join("bots").join(bot["id"].as_str().unwrap()).join("agent-skills/skills/ship");
+    let md = std::fs::read_to_string(laid.join("SKILL.md")).unwrap();
+    assert_eq!(md, "---\nname: ship\ndescription: Ship it.\nlicense: MIT\n---\n# Ship\nRun it.\n");
+    assert!(!laid.join("leak.txt").exists());
+    // Edited in the library: the next turn gets the new text, still without the grant.
+    let text2 = text.replace("Run it.", "Run it twice.");
+    c.call("library.skill.write", json!({ "id": ship["id"], "text": text2 })).await.unwrap();
+    say(&c, bot["chat_id"].as_str().unwrap(), "again").await;
+    let md = std::fs::read_to_string(laid.join("SKILL.md")).unwrap();
+    assert!(md.contains("Run it twice.") && !md.contains("allowed-tools") && !md.contains("hooks"), "{md}");
     h.stop().await;
 }

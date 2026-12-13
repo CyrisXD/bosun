@@ -394,6 +394,10 @@ impl Daemon {
                     args
                 },
             )),
+            // Pi asks no one before a command, and a worker's terminal has no Bosun extension.
+            "pi" => Err(RpcErr::invalid(
+                "Pi cannot run workers yet. Pick Claude Code or Codex as the worker agent in the bot's Workers settings.",
+            )),
             other => Err(RpcErr::invalid(format!("no worker support for harness {other}"))),
         }
     }

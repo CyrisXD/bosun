@@ -857,6 +857,7 @@ impl Daemon {
             "api" => {
                 let local = crate::localmodels::is_local(&a.provider);
                 let fits = local
+                    || a.harness == "pi"
                     || matches!(
                         (a.harness.as_str(), a.provider.as_str()),
                         ("claude" | "fake", "anthropic" | "openrouter" | "compatible")
@@ -864,7 +865,7 @@ impl Daemon {
                     );
                 if !fits {
                     return Err(RpcErr::invalid(format!(
-                        "{} cannot run on the provider {:?}. Claude Code takes anthropic, openrouter or compatible; Codex takes openai, openrouter or compatible; both take ollama, splash and lmstudio.",
+                        "{} cannot run on the provider {:?}. Claude Code takes anthropic, openrouter or compatible; Codex takes openai, openrouter or compatible; Pi takes any; all take ollama, splash and lmstudio.",
                         a.harness, a.provider
                     )));
                 }

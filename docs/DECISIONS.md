@@ -1297,3 +1297,32 @@ that fails to load as "Picture no longer available", so they read the same.
 - **Only on this Mac:** a local provider's base URL must be 127.0.0.1 or localhost, so "no cost"
   is true and budgets are right. A model server on another machine (over Tailscale, say) is an
   OpenAI-compatible account. Start opens the exact app found in Applications, once at a time.
+
+## 2026-12-13 Pi runs with a Bosun extension, not a fork of its config
+- **Choice:** each Pi turn loads a Bosun-written extension with `-e`, which registers Bosun's MCP
+  server, the bot's servers and (on API accounts) a `bosun` provider, and gates tool calls with
+  Pi's `tool_call` event by asking Bosun's `approval_prompt` tool, the same one Claude Code asks.
+- **Why:** Pi reads MCP servers only from its config files and has no permission prompt. Writing
+  into `~/.pi/agent` would change the owner's own Pi; a per-turn extension changes nothing outside
+  the turn's scratch folder.
+- **Secrets:** the turn's MCP address (with its token), server headers and variables are in a 0600
+  JSON file named by `BOSUN_PI_CONFIG`, never in the arguments. The provider's key is the turn
+  token; the real key stays in the daemon.
+- **Asked about: everything but an allowlist.** Only `read`, `grep`, `find`, `ls`, codemode,
+  tool search, MCP resource tools and Bosun's own tools pass without asking; any other tool
+  (Pi's built-ins, another extension's, other servers' MCP tools) goes to Bosun, so a tool added
+  later is gated by default. Built-ins take Claude Code's names (Bash, Edit, Write, Glob...) and
+  MCP tools the real server name, so rules and cards read the same; `--exclude-tools` gets Pi's
+  spelling of a blocked tool. Auto mode asks like Ask: Pi has no reviewer of its own.
+- **Reads are not asked about,** anywhere on disk, as with Codex's sandbox; Claude Code asks for
+  reads outside the folder. Accepted for now.
+- **Isolated bots:** none of the owner's extensions, skills, templates or context files (the
+  project's AGENTS.md is put in the system prompt instead), and the extension blocks MCP calls to
+  servers that are not Bosun's or the bot's (the owner's `~/.pi/agent/mcp.json` still connects).
+- **Prompt and system prompt** go on stdin and in a 0600 file: Pi reads an argument starting
+  with `@` as a file, and a system prompt that names a file as that file.
+- **Owner-trusted code:** the owner's own Pi extensions run after Bosun's check and could change
+  a call after it was approved; a server named `bosun` in the owner's own Pi config would win over
+  Bosun's. Both are the owner's own setup, not the agent's, so they are left as they are.
+- **Chat completions for compatible providers:** OpenRouter, compatible servers and the models on
+  this Mac use Pi's `openai-completions`; Anthropic uses its Messages API, OpenAI Responses.

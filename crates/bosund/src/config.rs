@@ -74,6 +74,9 @@ pub struct Config {
     pub claude_bin: PathBuf,
     /// The Codex program. Tests point this at a fake app-server.
     pub codex_bin: PathBuf,
+    /// The Pi program (`pi`). Tests point this at the fake agent, which speaks Pi's JSON mode
+    /// when started with `--mode json`.
+    pub pi_bin: PathBuf,
     /// Claude Code's config dir for the default account (`CLAUDE_CONFIG_DIR`). `None` = `~`.
     pub claude_config_dir: Option<PathBuf>,
     /// Codex's home for the default account (`CODEX_HOME`). `None` = `~/.codex`.
@@ -135,6 +138,7 @@ impl Config {
             gh_bin: PathBuf::from("gh"),
             claude_bin: PathBuf::from("claude"),
             codex_bin: PathBuf::from("codex"),
+            pi_bin: PathBuf::from("pi"),
             claude_config_dir: None,
             codex_home: None,
             uv_bin: None,
@@ -192,6 +196,9 @@ impl Config {
         }
         if let Some(codex) = std::env::var_os("BOSUN_CODEX") {
             c.codex_bin = PathBuf::from(codex);
+        }
+        if let Some(pi) = std::env::var_os("BOSUN_PI") {
+            c.pi_bin = PathBuf::from(pi);
         }
         if let Some(ms) = std::env::var("BOSUN_MCP_KEEPALIVE_MS").ok().and_then(|v| v.parse::<u64>().ok()) {
             // 0 turns the stream off. Anything else is kept between a second and five minutes.
@@ -252,6 +259,7 @@ impl Config {
             if let Some(fake) = &c.fake_harness {
                 c.claude_bin = fake.clone();
                 c.codex_bin = fake.clone();
+                c.pi_bin = fake.clone();
             }
         }
         c

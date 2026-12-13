@@ -15,12 +15,12 @@ import SettingsGroup from './settings/SettingsGroup.vue'
 
 const host = computed(() => selectedHost.value ?? app.hosts[0] ?? null)
 const PROVIDERS = [
-  { id: 'anthropic', label: 'Anthropic', agents: ['claude'] },
-  { id: 'openai', label: 'OpenAI', agents: ['codex'] },
-  { id: 'openrouter', label: 'OpenRouter', agents: ['claude', 'codex'] },
-  { id: 'compatible', label: 'OpenAI-compatible', agents: ['claude', 'codex'] },
+  { id: 'anthropic', label: 'Anthropic', agents: ['claude', 'pi'] },
+  { id: 'openai', label: 'OpenAI', agents: ['codex', 'pi'] },
+  { id: 'openrouter', label: 'OpenRouter', agents: ['claude', 'codex', 'pi'] },
+  { id: 'compatible', label: 'OpenAI-compatible', agents: ['claude', 'codex', 'pi'] },
 ]
-const AGENT: Record<string, string> = { claude: 'Claude Code', codex: 'Codex' }
+const AGENT: Record<string, string> = { claude: 'Claude Code', codex: 'Codex', pi: 'Pi' }
 const LOCAL: Record<string, string> = { ollama: 'Ollama', splash: 'Splash', lmstudio: 'LM Studio' }
 const adding = ref<'' | 'api' | 'login'>('')
 const form = ref({ name: '', harness: 'claude', provider: 'openrouter', base_url: '', vault_key: '', model: '', config_dir: '' })

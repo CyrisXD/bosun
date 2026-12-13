@@ -412,6 +412,7 @@ impl Daemon {
                     let mut account_dir = account_dir.clone();
                     let mut model = bot.model.clone();
                     let mut local_model = false;
+                    let mut pi_api = None;
                     if let Some(a) = route.account.as_ref().filter(|a| a.kind == "api") {
                         if let Err(e) = self.account_key(a) {
                             error = Some(format!("The account {} cannot be used: {}", a.name, e.message));
@@ -425,7 +426,10 @@ impl Daemon {
                                 harness: bot.harness.clone(),
                             },
                         );
-                        if bot.harness == "codex" {
+                        if bot.harness == "pi" {
+                            // Pi's extension adds a provider that sends its calls to the proxy.
+                            env.push(("BOSUN_API_TOKEN".to_string(), token.clone()));
+                        } else if bot.harness == "codex" {
                             match self.codex_home_for(a) {
                                 Ok(dir) => account_dir = Some(dir),
                                 Err(e) => {
@@ -441,7 +445,20 @@ impl Daemon {
                             env.push(("ANTHROPIC_API_KEY".to_string(), String::new()));
                         }
                         model = model.or_else(|| Some(a.model.clone()).filter(|m| !m.is_empty()));
-                        if crate::localmodels::is_local(&a.provider) && bot.harness != "codex" {
+                        if bot.harness == "pi" {
+                            let m = model.clone().unwrap_or_else(|| a.model.clone());
+                            let context = if crate::localmodels::is_local(&a.provider) {
+                                self.local_context(&crate::usage::api_base(a), &m).await
+                            } else {
+                                None
+                            };
+                            pi_api = Some(crate::harness::pi::PiApi {
+                                base: self.proxy_base(&a.id),
+                                api: crate::harness::pi::api_for(&a.provider),
+                                model: m,
+                                context,
+                            });
+                        } else if crate::localmodels::is_local(&a.provider) && bot.harness != "codex" {
                             // Claude Code asks for its own model names for side work; a local
                             // server has only the one it runs. The same as `splash claude` does.
                             let m = model.clone().unwrap_or_else(|| a.model.clone());
@@ -501,6 +518,7 @@ impl Daemon {
                         scratch: scratch.clone(),
                         cancel: cancel.clone(),
                         approver: Some(self.approver(&ctx)),
+                        pi_api,
                     };
                     let (tx, mut rx) = mpsc::channel(256);
                     let h = harness.clone();
@@ -650,6 +668,11 @@ impl Daemon {
             if u.model.is_none() {
                 u.model = model.map(str::to_string);
             }
+            // Pi runs on whichever provider its own sign-in has: it names it in the model.
+            let provider = match u.model.as_deref().and_then(|m| m.split_once('/')) {
+                Some((p, _)) if bot.harness == "pi" && !route.is_api() => p.to_string(),
+                _ => provider.clone(),
+            };
             let stored =
                 self.record_tokens(&who, &bot.harness, &provider, &route.name, u, !route.is_api(), "");
             if let Err(e) = stored {

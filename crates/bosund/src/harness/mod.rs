@@ -5,6 +5,7 @@
 
 pub mod claude;
 pub mod codex;
+pub mod pi;
 
 use std::path::PathBuf;
 use std::sync::Arc;
@@ -54,6 +55,8 @@ pub struct TurnRequest {
     /// Asks whether the agent may use a tool, for harnesses that ask over their own protocol
     /// (Codex). Claude Code asks through Bosun's MCP server instead. `None` = say no.
     pub approver: Option<Approver>,
+    /// Pi on an API or local account: the provider its extension adds, through Bosun's proxy.
+    pub pi_api: Option<pi::PiApi>,
 }
 
 pub type ApprovalFuture = std::pin::Pin<Box<dyn std::future::Future<Output = (bool, String)> + Send>>;
@@ -176,13 +179,14 @@ pub(crate) fn summarize_input(input: &serde_json::Value) -> String {
 }
 
 impl Daemon {
-    /// The harness called `name`: "claude", "codex", or "fake" when a fake binary is configured.
+    /// The harness called `name`: "claude", "codex", "pi", or "fake" when a fake binary is configured.
     pub fn harness(&self, name: &str) -> RpcResult<Arc<dyn Harness>> {
         // A demo's bots say Claude Code or Codex, but every turn is the fake agent.
         let name = if self.config.demo { "fake" } else { name };
         match name {
             "claude" => Ok(Arc::new(claude::ClaudeHarness::new("claude", self.config.claude_bin.clone()))),
             "codex" => Ok(Arc::new(codex::CodexHarness::new(self.config.codex_bin.clone()))),
+            "pi" => Ok(Arc::new(pi::PiHarness::new(self.config.pi_bin.clone()))),
             "fake" => match &self.config.fake_harness {
                 Some(bin) => Ok(Arc::new(claude::ClaudeHarness::new("fake", bin.clone()))),
                 None => Err(RpcErr::invalid("the fake harness is not configured")),
@@ -192,7 +196,7 @@ impl Daemon {
     }
 
     pub fn harness_names(&self) -> Vec<&'static str> {
-        let mut names = vec!["claude", "codex"];
+        let mut names = vec!["claude", "codex", "pi"];
         if self.config.fake_harness.is_some() {
             names.push("fake");
         }

@@ -42,6 +42,11 @@ export function modelChoices(ids: string[], harness: string, provider: string): 
   if (provider === 'openrouter') return ids.map((id) => ({ id, note: '' }))
   const from = (prefix: string, dashes: boolean): ModelChoice[] =>
     ids.filter((id) => id.startsWith(prefix)).map((id) => ({ id: dashes ? id.slice(prefix.length).replaceAll('.', '-') : id.slice(prefix.length), note: '' }))
+  // Pi on its own sign-in takes `provider/id` (Anthropic's with dashes) or a short name it matches.
+  if (harness === 'pi' && !provider) {
+    const anthropic = ids.filter((id) => id.startsWith('anthropic/')).map((id) => ({ id: id.replaceAll('.', '-'), note: '' }))
+    return [...CLAUDE_ALIASES, ...anthropic, ...ids.filter((id) => id.startsWith('openai/')).map((id) => ({ id, note: '' }))]
+  }
   if (harness === 'claude' || provider === 'anthropic') return [...CLAUDE_ALIASES, ...from('anthropic/', true)]
   if (harness === 'codex' || provider === 'openai') return from('openai/', false)
   return ids.map((id) => ({ id, note: '' }))

@@ -27,7 +27,7 @@ watch(
       <SettingsRow label="Worker agent" hint="The coding agent new workers run.">
         <select :class="FIELD" :value="bot.settings.worker_harness" aria-label="Worker agent" data-testid="worker-harness" @change="set({ worker_harness: ($event.target as HTMLSelectElement).value })">
           <option value="">Same as the manager ({{ bot.harness }})</option>
-          <option v-for="h in host.harnesses" :key="h" :value="h">{{ h }}</option>
+          <option v-for="h in host.harnesses.filter((h) => h !== 'pi')" :key="h" :value="h">{{ h }}</option>
         </select>
       </SettingsRow>
       <SettingsRow label="Worker model">

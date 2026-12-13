@@ -24,6 +24,13 @@
 //! `$BOSUN_WORKER_HOOK`. Unless `--oneshot`, it then answers each typed line with "Got: LINE"
 //! until it reads "exit". Started with `--mcp-server` it is a one-tool MCP server on stdin/stdout.
 //!
+//! Started with `--mode json` it plays Pi instead: it reads the extension's config from
+//! `BOSUN_PI_CONFIG`, prints Pi's JSON events, and runs `[[say]]`, `[[args]]`, `[[env]]`,
+//! `[[mcp]]` (the servers the extension registers), `[[do]]`/`[[show]]`, `[[error]]`,
+//! `[[permission:TOOL {json}]]` (the extension's `tool_call` check: Pi's tool name, asked of
+//! Bosun as Bash/Edit/Write or an MCP tool's name) and `[[api]]` (one call to the extension's
+//! provider with `$BOSUN_API_TOKEN`).
+//!
 //! With `BOSUN_FAKE_SCENES` set a few plain sentences are scripted too, so demos and app tests read like a real chat:
 //! "status report" (table, chart and PR card), "should we ship" (a decision card), "track X" (an
 //! item), "start a worker to X" and the answer to a card.
@@ -708,6 +715,9 @@ async fn main() {
         let task = argv.last().cloned().unwrap_or_default();
         std::process::exit(worker(&task, oneshot).await);
     }
+    if argv.windows(2).any(|w| w[0] == "--mode" && w[1] == "json") {
+        return pi_turn(&argv).await;
+    }
     let args = parse_args();
     if args.all.iter().any(|a| a == "--version") {
         println!("0.0.0 (bosun fake harness)");
@@ -738,4 +748,140 @@ async fn main() {
         };
         turn(&args, &sid, &prompt, &context).await;
     }
+}
+
+/// One Pi turn in JSON mode, the way Bosun's extension and Pi would run it.
+async fn pi_turn(argv: &[String]) {
+    let value = |flag: &str| argv.iter().position(|a| a == flag).and_then(|i| argv.get(i + 1)).cloned();
+    let config: Value = std::env::var("BOSUN_PI_CONFIG")
+        .ok()
+        .and_then(|p| std::fs::read_to_string(p).ok())
+        .and_then(|t| serde_json::from_str(&t).ok())
+        .unwrap_or(Value::Null);
+    let mcp_url = config["mcp_url"].as_str().unwrap_or("").to_string();
+    let mut prompt = String::new();
+    let _ = std::io::Read::read_to_string(&mut std::io::stdin(), &mut prompt);
+    let prompt = match prompt.rsplit_once("\n---\n") {
+        Some((_, after)) => after.to_string(),
+        None => prompt,
+    };
+    let sid = value("--session-id").unwrap_or_else(|| uuid::Uuid::new_v4().to_string());
+    emit(
+        json!({ "type": "session", "version": 3, "id": sid, "timestamp": "2026-01-01T00:00:00Z", "cwd": "." }),
+    );
+    emit(json!({ "type": "agent_start" }));
+    let (plain, found) = directives(&prompt);
+    let mut parts: Vec<String> = vec![];
+    let mut failed: Option<String> = None;
+    for (kind, body) in &found {
+        let part = match kind.as_str() {
+            "say" => Some(body.clone()),
+            "args" => Some(argv.join(" ")),
+            "env" => Some(std::env::var(body).unwrap_or_else(|_| "(unset)".into())),
+            "mcp" => {
+                let mut names = vec!["bosun".to_string()];
+                for s in config["servers"].as_array().into_iter().flatten() {
+                    names.push(s["name"].as_str().unwrap_or("").to_string());
+                }
+                Some(names.join(" "))
+            }
+            "do" | "show" => {
+                let (tool, args) = split_tool(body);
+                emit(
+                    json!({ "type": "tool_execution_start", "toolCallId": "t1", "toolName": format!("mcp__bosun__{tool}"), "args": args }),
+                );
+                let result = mcp_call(&mcp_url, &tool, args).await;
+                let text = match &result {
+                    Ok(t) | Err(t) => t.clone(),
+                };
+                (kind == "show" || result.is_err()).then(|| format!("{tool} → {text}"))
+            }
+            "permission" => {
+                let (tool, input) = split_tool(body);
+                // The extension's allowlist: reading tools and Bosun's own pass, the rest is asked.
+                let builtin = [("bash", "Bash"), ("edit", "Edit"), ("write", "Write")];
+                let free = ["read", "grep", "find", "ls"].contains(&tool.as_str())
+                    || tool.starts_with("mcp__bosun__");
+                let rule = (!free).then(|| {
+                    builtin
+                        .iter()
+                        .find(|(p, _)| *p == tool)
+                        .map(|(_, b)| b.to_string())
+                        .unwrap_or_else(|| tool.clone())
+                });
+                let verdict = match rule {
+                    None => "allowed".to_string(),
+                    Some(rule) => {
+                        let asked = mcp_call(
+                            &mcp_url,
+                            "approval_prompt",
+                            json!({ "tool_name": rule, "input": input }),
+                        )
+                        .await;
+                        match asked.ok().and_then(|t| serde_json::from_str::<Value>(&t).ok()) {
+                            Some(v) if v["behavior"] == "allow" => "allowed".into(),
+                            _ => "denied".into(),
+                        }
+                    }
+                };
+                if verdict == "allowed" {
+                    emit(
+                        json!({ "type": "tool_execution_start", "toolCallId": "t2", "toolName": tool, "args": input }),
+                    );
+                }
+                Some(verdict)
+            }
+            "api" => {
+                let p = &config["provider"];
+                let base = p["base_url"].as_str().unwrap_or("");
+                let token = std::env::var("BOSUN_API_TOKEN").unwrap_or_default();
+                let body = json!({ "model": p["model"], "max_tokens": 16, "messages": [{ "role": "user", "content": "ping" }] });
+                let path =
+                    if p["api"] == "anthropic-messages" { "/v1/messages" } else { "/chat/completions" };
+                let sent = reqwest::Client::new()
+                    .post(format!("{base}{path}"))
+                    .bearer_auth(&token)
+                    .header("x-api-key", &token)
+                    .header("anthropic-version", "2023-06-01")
+                    .json(&body)
+                    .send()
+                    .await;
+                Some(match sent {
+                    Err(e) => format!("api error: {e}"),
+                    Ok(res) => {
+                        let status = res.status().as_u16();
+                        let v: Value = res.json().await.unwrap_or(Value::Null);
+                        let text = v["content"][0]["text"]
+                            .as_str()
+                            .or(v["choices"][0]["message"]["content"].as_str());
+                        format!("api {status}: {}", text.unwrap_or("no text"))
+                    }
+                })
+            }
+            "error" => {
+                failed = Some(body.clone());
+                None
+            }
+            _ => None,
+        };
+        if let Some(p) = part {
+            parts.push(p);
+        }
+    }
+    let full = if parts.is_empty() { format!("You said: {plain}") } else { parts.join("\n") };
+    if failed.is_none() {
+        emit(
+            json!({ "type": "message_update", "usage": {}, "assistantMessageEvent": { "type": "text_start", "contentIndex": 0 } }),
+        );
+        emit(
+            json!({ "type": "message_update", "usage": {}, "assistantMessageEvent": { "type": "text_delta", "contentIndex": 0, "delta": full } }),
+        );
+    }
+    emit(json!({ "type": "message_end", "message": {
+        "role": "assistant", "provider": "fake", "model": "fake-pi-1",
+        "stopReason": if failed.is_some() { "error" } else { "stop" },
+        "errorMessage": failed,
+        "usage": { "input": prompt.len() / 4 + 1, "output": full.len() / 4 + 1, "cacheRead": 0, "cacheWrite": 0, "cost": { "total": 0.0 } } } }));
+    emit(json!({ "type": "agent_end" }));
+    emit(json!({ "type": "agent_settled", "aborted": false }));
 }

@@ -10,7 +10,7 @@ import type { HostConn } from '../store'
 import SettingsGroup from './settings/SettingsGroup.vue'
 
 const props = defineProps<{ host: HostConn }>()
-const AGENT: Record<string, string> = { claude: 'Claude Code', codex: 'Codex', fake: 'Fake agent' }
+const AGENT: Record<string, string> = { claude: 'Claude Code', codex: 'Codex', pi: 'Pi', fake: 'Fake agent' }
 const SITE: Record<string, string> = {
   ollama: 'https://ollama.com/download',
   splash: 'https://github.com/incoai/splash',
@@ -24,7 +24,7 @@ const starting = ref<Record<string, boolean>>({})
 const pick = ref<Record<string, { model: string; harness: string }>>({})
 const added = ref('')
 const error = ref('')
-const agents = computed(() => props.host.harnesses.filter((h) => h === 'claude' || h === 'codex' || h === 'fake'))
+const agents = computed(() => props.host.harnesses.filter((h) => h === 'claude' || h === 'codex' || h === 'pi' || h === 'fake'))
 
 async function load(): Promise<void> {
   loading.value = true

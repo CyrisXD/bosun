@@ -26,6 +26,29 @@ Updated 2026-12-13.
 
 The computer work that was not committed when phase 2 started is on `main`: `8aebffa` (desktops with a live screen, seats and control leases) and `b1fd87d` (M8 follow-up: shell and desktop in separate containers). There is no `wip/computers` branch. Nothing was pushed; the repo has no remote.
 
+## Pi as an agent (2026-12-13)
+- A bot's agent can be Pi (`pi`, set with `BOSUN_PI`). Each turn runs `pi --mode json` and reads
+  its events: the reply streams, tool steps show, usage is kept (Pi names the provider), the chat
+  resumes Pi's session, and a failed model call is the turn's error.
+- Pi has no MCP flag and asks no one before a tool, so Bosun loads a small extension for the turn
+  (`-e`): it adds Bosun's MCP server and the bot's other servers, sends every tool but the reading
+  ones and Bosun's own to Bosun's approval first (rules, mode, card), and on an API or local account
+  adds a provider whose calls go through Bosun's proxy with the turn's token. Project-local Pi files
+  are not trusted (`--no-approve`); isolated bots load none of the owner's extensions or skills.
+- Accounts: Pi takes any API provider and the models on this Mac; a folder account is Pi's
+  `--agent-dir`. No sign-in flow for Pi (its own `/login` or `~/.pi/agent` is used).
+- Checked for real: a real Pi turn through Bosun on Splash asked for `echo hi` with a card, ran it
+  after Allow, replied "pong / hi", and was recorded at $0 "local"; the next turn used Bosun's MCP
+  tools and remembered the first. Tests: `m27_pi.rs` and unit tests in `harness/pi.rs`.
+- Security review: 3 Medium found and fixed (tools outside the old list ran unasked; block rules
+  missed MCP servers with "-" in the name; isolated bots reached the owner's Pi MCP servers), and
+  two Low (a prompt starting with "@" was read as a file; the system prompt could name a file).
+  Re-checked for real after the fixes: "@Pia ..." worked, the Bash card came, Deny kept it from
+  running.
+- Gaps: Pi cannot run workers yet (no approvals in a worker's terminal); the owner's own Pi MCP
+  servers still connect for isolated bots (their calls are blocked); reads anywhere are not asked
+  about; Pi on its own sign-in is priced as a subscription.
+
 ## Models on this Mac (2026-12-13)
 - Settings, Accounts, "Models on this Mac": Ollama, Splash and LM Studio, each found (installed,
   running, the models it serves with their context), with Start for one that is installed but not

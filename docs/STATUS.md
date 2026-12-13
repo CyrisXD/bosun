@@ -868,7 +868,7 @@ Gaps: no confirmation email, so anyone can add someone else's address.
   editor (its own chunk, loaded on first use), ⌘S, ⌘P, a dirty dot, live reload of a clean file
   and "changed by" with Reload or Keep mine for an edited one.
 - **Phone**: a project's screen has a segmented strip: Overview, Files (read only), Terminal.
-- Tests: `crates/bosund/tests/files.rs` (2, traversal included); desktop e2e 51 specs' tests pass
+- Tests: `crates/bosund/tests/files.rs` (2, traversal included); desktop e2e 49 passed, 1 skipped
   (computer skipped without Docker); phone e2e: the files and terminal strip pass; its photo
   attachment step fails on this branch before this change too.
 - Gaps: there is no bot tool to open a file, so Files only gets a dot; a worktree outside the

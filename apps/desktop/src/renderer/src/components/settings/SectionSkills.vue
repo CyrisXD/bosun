@@ -4,9 +4,9 @@
 // given or taken.
 import type { Bot, BotLibrary, LibraryItem } from '@bosun/client'
 import { UiButton } from '@bosun/ui'
-import { ExternalLink, Plus, Search } from 'lucide-vue-next'
+import { ExternalLink, Plus, Search, X } from 'lucide-vue-next'
 import { computed, ref, watch } from 'vue'
-import { FIELD, ICON, LIST, ROW } from '../../lib/botEdit'
+import { FIELD, ICON, LIST, ROW, useBotEdit } from '../../lib/botEdit'
 import { KIND_LABEL, type LibraryKind, costText, healthOf, locked, tokenCount } from '../../lib/library'
 import { type HostConn, app } from '../../store'
 import EmptyState from './EmptyState.vue'
@@ -54,6 +54,20 @@ async function give(item: LibraryItem): Promise<void> {
   await toggle(item, true)
   if (!offered.value.length) picking.value = false
 }
+/** The bot's own MCP servers the Library refused: they still work; move them in or remove them. */
+const { set } = useBotEdit(props)
+async function moveKept(): Promise<void> {
+  error.value = ''
+  try {
+    lib.value = await call('library.take_mcp', { bot_id: props.bot.id })
+  } catch (e) {
+    error.value = (e as Error).message
+  }
+}
+async function removeKept(name: string): Promise<void> {
+  await set({ mcp_servers: props.bot.settings.mcp_servers.filter((m) => m.name !== name) })
+  await load()
+}
 function openInLibrary(item?: LibraryItem): void {
   app.libraryItem = item?.id ?? ''
   app.settingsTab = TAB[(item?.kind as LibraryKind) ?? 'skill']
@@ -86,6 +100,19 @@ function openInLibrary(item?: LibraryItem): void {
             <input
               type="checkbox" class="switch" :checked="r.on" :disabled="locked(r.item, bot)" :aria-label="`Use ${r.item.name}`" data-testid="bot-library-toggle"
               @change="toggle(r.item, ($event.target as HTMLInputElement).checked)" />
+          </div>
+        </div>
+      </div>
+      <div v-if="lib?.kept?.length" class="pb-4" data-testid="bot-kept-mcp">
+        <h4 class="pb-1.5 text-xs text-muted-foreground">Its own MCP servers</h4>
+        <div :class="LIST">
+          <div v-for="k in lib.kept" :key="k.name" :class="ROW" data-testid="bot-kept-item" :data-name="k.name">
+            <div class="min-w-0 flex-1">
+              <div class="truncate">{{ k.name }}</div>
+              <div class="text-[13px] leading-[18px] text-muted-foreground" data-testid="bot-kept-reason">{{ k.reason ? `Not in the Library: ${k.reason}` : 'Not in the Library yet. It can move there now.' }}</div>
+            </div>
+            <UiButton v-if="!k.reason" size="sm" variant="ghost" data-testid="bot-kept-move" @click="moveKept">Move to Library</UiButton>
+            <button type="button" :class="ICON" :aria-label="`Remove ${k.name}`" title="Remove" data-testid="bot-kept-remove" @click="removeKept(k.name)"><X :size="14" /></button>
           </div>
         </div>
       </div>

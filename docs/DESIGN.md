@@ -96,7 +96,7 @@ the owner), so most of the time nobody opens it; several folds may be open at on
 are remembered per kind of chat. Instructions, memory and a routine's form open in the sheet over
 the chat. A group's Overview has Overview, Members, Group memory and Danger. ⌘F with focus in the
 Overview opens a filter field over the folds (by title and summary); Esc closes it. Skills and
-tools ends with "Built into Bosun": Browser, Computer, Workers, Vault requests and Messaging, a
+tools ends with "Built into Bosun": Browser, Computer, Workers, Vault requests, Messaging, Run commands and Simulators, a
 switch each (the main bot's Messaging and Vault switches are disabled).
 
 **Browser** keeps its home in the panel: back, forward, reload, the address, open in my own

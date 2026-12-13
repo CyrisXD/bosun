@@ -105,7 +105,9 @@ impl Daemon {
 
     // ---- settings ----
     /// Check and tidy settings before they are stored.
-    pub fn clean_settings(&self, mut s: BotSettings) -> RpcResult<BotSettings> {
+    /// `stored`: the bot's settings now. A server the bot already keeps (one that could not move
+    /// into the library) comes back unchanged with every save and is not checked again.
+    pub fn clean_settings(&self, mut s: BotSettings, stored: Option<&BotSettings>) -> RpcResult<BotSettings> {
         s.effort = s.effort.trim().to_lowercase();
         if !["", "low", "medium", "high"].contains(&s.effort.as_str()) {
             return Err(RpcErr::invalid("effort is low, medium or high (or empty for the agent's own)"));
@@ -119,7 +121,9 @@ impl Daemon {
         // Old clients may still send servers: checked here, moved into the library once saved.
         let mut seen = std::collections::HashSet::new();
         for m in &mut s.mcp_servers {
-            self.check_mcp(m)?;
+            if !stored.is_some_and(|st| st.mcp_servers.contains(m)) {
+                self.check_mcp(m)?;
+            }
             if !seen.insert(m.name.clone()) {
                 return Err(RpcErr::invalid(format!("two MCP servers are named {}", m.name)));
             }

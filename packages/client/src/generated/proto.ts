@@ -252,7 +252,11 @@ export type BotLibrary = { items: Array<BotLibraryItem>,
 /**
  * About how many tokens the items it has add to each turn.
  */
-tokens: number, };
+tokens: number, 
+/**
+ * The bot's own MCP servers that could not move into the library, and why.
+ */
+kept: Array<KeptMcp>, };
 
 /**
  * A bot's side of the library: every item, and whether this bot has it.
@@ -568,6 +572,15 @@ export type ItemComment = { at: number, text: string, };
 export type ItemStatus = "needs_you" | "in_progress" | "waiting" | "done";
 
 /**
+ * One of a bot's own MCP servers left out of the library (it still works for the bot).
+ */
+export type KeptMcp = { name: string, 
+/**
+ * Why the library refused it; empty when it would pass now ("Move to Library").
+ */
+reason: string, };
+
+/**
  * What an OpenRouter key has used and may still use.
  */
 export type KeyBalance = { account_id: string, label: string, usage_usd: number, limit_usd: number | null, remaining_usd: number | null, is_free_tier: boolean, checked_at: number, 
@@ -585,8 +598,9 @@ export type LibraryDetail = { item: LibraryItem, text: string,
  */
 files: Array<string>, 
 /**
- * Front-matter keys Bosun leaves out when it gives the skill to a bot (like
- * `allowed-tools` or `hooks`): the bot still asks before using a tool.
+ * What Bosun leaves out when it gives the skill to a bot: front-matter keys (like
+ * `allowed-tools` or `hooks`; the bot still asks before using a tool) and files past
+ * the size a skill may have ("data.bin (past the 5 MB a skill may have)").
  */
 ignored: Array<string>, };
 

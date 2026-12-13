@@ -48,6 +48,19 @@ pub fn system_prompt(bot: &Bot, memory: &str, extra: &str) -> String {
         out.push_str("\n\n");
         out.push_str(MAIN_RULES);
     }
+    // Switched-off built-in tools: one line, only when there are any, so the rules above that
+    // mention workers or the vault are not followed into a refused call.
+    let off: Vec<&str> = crate::library::BUILTINS
+        .iter()
+        .filter(|(id, ..)| !crate::library::has_builtin(bot, id))
+        .map(|(_, name, _)| *name)
+        .collect();
+    if !off.is_empty() {
+        out.push_str(&format!(
+            "\n\nThe owner switched these Bosun tools off for you: {}. Don't plan on them; if a task needs one, say so.",
+            off.join(", ")
+        ));
+    }
     if !extra.trim().is_empty() {
         out.push_str("\n\n");
         out.push_str(extra.trim());

@@ -520,7 +520,9 @@ impl Daemon {
                         model = Some(m).filter(|m| !m.is_empty());
                         effort = Some(e).filter(|e| !e.is_empty());
                         if spec.opts.cheap
-                            && let Some((m, e)) = crate::choices::cheapest(&list, &lock(&self.usage.prices))
+                            && let Some(own) = model.clone()
+                            && let Some((m, e)) =
+                                crate::choices::cheapest(&list, &own, &lock(&self.usage.prices))
                         {
                             model = Some(m);
                             effort = Some(e).filter(|e| !e.is_empty());
@@ -632,11 +634,24 @@ impl Daemon {
                     };
                     // The system prompt keeps the memory the session started with, so the
                     // prompt cache holds; what changed since goes before this turn's words.
-                    let seen = stored
-                        .as_ref()
-                        .and_then(|(_, seen, _)| seen.as_deref().and_then(crate::memory::Snapshot::from_json))
+                    let stored_seen = stored.as_ref().and_then(|(_, seen, _)| {
+                        seen.as_deref().and_then(crate::memory::Snapshot::from_json)
+                    });
+                    let seen = stored_seen
+                        .clone()
                         .map(|s| s.filled(&memory_now))
                         .unwrap_or_else(|| memory_now.clone());
+                    // A session from before the snapshot kept the chats and skills: fill it once
+                    // and keep that, so later turns don't take today's and break the cache.
+                    if stored_seen.is_some_and(|s| s != seen) {
+                        let _ = self.db.set_memory_seen(
+                            &spec.chat_id,
+                            &bot.id,
+                            &bot.harness,
+                            account,
+                            &seen.to_json(),
+                        );
+                    }
                     let mut before = vec![];
                     if !spec.opts.raw {
                         if let Some((_, _, t)) = &stored {

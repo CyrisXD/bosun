@@ -331,7 +331,14 @@ impl Daemon {
                 let said = String::from_utf8_lossy(&out.stderr);
                 let line =
                     said.lines().find(|l| !l.trim().is_empty()).unwrap_or("gh could not list pull requests");
-                result.error = Some(line.trim().to_string());
+                // gh's usual refusals in plain words; anything else as gh said it.
+                result.error = Some(if said.contains("auth login") {
+                    "Not signed in to GitHub: run gh auth login on this host.".into()
+                } else if said.contains("no git remotes") || said.contains("known GitHub host") {
+                    "This project has no GitHub remote.".into()
+                } else {
+                    line.trim().to_string()
+                });
             }
             Ok(out) => match serde_json::from_slice::<Value>(&out.stdout) {
                 Ok(v) => result.pulls = parse_pulls(&v, &workers),

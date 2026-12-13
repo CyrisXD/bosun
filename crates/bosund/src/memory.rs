@@ -303,18 +303,34 @@ impl Daemon {
 
     /// The folder of a bot's own memory files (chat summaries, the journal and `archive.md`):
     /// `.bosun/memory/<bot>/` in its project (next to `<bot>.md`), or its folder in the Bosun
-    /// home. A project's older shared `.bosun/memory/{chats,journal,archive.md}` move in once.
+    /// home. Only works out the path: the move from older layouts is `move_project_memory`.
     pub fn memory_dir(&self, bot: &Bot) -> PathBuf {
         let path = self.memory_path(bot);
         let shared = path.parent().map(PathBuf::from).unwrap_or_default();
         if bot.project_id.is_none() {
             return shared;
         }
-        if let Some(repo) = shared.parent().and_then(|p| p.parent()) {
-            // The gitignore that keeps the journal out of the repo, also for older projects.
-            let _ = crate::workers::ensure_project_dir(repo);
+        shared.join(path.file_stem().unwrap_or_default())
+    }
+
+    /// At start: each project's older shared `.bosun/memory/{chats,journal,archive.md}` move into
+    /// its bot's own folder, and older gitignores get the journal line. A session running on
+    /// the old paths is told of the new ones by the memory note.
+    pub fn move_project_memory(&self) {
+        for bot in self.db.bots().unwrap_or_default().into_iter().filter(|b| b.project_id.is_some()) {
+            self.move_bot_memory(&bot);
         }
-        let own = shared.join(path.file_stem().unwrap_or_default());
+    }
+
+    /// One project bot's move (at start, and when a repo with the older layout is added).
+    pub fn move_bot_memory(&self, bot: &Bot) {
+        let own = self.memory_dir(bot);
+        let Some(shared) = own.parent() else { return };
+        if let Some(repo) = shared.parent().and_then(|p| p.parent())
+            && let Err(e) = crate::workers::ensure_project_dir(repo)
+        {
+            tracing::warn!("{}: {e}", repo.display());
+        }
         for name in ["chats", "journal", "archive.md"] {
             let old = shared.join(name);
             if old.exists() && !own.join(name).exists() {
@@ -324,7 +340,6 @@ impl Daemon {
                 }
             }
         }
-        own
     }
 
     fn owner_path(&self, owner: &Owner) -> PathBuf {

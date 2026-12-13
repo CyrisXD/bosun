@@ -931,4 +931,24 @@ Gaps: no confirmation email, so anyone can add someone else's address.
   panel fold is plain rows with hairlines, not a framed card; the slash picker shows a fade when
   more rows are below; layout shots are `layout-source-mode`, `layout-overview-mode`,
   `layout-settings-fold`.
-- Tests: `pnpm check` passed (375 Rust tests, 85 unit tests); desktop e2e 51 passed.
+- Second review round:
+  - A bot's own MCP servers that couldn't move into the Library no longer block saving its
+    settings (sent back unchanged, not checked again); its Skills and tools fold lists them under
+    "Its own MCP servers" with why, Move to Library and Remove (`library.take_mcp`).
+  - Run commands (`run_*`) and Simulators (`sim_*`) are built-in groups too (seven in all). A bot
+    with something off gets one line in its prompt naming what is off.
+  - Start-up: settling projects logs and carries on; each library move step is marked done on
+    its own, so a retry never turns back on what the owner switched off. Project memory moves
+    once at start (and when a repo is added), not on every path lookup.
+  - Tidy's cheap model: only a priced model (above nothing) from the bot's own model's maker and
+    cheaper than it; else the bot's own.
+  - An older session's snapshot is filled in once and stored.
+  - A group clear writes its summary files only after every member is done.
+  - Skill files past 5 MB are named in the Library ("Not given to the bot: …").
+  - Panel keys also wait while the new bot, project or group dialog is open, or while typing in
+    the chat's find bar.
+  - Pull requests say "Not on GitHub" / "Not signed in" / "gh not installed" in the fold summary.
+    e2e runs a stand-in `gh` by default. Light-mode shots wait for the theme's 150 ms ease (the
+    faint buttons in the light Overview shot were a half-drawn frame, not the tokens).
+  - The image tool picks its model before its install job ends (a race seen under load).
+- Tests: `pnpm check` passed (377 Rust tests, 85 unit tests); desktop e2e 51 passed, 1 skipped.

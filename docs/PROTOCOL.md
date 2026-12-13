@@ -259,7 +259,7 @@ or none.
   its last test). `health`: `ok`/`failing` (servers, from a test), `installed`/`needs_model`/
   `missing`/`unsupported` (tools), or empty. Tool ids are `tool:<name>` (`tool:images`).
   Bosun's own tool groups are tools too: id `builtin:<group>` (`browser`, `computer`, `workers`,
-  `vault`, `messaging`), `source: "builtin"`, `tokens` from their tool schemas; `assign` is worked
+  `vault`, `messaging`, `run`, `devices`), `source: "builtin"`, `tokens` from their tool schemas; `assign` is worked
   out from the bots' `settings.builtin_off` (`all` while no bot has it off). `library.assign` and
   `library.toggle` set `builtin_off`; a new bot has them all; the main bot keeps `messaging` and
   `vault` (refused). They can't be deleted. `library.get` lists a built-in's tool names in `files`.
@@ -277,8 +277,12 @@ or none.
   `toggle` off on an `all` item makes it `some` without that bot.
 - `library.delete {id}`: a skill's folder (a project skill's file in the repo) or a server. Tools
   are removed in Settings, Tools (`localtool.remove`), not here.
-- `bot.library {bot_id}` → `BotLibrary {items: [{item, on}], tokens}`: every item and whether the
-  bot has it; `tokens` is the total for what it has.
+- `bot.library {bot_id}` → `BotLibrary {items: [{item, on}], tokens, kept: [{name, reason}]}`:
+  every item and whether the bot has it; `tokens` is the total for what it has; `kept` is the
+  bot's own MCP servers that could not move into the library (`reason` empty: it would pass now).
+  They still work, and `bot.update` takes them back unchanged without checking them again.
+- `library.take_mcp {bot_id}` → `BotLibrary`: tries the bot's kept servers again (Move to
+  Library); the ones that still fail stay kept. Remove one with `bot.update` settings without it.
 - `bot.skills {bot_id}` → `[BotSkill {name, description}]`: the skills a bot has (its tools'
   included), by the name its agent knows them by. What `/` offers in the message box.
 - `library.undo {message_id}`: undoes a "Added X to Y" line (`library_added` block) the main bot
@@ -370,7 +374,9 @@ the folder. A link is never written through.
 - `project.pulls {id, refresh?}` → `{pulls[{number, title, branch, author, url, draft,
   checks[{name, state: pass|fail|pending|skipped, url}], checks_state: passing|failing|pending|
   none, review: approved|changes_requested|review_required|"", mergeable: yes|conflicts|unknown,
-  updated_at, worker_id}], fetched_at, error}`. Cached for five minutes unless `refresh`.
+  updated_at, worker_id}], fetched_at, error}`. Cached for five minutes unless `refresh`. `error`
+  is "This project has no GitHub remote.", "Not signed in to GitHub: run gh auth login on this
+  host.", "The gh program is not installed on this host." or gh's own first line.
 - `project.worktrees.prune {id}` → how many stale worktrees were forgotten. `project.status`
   lists stale worktrees with `stale: true`.
 - A worker carries `task`, the text it was started with.

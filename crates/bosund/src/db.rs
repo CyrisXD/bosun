@@ -978,6 +978,23 @@ impl Db {
         })?;
         Ok(())
     }
+    /// Replace the memory a session started with (an older one filled in once).
+    pub fn set_memory_seen(
+        &self,
+        chat: &str,
+        bot: &str,
+        harness: &str,
+        account: &str,
+        seen: &str,
+    ) -> RpcResult<()> {
+        self.with(|c| {
+            c.execute(
+                "UPDATE sessions SET memory_seen = ?5 WHERE chat_id=?1 AND bot_id=?2 AND harness=?3 AND account=?4",
+                [chat, bot, harness, account, seen],
+            )
+        })?;
+        Ok(())
+    }
     pub fn set_memory_told(
         &self,
         chat: &str,

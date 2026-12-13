@@ -80,6 +80,13 @@ test('the right panel: one mode at a time, folds that say what is set, widths an
     await expect(panel).toHaveAttribute('data-mode', 'overview')
     await page.keyboard.press('Escape')
     await expect(page.getByTestId('settings-sheet')).toHaveCount(0)
+    // Nor behind a dialog.
+    await page.keyboard.press('Meta+n')
+    await expect(page.getByTestId('create-bot-kind')).toBeVisible()
+    await page.keyboard.press('Meta+2')
+    await expect(panel).toHaveAttribute('data-mode', 'overview')
+    await page.keyboard.press('Escape')
+    await expect(page.getByTestId('create-bot-kind')).toHaveCount(0)
 
     // ⌘F with focus in the panel filters its folds by title and summary; the chat's find stays shut.
     await fold('agent').getByTestId('panel-section-toggle').focus()
@@ -128,6 +135,8 @@ test('the right panel: one mode at a time, folds that say what is set, widths an
     await fold('workers').getByTestId('panel-section-toggle').click()
     await shot(page, 'panel-mode-overview-project-dark.png')
     await page.evaluate(() => (document.documentElement.dataset.theme = 'light'))
+    // Colours ease over 150 ms: a shot taken at once shows buttons half drawn.
+    await page.waitForTimeout(300)
     await shot(page, 'panel-mode-overview-project-light.png')
     await page.evaluate(() => (document.documentElement.dataset.theme = 'dark'))
 

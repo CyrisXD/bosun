@@ -75,6 +75,7 @@ test('the message box has quick controls for approvals, and one menu for agent, 
     await expect(menu.locator('[data-col="effort"] [data-effort]')).toHaveText(['Low', 'Medium', 'High', 'Max'])
     await shot(page, 'composer-run.png')
     await page.evaluate(() => document.documentElement.setAttribute('data-theme', 'light'))
+    await page.waitForTimeout(300)
     await shot(page, 'composer-run-light.png')
     await page.evaluate(() => document.documentElement.setAttribute('data-theme', 'dark'))
     await menu.locator('[data-effort="high"]').click()

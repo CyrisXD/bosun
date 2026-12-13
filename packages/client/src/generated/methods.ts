@@ -174,6 +174,7 @@ export const METHODS = [
   'library.assign',
   'library.toggle',
   'library.undo',
+  'library.take_mcp',
   'bot.library',
   'bot.skills',
   'mcp.test',

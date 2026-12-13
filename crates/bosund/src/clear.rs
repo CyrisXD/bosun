@@ -140,9 +140,27 @@ impl Daemon {
                 return Err(RpcErr::refused(format!("{} wrote no summary. Nothing was cleared.", bot.name)));
             }
             let title = title_of(&summary);
-            let path = self.write_chat_summary(&self.memory_dir(&bot), &title, &summary)?;
-            parts.push((bot.name.clone(), title, summary, path));
+            parts.push((bot, title, summary));
         }
+        // Written only once every member is done: a later member's failure leaves no file
+        // behind, and the retry writes each once. A write that fails takes back the ones before.
+        let mut written: Vec<std::path::PathBuf> = vec![];
+        let mut done = vec![];
+        for (bot, title, summary) in parts {
+            match self.write_chat_summary(&self.memory_dir(&bot), &title, &summary) {
+                Ok(path) => {
+                    written.push(path.clone());
+                    done.push((bot.name, title, summary, path));
+                }
+                Err(e) => {
+                    for p in &written {
+                        let _ = std::fs::remove_file(p);
+                    }
+                    return Err(e);
+                }
+            }
+        }
+        let parts = done;
         let note = (!held.is_empty()).then(|| format!("Archived without a summary from {}", held.join("; ")));
         let (title, summary, path) = if parts.is_empty() {
             ("Not saved to memory".to_string(), note.unwrap_or_default(), std::path::PathBuf::new())

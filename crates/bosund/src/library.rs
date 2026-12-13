@@ -43,6 +43,12 @@ pub const BUILTINS: &[(&str, &str, &str)] = &[
     ("workers", "Workers", "Start coding agents in worktrees and follow what they do."),
     ("vault", "Vault requests", "Ask the owner for a secret and make web requests that use one."),
     ("messaging", "Messaging other bots", "Ask another bot something and hand work over to it."),
+    (
+        "run",
+        "Run commands",
+        "Start, stop and read a project's run commands (dev servers, tests) on this Mac.",
+    ),
+    ("devices", "Simulators", "Boot iOS simulators and Android emulators, install an app and use it."),
 ];
 
 /// What the main bot always keeps: it reaches the other bots and the vault through them.
@@ -56,6 +62,8 @@ pub fn builtin_of(tool: &str) -> Option<&'static str> {
         t if t.starts_with("worker_") => Some("workers"),
         "vault_list" | "vault_request" | "http_request" => Some("vault"),
         "bot_message" | "hand_off" => Some("messaging"),
+        t if t.starts_with("run_") => Some("run"),
+        t if t.starts_with("sim_") => Some("devices"),
         _ => None,
     }
 }
@@ -298,12 +306,28 @@ fn remove_any(p: &Path) -> std::io::Result<()> {
     }
 }
 
+/// The files of a skill folder that don't fit in `MAX_SKILL_BYTES` (taken in name order): left
+/// out of the agent's copy, and named in the Library.
+pub fn over_cap(src: &Path) -> Vec<String> {
+    let mut total = 0u64;
+    let mut out = vec![];
+    for rel in files_under(src).into_iter().filter(|r| r != "SKILL.md") {
+        let len = std::fs::symlink_metadata(src.join(&rel)).map(|m| m.len()).unwrap_or(0);
+        if total + len > MAX_SKILL_BYTES {
+            out.push(rel);
+        } else {
+            total += len;
+        }
+    }
+    out
+}
+
 /// Copy a skill's folder for its agent: regular files only (no links), SKILL.md through
-/// `for_agent`, at most `MAX_SKILL_BYTES` in all.
+/// `for_agent`, at most `MAX_SKILL_BYTES` in all (`over_cap` says what is left out).
 fn copy_skill(name: &str, src: &Path, at: &Path) -> std::io::Result<()> {
     remove_any(at)?;
     std::fs::create_dir_all(at)?;
-    let mut total = 0u64;
+    let left_out = over_cap(src);
     for rel in files_under(src) {
         let from = src.join(&rel);
         let to = at.join(&rel);
@@ -312,10 +336,8 @@ fn copy_skill(name: &str, src: &Path, at: &Path) -> std::io::Result<()> {
             std::fs::write(&to, for_agent(name, &text))?;
             continue;
         }
-        let len = std::fs::symlink_metadata(&from).map(|m| m.len()).unwrap_or(0);
-        total += len;
-        if total > MAX_SKILL_BYTES {
-            break;
+        if left_out.contains(&rel) {
+            continue;
         }
         if let Some(parent) = to.parent() {
             std::fs::create_dir_all(parent)?;
@@ -836,7 +858,14 @@ impl Daemon {
             }
             _ => (String::new(), vec![]),
         };
-        let ignored = if item.kind == "skill" { ignored_keys(&text) } else { vec![] };
+        let mut ignored = if item.kind == "skill" { ignored_keys(&text) } else { vec![] };
+        let dir = PathBuf::from(&item.path);
+        if item.kind == "skill" && dir.is_dir() {
+            let mb = MAX_SKILL_BYTES >> 20;
+            ignored.extend(
+                over_cap(&dir).into_iter().map(|f| format!("{f} (past the {mb} MB a skill may have)")),
+            );
+        }
         // A built-in's "files" are the tools it holds.
         let files = match id.strip_prefix("builtin:") {
             Some(group) => {
@@ -880,7 +909,18 @@ impl Daemon {
             .map(|item| BotLibraryItem { on: Self::has(&item, bot_id), item })
             .collect();
         let tokens = items.iter().filter(|i| i.on).map(|i| i.item.tokens).sum();
-        Ok(BotLibrary { items, tokens })
+        let kept = self
+            .db
+            .bot(bot_id)?
+            .settings
+            .mcp_servers
+            .into_iter()
+            .map(|mut m| {
+                let reason = self.check_mcp(&mut m).err().map(|e| e.message).unwrap_or_default();
+                KeptMcp { name: m.name, reason }
+            })
+            .collect();
+        Ok(BotLibrary { items, tokens, kept })
     }
 
     /// The MCP servers a bot has: the library's it was given, then any of its own that could not
@@ -1425,14 +1465,25 @@ impl Daemon {
         Ok(())
     }
 
-    /// Run the move; returns how many steps failed (each is logged, the rest carries on).
+    /// Run the move; returns how many steps failed (each is logged, the rest carries on). Each
+    /// step that worked is marked done on its own (`library.migrated.<step>`), so a retry after a
+    /// failure only does what failed and never turns back on what the owner has since turned off.
     pub fn library_migrate_now(&self) -> RpcResult<u32> {
         self.ensure_tool_rows()?;
         let mut failed = 0;
-        let mut step = |r: RpcResult<()>, what: &str| {
-            if let Err(e) = r {
-                tracing::warn!("library move: {what}: {}", e.message);
-                failed += 1;
+        let mut step = |key: String, what: &str, run: &mut dyn FnMut() -> RpcResult<()>| {
+            let key = format!("{MIGRATED}.{key}");
+            if self.db.kv_get(&key).ok().flatten().is_some() {
+                return;
+            }
+            match run() {
+                Ok(()) => {
+                    let _ = self.db.kv_set(&key, "1");
+                }
+                Err(e) => {
+                    tracing::warn!("library move: {what}: {}", e.message);
+                    failed += 1;
+                }
             }
         };
         let mut images_bots = vec![];
@@ -1448,9 +1499,15 @@ impl Daemon {
                 if !tool_file.exists()
                     && let Some(text) = read_skill(&dir.join(OLD_IMAGES_SKILL))
                 {
-                    let r = std::fs::create_dir_all(tool_file.parent().unwrap_or(&tool_file))
-                        .and_then(|_| std::fs::write(&tool_file, text));
-                    step(r.map_err(RpcErr::internal), &format!("the image tool's skill of {}", bot.name));
+                    step(
+                        format!("images-skill.{}", bot.id),
+                        &format!("the image tool's skill of {}", bot.name),
+                        &mut || {
+                            std::fs::create_dir_all(tool_file.parent().unwrap_or(&tool_file))
+                                .and_then(|_| std::fs::write(&tool_file, &text))
+                                .map_err(RpcErr::internal)
+                        },
+                    );
                 }
             }
             // A project's skills stay in its repo (they show as its items); a bot's own move.
@@ -1468,29 +1525,33 @@ impl Daemon {
                     let Some(text) = read_skill(&dir.join(&n)) else { continue };
                     let md = to_skill_md(&n, &text);
                     let (name, _) = describe(&md, &n);
-                    let r = self.library_skill_add(&name, &md).and_then(|(item, _)| {
-                        if off(&n) {
-                            Ok(())
-                        } else {
-                            self.library_toggle(&item.id, &bot.id, true).map(|_| ())
-                        }
+                    step(format!("skill.{}.{n}", bot.id), &format!("skill {n} of {}", bot.name), &mut || {
+                        self.library_skill_add(&name, &md).and_then(|(item, _)| {
+                            if off(&n) {
+                                Ok(())
+                            } else {
+                                self.library_toggle(&item.id, &bot.id, true).map(|_| ())
+                            }
+                        })
                     });
-                    step(r, &format!("skill {n} of {}", bot.name));
                 }
             }
-            step(self.library_take_mcp(&bot.id), &format!("MCP servers of {}", bot.name));
+            step(format!("mcp.{}", bot.id), &format!("MCP servers of {}", bot.name), &mut || {
+                self.library_take_mcp(&bot.id)
+            });
         }
         if !images_bots.is_empty() {
-            let r = self.tool_bots("images").and_then(|mut list| {
-                list.extend(images_bots);
-                list.sort();
-                list.dedup();
-                self.library_assign(TOOL_IMAGES, "some", &list).map(|_| ())
+            step("images-bots".into(), "the image tool's bots", &mut || {
+                self.tool_bots("images").and_then(|mut list| {
+                    list.extend(images_bots.iter().cloned());
+                    list.sort();
+                    list.dedup();
+                    self.library_assign(TOOL_IMAGES, "some", &list).map(|_| ())
+                })
             });
-            step(r, "the image tool's bots");
         }
         // Project skills get their rows (and their bots) now, while `skills_off` is read.
-        step(self.library_items().map(|_| ()), "project skills");
+        step("project-skills".into(), "project skills", &mut || self.library_items().map(|_| ()));
         Ok(failed)
     }
 

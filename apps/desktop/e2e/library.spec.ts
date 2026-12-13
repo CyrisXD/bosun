@@ -170,7 +170,7 @@ test('the Library: skills written, imported and given; MCP servers pasted, kept 
     await openSection(page, 'skills')
     await expect(page.getByTestId('bot-library-item')).toHaveCount(2)
     // Its built-in tools, the browser switched off above; switched back on from here.
-    await expect(page.getByTestId('bot-builtin-item')).toHaveCount(5)
+    await expect(page.getByTestId('bot-builtin-item')).toHaveCount(7)
     const browser = page.locator('[data-testid="bot-builtin-item"][data-name="Browser"] input')
     await expect(browser).not.toBeChecked()
     await browser.check()

@@ -261,7 +261,10 @@ pub async fn start(config: Config) -> anyhow::Result<Handle> {
     if let Err(e) = daemon.migrate_agents() {
         tracing::warn!("moving bots to model sources: {}", e.message);
     }
-    daemon.settle_projects().context("settle projects")?;
+    if let Err(e) = daemon.settle_projects() {
+        tracing::warn!("settling projects: {}", e.message);
+    }
+    daemon.move_project_memory();
     // Bots' own skill files and MCP servers move into the library once.
     if let Err(e) = daemon.library_migrate() {
         tracing::warn!("moving skills and MCP servers into the library: {}", e.message);

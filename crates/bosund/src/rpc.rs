@@ -201,6 +201,7 @@ pub const METHODS: &[&str] = &[
     "library.assign",
     "library.toggle",
     "library.undo",
+    "library.take_mcp",
     "bot.library",
     "bot.skills",
     "mcp.test",
@@ -1333,6 +1334,12 @@ pub async fn dispatch(
                 message_id: String,
             }
             ok(d.library_undo(&p::<P>(params)?.message_id)?)
+        }
+        "library.take_mcp" => {
+            // Try a bot's kept servers again (Move to Library); the ones that still fail stay.
+            let id = p::<BotP>(params)?.bot_id;
+            d.library_take_mcp(&id)?;
+            ok(d.bot_library(&id)?)
         }
         "bot.library" => ok(d.bot_library(&p::<BotP>(params)?.bot_id)?),
         "bot.skills" => {

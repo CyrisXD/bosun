@@ -1,6 +1,6 @@
 import { type ElectronApplication, type Page, _electron as electron } from '@playwright/test'
 import { execFileSync } from 'node:child_process'
-import { mkdtempSync, rmSync } from 'node:fs'
+import { chmodSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 
@@ -24,6 +24,10 @@ export interface Launched {
 /** Start the app against a fresh home and the fake agent. Nothing touches the owner's real data. */
 export async function launch(extraEnv: Record<string, string> = {}, sameHome?: string): Promise<Launched> {
   const home = sameHome ?? mkdtempSync(join(tmpdir(), 'bosun-e2e-'))
+  // Never the real gh: a stand-in with no open pull requests (a test that wants some brings one).
+  const gh = join(home, 'gh')
+  writeFileSync(gh, '#!/bin/sh\nif [ "$1 $2" = "pr list" ]; then echo "[]"; else exit 1; fi\n')
+  chmodSync(gh, 0o755)
   const env = {
     ...(process.env as Record<string, string>),
     BOSUN_E2E: '1',
@@ -60,6 +64,7 @@ export async function launch(extraEnv: Record<string, string> = {}, sameHome?: s
     // Never the owner's own Claude Code or Codex sign-in: the Agents page would show it.
     CLAUDE_CONFIG_DIR: join(home, 'claude-own'),
     CODEX_HOME: join(home, 'codex-own'),
+    BOSUN_GH: gh,
     ...extraEnv,
   }
   delete (env as Record<string, string | undefined>).BOSUN_URL

@@ -199,7 +199,7 @@ impl Daemon {
             bot.approval_mode = m;
         }
         if let Some(s) = p.settings {
-            bot.settings = self.clean_settings(s)?;
+            bot.settings = self.clean_settings(s, Some(&bot.settings))?;
         }
         self.db.save_bot(&bot)?;
         // Servers an old client sent go into the library, given to this bot.
@@ -309,6 +309,7 @@ impl Daemon {
         bot.approval_mode = p.approval_mode.unwrap_or(ApprovalMode::Ask);
         self.db.add_project(&project, &bot)?;
         let _ = crate::workers::ensure_project_dir(&dir);
+        self.move_bot_memory(&bot);
         // Adding the folder is the owner's yes to agents working in it: Claude Code is told so
         // now, so no worker stops at its "trust this folder?" question later.
         if bot.harness == "claude"

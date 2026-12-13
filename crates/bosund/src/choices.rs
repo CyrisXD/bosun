@@ -81,22 +81,43 @@ pub fn resolve(list: &[ServedModel], model: &str, effort: &str) -> (String, Stri
     }
 }
 
+/// A model's maker and list price, from the price table: by id, else by its plain key; a bare
+/// Claude alias ("haiku") is the newest priced model of that name.
+fn priced(id: &str, prices: &crate::usage::Prices) -> Option<(String, f64)> {
+    let maker = |key: &str| key.split_once('/').map(|(p, _)| p.to_string()).unwrap_or_default();
+    let key = crate::usage::model_key(id);
+    let hit = prices
+        .models
+        .iter()
+        .filter(|(name, _)| name.as_str() == id || (!key.is_empty() && crate::usage::model_key(name) == key))
+        .max_by(|a, b| a.0.cmp(b.0))
+        .or_else(|| {
+            let alias = ["haiku", "sonnet", "opus", "fable"].into_iter().find(|a| *a == id)?;
+            prices
+                .models
+                .iter()
+                .filter(|(name, _)| name.contains(&format!("claude-{alias}")))
+                .max_by(|a, b| a.0.cmp(b.0))
+        })?;
+    let total = hit.1.input + hit.1.output;
+    Some((maker(hit.0), total))
+}
+
 /// The cheapest model in a list and its lowest thinking level, for side work (the memory
-/// tidy-up). By list price when the price table has it, else by name ("haiku", "mini", "flash"…);
-/// `None` when nothing in the list looks cheaper than the rest.
-pub fn cheapest(list: &[ServedModel], prices: &crate::usage::Prices) -> Option<(String, String)> {
-    const SMALL: [&str; 7] = ["haiku", "mini", "nano", "flash", "lite", "small", "tiny"];
-    let score = |m: &ServedModel| -> f64 {
-        if let Some(p) = prices.find(&m.id) {
-            return p.input + p.output;
-        }
-        let name = format!("{} {}", m.id, m.name).to_lowercase();
-        if SMALL.iter().any(|s| name.contains(s)) { 1e6 } else { 1e9 }
-    };
-    let best = list.iter().min_by(|a, b| score(a).total_cmp(&score(b)))?;
-    if score(best) >= 1e9 {
+/// tidy-up): only models with a list price above nothing, from the same maker as `own` (the
+/// bot's model) and cheaper than it. `None` keeps the bot's own model: an unpriced, free or
+/// local model is never picked, nor one from another maker.
+pub fn cheapest(list: &[ServedModel], own: &str, prices: &crate::usage::Prices) -> Option<(String, String)> {
+    let (maker, own_price) = priced(own, prices)?;
+    if maker.is_empty() {
         return None;
     }
+    let best = list
+        .iter()
+        .filter_map(|m| priced(&m.id, prices).map(|(mk, p)| (m, mk, p)))
+        .filter(|(_, mk, p)| *mk == maker && *p > 0.0 && *p < own_price)
+        .min_by(|a, b| a.2.total_cmp(&b.2))?
+        .0;
     let effort = ["off", "none", "minimal", "low"]
         .iter()
         .find(|e| best.efforts.iter().any(|x| x == *e))
@@ -582,19 +603,33 @@ mod cheap_tests {
             context: None,
             images: None,
         };
-        prices.models.insert("gpt-big".into(), p(5.0, 20.0));
-        prices.models.insert("gpt-small".into(), p(0.2, 0.8));
+        prices.models.insert("openai/gpt-big".into(), p(5.0, 20.0));
+        prices.models.insert("openai/gpt-small".into(), p(0.2, 0.8));
+        prices.models.insert("meta/llama-free".into(), p(0.0, 0.0));
+        prices.models.insert("qwen/qwen-tiny".into(), p(0.01, 0.02));
+        prices.models.insert("openai/gpt-zero".into(), p(0.0, 0.0));
+        prices.models.insert("anthropic/claude-opus-4.5".into(), p(5.0, 25.0));
+        prices.models.insert("anthropic/claude-haiku-4.5".into(), p(1.0, 5.0));
         let m = |id: &str, efforts: &[&str]| ServedModel {
             efforts: efforts.iter().map(|e| e.to_string()).collect(),
             ..served(id)
         };
-        let list = [m("gpt-big", &["low", "medium", "high"]), m("gpt-small", &["minimal", "low", "high"])];
-        assert_eq!(cheapest(&list, &prices), Some(("gpt-small".into(), "minimal".into())));
-        // Priced or not, a small model's name wins over a big one; Pi's "off" is lowest.
+        let list = [
+            m("gpt-big", &["low", "medium", "high"]),
+            m("gpt-small", &["minimal", "low", "high"]),
+            m("gpt-zero", &[]),
+            m("llama-free", &[]),
+            m("qwen-tiny", &[]),
+        ];
+        // Same maker, priced above nothing: not the free one, not another maker's tiny one.
+        assert_eq!(cheapest(&list, "gpt-big", &prices), Some(("gpt-small".into(), "minimal".into())));
+        // Claude Code's aliases go by the newest priced model of that name.
         let list = [m("opus", &["low"]), m("haiku", &["low", "high"]), m("qwen-local", &["off", "low"])];
-        assert_eq!(cheapest(&list, &prices), Some(("haiku".into(), "low".into())));
-        // Nothing looks cheaper: keep the bot's own.
-        assert_eq!(cheapest(&[m("qwen", &[])], &prices), None);
+        assert_eq!(cheapest(&list, "opus", &prices), Some(("haiku".into(), "low".into())));
+        // Already the cheapest, an unknown model, or a local one: keep the bot's own.
+        assert_eq!(cheapest(&list, "haiku", &prices), None);
+        assert_eq!(cheapest(&list, "qwen-local", &prices), None);
+        assert_eq!(cheapest(&[m("qwen", &[])], "qwen", &prices), None);
     }
 }
 

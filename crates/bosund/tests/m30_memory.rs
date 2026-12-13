@@ -217,6 +217,15 @@ async fn clearing_a_group_has_every_member_sum_up_in_order() {
     let chat = g["id"].as_str().unwrap();
     say(&c, chat, "@Alpha hi").await;
     say(&c, chat, "@Beta hello").await;
+    // Beta fails: nothing is cleared and Alpha's summary isn't left behind.
+    let fails = work_dir(home.path(), &beta).join(".fake-clear");
+    std::fs::write(&fails, "[[error:the disk is full]]").unwrap();
+    assert!(c.call("chat.clear", json!({ "chat_id": chat })).await.is_err());
+    assert!(
+        !mem_dir(home.path(), &alpha).join("chats").exists()
+            || std::fs::read_dir(mem_dir(home.path(), &alpha).join("chats")).unwrap().count() == 0
+    );
+    std::fs::remove_file(&fails).unwrap();
     let divider = c.call("chat.clear", json!({ "chat_id": chat })).await.unwrap();
     let b = block(&divider, "cleared").unwrap();
     let summary = b["summary"].as_str().unwrap();
@@ -462,5 +471,39 @@ async fn a_new_chat_summary_keeps_other_sessions_prompts_stable() {
     // Told once.
     let text = text_of(&say(&c, own, "[[context]]").await);
     assert!(!text.contains("earlier chats"), "{text}");
+    h.stop().await;
+}
+
+/// A session from before the snapshot kept chats and skills is filled in once, on its next
+/// turn, and keeps that: a summary written later doesn't reach its system prompt.
+#[tokio::test]
+async fn an_older_session_is_filled_in_once_and_stays_stable() {
+    let home = tempfile::tempdir().unwrap();
+    let h = start(home.path()).await;
+    let c = client(&h).await;
+    let (deck, mate) = (make_bot(&c, "Deck").await, make_bot(&c, "Mate").await);
+    let own = deck["chat_id"].as_str().unwrap();
+    say(&c, own, "hello").await;
+    // As stored before the upgrade: only the memory.
+    h.daemon
+        .db
+        .with(|c| c.execute("UPDATE sessions SET memory_seen = '{\"bot\":\"\"}', memory_told = NULL", []))
+        .unwrap();
+    say(&c, own, "again").await;
+    let seen: String = h
+        .daemon
+        .db
+        .with(|c| c.query_row("SELECT memory_seen FROM sessions WHERE chat_id = ?1", [own], |r| r.get(0)))
+        .unwrap();
+    assert!(seen.contains("\"chats\""), "filled in and kept: {seen}");
+
+    let g =
+        c.call("group.create", json!({ "name": "Crew", "bot_ids": [deck["id"], mate["id"]] })).await.unwrap();
+    let g = g["id"].as_str().unwrap();
+    say(&c, g, "@Deck ahoy").await;
+    c.call("chat.clear", json!({ "chat_id": g })).await.unwrap();
+    let text = text_of(&say(&c, own, "[[args]]").await);
+    let system = text.split("--append-system-prompt").nth(1).unwrap_or("");
+    assert!(!system.contains("Earlier chats"), "{system}");
     h.stop().await;
 }

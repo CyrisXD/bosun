@@ -35,7 +35,7 @@ watch(() => props.detail, (d) => (text.value = d.text))
       </ul>
     </div>
     <p v-if="detail.ignored?.length" class="pt-2 text-xs text-muted-foreground" data-testid="skill-ignored">
-      Bosun ignores {{ detail.ignored.join(', ') }}; the bot still asks.
+      Not given to the bot: {{ detail.ignored.join(', ') }}. It still asks before using a tool.
     </p>
     <p class="pt-2 text-xs text-faint-foreground selectable truncate" :title="detail.item.path">{{ detail.item.path.split('/').slice(-2).join('/') }}</p>
   </div>

@@ -470,9 +470,10 @@ impl Daemon {
             };
             match result {
                 Ok(()) => {
-                    lock(&d.localtools.jobs).remove(&id);
-                    // The model just fetched is the one wanted: bots use it from now on.
+                    // The model just fetched is the one wanted: bots use it from now on. Picked
+                    // before the job goes, so nobody sees a finished install with no model.
                     let _ = d.local_tool_select(&id, m.id).await;
+                    lock(&d.localtools.jobs).remove(&id);
                     d.hub.changed("localtools");
                 }
                 Err(e) if e == "cancelled" => {

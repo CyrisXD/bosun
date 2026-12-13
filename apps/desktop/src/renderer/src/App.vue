@@ -48,8 +48,10 @@ function onKey(e: KeyboardEvent): void {
   if ((!e.metaKey && !e.ctrlKey) || e.defaultPrevented) return
   const key = e.key.toLowerCase()
   const at = e.target instanceof Element ? e.target : null
-  // Settings, a sheet or the palette is over the chat: the panel's keys would act behind it.
-  const covered = app.settingsOpen || app.paletteOpen || !!sheet.spec
+  // Settings, a sheet, a dialog, the palette or (while typing in it) the chat's find bar has the
+  // keys: the panel's would act behind it.
+  const covered =
+    app.settingsOpen || app.paletteOpen || !!sheet.spec || app.createOpen || app.projectOpen || app.groupOpen || (app.findOpen && !!at?.closest('[data-testid="find-bar"]'))
   const panelKey = key === '>' || key === '.' || (/^[1-6]$/.test(e.key) && !e.altKey)
   if (covered && panelKey) return
   if (key === 'k') app.paletteOpen = !app.paletteOpen

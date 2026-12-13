@@ -305,6 +305,7 @@ export interface Methods {
   'library.assign': [{ id: string; mode: 'all' | 'some' | 'none'; bot_ids?: string[] }, LibraryItem]
   'library.toggle': [{ id: string; bot_id: string; on: boolean }, LibraryItem]
   'library.undo': [{ message_id: string }, Message]
+  'library.take_mcp': [{ bot_id: string }, BotLibrary]
   'bot.library': [{ bot_id: string }, BotLibrary]
   'bot.skills': [{ bot_id: string }, BotSkill[]]
   'mcp.test': [{ id?: string; name?: string; command?: string; url?: string; headers?: McpVar[]; env?: McpVar[] }, McpTest]

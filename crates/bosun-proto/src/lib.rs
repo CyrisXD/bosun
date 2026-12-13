@@ -647,8 +647,9 @@ proto! {
         /// Paths of the other files, relative to the skill's folder.
         #[serde(default)]
         pub files: Vec<String>,
-        /// Front-matter keys Bosun leaves out when it gives the skill to a bot (like
-        /// `allowed-tools` or `hooks`): the bot still asks before using a tool.
+        /// What Bosun leaves out when it gives the skill to a bot: front-matter keys (like
+        /// `allowed-tools` or `hooks`; the bot still asks before using a tool) and files past
+        /// the size a skill may have ("data.bin (past the 5 MB a skill may have)").
         #[serde(default)]
         pub ignored: Vec<String>,
     }
@@ -675,6 +676,16 @@ proto! {
         pub items: Vec<BotLibraryItem>,
         /// About how many tokens the items it has add to each turn.
         pub tokens: u32,
+        /// The bot's own MCP servers that could not move into the library, and why.
+        #[serde(default)]
+        pub kept: Vec<KeptMcp>,
+    }
+
+    /// One of a bot's own MCP servers left out of the library (it still works for the bot).
+    pub struct KeptMcp {
+        pub name: String,
+        /// Why the library refused it; empty when it would pass now ("Move to Library").
+        pub reason: String,
     }
 
     pub struct Bot {

@@ -1554,7 +1554,8 @@ that fails to load as "Picture no longer available", so they read the same.
   change (a stamp in `agent-skills/.stamps/`). `` !`cmd` `` blocks are left as they are: without
   `allowed-tools` Claude Code aborts any that its permission rules don't already allow, which is
   "the bot still asks". `library.get` returns `ignored` (the keys left out) and the skill's Setup
-  says "Bosun ignores allowed-tools; the bot still asks." Pi gets the same copies.
+  says "Not given to the bot: allowed-tools." Pi gets the same copies. Files past the 5 MB a skill
+  may have are left out of the copy and named there too.
 - **`.git` in any case** is refused by the Files mode (`.GIT` is `.git` on APFS).
 - **A project bot's own memory folder.** The review said project bots share
   `.bosun/memory/` and see each other's summaries. A project has exactly one bot (a unique
@@ -1621,3 +1622,24 @@ that fails to load as "Picture no longer available", so they read the same.
   sections keep their framed lists in the Settings sheet and the app's Settings page.
 - **Library Back is named for the list** ("All skills", "All MCP servers") so, next to Settings'
   own Back, the two don't read as the same control.
+- **Kept MCP servers are not checked again on save**: `clean_settings` skips `check_mcp` for a
+  server equal to one already stored on the bot (the app sends the whole settings back). A
+  changed or new one is checked as before.
+- **Run commands and Simulators are their own built-in groups** (`run_*` → `run`, `sim_*` →
+  `devices`), not part of Computer: Computer is the bot's Linux VM; run commands and simulators
+  are on the owner's Mac.
+- **Off groups in the prompt**: one line after the rules ("The owner switched these Bosun tools
+  off for you: …"), only when something is off. It changes only when a switch changes, so the
+  cache holds otherwise.
+- **Library move steps are marked one by one** (`library.migrated.<step>`: per bot's skill file,
+  per bot's servers, the image tool's skill and bots, project skills). `library.migrated` is set
+  once none failed. A retry runs only the failed steps.
+- **Tidy's cheap model** needs a list price above nothing, the maker of the bot's own model (by
+  the price table's `maker/model` key; Claude aliases by the newest priced model of that name)
+  and a lower price than the bot's own. A free, local, unpriced or other maker's model is never
+  picked; the bot's own model runs instead.
+- **Pull request errors in plain words**: gh's "auth login" and "no git remotes" / "known GitHub
+  host" answers become "Not signed in to GitHub…" and "This project has no GitHub remote."; the
+  fold summary shortens them. Anything else is gh's own line.
+- **The chat's find bar covers panel keys only while focus is in it**: it stays open beside the
+  chat, so ⌘1–⌘6 still work once the owner clicks elsewhere.

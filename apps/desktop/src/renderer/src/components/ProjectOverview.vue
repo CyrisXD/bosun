@@ -136,7 +136,14 @@ const workersSummary = computed(() => {
   const waiting = workers.value.filter((w) => w.status === 'waiting').length
   return waiting ? `${waiting} waiting` : n ? `${n} running` : workers.value.length ? 'None running' : 'None yet'
 })
-const pullsSummary = computed(() => (!ctl.pulls ? '' : ctl.pulls.error ? 'Could not read' : ctl.pulls.pulls.length ? `${ctl.pulls.pulls.length} open` : 'None open'))
+/** The daemon's usual reasons, short; anything else is "Could not read" (the fold says why). */
+function pullsTrouble(error: string): string {
+  if (error.includes('no GitHub remote')) return 'Not on GitHub'
+  if (error.includes('Not signed in')) return 'Not signed in'
+  if (error.includes('not installed')) return 'gh not installed'
+  return 'Could not read'
+}
+const pullsSummary = computed(() => (!ctl.pulls ? '' : ctl.pulls.error ? pullsTrouble(ctl.pulls.error) : ctl.pulls.pulls.length ? `${ctl.pulls.pulls.length} open` : 'None open'))
 const runSummary = computed(() => {
   const on = ctl.commands.filter((c) => c.status === 'running')
   if (on.length) return on.map((c) => c.name).join(', ') + ' running'
@@ -192,7 +199,7 @@ const EMPTY = 'px-2 text-[13px] leading-[18px] text-muted-foreground'
         </button>
       </template>
       <p v-if="!ctl.pulls" :class="EMPTY">Asking GitHub…</p>
-      <p v-else-if="ctl.pulls.error" class="selectable" :class="EMPTY" data-testid="pulls-error">Could not read pull requests: {{ ctl.pulls.error }}</p>
+      <p v-else-if="ctl.pulls.error" class="selectable" :class="EMPTY" data-testid="pulls-error">{{ pullsTrouble(ctl.pulls.error) === 'Could not read' ? `Could not read pull requests: ${ctl.pulls.error}` : ctl.pulls.error }}</p>
       <p v-else-if="!ctl.pulls.pulls.length" :class="EMPTY" data-testid="pulls-empty">No open pull requests.</p>
       <div v-else data-testid="pulls">
         <div v-for="p in ctl.pulls.pulls" :key="p.number" data-testid="pull" :data-number="p.number" :data-checks="p.checks_state">

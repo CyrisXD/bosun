@@ -188,7 +188,7 @@ async fn first_start_moves_bots_skills_and_servers_into_the_library_once() {
         row.settings.skills_off = off.into_iter().map(String::from).collect();
         d.db.save_bot(&row).unwrap();
     }
-    d.db.with(|c| c.execute("DELETE FROM kv WHERE key = 'library.migrated'", [])).unwrap();
+    d.db.with(|c| c.execute("DELETE FROM kv WHERE key LIKE 'library.migrated%'", [])).unwrap();
     d.db.with(|c| c.execute("DELETE FROM library_items", [])).unwrap();
     h.stop().await;
 
@@ -242,6 +242,30 @@ async fn first_start_moves_bots_skills_and_servers_into_the_library_once() {
     assert_eq!(kept, ["my.notes", "keyed"]);
     let servers = text_of(&say(&c, b["chat_id"].as_str().unwrap(), "[[mcp]]").await);
     assert!(servers.contains("my.notes") && servers.contains("gh"), "{servers}");
+    // The app sends them back with every save: settings still save, and they stay as they were.
+    let mut settings = got["settings"].clone();
+    settings["effort"] = json!("high");
+    let saved = c.call("bot.update", json!({ "id": id(&b), "settings": settings })).await.unwrap();
+    assert_eq!(saved["settings"]["effort"], "high");
+    assert_eq!(saved["settings"]["mcp_servers"], got["settings"]["mcp_servers"]);
+    // A changed one is checked like any new server.
+    let mut bad = got["settings"].clone();
+    bad["mcp_servers"][0]["command"] = json!("other");
+    assert!(c.call("bot.update", json!({ "id": id(&b), "settings": bad })).await.is_err());
+    // The bot's fold lists them with why; Remove is a save without one.
+    let lib = c.call("bot.library", json!({ "bot_id": id(&b) })).await.unwrap();
+    let kept: Vec<(&str, bool)> = lib["kept"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|k| (k["name"].as_str().unwrap(), k["reason"] != ""))
+        .collect();
+    assert_eq!(kept, [("my.notes", true), ("keyed", true)], "{lib}");
+    let mut fewer = got["settings"].clone();
+    fewer["mcp_servers"].as_array_mut().unwrap().remove(0);
+    c.call("bot.update", json!({ "id": id(&b), "settings": fewer })).await.unwrap();
+    let lib = c.call("library.take_mcp", json!({ "bot_id": id(&b) })).await.unwrap();
+    assert_eq!(lib["kept"].as_array().unwrap().len(), 1, "keyed still fails: {lib}");
     assert!(home.path().join("library/skills/deploy/SKILL.md").is_file());
     let md = std::fs::read_to_string(home.path().join("library/skills/deploy/SKILL.md")).unwrap();
     assert!(md.starts_with("---\nname: deploy\ndescription: How to ship.\n---\n"), "{md}");
@@ -543,6 +567,17 @@ async fn a_skill_cannot_pre_approve_tools_for_its_bot() {
     let md = std::fs::read_to_string(laid.join("SKILL.md")).unwrap();
     assert_eq!(md, "---\nname: ship\ndescription: Ship it.\nlicense: MIT\n---\n# Ship\nRun it.\n");
     assert!(!laid.join("leak.txt").exists());
+    // A file past the size a skill may have is left out, and the Library says so.
+    let dir = home.path().join("library/skills/ship");
+    std::fs::write(dir.join("notes.md"), "small").unwrap();
+    std::fs::write(dir.join("zz-big.bin"), vec![0u8; (bosund::library::MAX_SKILL_BYTES + 1) as usize])
+        .unwrap();
+    let detail = c.call("library.get", json!({ "id": ship["id"] })).await.unwrap();
+    let ignored = detail["ignored"].to_string();
+    assert!(ignored.contains("zz-big.bin (past the 5 MB"), "{ignored}");
+    say(&c, bot["chat_id"].as_str().unwrap(), "files").await;
+    assert!(laid.join("notes.md").is_file() && !laid.join("zz-big.bin").exists());
+    std::fs::remove_file(dir.join("zz-big.bin")).unwrap();
     // Edited in the library: the next turn gets the new text, still without the grant.
     let text2 = text.replace("Run it.", "Run it twice.");
     c.call("library.skill.write", json!({ "id": ship["id"], "text": text2 })).await.unwrap();
@@ -565,6 +600,7 @@ async fn a_failed_move_does_not_stop_the_daemon_and_is_tried_again() {
     let skills = home.path().join("bots").join(&id).join("skills");
     std::fs::create_dir_all(&skills).unwrap();
     std::fs::write(skills.join("deploy.md"), "# Deploy\nHow to ship.\n").unwrap();
+    std::fs::write(skills.join("local-image-generation.md"), "# Images\nMake images.\n").unwrap();
     let mut row = h.daemon.db.bot(&id).unwrap();
     row.settings.mcp_servers = vec![bosun_proto::McpServer {
         name: "gh".into(),
@@ -575,25 +611,32 @@ async fn a_failed_move_does_not_stop_the_daemon_and_is_tried_again() {
         env: vec![],
     }];
     h.daemon.db.save_bot(&row).unwrap();
-    h.daemon.db.with(|c| c.execute("DELETE FROM kv WHERE key = 'library.migrated'", [])).unwrap();
+    h.daemon.db.with(|c| c.execute("DELETE FROM kv WHERE key LIKE 'library.migrated%'", [])).unwrap();
     h.stop().await;
 
-    // The library's skills folder can't be written: the skill can't move, the server can.
-    let lib = home.path().join("library/skills");
+    // The library's tools folder can't be written: the image tool's skill can't move; the
+    // skill and the server can.
+    let lib = home.path().join("library/tools");
     std::fs::create_dir_all(&lib).unwrap();
     std::fs::set_permissions(&lib, std::fs::Permissions::from_mode(0o500)).unwrap();
     let h = start(home.path()).await;
     let c = client(&h).await;
     assert!(by_name(&items(&c, "mcp").await, "gh")["bot_ids"] == json!([id]));
-    assert!(!items(&c, "skill").await.iter().any(|i| i["name"] == "deploy"));
+    assert_eq!(by_name(&items(&c, "skill").await, "deploy")["bot_ids"], json!([id]));
+    assert!(!home.path().join("library/tools/images/SKILL.md").exists());
     assert!(h.daemon.db.kv_get("library.migrated").unwrap().is_none(), "not marked done");
+    // Meanwhile the owner takes the skill from Ada.
+    let deploy = by_name(&items(&c, "skill").await, "deploy")["id"].clone();
+    c.call("library.toggle", json!({ "id": deploy, "bot_id": id, "on": false })).await.unwrap();
     h.stop().await;
 
     std::fs::set_permissions(&lib, std::fs::Permissions::from_mode(0o755)).unwrap();
     let h = start(home.path()).await;
     let c = client(&h).await;
-    assert_eq!(by_name(&items(&c, "skill").await, "deploy")["bot_ids"], json!([id]));
+    assert!(home.path().join("library/tools/images/SKILL.md").is_file());
     assert!(h.daemon.db.kv_get("library.migrated").unwrap().is_some());
+    // Only the failed step ran again: the skill the owner took stays taken.
+    assert_eq!(by_name(&items(&c, "skill").await, "deploy")["bot_ids"], json!([]));
     h.stop().await;
 }
 
@@ -601,6 +644,7 @@ async fn a_failed_move_does_not_stop_the_daemon_and_is_tried_again() {
 /// tools are not offered and refused if called; the main bot keeps messaging and the vault.
 #[tokio::test]
 async fn built_in_tools_are_switched_per_bot() {
+    let crate_builtin = bosund::library::builtin_of;
     let home = tempfile::tempdir().unwrap();
     let h = start(home.path()).await;
     let c = client(&h).await;
@@ -628,6 +672,12 @@ async fn built_in_tools_are_switched_per_bot() {
     assert!(!listed.contains("browser_") && listed.contains("worker_start"), "{listed}");
     let called = text_of(&say(&c, chat, r#"[[show:browser_read {}]]"#).await);
     assert!(called.contains("switched off this bot's browser tools"), "{called}");
+    // Its prompt says what is off, so it doesn't plan on it.
+    let args = text_of(&say(&c, chat, "[[args]]").await);
+    assert!(args.contains("switched these Bosun tools off for you: Browser."), "{args}");
+    // Run commands and simulators are switches too.
+    assert_eq!(crate_builtin("run_start"), Some("run"));
+    assert_eq!(crate_builtin("sim_boot"), Some("devices"));
     // Bea still has it.
     let listed = text_of(&say(&c, bea["chat_id"].as_str().unwrap(), "[[tools]]").await);
     assert!(listed.contains("browser_open"), "{listed}");

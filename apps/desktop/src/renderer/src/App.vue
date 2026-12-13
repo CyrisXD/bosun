@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { BotFace, UiButton } from '@bosun/ui'
+import { BotFace, ImageViewer, UiButton, setImageActions } from '@bosun/ui'
 import { onBeforeUnmount, onMounted, ref } from 'vue'
 import ChatView from './components/ChatView.vue'
 import CommandPalette from './components/CommandPalette.vue'
@@ -15,6 +15,18 @@ import SettingsDialog from './components/SettingsDialog.vue'
 import Sidebar from './components/Sidebar.vue'
 import UsageView from './components/UsageView.vue'
 import { MAIN_BOT, allBots, app, selectedBot, selectedGroup, setDemo, startMain, togglePanel } from './store'
+
+// The picture viewer's Save and Open: the bytes go to the main process, which writes them.
+async function pictureBytes(url: string): Promise<ArrayBuffer> {
+  return await (await fetch(url)).arrayBuffer()
+}
+setImageActions({
+  save: async (p) => {
+    const path = await window.bosunShell.saveImage(p.alt || 'picture', await pictureBytes(p.url))
+    return path ? 'Saved to Downloads' : null
+  },
+  open: async (p) => window.bosunShell.openImage(p.alt || 'picture', await pictureBytes(p.url)),
+})
 
 // First run: the main bot is one way in. It is made when asked for.
 const mainWrong = ref('')
@@ -76,6 +88,7 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onKey))
       </main>
     </template>
     <PaneLayer />
+    <ImageViewer />
     <CreateBotDialog />
     <NewProjectDialog />
     <CreateGroupDialog />

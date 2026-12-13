@@ -23,7 +23,8 @@ function commitMenu(c: GitCommit): MenuEntry[] {
 
 const ROW = 28
 const COL = 14
-const PAD = 10
+/** The first lane's dot sits PAD into the row; rows start 12 px in, so it lands on the panel's 20 px edge. */
+const PAD = 8
 const MAX_LANES = 14
 const x = (lane: number): number => PAD + lane * COL
 const mid = ROW / 2
@@ -92,7 +93,7 @@ const SEG = 'h-7 rounded-lg px-2.5 text-[13px]'
 <template>
   <div class="flex min-h-0 min-w-0 flex-1 flex-col" data-testid="history" :data-count="src.commits.length">
     <!-- In a narrow panel the search drops under the two buttons. -->
-    <div class="flex min-h-10 shrink-0 flex-wrap items-center gap-x-2 gap-y-1.5 px-3 py-1.5">
+    <div class="flex min-h-10 shrink-0 flex-wrap items-center gap-x-2 gap-y-1.5 pr-3 pl-5 py-1.5">
       <div class="flex shrink-0 items-center gap-0.5" role="group" aria-label="Which commits">
         <button type="button" :class="[SEG, src.all ? 'bg-secondary text-foreground' : 'text-muted-foreground hover:text-foreground']" :aria-pressed="src.all" data-testid="history-all" @click="setAll(true)">All branches</button>
         <button type="button" :class="[SEG, !src.all ? 'bg-secondary text-foreground' : 'text-muted-foreground hover:text-foreground']" :aria-pressed="!src.all" data-testid="history-current" @click="setAll(false)">Current branch</button>
@@ -109,7 +110,7 @@ const SEG = 'h-7 rounded-lg px-2.5 text-[13px]'
         <RowMenu v-for="v in rows" :key="src.commits[v.index]!.id" :items="commitMenu(src.commits[v.index]!)">
         <div
           role="button" tabindex="0"
-          class="absolute inset-x-0 top-0 flex items-center gap-2 pr-4 hover:bg-secondary focus-visible:bg-secondary focus-visible:outline-none" :class="src.picked.includes(src.commits[v.index]!.id) && 'bg-accent'"
+          class="absolute inset-x-3 top-0 flex items-center gap-2 rounded-lg pr-2 hover:bg-secondary focus-visible:bg-secondary focus-visible:outline-none" :class="src.picked.includes(src.commits[v.index]!.id) && 'bg-accent'"
           :style="{ height: `${ROW}px`, transform: `translateY(${v.start}px)` }" data-testid="commit-row" :data-id="src.commits[v.index]!.id" :data-lane="src.commits[v.index]!.lane"
           :aria-selected="src.picked.includes(src.commits[v.index]!.id)"
           @click="pick(src.commits[v.index]!.id, $event.metaKey || $event.ctrlKey)" @keydown.enter="pick(src.commits[v.index]!.id, $event.metaKey || $event.ctrlKey)">

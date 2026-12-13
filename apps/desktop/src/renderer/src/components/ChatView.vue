@@ -261,7 +261,7 @@ watch(matches, (m) => m.length && void goTo(m.length - 1))
       <button type="button" class="grid size-8 place-items-center rounded-lg text-muted-foreground hover:bg-accent" aria-label="Close find" @click="app.findOpen = false"><X :size="16" /></button>
     </div>
 
-    <div ref="scroller" class="scroll min-h-0 flex-1" data-testid="messages" @scroll.passive="onScroll">
+    <div ref="scroller" class="scroll min-h-0 flex-1" data-testid="messages" data-pictures @scroll.passive="onScroll">
       <div ref="inner" class="mx-auto w-full max-w-3xl px-6 pt-2 pb-4">
         <p v-if="selectedChat?.loaded && !messages.length" class="pt-[22vh] text-center text-muted-foreground" data-testid="chat-empty">
           {{ group ? 'Say @Name to pick who answers.' : bot?.kind === 'main' ? `Ask ${title} what is going on, or to set up a project, a bot, an automation or a group.` : `Tell ${title} its job.` }}

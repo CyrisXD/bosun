@@ -110,7 +110,7 @@ function stop(): void {
         <FolderGit2 :size="20" :stroke-width="1.75" />
       </button>
     </TopBar>
-    <div ref="scroller" class="scroll min-h-0 flex-1 overflow-y-auto" data-testid="messages" @scroll.passive="onScroll">
+    <div ref="scroller" class="scroll min-h-0 flex-1 overflow-y-auto" data-testid="messages" data-pictures @scroll.passive="onScroll">
       <div ref="inner" class="px-3 pt-2 pb-3">
         <p v-if="chat?.loaded && !messages.length" class="px-4 pt-16 text-center text-[15px] text-muted-foreground">Say something to {{ group?.name ?? bot?.name }}.</p>
         <MessageRow v-for="m in rows" :key="m.id" :message="m" :bot="m.bot_id ? (botsById.get(m.bot_id) ?? null) : bot" :host="host!" :show-name="!!group" />

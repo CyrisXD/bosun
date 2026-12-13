@@ -2,6 +2,7 @@
 // Three tabs at the thumb (Home, Usage, Settings) with screens pushed over them, and a banner
 // for a card that arrives while the owner is somewhere else in the app.
 import { ChartNoAxesColumn, House, Settings } from 'lucide-vue-next'
+import { ImageViewer, setImageActions } from '@bosun/ui'
 import { computed } from 'vue'
 import ChatScreen from './screens/ChatScreen.vue'
 import DiffScreen from './screens/DiffScreen.vue'
@@ -12,6 +13,15 @@ import SettingsScreen from './screens/SettingsScreen.vue'
 import TerminalScreen from './screens/TerminalScreen.vue'
 import UsageScreen from './screens/UsageScreen.vue'
 import { type Tab, app, hostOf, needs, openChat } from './store'
+
+// The picture viewer's Share: the system sheet, with the picture as a file.
+setImageActions({
+  share: async (p) => {
+    const blob = await (await fetch(p.url)).blob()
+    const file = new File([blob], `${(p.alt || 'picture').slice(0, 60)}.${blob.type.split('/')[1] || 'png'}`, { type: blob.type })
+    if (navigator.canShare?.({ files: [file] })) await navigator.share({ files: [file] }).catch(() => {})
+  },
+})
 
 const TABS: { id: Tab; label: string; icon: typeof House }[] = [
   { id: 'home', label: 'Home', icon: House },
@@ -74,5 +84,6 @@ function openBanner(): void {
         </span>
       </span>
     </button>
+    <ImageViewer />
   </div>
 </template>

@@ -747,7 +747,12 @@ impl Daemon {
         }
         for (name, path) in files {
             prompt.push_str(&format!("\n- {path}"));
-            blocks.push(Block::Attachment { name, path });
+            // A picture the owner attached shows as a picture (opened in the same viewer as the
+            // bot's); the agent still gets its path. Anything else stays a file chip.
+            match self.attached_picture(&path) {
+                Some(url) => blocks.push(Block::Image { url, alt: name }),
+                None => blocks.push(Block::Attachment { name, path }),
+            }
         }
         // Writing below a question answers it in the owner's own words: its buttons go.
         self.skip_open_questions(chat_id)?;

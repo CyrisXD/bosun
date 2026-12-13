@@ -162,6 +162,24 @@ impl Daemon {
         Ok(id)
     }
 
+    /// A file the owner attached, as a stored shot's URL when it is a picture (by its first
+    /// bytes, not its name) and not too big. `None` leaves it a file chip.
+    pub fn attached_picture(&self, path: &str) -> Option<String> {
+        let meta = std::fs::metadata(path).ok()?;
+        if !meta.is_file() || meta.len() as usize > MAX_BYTES {
+            return None;
+        }
+        let bytes = std::fs::read(path).ok()?;
+        let picture = bytes.starts_with(b"\x89PNG")
+            || bytes.starts_with(b"\xFF\xD8\xFF")
+            || bytes.starts_with(b"GIF8")
+            || (bytes.len() > 12 && &bytes[..4] == b"RIFF" && &bytes[8..12] == b"WEBP");
+        if !picture {
+            return None;
+        }
+        self.keep_shot(&bytes).ok().map(|id| format!("{SHOT_SCHEME}{id}"))
+    }
+
     /// An image block as the app can show it: a picture on this computer becomes a stored shot.
     /// Other blocks pass through.
     pub async fn settle_image(&self, bot_id: &str, block: Block) -> Result<Block, String> {

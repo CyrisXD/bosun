@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import type { Attachment, Bot } from '@bosun/client'
-import { BotFace, filterMentions, mentionAt, mentionOptions, mentionsIn } from '@bosun/ui'
+import { BotFace, filterMentions, mentionAt, mentionOptions, mentionsIn, openPicture } from '@bosun/ui'
 import { ArrowUp, Paperclip, Square, UsersRound, X } from 'lucide-vue-next'
 import { projectIcon } from '../lib/icons'
 import { computed, nextTick, onBeforeUnmount, onMounted, ref } from 'vue'
@@ -217,7 +217,9 @@ defineExpose({ focus: () => area.value?.focus() })
       </div>
       <div v-if="files.length || adding" class="flex flex-wrap items-center gap-1.5 px-2 pt-1.5" data-testid="attachments">
         <span v-for="(f, i) in files" :key="f.path" class="inline-flex h-6 max-w-64 items-center gap-1 rounded-md bg-secondary pr-1 pl-1 text-xs" :class="!previews[f.path] && 'pl-2'" data-testid="attachment" :data-name="f.name">
-          <img v-if="previews[f.path]" :src="previews[f.path]" alt="" class="size-5 shrink-0 rounded-sm object-cover" data-testid="attachment-preview" />
+          <button v-if="previews[f.path]" type="button" class="shrink-0 cursor-zoom-in rounded-sm" :aria-label="`Open ${f.name}`" @click="openPicture(($event.currentTarget as HTMLElement).querySelector('img')!, $event.currentTarget as HTMLElement)">
+            <img :src="previews[f.path]" :alt="f.name" class="size-5 rounded-sm object-cover" data-testid="attachment-preview" />
+          </button>
           <span class="min-w-0 truncate">{{ f.name }}</span>
           <button type="button" class="shrink-0 rounded hover:bg-accent" :aria-label="`Remove ${f.name}`" @click="remove(i)"><X :size="12" /></button>
         </span>

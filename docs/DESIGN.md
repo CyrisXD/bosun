@@ -106,6 +106,15 @@ its rows stay in one bordered list. Tabs on top:
   not a manager has the same without the Project entries. Rows stack in a narrow panel.
 Picking another bot keeps the tab when that bot has it. Asking for a tab opens the panel.
 
+**Picture viewer** (`packages/ui/src/ImageViewer.vue`, one for the app). Every picture opens in it:
+a bot's, the owner's own attachments and the message box's previews. A click anywhere closes it,
+the picture too (a click on the picture waits 220 ms in case it is a double click), unless the
+picture is zoomed in. ← → (a swipe on the phone) step through the chat's pictures, "2 of 5" at
+the top left. Pinch, ⌘-scroll or + − zoom toward the pointer up to 8×; a double click flips
+between fit and the picture's own pixels; a drag moves a zoomed picture; 0 or Esc fits it again.
+Copy, Save to Downloads and Open in Preview (Share on the phone) sit at the top right. It fades
+over 120 ms, the page behind does not scroll, and closing gives the keyboard back.
+
 **Right-click menus.** Sidebar rows (open, a tab, move to folder, copy, remove), folders, workers,
 groups, the list itself (new, sort), chat messages (copy), changed files (open, stage, discard,
 copy path) and commits (open, compare, copy). Text fields get the system's Cut, Copy, Paste.

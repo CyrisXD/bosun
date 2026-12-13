@@ -77,7 +77,7 @@ const readSelection = (): void => void (selection.value = window.getSelection()?
           :class="current && 'ring-2 ring-warning/60'"
           style="overflow-wrap: anywhere"
         ><MentionText :text="b.text" :blocks="message.blocks" :colour-of="tagColour" /></div>
-        <BlockView v-else :block="b" />
+        <BlockView v-else :block="b.type === 'image' ? { ...b, url: imageUrl(b.url) } : b" />
       </template>
       <span v-if="queued" data-testid="queued" class="flex items-center gap-1 text-xs text-muted-foreground">
         <Clock :size="12" :stroke-width="1.75" aria-hidden="true" />Queued · after the current reply

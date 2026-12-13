@@ -84,6 +84,12 @@ test('source control: the graph, commit details, diffs, and staging and committi
     await expect(page.getByTestId('commit-row')).toHaveCount(8)
     expect(await subjects()).toEqual(['Export as CSV', 'Bump the version', 'Fix a typo', 'Merge feature/search', 'Tune the readme', 'Index titles', 'Add a search box', 'Start the project'])
     await expect(page.getByTestId('history-count')).toHaveText('8 commits')
+    // The first lane sits on the panel's 20 px edge, like every other line of text in it.
+    const dotEdge = await page.getByTestId('history-rows').evaluate((list) => {
+      const dot = list.querySelector('[data-testid="commit-row"][data-lane="0"] circle')!.getBoundingClientRect()
+      return Math.round(dot.left + dot.width / 2 - list.getBoundingClientRect().left)
+    })
+    expect(dotEdge).toBe(20)
     // The merge has a line to each parent; its feature branch runs in its own lane beside main.
     await expect(row('Merge feature/search').locator('[data-line="out"]')).toHaveCount(2)
     const lanes = await page.getByTestId('commit-row').evaluateAll((els) => els.map((e) => Number(e.getAttribute('data-lane'))))

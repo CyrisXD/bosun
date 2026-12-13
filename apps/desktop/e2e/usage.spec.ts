@@ -50,17 +50,18 @@ interface Seed {
   output: number
   cost: number
   source: string
+  account?: string
 }
 /** Usage from earlier days, written straight into a host's database: a turn can only be made today. */
 function seed(home: string, rows: Seed[]): void {
   const noon = new Date().setHours(12, 0, 0, 0)
   const values = rows.map(
     (r, i) =>
-      `('seed_${i}', ${noon - r.daysAgo * DAY}, '${r.bot}', '${r.project ?? ''}', '${r.harness}', '${r.provider}', '${r.model}', ${r.input}, ${r.output}, ${r.cost}, '${r.source}')`,
+      `('seed_${i}', ${noon - r.daysAgo * DAY}, '${r.bot}', '${r.project ?? ''}', '${r.harness}', '${r.provider}', '${r.model}', ${r.input}, ${r.output}, ${r.cost}, '${r.source}', '${r.account ?? ''}')`,
   )
   execFileSync('sqlite3', [
     join(home, 'bosun.db'),
-    `INSERT INTO usage (id, at, bot_id, project_id, harness, provider, model, input_tokens, output_tokens, cost_usd, source) VALUES ${values.join(', ')};`,
+    `INSERT INTO usage (id, at, bot_id, project_id, harness, provider, model, input_tokens, output_tokens, cost_usd, source, account) VALUES ${values.join(', ')};`,
   ])
 }
 
@@ -89,7 +90,7 @@ test('usage and cost: the Usage page, a budget bar and the over-budget card', as
     const earlier: Seed[] = []
     for (let d = 1; d <= 9; d++) {
       earlier.push({ daysAgo: d, bot: ada.id, harness: 'claude', provider: 'anthropic', model: 'claude-test-1', input: 12_000, output: 3_000, cost: 0.5 + 0.1 * d, source: 'included' })
-      earlier.push({ daysAgo: d, bot: penny.id, harness: 'claude', provider: 'openrouter', model: 'acme/fast-1', input: 8_000, output: 2_000, cost: 0.2 * d, source: 'reported' })
+      earlier.push({ daysAgo: d, bot: penny.id, harness: 'claude', provider: 'openrouter', model: 'acme/fast-1', input: 8_000, output: 2_000, cost: 0.2 * d, source: 'reported', account: 'Router' })
       earlier.push({ daysAgo: d, bot: harbor.bot.id, project: harbor.project.id, harness: 'codex', provider: 'openai', model: 'gpt-test-1', input: 5_000, output: 1_000, cost: 0.15, source: 'estimated' })
     }
     seed(join(t.home, 'home'), earlier)
@@ -208,10 +209,22 @@ test('usage and cost: the Usage page, a budget bar and the over-budget card', as
     await expect(usage.getByTestId('usage-total')).toHaveText('$1.30')
     await expect(usage.getByTestId('usage-bar')).toHaveCount(2)
 
-    // CSV export: every row of the range on the hosts shown, with names instead of ids.
+    // By account, and one account at a time: Penny's OpenRouter use went through Router.
     await usage.getByTestId('usage-host').selectOption('')
     await usage.getByTestId('usage-range').selectOption('30d')
     await expect(usage.getByTestId('usage-total')).toHaveText('$13.50')
+    await expect.poll(() => names('accounts')).toEqual(['Default sign-in', 'Router'])
+    await usage.getByTestId('usage-account').selectOption('Router')
+    await expect(usage.getByTestId('usage-total')).toHaveText('$9.00')
+    await expect.poll(() => names('bots')).toEqual(['Penny'])
+    await expect(usage.getByTestId('usage-table-accounts')).toHaveCount(0)
+    await shot(page, 'usage-by-account.png')
+    await usage.getByTestId('usage-account').selectOption({ label: 'Default sign-in' })
+    await expect(usage.getByTestId('usage-total')).toHaveText('$4.50')
+    await usage.getByTestId('usage-account').selectOption({ label: 'All accounts' })
+    await expect(usage.getByTestId('usage-total')).toHaveText('$13.50')
+
+    // CSV export: every row of the range on the hosts shown, with names instead of ids.
     await usage.getByTestId('usage-export').click()
     await expect(usage.getByTestId('usage-note')).toContainText('Saved to')
     const saved = join(t.home, 'saved')

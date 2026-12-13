@@ -1113,6 +1113,9 @@ proto! {
         pub projects: Vec<UsageBucket>,
         pub models: Vec<UsageBucket>,
         pub providers: Vec<UsageBucket>,
+        /// By account name; the key is empty for the agents' own default sign-in.
+        #[serde(default)]
+        pub accounts: Vec<UsageBucket>,
     }
 
     /// Usage of one message, worker or routine run.

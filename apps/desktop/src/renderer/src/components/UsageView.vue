@@ -4,7 +4,7 @@
 import type { UsageBucket } from '@bosun/client'
 import { UiButton } from '@bosun/ui'
 import { computed, ref, watch } from 'vue'
-import { RANGES, exportCsv, loadUsage, mergeSummaries, pageHosts, tokens, usagePage, usd } from '../lib/usage'
+import { ALL_ACCOUNTS, RANGES, accountNames, exportCsv, loadUsage, mergeSummaries, pageHosts, tokens, usagePage, usd } from '../lib/usage'
 import { fullTime } from '@bosun/ui/lib/time'
 import { app } from '../store'
 import ModalShell from './ModalShell.vue'
@@ -14,7 +14,7 @@ const sum = computed(() => mergeSummaries(Object.values(usagePage.summaries)))
 const rangeLabel = computed(() => RANGES.find((r) => r.key === usagePage.range)?.label.toLowerCase() ?? '')
 
 watch(open, (o) => o && void loadUsage())
-watch([() => usagePage.range, () => usagePage.host, () => usagePage.from, () => usagePage.to], () => open.value && void loadUsage())
+watch([() => usagePage.range, () => usagePage.host, () => usagePage.account, () => usagePage.from, () => usagePage.to], () => open.value && void loadUsage())
 
 // ---- the daily chart: one bar per day, charged money on subscription-covered use ----
 const days = computed(() => sum.value?.days ?? [])
@@ -35,7 +35,11 @@ const tables = computed<{ id: string; title: string; rows: UsageBucket[] }[]>(()
   { id: 'projects', title: 'By project', rows: sum.value?.projects ?? [] },
   { id: 'models', title: 'By model', rows: sum.value?.models ?? [] },
   { id: 'providers', title: 'By provider', rows: sum.value?.providers ?? [] },
+  { id: 'accounts', title: 'By account', rows: sum.value?.accounts ?? [] },
 ])
+// One account picked: its own table would be a single row.
+const shownTables = computed(() => tables.value.filter((t) => t.id !== 'accounts' || usagePage.account === ALL_ACCOUNTS))
+const accounts = computed(() => accountNames())
 
 // ---- accounts: OpenRouter balances and the limits the CLIs reported ----
 const AGENT: Record<string, string> = { claude: 'Claude Code', codex: 'Codex' }
@@ -97,6 +101,11 @@ const FIELD = 'h-8 rounded-lg border border-input bg-transparent px-2 text-[13px
           <option value="">All hosts</option>
           <option v-for="h in app.hosts" :key="h.key" :value="h.key">{{ h.info?.name ?? h.key }}</option>
         </select>
+        <select v-model="usagePage.account" :class="FIELD" aria-label="Account" data-testid="usage-account">
+          <option :value="ALL_ACCOUNTS">All accounts</option>
+          <option value="">Default sign-in</option>
+          <option v-for="a in accounts" :key="a" :value="a">{{ a }}</option>
+        </select>
         <UiButton size="sm" data-testid="usage-export" @click="save">Export CSV</UiButton>
       </div>
 
@@ -140,7 +149,7 @@ const FIELD = 'h-8 rounded-lg border border-input bg-transparent px-2 text-[13px
         </figure>
 
         <div class="grid grid-cols-2 gap-4 max-[860px]:grid-cols-1">
-          <section v-for="t in tables" :key="t.id" class="min-w-0 rounded-xl border border-border" :data-testid="`usage-table-${t.id}`">
+          <section v-for="t in shownTables" :key="t.id" class="min-w-0 rounded-xl border border-border" :data-testid="`usage-table-${t.id}`">
             <h3 class="px-4 pt-3 pb-2 font-medium">{{ t.title }}</h3>
             <p v-if="!t.rows.length" class="px-4 pb-3 text-[13px] text-muted-foreground">Nothing in this range.</p>
             <table v-else class="w-full table-fixed text-[13px]">

@@ -319,7 +319,12 @@ impl Daemon {
                 let days = args.get("days").and_then(Value::as_i64).unwrap_or(7).clamp(1, 90);
                 let from = self.now() - days * 86_400_000;
                 let sum = self
-                    .usage_summary(crate::usage::RangeP { from: Some(from), to: None, limit: Some(8) })
+                    .usage_summary(crate::usage::RangeP {
+                        from: Some(from),
+                        to: None,
+                        limit: Some(8),
+                        account: None,
+                    })
                     .map_err(msg)?;
                 let rows = |title: &str, b: &[UsageBucket]| -> String {
                     let lines: Vec<String> = b

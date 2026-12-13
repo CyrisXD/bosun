@@ -73,6 +73,8 @@ export interface GitScope {
 export interface UsageRange {
   from?: number
   to?: number
+  /** Only this account's use, by name; empty = the agents' own default sign-in. Left out: all. */
+  account?: string
 }
 
 export interface Attachment {

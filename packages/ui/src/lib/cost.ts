@@ -102,6 +102,7 @@ export function mergeSummaries(list: UsageSummary[]): UsageSummary | null {
     projects: mergeGroup(list.map((s) => s.projects)),
     models: mergeGroup(list.map((s) => s.models)),
     providers: mergeGroup(list.map((s) => s.providers)),
+    accounts: mergeGroup(list.map((s) => s.accounts ?? [])),
   }
 }
 

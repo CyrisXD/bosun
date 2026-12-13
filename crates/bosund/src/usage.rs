@@ -324,6 +324,9 @@ pub struct RangeP {
     pub to: Option<i64>,
     #[serde(default)]
     pub limit: Option<i64>,
+    /// Only this account's use, by name; empty = the agents' own default sign-in. Left out: all.
+    #[serde(default)]
+    pub account: Option<String>,
 }
 
 #[derive(Deserialize)]
@@ -511,14 +514,21 @@ impl Daemon {
 
     pub fn usage_list(&self, p: RangeP) -> RpcResult<Vec<UsageRow>> {
         let (from, to) = self.range(&p);
-        self.usage_rows(from, to, p.limit.unwrap_or(50_000).clamp(1, 200_000))
+        let mut rows = self.usage_rows(from, to, p.limit.unwrap_or(50_000).clamp(1, 200_000))?;
+        if let Some(account) = &p.account {
+            rows.retain(|r| &r.account == account);
+        }
+        Ok(rows)
     }
 
     /// Totals for a time range: by day, bot, project, model and provider. Defaults to this month.
     pub fn usage_summary(self: &Arc<Self>, p: RangeP) -> RpcResult<UsageSummary> {
         self.maybe_refresh_prices();
         let (from, to) = self.range(&p);
-        let rows = self.usage_rows(from, to, 1_000_000)?;
+        let mut rows = self.usage_rows(from, to, 1_000_000)?;
+        if let Some(account) = &p.account {
+            rows.retain(|r| &r.account == account);
+        }
         let bots: HashMap<String, String> = self.db.bots()?.into_iter().map(|b| (b.id, b.name)).collect();
         let projects: HashMap<String, String> =
             self.db.projects()?.into_iter().map(|p| (p.id, p.name)).collect();
@@ -531,7 +541,7 @@ impl Daemon {
             days.entry(key.clone()).or_insert_with(|| empty_bucket(&key, &key));
             day += DAY_MS;
         }
-        let mut groups: [BTreeMap<String, UsageBucket>; 4] = Default::default();
+        let mut groups: [BTreeMap<String, UsageBucket>; 5] = Default::default();
         for r in &rows {
             add_to(&mut total, r);
             let key = self.day_key(r.at);
@@ -553,6 +563,10 @@ impl Daemon {
                     (true, true) => (String::new(), "Model not named".to_string()),
                 },
                 (r.provider.clone(), r.provider.clone()),
+                (
+                    r.account.clone(),
+                    if r.account.is_empty() { "Default sign-in".to_string() } else { r.account.clone() },
+                ),
             ];
             for (group, (key, name)) in groups.iter_mut().zip(keys) {
                 add_to(group.entry(key.clone()).or_insert_with(|| empty_bucket(&key, &name)), r);
@@ -568,7 +582,7 @@ impl Daemon {
             });
             v
         };
-        let [g_bots, g_projects, g_models, g_providers] = groups;
+        let [g_bots, g_projects, g_models, g_providers, g_accounts] = groups;
         Ok(UsageSummary {
             from,
             to,
@@ -578,6 +592,7 @@ impl Daemon {
             projects: sorted(g_projects),
             models: sorted(g_models),
             providers: sorted(g_providers),
+            accounts: sorted(g_accounts),
         })
     }
 

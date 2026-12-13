@@ -9,12 +9,27 @@ export * from '@bosun/ui/lib/cost'
 
 // ---- the Usage page ----
 
+export const ALL_ACCOUNTS = '\u0000all'
+
+/** The range, with the account filter when one is picked. */
+function pageRange(): { from: number; to: number; account?: string } {
+  const range = rangeBounds(usagePage.range, usagePage.from, usagePage.to)
+  return usagePage.account === ALL_ACCOUNTS ? range : { ...range, account: usagePage.account }
+}
+
+/** Every account the hosts shown know, by name, for the filter. */
+export function accountNames(): string[] {
+  return [...new Set(pageHosts().flatMap((h) => h.accounts.map((a) => a.name)))].sort()
+}
+
 export const usagePage = reactive({
   range: 'month' as RangeKey,
   from: '',
   to: '',
   /** Host key, or empty for all hosts. */
   host: '',
+  /** Account name; empty = the agents' default sign-in; ALL_ACCOUNTS = every account. */
+  account: ALL_ACCOUNTS as string,
   loading: false,
   error: '',
   summaries: {} as Record<string, UsageSummary>,
@@ -33,7 +48,7 @@ let loads = 0
 export async function loadUsage(): Promise<void> {
   // Changing the range while a load is on its way starts another; only the newest may land.
   const load = ++loads
-  const range = rangeBounds(usagePage.range, usagePage.from, usagePage.to)
+  const range = pageRange()
   usagePage.loading = true
   usagePage.error = ''
   const summaries: Record<string, UsageSummary> = {}
@@ -58,7 +73,7 @@ export async function loadUsage(): Promise<void> {
 
 /** Every row of the range on the hosts shown, as CSV. */
 export async function exportCsv(): Promise<string> {
-  const range = rangeBounds(usagePage.range, usagePage.from, usagePage.to)
+  const range = pageRange()
   const rows: (UsageRow & { host: string })[] = []
   const names = new Map<string, string>()
   for (const h of pageHosts()) {

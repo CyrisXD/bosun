@@ -766,7 +766,11 @@ export type UsageSummary = { from: number, to: number, total: UsageBucket,
 /**
  * One bucket per day in the host's timezone, oldest first, days without usage included.
  */
-days: Array<UsageBucket>, bots: Array<UsageBucket>, projects: Array<UsageBucket>, models: Array<UsageBucket>, providers: Array<UsageBucket>, };
+days: Array<UsageBucket>, bots: Array<UsageBucket>, projects: Array<UsageBucket>, models: Array<UsageBucket>, providers: Array<UsageBucket>, 
+/**
+ * By account name; the key is empty for the agents' own default sign-in.
+ */
+accounts: Array<UsageBucket>, };
 
 /**
  * Usage of one message, worker or routine run.

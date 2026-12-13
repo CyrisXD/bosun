@@ -644,7 +644,7 @@ impl Daemon {
 
     /// Does a connection come from this machine: from loopback, or from the one address the
     /// daemon listens on (only this machine has that address as its own).
-    fn is_local_peer(&self, peer: std::net::IpAddr) -> bool {
+    pub(crate) fn is_local_peer(&self, peer: std::net::IpAddr) -> bool {
         let peer = peer.to_canonical();
         let own = self.addr.get().map(|a| a.ip().to_canonical()).filter(|ip| !ip.is_unspecified());
         peer.is_loopback() || own == Some(peer)

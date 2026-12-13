@@ -26,6 +26,22 @@ Updated 2026-12-13.
 
 The computer work that was not committed when phase 2 started is on `main`: `8aebffa` (desktops with a live screen, seats and control leases) and `b1fd87d` (M8 follow-up: shell and desktop in separate containers). There is no `wip/computers` branch. Nothing was pushed; the repo has no remote.
 
+## OpenRouter sign-in (2026-12-13)
+- Settings > Accounts has "Sign in to OpenRouter": pick the agent (Claude Code, Codex or Pi) and a
+  model, then "Continue in browser". OpenRouter's OAuth PKCE page makes a key for Bosun and sends
+  the browser back to `http://localhost:<port>/openrouter/callback`; the daemon swaps the code
+  for the key, seals it in the vault (origin `https://openrouter.ai`) and adds an OpenRouter API
+  account. A host on another device gets a link without a callback; OpenRouter then shows a code
+  that is pasted into the card. A sign-in waits 10 minutes; Cancel ends it.
+- Claude Code on an OpenRouter account gets OpenRouter's model ids for its Fable, Opus, Sonnet and
+  Haiku names (`~anthropic/claude-*-latest`), as OpenRouter's guide says. Defaults: Claude Code
+  and Pi `~anthropic/claude-sonnet-latest`, Codex `~openai/gpt-sol-latest`.
+- Tests: `m28_openrouter.rs` (a stand-in OpenRouter that checks the S256 challenge: callback, wrong
+  state, code reuse, paste, cancel, the key in the proxy call and never in the agent's env or the
+  vault list, the cost kept) and `openrouter.spec.ts` (the app's button, form, card and callback).
+- Gaps: never run against the real OpenRouter (needs the owner's account); the paste flow on a
+  real second device was not tried.
+
 ## Pi as an agent (2026-12-13)
 - A bot's agent can be Pi (`pi`, set with `BOSUN_PI`). Each turn runs `pi --mode json` and reads
   its events: the reply streams, tool steps show, usage is kept (Pi names the provider), the chat

@@ -36,10 +36,11 @@ pub struct Network {
 #[derive(Clone)]
 pub struct NetStop(pub CancellationToken);
 
-/// Paths only this Mac's own processes use: agents' tools, worker hooks and the model proxy.
-/// They carry their own secrets, and still have no business on the network.
+/// Paths only this Mac's own processes use: agents' tools, worker hooks, the model proxy, and
+/// OpenRouter's sign-in coming back in this Mac's browser. They carry their own secrets, and
+/// still have no business on the network.
 fn local_only(path: &str) -> bool {
-    ["/mcp/", "/mcp-ext/", "/worker-hook/", "/proxy/"].iter().any(|p| path.starts_with(p))
+    ["/mcp/", "/mcp-ext/", "/worker-hook/", "/proxy/", "/openrouter/"].iter().any(|p| path.starts_with(p))
 }
 
 async fn refuse_local_only(req: Request, next: Next) -> Response {

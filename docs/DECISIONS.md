@@ -1333,3 +1333,24 @@ that fails to load as "Picture no longer available", so they read the same.
 - **Model list from Pi itself** (`--list-models`, run in a temp folder with project files
   untrusted), kept 5 minutes (30 s when empty) with calls at the same time sharing one run; `null`
   means Pi is not installed, so the app does not tell such owners to sign in.
+
+## 2026-12-13 OpenRouter sign-in is OAuth PKCE through the daemon
+- **PKCE, not a pasted key:** OpenRouter's PKCE flow makes a key per app with one click and no
+  client secret. The verifier never leaves the daemon; only its S256 challenge goes in the URL.
+- **Callback on the daemon, local only:** `/openrouter/callback` is served only to this Mac (like
+  `/proxy/`), on `localhost`, which OpenRouter allows on any port. It acts only on a pending
+  sign-in whose random `state` matches (compared in constant time), and each sign-in is used once.
+  It answers only a peer on this Mac with a `Host` of `localhost` or `127.0.0.1` at the daemon's
+  port (no DNS rebinding), with `no-store`. A daemon bound to one non-loopback address uses paste
+  mode. Left as is (Low): the browser may try `[::1]` for `localhost` first, where the daemon does
+  not listen, so another local user holding that port could catch the code and state; PKCE keeps
+  the code useless to them, but they could spoil the sign-in.
+- **Paste mode for other devices:** a browser on another device cannot reach this Mac's
+  localhost, so its link has no callback and OpenRouter shows the code; the code is sent with
+  `account.signin.code` and swapped the same way. The verifier still stays in the daemon.
+- **Key in the vault, account is an ordinary API account:** the proxy, usage, cost, balance and
+  budgets already work for OpenRouter accounts, so sign-in only makes one.
+- **Claude Code model names:** Claude Code asks for its own model names; on OpenRouter they are
+  mapped with `ANTHROPIC_DEFAULT_*_MODEL` to OpenRouter's `~anthropic/...-latest` ids.
+- **Test seams:** `BOSUN_OPENROUTER_URL` is read only in debug builds; e2e runs record the URL the
+  app would open (only with `BOSUN_E2E`) instead of opening a browser.

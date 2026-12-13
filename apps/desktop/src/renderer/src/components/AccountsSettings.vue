@@ -22,7 +22,7 @@ const PROVIDERS = [
 ]
 const AGENT: Record<string, string> = { claude: 'Claude Code', codex: 'Codex', pi: 'Pi' }
 const LOCAL: Record<string, string> = { ollama: 'Ollama', splash: 'Splash', lmstudio: 'LM Studio' }
-const adding = ref<'' | 'api' | 'login'>('')
+const adding = ref<'' | 'api' | 'login' | 'openrouter'>('')
 const form = ref({ name: '', harness: 'claude', provider: 'openrouter', base_url: '', vault_key: '', model: '', config_dir: '' })
 const error = ref('')
 const removing = ref('')
@@ -88,6 +88,38 @@ watch(providers, (list) => {
   if (!list.some((p) => p.id === form.value.provider)) form.value.provider = list[0]?.id ?? ''
 })
 
+// Sign in with OpenRouter: its page gives Bosun a key for the vault. On this Mac the browser comes
+// back by itself; from another device the page shows a code to paste here.
+const orHarness = ref('')
+const orModel = ref('')
+const orCode = ref('')
+const orAgents = computed(() => agents.value.filter((h) => PROVIDERS.find((p) => p.id === 'openrouter')!.agents.includes(h) || h === 'fake'))
+// Only OpenRouter's sign-in page carries a PKCE challenge; without a way back it shows a code.
+const isOpenRouter = computed(() => !!signin.value?.url && /[?&]code_challenge=/.test(signin.value.url))
+const orPaste = computed(() => isOpenRouter.value && !/[?&]callback_url=/.test(signin.value?.url ?? ''))
+async function startOpenRouter(): Promise<void> {
+  const h = host.value
+  if (!h) return
+  error.value = ''
+  copied.value = false
+  orCode.value = ''
+  try {
+    signin.value = await h.client.call('account.signin.start', { harness: orHarness.value, provider: 'openrouter', model: orModel.value.trim(), paste: !h.local })
+    adding.value = ''
+    if (h.local && signin.value.url) void window.bosunShell.openExternal(signin.value.url)
+  } catch (e) {
+    error.value = (e as Error).message
+  }
+}
+async function sendCode(): Promise<void> {
+  const s = signin.value
+  if (!s || !host.value || !orCode.value.trim()) return
+  signin.value = await host.value.client.call('account.signin.code', { id: s.id, code: orCode.value.trim() }).catch((e) => {
+    error.value = (e as Error).message
+    return s
+  })
+}
+
 async function startSignin(harness: string): Promise<void> {
   if (!host.value) return
   error.value = ''
@@ -128,9 +160,11 @@ const openLink = (): void => {
 const PLAN: Record<string, string> = { max: 'Max', pro: 'Pro', plus: 'Plus', team: 'Team', enterprise: 'Enterprise', free: 'Free' }
 const planLabel = (plan: string): string => PLAN[plan] ?? plan
 
-function open(kind: 'api' | 'login'): void {
+function open(kind: 'api' | 'login' | 'openrouter'): void {
   adding.value = adding.value === kind ? '' : kind
   error.value = ''
+  orHarness.value = orAgents.value.includes(orHarness.value) ? orHarness.value : (orAgents.value[0] ?? '')
+  orModel.value = ''
   form.value = { name: '', harness: host.value?.harnesses[0] ?? 'claude', provider: 'openrouter', base_url: '', vault_key: keys.value[0]?.id ?? '', model: '', config_dir: '' }
 }
 async function add(): Promise<void> {
@@ -203,6 +237,7 @@ const field = 'selectable h-8 min-w-0 flex-1 rounded-lg border border-input bg-t
         @click="startSignin(h)"
         ><LogIn :size="14" />Sign in to {{ h === 'claude' ? 'Claude' : 'ChatGPT' }}</UiButton
       >
+      <UiButton v-if="orAgents.length" size="sm" :variant="adding === 'openrouter' ? 'outline' : 'secondary'" :disabled="signin?.state === 'waiting'" data-testid="account-signin-openrouter" @click="open('openrouter')"><LogIn :size="14" />Sign in to OpenRouter</UiButton>
       <UiButton size="sm" :variant="adding === 'api' ? 'outline' : 'secondary'" data-testid="account-add-api" @click="open('api')"><Plus :size="14" />API key account</UiButton>
       <button type="button" class="ml-auto text-[13px] text-muted-foreground hover:text-foreground" data-testid="account-add-login" @click="open('login')">Use a signed-in folder</button>
     </div>
@@ -214,8 +249,19 @@ const field = 'selectable h-8 min-w-0 flex-1 rounded-lg border border-input bg-t
       <template v-if="signin.state === 'waiting'">
         <LoaderCircle :size="14" class="flex-none animate-spin text-muted-foreground motion-reduce:animate-none" />
         <span class="min-w-0 flex-1">
-          <span class="block">Finish signing in in your browser.</span>
-          <span class="block text-muted-foreground">Pick the {{ signin.harness === 'claude' ? 'Anthropic' : 'OpenAI' }} account this subscription belongs to. No browser? Open or copy the link.</span>
+          <template v-if="isOpenRouter">
+            <span class="block">Finish signing in to OpenRouter in your browser.</span>
+            <span v-if="orPaste" class="block text-muted-foreground">Open the link on any device, sign in, then paste the code it shows here.</span>
+            <span v-else class="block text-muted-foreground">OpenRouter gives Bosun a key, which goes into the vault. No browser opened? Open or copy the link.</span>
+            <form v-if="orPaste" class="mt-1.5 flex gap-1.5" @submit.prevent="sendCode">
+              <input v-model="orCode" :class="field" placeholder="Code from OpenRouter" aria-label="Code from OpenRouter" data-testid="account-signin-code" autocomplete="off" spellcheck="false" />
+              <UiButton size="xs" variant="secondary" type="submit" :disabled="!orCode.trim()" data-testid="account-signin-code-send">Add</UiButton>
+            </form>
+          </template>
+          <template v-else>
+            <span class="block">Finish signing in in your browser.</span>
+            <span class="block text-muted-foreground">Pick the {{ signin.harness === 'claude' ? 'Anthropic' : 'OpenAI' }} account this subscription belongs to. No browser? Open or copy the link.</span>
+          </template>
         </span>
         <template v-if="signin.url">
           <UiButton size="xs" variant="ghost" data-testid="account-signin-open" @click="openLink"><ExternalLink :size="13" />Open</UiButton>
@@ -225,14 +271,28 @@ const field = 'selectable h-8 min-w-0 flex-1 rounded-lg border border-input bg-t
       </template>
       <template v-else>
         <span class="min-w-0 flex-1" :class="signin.state === 'failed' ? 'text-destructive' : ''" data-testid="account-signin-result">
-          <template v-if="signin.state === 'done'">Added {{ signin.account?.name }}. Pick it for a bot in the bot's Agent settings.</template>
+          <template v-if="signin.state === 'done'">Added {{ signin.account?.name }}. Pick it for a bot from the model list in its message box, or in its Agent settings.</template>
           <template v-else-if="signin.state === 'failed'">Sign-in failed: {{ signin.error }}</template>
           <template v-else>Sign-in cancelled.</template>
         </span>
         <button type="button" :class="ICON" aria-label="Dismiss" data-testid="account-signin-dismiss" @click="signin = null"><X :size="14" /></button>
       </template>
     </div>
-    <form v-if="adding" class="mt-3 flex flex-col gap-2" data-testid="account-form" @submit.prevent="add">
+    <form v-if="adding === 'openrouter'" class="mt-3 flex flex-col gap-2" data-testid="account-openrouter-form" @submit.prevent="startOpenRouter">
+      <div class="flex gap-2">
+        <select v-model="orHarness" :class="field" aria-label="Agent" data-testid="account-openrouter-harness">
+          <option v-for="h in orAgents" :key="h" :value="h">{{ AGENT[h] ?? h }}</option>
+        </select>
+        <ModelPicker v-model="orModel" :host="host" :harness="orHarness" provider="openrouter" label="Model" :placeholder="orHarness === 'codex' ? '~openai/gpt-sol-latest' : '~anthropic/claude-sonnet-latest'" testid="account-openrouter-model" />
+      </div>
+      <p class="text-[13px] leading-[18px] text-muted-foreground">
+        OpenRouter asks you to sign in and gives Bosun a key, which goes into the vault. The agent never gets it: its calls go through Bosun, which reads the cost from each answer.
+      </p>
+      <div class="flex justify-end">
+        <UiButton variant="primary" type="submit" :disabled="!orHarness" data-testid="account-openrouter-start"><ExternalLink :size="14" />Continue in browser</UiButton>
+      </div>
+    </form>
+    <form v-if="adding === 'api' || adding === 'login'" class="mt-3 flex flex-col gap-2" data-testid="account-form" @submit.prevent="add">
       <div class="flex gap-2">
         <input v-model="form.name" :class="field" placeholder="Name" aria-label="Account name" data-testid="account-name" @input="named = true" />
         <select v-model="form.harness" :class="field" aria-label="Agent" data-testid="account-harness">

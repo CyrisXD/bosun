@@ -445,6 +445,19 @@ impl Daemon {
                             env.push(("ANTHROPIC_API_KEY".to_string(), String::new()));
                         }
                         model = model.or_else(|| Some(a.model.clone()).filter(|m| !m.is_empty()));
+                        if a.provider == "openrouter" && bot.harness == "claude" {
+                            // Claude Code's own names for Opus, Sonnet, Haiku and Fable mean
+                            // nothing to OpenRouter: point them at its "latest" ids, as
+                            // OpenRouter's guide does ("[1m]": a million tokens of context).
+                            for (var, id) in [
+                                ("ANTHROPIC_DEFAULT_FABLE_MODEL", "~anthropic/claude-fable-latest[1m]"),
+                                ("ANTHROPIC_DEFAULT_OPUS_MODEL", "~anthropic/claude-opus-latest[1m]"),
+                                ("ANTHROPIC_DEFAULT_SONNET_MODEL", "~anthropic/claude-sonnet-latest[1m]"),
+                                ("ANTHROPIC_DEFAULT_HAIKU_MODEL", "~anthropic/claude-haiku-latest"),
+                            ] {
+                                env.push((var.to_string(), id.to_string()));
+                            }
+                        }
                         if bot.harness == "pi" {
                             let m = model.clone().unwrap_or_else(|| a.model.clone());
                             // A model on this Mac says its context and whether it sees pictures;

@@ -104,7 +104,14 @@ ipcMain.handle('bosun:copied-pair-link', async () => {
   return /^bosun:\/\/pair\/\S+$/.test(text) ? text : null
 })
 ipcMain.handle('bosun:open-external', (_e, url: string) => {
-  if (/^https?:/.test(url)) void shell.openExternal(url)
+  if (!/^https?:/.test(url)) return
+  // Tests never open the owner's browser: they read what would have opened.
+  if (process.env.BOSUN_E2E) {
+    const g = globalThis as { bosunOpened?: string[] }
+    ;(g.bosunOpened ??= []).push(url)
+    return
+  }
+  void shell.openExternal(url)
 })
 ipcMain.handle('bosun:install-service', async () => {
   const bin = daemonBinary(app.getAppPath(), process.resourcesPath)

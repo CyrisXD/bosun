@@ -85,6 +85,7 @@ pub const METHODS: &[&str] = &[
     "account.signin.start",
     "account.signin.get",
     "account.signin.cancel",
+    "account.signin.code",
     "account.balance",
     "localtool.list",
     "localmodel.servers",
@@ -197,6 +198,7 @@ pub fn router(daemon: Arc<Daemon>) -> Router {
         .merge(crate::screens::routes())
         .merge(crate::pane::routes())
         .merge(crate::proxy::routes())
+        .merge(crate::openrouter::routes())
         .with_state(daemon)
 }
 
@@ -744,8 +746,32 @@ pub async fn dispatch(
             #[derive(Deserialize)]
             struct P {
                 harness: String,
+                /// "openrouter": sign in with OpenRouter for an API account; none: the CLI's own.
+                #[serde(default)]
+                provider: Option<String>,
+                #[serde(default)]
+                model: Option<String>,
+                /// OpenRouter shows a code to paste instead of coming back to this Mac.
+                #[serde(default)]
+                paste: bool,
             }
-            ok(d.signin_start(&p::<P>(params)?.harness)?)
+            let P { harness, provider, model, paste } = p(params)?;
+            match provider.as_deref() {
+                Some("openrouter") => {
+                    ok(d.openrouter_signin_start(&harness, model.as_deref().unwrap_or(""), paste)?)
+                }
+                None | Some("") => ok(d.signin_start(&harness)?),
+                Some(other) => Err(RpcErr::invalid(format!("no sign-in for {other}"))),
+            }
+        }
+        "account.signin.code" => {
+            #[derive(Deserialize)]
+            struct P {
+                id: String,
+                code: String,
+            }
+            let P { id, code } = p(params)?;
+            ok(d.openrouter_signin_code(&id, &code, None).await?)
         }
         "account.signin.get" => ok(d.signin_get(&p::<IdP>(params)?.id)?),
         "account.signin.cancel" => ok(d.signin_cancel(&p::<IdP>(params)?.id)?),

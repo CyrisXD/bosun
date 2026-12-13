@@ -59,12 +59,14 @@ if [ -n \"$BOSUN_SIGNIN_OPEN\" ]; then exec \"$BOSUN_SIGNIN_OPEN\" \"$1\"; fi\n"
 
 #[derive(Default)]
 pub struct SignIns {
-    jobs: Mutex<HashMap<String, Job>>,
+    pub(crate) jobs: Mutex<HashMap<String, Job>>,
+    /// OpenRouter sign-ins waiting for their code, by job id.
+    pub(crate) openrouter: Mutex<HashMap<String, crate::openrouter::Pending>>,
 }
 
-struct Job {
-    info: SignIn,
-    cancel: CancellationToken,
+pub(crate) struct Job {
+    pub(crate) info: SignIn,
+    pub(crate) cancel: CancellationToken,
 }
 
 /// Who a CLI says is signed in.
@@ -213,7 +215,7 @@ impl Daemon {
         Ok(job.info.clone())
     }
 
-    fn signin_update(&self, id: &str, f: impl FnOnce(&mut SignIn)) {
+    pub(crate) fn signin_update(&self, id: &str, f: impl FnOnce(&mut SignIn)) {
         if let Some(job) = lock(&self.signins.jobs).get_mut(id) {
             f(&mut job.info);
         }

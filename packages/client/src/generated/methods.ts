@@ -58,6 +58,7 @@ export const METHODS = [
   'account.signin.start',
   'account.signin.get',
   'account.signin.cancel',
+  'account.signin.code',
   'account.balance',
   'localtool.list',
   'localmodel.servers',

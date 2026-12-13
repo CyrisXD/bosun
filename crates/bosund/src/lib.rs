@@ -25,6 +25,7 @@ pub mod mcp;
 pub mod mcp_ext;
 pub mod mentions;
 pub mod network;
+pub mod openrouter;
 pub mod ops;
 pub mod pane;
 pub mod prompt;

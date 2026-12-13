@@ -113,6 +113,8 @@ pub struct Config {
     pub safe_storage_password: Option<String>,
     /// Where newer model prices come from (OpenRouter's public models list). `None` = never ask.
     pub price_url: Option<String>,
+    /// OpenRouter, for signing in (`BOSUN_OPENROUTER_URL` in debug builds, for tests).
+    pub openrouter_url: String,
     /// How often a tool call that is still running sends a line to say so (`BOSUN_MCP_KEEPALIVE_MS`).
     /// 0 turns this off: every answer is plain JSON, and a call no one answers for five minutes is lost.
     pub mcp_keepalive_ms: u64,
@@ -158,6 +160,7 @@ impl Config {
                 .join("Library/Application Support"),
             safe_storage_password: None,
             price_url: None,
+            openrouter_url: "https://openrouter.ai".into(),
             mcp_keepalive_ms: 15_000,
             pane_take_ms: 6_000,
         }
@@ -217,6 +220,9 @@ impl Config {
         c.local_models = None;
         // Stand-ins for finding addresses are for tests only: a release build always asks the real ones.
         if cfg!(debug_assertions) {
+            if let Ok(url) = std::env::var("BOSUN_OPENROUTER_URL") {
+                c.openrouter_url = url;
+            }
             c.local_models = match std::env::var("BOSUN_LOCAL_MODELS") {
                 Ok(v) if v == "off" || v.is_empty() => Some(vec![]),
                 Ok(v) => Some(

@@ -354,11 +354,45 @@ async function refresh(host: HostConn, topic: string): Promise<void> {
   } catch {
     // A dropped connection is handled by the client's reconnect; the re-read happens then.
   }
-  if (!app.sel) {
-    const first = allBots.value[0]
-    if (first) void selectBot(first.host.key, first.bot.id)
-  }
+  if (!app.sel) openStart()
 }
+
+/** Where the app was when it last closed (kept apart in a demo). */
+const LAST_KEY = DEMO ? 'bosun.last.demo' : 'bosun.last'
+
+let startWaited = false
+const startAt = Date.now()
+const startGaveUp = (): boolean => Date.now() - startAt >= 4000
+
+/** Open what was on screen last time, or the first bot when that is gone. */
+function openStart(): void {
+  const last = readJson<{ host: string; botId: string; groupId?: string } | null>(LAST_KEY, null)
+  const host = last && app.hosts.find((h) => h.key === last.host)
+  if (last && host) {
+    if (last.groupId ? host.groups.some((g) => g.id === last.groupId) : host.bots.some((b) => b.id === last.botId)) {
+      void (last.groupId ? selectGroup(host.key, last.groupId) : selectBot(host.key, last.botId))
+      return
+    }
+    // Its host has not sent its list yet: wait a little for it rather than open something else.
+    if (host.bots.length === 0 && host.state !== 'unauthorized' && !startWaited) {
+      startWaited = true
+      setTimeout(() => {
+        if (!app.sel) openStart()
+      }, 4000)
+      return
+    }
+    if (host.bots.length === 0 && startWaited && !startGaveUp()) return
+  }
+  const first = allBots.value[0]
+  if (first) void selectBot(first.host.key, first.bot.id)
+}
+
+watch(
+  () => app.sel,
+  (sel) => {
+    if (sel) localStorage.setItem(LAST_KEY, JSON.stringify(sel))
+  },
+)
 
 /** Connect to a daemon and keep its data fresh. */
 export function addHost(def: { key: string; url: string; token: string; local: boolean }): HostConn {
@@ -430,10 +464,7 @@ export async function forgetHost(key: string): Promise<void> {
   if (host.state === 'open') await Promise.race([host.client.call('device.leave').catch(() => {}), new Promise((r) => setTimeout(r, 1500))])
   removeHost(key)
   saveHosts()
-  if (!app.sel) {
-    const first = allBots.value[0]
-    if (first) void selectBot(first.host.key, first.bot.id)
-  }
+  if (!app.sel) openStart()
 }
 
 // ---- chats ----

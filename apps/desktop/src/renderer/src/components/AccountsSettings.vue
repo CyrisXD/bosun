@@ -2,7 +2,7 @@
 // Accounts on one host: subscriptions signed in with one click (Bosun runs the agent's own login
 // in a folder it keeps for the account), and API keys (Anthropic, OpenAI, OpenRouter or any
 // OpenAI-compatible API). A key lives in the vault; an account only points at it.
-import type { SignIn } from '@bosun/client'
+import type { DefaultAccount, SignIn } from '@bosun/client'
 import { UiButton } from '@bosun/ui'
 import { Copy, ExternalLink, LoaderCircle, LogIn, Plus, X } from 'lucide-vue-next'
 import { computed, ref, watch } from 'vue'
@@ -25,6 +25,17 @@ const removing = ref('')
 const signin = ref<SignIn | null>(null)
 const copied = ref(false)
 const signinAgents = computed(() => agents.value.filter((h) => h === 'claude' || h === 'codex'))
+
+// The owner's own sign-ins, which a bot without an account uses. Read from the CLIs, so on open and
+// whenever the account list moves (a sign-in can change it).
+const defaults = ref<DefaultAccount[]>([])
+watch(
+  () => [host.value, host.value?.accounts] as const,
+  async ([h]) => {
+    defaults.value = h ? (await h.client.call('account.defaults').catch(() => [])).filter((d) => d.email) : []
+  },
+  { immediate: true },
+)
 
 const keys = computed(() => host.value?.vault.filter((v) => v.kind === 'api_key') ?? [])
 const agents = computed(() => host.value?.harnesses ?? [])
@@ -118,7 +129,14 @@ const field = 'selectable h-8 min-w-0 flex-1 rounded-lg border border-input bg-t
 
 <template>
   <SettingsGroup v-if="host" :hint="`Who pays for a bot's agent on ${host.info?.name ?? host.key}. Without one, the agent uses its own sign-in. Pick a bot's account in its Agent settings.`" data-testid="accounts">
-    <div v-if="host.accounts.length" :class="LIST">
+    <div v-if="host.accounts.length || defaults.length" :class="LIST">
+      <div v-for="d in defaults" :key="`default-${d.harness}`" class="flex min-h-[52px] items-center gap-3 px-4 py-2" data-testid="account-default" :data-harness="d.harness">
+        <span class="min-w-0 flex-1">
+          <span class="block truncate">{{ d.email }}<template v-if="d.plan"> ({{ planLabel(d.plan) }})</template></span>
+          <span class="block truncate text-[13px] leading-[18px] text-muted-foreground">{{ AGENT[d.harness] ?? d.harness }} · used by bots with no account</span>
+        </span>
+        <span class="rounded-full border border-border px-2 py-0.5 text-[12px] leading-4 text-muted-foreground">Default</span>
+      </div>
       <div v-for="a in host.accounts" :key="a.id" class="flex min-h-[52px] items-center gap-3 px-4 py-2" data-testid="account-row" :data-kind="a.kind">
         <span class="min-w-0 flex-1">
           <span class="block truncate">{{ a.name }}</span>

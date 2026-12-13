@@ -384,6 +384,20 @@ impl Daemon {
         Ok(info)
     }
 
+    /// The owner's own sign-in of each agent that has one: what a bot without an account uses.
+    pub async fn default_accounts(&self) -> Vec<bosun_proto::DefaultAccount> {
+        let mut out = Vec::new();
+        for harness in ["claude", "codex"] {
+            let who = self.signin_identity(harness, None).await;
+            out.push(bosun_proto::DefaultAccount {
+                harness: harness.into(),
+                email: who.email,
+                plan: who.plan,
+            });
+        }
+        out
+    }
+
     /// Who is signed in, as the CLI says. `dir` `None` = the owner's own default account.
     pub async fn signin_identity(&self, harness: &str, dir: Option<&Path>) -> Identity {
         match harness {
@@ -424,7 +438,7 @@ impl Daemon {
         }
         if self.signin_identity(harness, None).await.email.eq_ignore_ascii_case(&who.email) {
             return Err(format!(
-                "{} is the account Bosun already uses by default. Sign in with the other account in the browser.",
+                "{} is already here: it is the Default account, the one agents use without an account of their own. Sign in with a different account in the browser.",
                 who.email
             ));
         }

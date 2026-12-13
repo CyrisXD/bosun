@@ -46,11 +46,24 @@ test("a bot's pictures from its own computer show in the chat, and stay", async 
     await expect(images.nth(2)).toHaveAttribute('src', /^data:image\/jpeg;base64,/)
     await shot(page, 'chat-images.png')
 
+    // A click opens a picture at full size; Escape or a click outside it closes it.
+    await page.getByTestId('image-open').first().click()
+    const viewer = page.getByTestId('image-viewer')
+    await expect(viewer).toBeVisible()
+    await expect(viewer.locator('img')).toHaveAttribute('src', /^data:image\/png;base64,/)
+    await shot(page, 'chat-image-open.png')
+    await page.keyboard.press('Escape')
+    await expect(viewer).toBeHidden()
+    await page.getByTestId('image-open').nth(1).click()
+    await expect(viewer).toBeVisible()
+    await viewer.click({ position: { x: 5, y: 5 } })
+    await expect(viewer).toBeHidden()
+
     // The preview server stops; the pictures are the daemon's own now.
     await new Promise<void>((ok) => server.close(() => ok()))
     const again = await t.restart()
     try {
-      await again.page.locator('[data-testid="bot-row"][data-bot="Painter"]').click()
+      // The app opens on the chat that was open when it closed, with no click.
       const after = again.page.locator('img[data-block="image"]')
       await expect(after).toHaveCount(3)
       await expect

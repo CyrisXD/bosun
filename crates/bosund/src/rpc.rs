@@ -72,6 +72,7 @@ pub const METHODS: &[&str] = &[
     "git.stash.pop",
     "git.push",
     "account.list",
+    "account.defaults",
     "account.add",
     "account.remove",
     "account.signin.start",
@@ -513,6 +514,7 @@ pub async fn dispatch(
             ok(d.remove_project(&id)?)
         }
         "account.list" => ok(d.db.accounts()?),
+        "account.defaults" => ok(d.default_accounts().await),
         "account.add" => {
             #[derive(Deserialize)]
             struct P {

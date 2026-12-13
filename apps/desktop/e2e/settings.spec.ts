@@ -1,6 +1,6 @@
 import { type Locator, type Page, expect, test } from '@playwright/test'
 import { execFileSync } from 'node:child_process'
-import { chmodSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
+import { chmodSync, mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { launch, openSection, shot } from './helpers'
@@ -104,6 +104,9 @@ test('settings: signing in to a second Claude account takes one click', async ()
   test.setTimeout(60_000)
   const own = realpathSync(mkdtempSync(join(tmpdir(), 'bosun-own-')))
   const fake = join(import.meta.dirname, '../../../target/debug/bosun-fake-harness')
+  // The owner is already signed in to Claude Code outside Bosun.
+  mkdirSync(join(own, 'claude'), { recursive: true })
+  writeFileSync(join(own, 'claude/.fake-login'), 'owner@example.com\nmax\n')
   const t = await launch({
     BOSUN_CLAUDE: fake,
     // The owner's own setup, never the real one.
@@ -118,6 +121,11 @@ test('settings: signing in to a second Claude account takes one click', async ()
     rpc('bot.create', { name: 'Atlas', colour: '#44e3ff', kind: 'personal' })
     await page.getByTestId('open-settings').click()
     await page.locator('[data-settings-tab="accounts"]').click()
+    // The owner's own sign-in is shown as the Default account, so adding it again makes sense.
+    const ownRow = page.getByTestId('account-default')
+    await expect(ownRow).toHaveCount(1)
+    await expect(ownRow).toContainText('owner@example.com (Max)')
+    await expect(ownRow).toContainText('Claude Code · used by bots with no account')
     await page.getByTestId('account-signin-claude').click()
     const row = page.getByTestId('account-signin')
     await expect(row).toHaveAttribute('data-state', 'waiting')

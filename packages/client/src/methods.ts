@@ -49,6 +49,7 @@ import type {
   Run,
   Sandbox,
   SignIn,
+  DefaultAccount,
   Skill,
   Trigger,
   VaultAdd,
@@ -142,6 +143,7 @@ export interface Methods {
     Account,
   ]
   'account.remove': [{ id: string }, null]
+  'account.defaults': [void, DefaultAccount[]]
   'account.signin.start': [{ harness: string }, SignIn]
   'account.signin.get': [{ id: string }, SignIn]
   'account.signin.cancel': [{ id: string }, SignIn]

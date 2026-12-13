@@ -233,6 +233,19 @@ export type CronPreview = { valid: boolean,
 words: string, next: Array<number>, };
 
 /**
+ * The sign-in an agent uses when a bot has no account: the owner's own, outside Bosun.
+ */
+export type DefaultAccount = { harness: string, 
+/**
+ * Who is signed in, as the CLI says. Empty = not signed in (or the CLI does not say).
+ */
+email: string, 
+/**
+ * Like "max" or "pro". Empty when not known.
+ */
+plan: string, };
+
+/**
  * A client paired with this host: another machine's app, a phone, a CLI.
  */
 export type Device = { id: string, name: string, created_at: number, 

@@ -1019,6 +1019,15 @@ proto! {
         pub error: String,
     }
 
+    /// The sign-in an agent uses when a bot has no account: the owner's own, outside Bosun.
+    pub struct DefaultAccount {
+        pub harness: String,
+        /// Who is signed in, as the CLI says. Empty = not signed in (or the CLI does not say).
+        pub email: String,
+        /// Like "max" or "pro". Empty when not known.
+        pub plan: String,
+    }
+
     /// A sign-in Bosun runs to add a subscription account: the CLI's own login in a folder
     /// Bosun keeps for the account.
     pub struct SignIn {

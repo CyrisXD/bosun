@@ -115,7 +115,12 @@ async fn signing_in_to_claude_adds_an_account_with_its_own_folder() {
     eventually(|| async { own_dir.exists().then_some(()) }).await;
     std::fs::write(own_dir.join(".fake-approve"), "owner@example.com\nmax\n").unwrap();
     let refused = settled(&c, &own_id).await;
-    assert!(refused["error"].as_str().unwrap().contains("already uses by default"), "{refused}");
+    assert!(refused["error"].as_str().unwrap().contains("it is the Default account"), "{refused}");
+    // The default account is listed, so the owner sees why.
+    let defaults = c.call("account.defaults", json!({})).await.unwrap();
+    let claude =
+        defaults.as_array().unwrap().iter().find(|d| d["harness"] == "claude").expect("a default for claude");
+    assert_eq!(claude["email"], "owner@example.com", "{defaults}");
 
     // Removing the account signs it out and deletes its folder.
     c.call("account.remove", json!({ "id": id })).await.unwrap();

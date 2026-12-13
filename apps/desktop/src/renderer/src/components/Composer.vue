@@ -3,7 +3,7 @@ import type { Attachment, Bot } from '@bosun/client'
 import { BotFace, filterMentions, mentionAt, mentionOptions, mentionsIn } from '@bosun/ui'
 import { ArrowUp, Paperclip, Square, UsersRound, X } from 'lucide-vue-next'
 import { projectIcon } from '../lib/icons'
-import { computed, nextTick, ref } from 'vue'
+import { computed, nextTick, onBeforeUnmount, onMounted, ref } from 'vue'
 import { selectedBot, selectedGroup, selectedHost, send, stopTurn } from '../store'
 import ComposerControls from './ComposerControls.vue'
 
@@ -25,11 +25,14 @@ function grow(): void {
 
 async function submit(): Promise<void> {
   const body = text.value.trim()
-  if (!body && !files.value.length) return
+  if ((!body && !files.value.length) || adding.value) return
   const sending = files.value
   const tags = mentionsIn(body, all.value)
   text.value = ''
   files.value = []
+  for (const url of Object.values(previews.value)) URL.revokeObjectURL(url)
+  previews.value = {}
+  notice.value = ''
   at.value = null
   await nextTick()
   grow()
@@ -92,6 +95,103 @@ async function attach(): Promise<void> {
   files.value.push(...(await window.bosunShell.pickFiles()))
 }
 
+// ---- pictures and files from the clipboard or dropped on the chat ----
+/** A small picture of each image attached here, by its path. */
+const previews = ref<Record<string, string>>({})
+const adding = ref(0)
+const notice = ref('')
+const MAX = 8 * 1024 * 1024
+function base64(f: File): Promise<string> {
+  return new Promise((resolve, reject) => {
+    const r = new FileReader()
+    r.onload = () => resolve(String(r.result).split(',', 2)[1] ?? '')
+    r.onerror = () => reject(r.error ?? new Error('could not read it'))
+    r.readAsDataURL(f)
+  })
+}
+/** A pasted picture has no name of its own ("image.png"): give it one that says when. */
+function nameOf(f: File, onDisk: boolean): string {
+  if (onDisk || !f.type.startsWith('image/')) return f.name || 'file'
+  const ext = f.name.includes('.') ? f.name.split('.').pop() : f.type.split('/')[1] || 'png'
+  const t = new Date()
+  const two = (n: number): string => String(n).padStart(2, '0')
+  return `Pasted ${t.getFullYear()}-${two(t.getMonth() + 1)}-${two(t.getDate())} ${two(t.getHours())}.${two(t.getMinutes())}.${two(t.getSeconds())}.${ext}`
+}
+async function addFiles(list: File[]): Promise<void> {
+  const host = selectedHost.value
+  if (!host || !list.length) return
+  notice.value = ''
+  for (const f of list) {
+    // A file on this Mac is attached where it is; anything else is sent to the host.
+    const onDisk = host.local ? window.bosunShell.pathOf(f) : ''
+    const name = nameOf(f, !!onDisk)
+    let path = onDisk
+    if (!path) {
+      if (f.size > MAX) {
+        notice.value = `${name} is too large to send: 8 MB at most.`
+        continue
+      }
+      adding.value++
+      try {
+        path = (await host.client.call('file.upload', { name, data: await base64(f) })).path
+      } catch (e) {
+        notice.value = `Could not attach ${name}: ${(e as Error).message}`
+        continue
+      } finally {
+        adding.value--
+      }
+    }
+    if (files.value.some((a) => a.path === path)) continue
+    files.value.push({ name, path })
+    if (f.type.startsWith('image/')) previews.value[path] = URL.createObjectURL(f)
+  }
+}
+function remove(i: number): void {
+  const [gone] = files.value.splice(i, 1)
+  const url = gone && previews.value[gone.path]
+  if (url) {
+    URL.revokeObjectURL(url)
+    delete previews.value[gone.path]
+  }
+}
+function onPaste(e: ClipboardEvent): void {
+  const list = [...(e.clipboardData?.files ?? [])]
+  if (!list.length) return
+  // A picture copied with words (from a web page) still pastes the words.
+  if (!e.clipboardData?.types.includes('text/plain')) e.preventDefault()
+  void addFiles(list)
+}
+const dragging = ref(false)
+const carriesFiles = (e: DragEvent): boolean => !!e.dataTransfer?.types.includes('Files')
+function onDragOver(e: DragEvent): void {
+  if (!carriesFiles(e)) return
+  // Dropped anywhere on the window, files come here (and never replace the page).
+  e.preventDefault()
+  if (e.dataTransfer) e.dataTransfer.dropEffect = 'copy'
+  dragging.value = true
+}
+function onDragLeave(e: DragEvent): void {
+  if (!e.relatedTarget) dragging.value = false
+}
+function onDrop(e: DragEvent): void {
+  dragging.value = false
+  if (!carriesFiles(e)) return
+  e.preventDefault()
+  void addFiles([...(e.dataTransfer?.files ?? [])])
+  area.value?.focus()
+}
+onMounted(() => {
+  window.addEventListener('dragover', onDragOver)
+  window.addEventListener('dragleave', onDragLeave)
+  window.addEventListener('drop', onDrop)
+})
+onBeforeUnmount(() => {
+  window.removeEventListener('dragover', onDragOver)
+  window.removeEventListener('dragleave', onDragLeave)
+  window.removeEventListener('drop', onDrop)
+  for (const url of Object.values(previews.value)) URL.revokeObjectURL(url)
+})
+
 defineExpose({ focus: () => area.value?.focus() })
 </script>
 
@@ -110,17 +210,24 @@ defineExpose({ focus: () => area.value?.focus() })
         <span class="shrink-0 text-xs text-faint-foreground" data-testid="mention-detail">{{ o.detail }}</span>
       </li>
     </ul>
-    <div class="rounded-composer border border-border bg-card px-2 py-1.5 focus-within:border-input">
-      <div v-if="files.length" class="flex flex-wrap gap-1.5 px-2 pt-1.5">
-        <span v-for="(f, i) in files" :key="f.path" class="inline-flex h-6 items-center gap-1 rounded-md bg-secondary pr-1 pl-2 text-xs">
-          {{ f.name }}
-          <button type="button" class="rounded hover:bg-accent" :aria-label="`Remove ${f.name}`" @click="files.splice(i, 1)"><X :size="12" /></button>
-        </span>
+    <div
+      class="relative rounded-composer border border-border bg-card px-2 py-1.5 focus-within:border-input" :class="dragging && 'border-ring'" data-testid="composer-box" :data-dragging="dragging || undefined">
+      <div v-if="dragging" class="pointer-events-none absolute inset-1 z-10 grid place-items-center rounded-[inherit] border border-dashed border-ring bg-card/90 text-[13px] text-muted-foreground" data-testid="drop-hint">
+        Drop to attach
       </div>
+      <div v-if="files.length || adding" class="flex flex-wrap items-center gap-1.5 px-2 pt-1.5" data-testid="attachments">
+        <span v-for="(f, i) in files" :key="f.path" class="inline-flex h-6 max-w-64 items-center gap-1 rounded-md bg-secondary pr-1 pl-1 text-xs" :class="!previews[f.path] && 'pl-2'" data-testid="attachment" :data-name="f.name">
+          <img v-if="previews[f.path]" :src="previews[f.path]" alt="" class="size-5 shrink-0 rounded-sm object-cover" data-testid="attachment-preview" />
+          <span class="min-w-0 truncate">{{ f.name }}</span>
+          <button type="button" class="shrink-0 rounded hover:bg-accent" :aria-label="`Remove ${f.name}`" @click="remove(i)"><X :size="12" /></button>
+        </span>
+        <span v-if="adding" class="text-xs text-faint-foreground" data-testid="attaching">Attaching…</span>
+      </div>
+      <p v-if="notice" class="px-2 pt-1 text-xs text-destructive" role="alert" data-testid="attach-error">{{ notice }}</p>
       <textarea
         ref="area" v-model="text" rows="1" data-testid="composer" :placeholder="placeholder"
         class="selectable block max-h-[200px] min-h-8 w-full resize-none bg-transparent px-2 py-1.5 leading-5 outline-none placeholder:text-faint-foreground"
-        @input="(grow(), track())" @keydown="onKey" @click="track" @keyup.left="track" @keyup.right="track" @blur="at = null" />
+        @input="(grow(), track())" @keydown="onKey" @paste="onPaste" @click="track" @keyup.left="track" @keyup.right="track" @blur="at = null" />
       <div class="flex items-start gap-1">
         <button v-if="selectedHost?.local" type="button" class="grid size-8 shrink-0 place-items-center rounded-full text-muted-foreground hover:bg-accent hover:text-foreground" aria-label="Attach files" @click="attach">
           <Paperclip :size="16" :stroke-width="1.75" />
@@ -133,7 +240,7 @@ defineExpose({ focus: () => area.value?.focus() })
           <Square :size="12" fill="currentColor" />
         </button>
         <button
-          v-else type="button" data-testid="send" :disabled="!text.trim() && !files.length"
+          v-else type="button" data-testid="send" :disabled="(!text.trim() && !files.length) || adding > 0"
           class="grid size-8 shrink-0 place-items-center rounded-full bg-primary text-primary-foreground transition-opacity disabled:opacity-25" aria-label="Send" @click="submit">
           <ArrowUp :size="16" :stroke-width="2" />
         </button>

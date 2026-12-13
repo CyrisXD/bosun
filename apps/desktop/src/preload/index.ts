@@ -1,4 +1,4 @@
-import { contextBridge, ipcRenderer } from 'electron'
+import { contextBridge, ipcRenderer, webUtils } from 'electron'
 
 const shell = {
   platform: process.platform,
@@ -12,6 +12,14 @@ const shell = {
   /** When the main process started, in ms since the epoch. For start-up timing. */
   started: () => ipcRenderer.invoke('bosun:started') as Promise<number>,
   pickFolder: () => ipcRenderer.invoke('bosun:pick-folder') as Promise<string | null>,
+  /** Where a dropped or pasted file is on disk, or '' for one that is only in memory (a pasted picture). */
+  pathOf: (file: File): string => {
+    try {
+      return webUtils.getPathForFile(file)
+    } catch {
+      return ''
+    }
+  },
   pickFiles: () => ipcRenderer.invoke('bosun:pick-files') as Promise<{ name: string; path: string }[]>,
   /** Save text as a file. Returns where it went, or null if the owner cancelled. */
   saveText: (name: string, text: string) => ipcRenderer.invoke('bosun:save-text', name, text) as Promise<string | null>,

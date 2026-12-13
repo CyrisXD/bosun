@@ -26,6 +26,18 @@ Updated 2026-12-13.
 
 The computer work that was not committed when phase 2 started is on `main`: `8aebffa` (desktops with a live screen, seats and control leases) and `b1fd87d` (M8 follow-up: shell and desktop in separate containers). There is no `wip/computers` branch. Nothing was pushed; the repo has no remote.
 
+## Pictures and files into a chat (2026-12-13)
+- A picture on the clipboard pastes into the message box (named "Pasted <date time>.png", with a
+  small preview); files dragged onto the window are attached wherever they are dropped, and the
+  box says "Drop to attach" while they are over it. A file on this Mac is attached where it is; a
+  pasted picture (or anything for a host on another machine) is sent with `file.upload` (8 MB at
+  most). Words copied with a picture still paste as words. Test: `attach.spec.ts`.
+- Fixed with it: the chat could stop following new messages when content grew between a jump to
+  the bottom and the scroll event (seen as a flaky `needs.spec.ts`); it now lets go only when the
+  owner scrolls up.
+- Gaps: a real Finder drag and a real Cmd+V were not done by hand (the test sends the same events
+  the window gets).
+
 ## One menu for what runs a bot (2026-12-13)
 - The message box's agent, model and thinking chips are one chip ("Pi · muse-ember · High") whose
   menu opens upward in four columns: Agent, Account (the agent's own sign-in and its accounts),

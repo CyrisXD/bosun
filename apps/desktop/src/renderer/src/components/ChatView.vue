@@ -19,6 +19,7 @@ const scroller = ref<HTMLElement>()
 const inner = ref<HTMLElement>()
 const composer = ref<InstanceType<typeof Composer>>()
 let atBottom = true
+let lastTop = 0
 let revealing = false
 
 const bot = selectedBot
@@ -118,7 +119,10 @@ function toBottom(): void {
 async function onScroll(): Promise<void> {
   const el = scroller.value
   if (!el) return
-  atBottom = el.scrollHeight - el.scrollTop - el.clientHeight < 80
+  // Pinned until the owner scrolls up: content that grows between a jump to the bottom and this
+  // event must not unpin it.
+  atBottom = el.scrollHeight - el.scrollTop - el.clientHeight < 80 || (atBottom && el.scrollTop >= lastTop)
+  lastTop = el.scrollTop
   checkNeed()
   if (el.scrollTop > 240 || revealing) return
   revealing = true

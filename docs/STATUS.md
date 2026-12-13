@@ -26,6 +26,13 @@ Updated 2026-12-14.
 
 The computer work that was not committed when phase 2 started is on `main`: `8aebffa` (desktops with a live screen, seats and control leases) and `b1fd87d` (M8 follow-up: shell and desktop in separate containers). There is no `wip/computers` branch. Nothing was pushed; the repo has no remote.
 
+## Panel Overview as accordion cards (2026-12-14)
+- The right panel's Overview matches the owner's Claude Design board: fold cards (icon, title,
+  what is set under it, chevron) in groups Work (projects and tracked items), Setup and Running,
+  Danger at the foot; one card open at a time, remembered per kind of chat. A bot with nothing
+  tracked opens on Agent and its top row says "Idle · Nothing tracked". Groups' panels and
+  Source control's Worktrees use the same card. See `docs/DESIGN.md` and `docs/DECISIONS.md`.
+
 ## Agents instead of accounts (2026-12-13)
 - **Settings → Agents** replaces Accounts: one card per agent (Claude Code, Codex, Pi) with its
   state (not installed, too old, needs sign-in, ready), version, a waiting update, who is signed

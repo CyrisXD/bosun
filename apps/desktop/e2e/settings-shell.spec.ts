@@ -1,7 +1,7 @@
 import { type Page, expect, test } from '@playwright/test'
 import { join } from 'node:path'
 import { INDEX, PAGES, settingKey } from '../src/renderer/src/lib/settingsIndex'
-import { launch, openSection, ROOT, shot } from './helpers'
+import { launch, openMode, openSection, ROOT, shot } from './helpers'
 
 const FAKE = join(ROOT, 'target/debug/bosun-fake-harness')
 
@@ -152,8 +152,9 @@ test('a bot\'s long editors open in a sheet over the chat, and folds have one-li
     await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0]!.setSize(1280, 820))
     rpc('bot.create', { name: 'Atlas', colour: '#44e3ff', kind: 'personal', instructions: '# Job\n\nKeep **short** notes.' })
     await page.locator('[data-testid="bot-row"][data-bot="Atlas"]').click()
-    await openSection(page, 'instructions')
+    await openMode(page, 'overview')
     await expect(page.locator('[data-section="instructions"]').getByTestId('fold-summary')).toHaveText('Job')
+    await openSection(page, 'instructions')
     await expect(page.getByTestId('instructions-peek').locator('h1')).toHaveText('Job')
     await page.getByTestId('instructions-edit').click()
     const sheet = page.getByTestId('settings-sheet')

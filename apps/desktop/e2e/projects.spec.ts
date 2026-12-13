@@ -97,10 +97,11 @@ test('add a project, meet its manager, use each tab, change settings and remove 
     // Overview: the manager's workers and items.
     await openMode(page, 'overview')
     await expect(page.getByTestId('overview-no-workers')).toBeVisible()
+    await openSection(page, 'overview')
     await expect(page.getByTestId('panel').getByTestId('item')).toHaveText([/Approve the release plan/, /the billing page rollout/])
     await say(page, 'Start a worker to add release notes')
     await expect(page.locator('[data-block="worker"]')).toHaveAttribute('data-status', 'done')
-    await openMode(page, 'overview')
+    await openSection(page, 'workers')
     await expect(page.getByTestId('overview-worker')).toContainText('bosun/add-release-notes')
     await shot(page, 'm10-project.png')
 

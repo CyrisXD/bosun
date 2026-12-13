@@ -853,7 +853,7 @@ mode: string,
 controlled: boolean, };
 
 /**
- * A model a local server serves.
+ * A model an agent can run on an account (or a local server serves).
  */
 export type ServedModel = { id: string, 
 /**
@@ -863,7 +863,25 @@ context: number | null,
 /**
  * It takes pictures, when the server says.
  */
-images: boolean, };
+images: boolean, 
+/**
+ * What a menu calls it, when the agent gives a name of its own ("Opus").
+ */
+name: string, 
+/**
+ * A line about it ("Opus 5.5 · Best for everyday, complex tasks").
+ */
+note: string, 
+/**
+ * The thinking levels the agent takes for it, as the agent spells them. Empty: it does
+ * not think (or the agent cannot set it). When the model's own list is not known, the
+ * agent's levels.
+ */
+efforts: Array<string>, 
+/**
+ * The level it thinks at when none is set, when the agent says.
+ */
+default_effort: string, };
 
 /**
  * A sign-in Bosun runs to add a subscription account: the CLI's own login in a folder

@@ -90,6 +90,7 @@ export const METHODS = [
   'prices.info',
   'prices.refresh',
   'model.list',
+  'model.choices',
   'bot.list',
   'bot.get',
   'bot.create',

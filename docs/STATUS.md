@@ -26,6 +26,23 @@ Updated 2026-12-13.
 
 The computer work that was not committed when phase 2 started is on `main`: `8aebffa` (desktops with a live screen, seats and control leases) and `b1fd87d` (M8 follow-up: shell and desktop in separate containers). There is no `wip/computers` branch. Nothing was pushed; the repo has no remote.
 
+## One menu for what runs a bot (2026-12-13)
+- The message box's agent, model and thinking chips are one chip ("Pi · muse-ember · High") whose
+  menu opens upward in four columns: Agent, Account (the agent's own sign-in and its accounts),
+  Model, Thinking. Each column shows only what the one before allows; agent and account are tried
+  out in the menu and saved when a model or a thinking level is picked. A model that does not
+  think says so, and a level it does not take goes back to the model's own.
+- The lists come from the daemon (`model.choices`): on the agent's own sign-in or a sign-in
+  folder, the agent itself (Claude Code's `initialize` answer with each model's effort levels,
+  Codex's `model/list` with each model's reasoning efforts, Pi's `--list-models` thinking column);
+  on OpenRouter, its models list (now also kept: which models reason, context, pictures); on a
+  server on this Mac, what it serves (Ollama says which models think); a compatible server
+  elsewhere has no list (a name can be typed). The settings page's model field uses the same list.
+- Tests: `m29_choices.rs` (each source, with stand-ins for Claude Code, Codex, Pi and Ollama),
+  `composer.spec.ts`. Checked for real in a temp daemon: Claude Code 5 models, Codex 1, Pi 380.
+- Gaps: the settings page's Effort control still offers every level; LM Studio and Splash do not
+  say which models think, so their models offer the agent's levels.
+
 ## OpenRouter sign-in (2026-12-13)
 - Settings > Accounts has "Sign in to OpenRouter": pick the agent (Claude Code, Codex or Pi) and a
   model, then "Continue in browser". OpenRouter's OAuth PKCE page makes a key for Bosun and sends

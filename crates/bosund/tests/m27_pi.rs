@@ -35,12 +35,18 @@ async fn a_pi_turn_streams_resumes_and_gets_bosuns_tools() {
 
     // The models Pi says it can run, for the model picker.
     let models = c.call("harness.models", json!({ "harness": "pi" })).await.unwrap();
+    let short: Vec<Value> = models
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|m| json!({ "id": m["id"], "context": m["context"], "images": m["images"], "thinks": m["efforts"] != json!([]) }))
+        .collect();
     assert_eq!(
-        models,
-        json!([
-            { "id": "fake/fake-pi-1", "context": 200000, "images": true },
-            { "id": "fake/fake-pi-mini", "context": 32800, "images": false }
-        ])
+        short,
+        [
+            json!({ "id": "fake/fake-pi-1", "context": 200000, "images": true, "thinks": true }),
+            json!({ "id": "fake/fake-pi-mini", "context": 32800, "images": false, "thinks": false })
+        ]
     );
     assert_eq!(c.call("harness.models", json!({ "harness": "claude" })).await.unwrap(), json!([]));
 

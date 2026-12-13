@@ -39,6 +39,15 @@ pub struct Price {
     pub cache_read: f64,
     #[serde(default)]
     pub cache_write: f64,
+    /// It can think (OpenRouter lists `reasoning` among its parameters), when the list says.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub reasoning: Option<bool>,
+    /// Its context window, when the list says.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub context: Option<i64>,
+    /// It takes pictures, when the list says.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub images: Option<bool>,
 }
 
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
@@ -117,6 +126,13 @@ impl Prices {
                     output: per_million(&pricing["completion"]),
                     cache_read: per_million(&pricing["input_cache_read"]),
                     cache_write: per_million(&pricing["input_cache_write"]),
+                    reasoning: m["supported_parameters"]
+                        .as_array()
+                        .map(|a| a.iter().any(|p| p.as_str() == Some("reasoning"))),
+                    context: m["context_length"].as_i64().filter(|n| *n > 0),
+                    images: m["architecture"]["input_modalities"]
+                        .as_array()
+                        .map(|a| a.iter().any(|p| p.as_str() == Some("image"))),
                 },
             );
         }
@@ -1043,7 +1059,12 @@ impl Daemon {
 
     /// Refresh in the background when the table is more than a day old.
     fn maybe_refresh_prices(self: &Arc<Self>) {
-        let stale = lock(&self.usage.prices).refreshed_at.is_none_or(|at| self.now() - at > PRICE_TTL_MS);
+        // A table from before it kept which models think is old too.
+        let stale = {
+            let p = lock(&self.usage.prices);
+            p.refreshed_at.is_none_or(|at| self.now() - at > PRICE_TTL_MS)
+                || (p.refreshed_at.is_some() && p.models.values().all(|m| m.reasoning.is_none()))
+        };
         let last_try = self.db.kv_get("prices_tried").ok().flatten().and_then(|t| t.parse::<i64>().ok());
         if !stale
             || self.config.price_url.is_none()
@@ -1181,8 +1202,9 @@ mod tests {
     #[test]
     fn openrouter_prices_are_per_token_strings() {
         let list = json!({ "data": [
-            { "id": "vendor/new-1", "pricing": { "prompt": "0.000002", "completion": "0.00001", "input_cache_read": "0.0000002" } },
-            { "id": "vendor/free-1", "pricing": { "prompt": "0", "completion": "0" } },
+            { "id": "vendor/new-1", "pricing": { "prompt": "0.000002", "completion": "0.00001", "input_cache_read": "0.0000002" },
+              "supported_parameters": ["tools", "reasoning"], "context_length": 131072, "architecture": { "input_modalities": ["text", "image"] } },
+            { "id": "vendor/free-1", "pricing": { "prompt": "0", "completion": "0" }, "supported_parameters": ["tools"] },
             { "id": "vendor/odd-1" },
         ] });
         let fresh = Prices::from_openrouter(&list, "2026-12-12");
@@ -1193,6 +1215,10 @@ mod tests {
                 && (p.output - 10.0).abs() < 1e-9
                 && (p.cache_read - 0.2).abs() < 1e-9
         );
+        // Which models think, how much they hold, whether they see.
+        assert_eq!((p.reasoning, p.context, p.images), (Some(true), Some(131072), Some(true)));
+        let free = fresh.models["vendor/free-1"];
+        assert_eq!((free.reasoning, free.context, free.images), (Some(false), None, None));
         let mut table = Prices::parse(FIXTURE).unwrap();
         let before = table.models.len();
         table.merge(fresh);

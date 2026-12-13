@@ -737,6 +737,17 @@ async fn main() {
     for line in stdin.lock().lines() {
         let Ok(line) = line else { break };
         let Ok(v) = serde_json::from_str::<Value>(&line) else { continue };
+        if v["type"] == "control_request" && v["request"]["subtype"] == "initialize" {
+            // Claude Code's models, with the effort levels each takes.
+            emit(
+                json!({ "type": "control_response", "response": { "subtype": "success", "request_id": v["request_id"], "response": { "models": [
+                { "value": "default", "displayName": "Default", "description": "", "supportsEffort": true, "supportedEffortLevels": ["low", "high"] },
+                { "value": "fake-deep", "displayName": "Fake Deep", "description": "Thinks hard", "supportsEffort": true, "supportedEffortLevels": ["low", "medium", "high", "max"] },
+                { "value": "fake-quick", "displayName": "Fake Quick", "description": "No thinking", "supportsEffort": false },
+            ] } } }),
+            );
+            continue;
+        }
         if v["type"] != "user" {
             continue;
         }

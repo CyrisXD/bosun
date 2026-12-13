@@ -31,6 +31,10 @@ export async function launch(extraEnv: Record<string, string> = {}, sameHome?: s
     BOSUN_PORT: '0',
     BOSUN_BIN: join(BIN, 'bosund'),
     BOSUN_FAKE_HARNESS: join(BIN, 'bosun-fake-harness'),
+    // The agents' own model lists come from stand-ins too: no real CLI runs in a test.
+    BOSUN_CLAUDE: join(BIN, 'bosun-fake-harness'),
+    BOSUN_PI: join(BIN, 'bosun-fake-harness'),
+    BOSUN_CODEX: join(BIN, 'bosun-fake-codex'),
     BOSUN_FAKE_STATE: join(home, 'fake'),
     BOSUN_DEFAULT_HARNESS: 'fake',
     BOSUN_FAKE_SCENES: '1',

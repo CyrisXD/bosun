@@ -196,6 +196,7 @@ export interface Methods {
   'prices.info': [void, PriceInfo]
   'prices.refresh': [void, PriceInfo]
   'model.list': [void, string[]]
+  'model.choices': [{ harness: string; account?: string; provider?: string }, ServedModel[] | null]
   'bot.list': [void, Bot[]]
   'bot.get': [{ id: string }, Bot]
   'bot.create': [Loose<BotCreate>, Bot]

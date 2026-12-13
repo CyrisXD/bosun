@@ -106,6 +106,14 @@ fn main() {
             "initialize" => send(json!({ "id": id, "result": {
                 "userAgent": "fake-codex", "codexHome": "/nowhere", "platformFamily": "unix", "platformOs": "macos",
             } })),
+            "model/list" => send(json!({ "id": id, "result": { "data": [
+                { "id": "fake-codex-big", "model": "fake-codex-big", "displayName": "Fake Big", "description": "", "hidden": false, "isDefault": true,
+                  "defaultReasoningEffort": "medium", "inputModalities": ["text", "image"],
+                  "supportedReasoningEfforts": [
+                    { "reasoningEffort": "low", "description": "" }, { "reasoningEffort": "medium", "description": "" }, { "reasoningEffort": "xhigh", "description": "" } ] },
+                { "id": "fake-codex-hidden", "model": "fake-codex-hidden", "displayName": "", "description": "", "hidden": true, "isDefault": false,
+                  "defaultReasoningEffort": "low", "supportedReasoningEfforts": [] },
+            ], "nextCursor": null } })),
             "thread/start" => {
                 reviewer = p["approvalsReviewer"].as_str().unwrap_or("user").to_string();
                 system = p["developerInstructions"].as_str().unwrap_or("").to_string();

@@ -386,6 +386,8 @@ pub fn parse_model_list(text: &str) -> Vec<bosun_proto::ServedModel> {
                 id: format!("{}/{}", cols[0], cols[1]),
                 context: size(cols[2]),
                 images: cols[5] == "yes",
+                efforts: if cols[4] == "yes" { crate::choices::levels("pi") } else { vec![] },
+                ..crate::choices::served("")
             })
         })
         .collect()

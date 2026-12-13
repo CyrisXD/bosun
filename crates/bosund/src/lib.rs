@@ -3,6 +3,7 @@
 pub mod botcfg;
 pub mod cards;
 pub mod cdp;
+pub mod choices;
 pub mod computers;
 pub mod config;
 pub mod control;

@@ -18,6 +18,10 @@ pub async fn start(home: &Path) -> Handle {
 pub async fn start_with(home: &Path, tweak: impl FnOnce(&mut Config)) -> Handle {
     let mut config = Config::for_home(home);
     config.fake_harness = Some(env!("CARGO_BIN_EXE_bosun-fake-harness").into());
+    // No real agent CLI runs in a test, not even to list its models.
+    config.claude_bin = env!("CARGO_BIN_EXE_bosun-fake-harness").into();
+    config.pi_bin = env!("CARGO_BIN_EXE_bosun-fake-harness").into();
+    config.codex_bin = env!("CARGO_BIN_EXE_bosun-fake-codex").into();
     config.host_name = Some("test-host".into());
     tweak(&mut config);
     bosund::start(config).await.expect("daemon starts")

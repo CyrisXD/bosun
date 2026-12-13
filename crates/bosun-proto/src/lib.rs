@@ -1063,7 +1063,7 @@ proto! {
         pub note: String,
     }
 
-    /// A model a local server serves.
+    /// A model an agent can run on an account (or a local server serves).
     pub struct ServedModel {
         pub id: String,
         /// The context window in tokens, when the server says.
@@ -1072,6 +1072,20 @@ proto! {
         /// It takes pictures, when the server says.
         #[serde(default)]
         pub images: bool,
+        /// What a menu calls it, when the agent gives a name of its own ("Opus").
+        #[serde(default)]
+        pub name: String,
+        /// A line about it ("Opus 5.5 · Best for everyday, complex tasks").
+        #[serde(default)]
+        pub note: String,
+        /// The thinking levels the agent takes for it, as the agent spells them. Empty: it does
+        /// not think (or the agent cannot set it). When the model's own list is not known, the
+        /// agent's levels.
+        #[serde(default)]
+        pub efforts: Vec<String>,
+        /// The level it thinks at when none is set, when the agent says.
+        #[serde(default)]
+        pub default_effort: String,
     }
 
     /// A free tool that runs on this machine, which Bosun installs and gives to bots as a skill.

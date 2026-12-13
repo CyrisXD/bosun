@@ -82,7 +82,7 @@ async fn models_of(http: &reqwest::Client, base: &str) -> Option<Vec<ServedModel
                 };
                 let images =
                     m["vision"] == true || modalities("input_modalities") || modalities("capabilities");
-                Some(ServedModel { id, context, images })
+                Some(ServedModel { id, context, images, ..crate::choices::served("") })
             })
             .collect(),
     )
@@ -95,6 +95,11 @@ impl Daemon {
             Some(list) => list.clone(),
             None => KNOWN.iter().map(|k| (k.0.to_string(), k.4.to_string())).collect(),
         }
+    }
+
+    /// Where a kind of server is looked for.
+    pub fn local_place(&self, kind: &str) -> String {
+        self.local_places().into_iter().find(|p| p.0 == kind).map(|p| p.1).unwrap_or_default()
     }
 
     /// Every model server Bosun knows, whether it is on this machine, running, and what it serves.
@@ -115,6 +120,31 @@ impl Daemon {
             }
         });
         futures_util::future::join_all(checks).await
+    }
+
+    /// What a server at `base` serves.
+    pub async fn local_models_at(&self, base: &str) -> Option<Vec<ServedModel>> {
+        models_of(&self.usage.http, base).await
+    }
+
+    /// Whether a local model thinks, when its server says (Ollama's `/api/show` capabilities).
+    pub async fn local_thinks(&self, provider: &str, base: &str, model: &str) -> Option<bool> {
+        if provider != "ollama" {
+            return None;
+        }
+        let v: Value = self
+            .usage
+            .http
+            .post(format!("{base}/api/show"))
+            .json(&json!({ "model": model }))
+            .timeout(Duration::from_millis(1500))
+            .send()
+            .await
+            .ok()?
+            .json()
+            .await
+            .ok()?;
+        Some(v["capabilities"].as_array()?.iter().any(|c| c == "thinking"))
     }
 
     /// The context window of an account's model, when its server says.

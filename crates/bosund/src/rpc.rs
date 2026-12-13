@@ -117,6 +117,7 @@ pub const METHODS: &[&str] = &[
     "prices.info",
     "prices.refresh",
     "model.list",
+    "model.choices",
     "bot.list",
     "bot.get",
     "bot.create",
@@ -741,6 +742,18 @@ pub async fn dispatch(
         "prices.info" => ok(d.price_info()),
         "prices.refresh" => ok(d.refresh_prices().await?),
         "model.list" => ok(d.model_ids()),
+        "model.choices" => {
+            #[derive(Deserialize)]
+            struct P {
+                harness: String,
+                #[serde(default)]
+                account: Option<String>,
+                #[serde(default)]
+                provider: Option<String>,
+            }
+            let p: P = p(params)?;
+            ok(d.model_choices(&p.harness, p.account.as_deref(), p.provider.as_deref()).await)
+        }
         "account.remove" => ok(d.remove_account(&p::<IdP>(params)?.id).await?),
         "account.signin.start" => {
             #[derive(Deserialize)]

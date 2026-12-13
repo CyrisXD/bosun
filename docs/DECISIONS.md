@@ -1354,3 +1354,15 @@ that fails to load as "Picture no longer available", so they read the same.
   mapped with `ANTHROPIC_DEFAULT_*_MODEL` to OpenRouter's `~anthropic/...-latest` ids.
 - **Test seams:** `BOSUN_OPENROUTER_URL` is read only in debug builds; e2e runs record the URL the
   app would open (only with `BOSUN_E2E`) instead of opening a browser.
+
+## 2026-12-13 What runs a bot is one menu, and the agents say what they can run
+- **One menu, four columns:** agent, account, model and thinking depend on each other (an
+  account belongs to an agent, a model to an account, levels to a model), so they are picked in
+  one place where each column narrows the next. Approvals stay a chip of their own.
+- **Saved on a model or a level:** trying another agent or account in the menu changes nothing
+  until a model or level is picked, so looking does not move the bot.
+- **The agent's own list:** Claude Code (stream-json `initialize`) and Codex (`app-server`
+  `model/list`) answer with their models and the levels each takes; asked in a temp folder with
+  no settings sources or MCP servers, then stopped; no model is called. Kept five minutes.
+- **The daemon builds the lists** (`model.choices`), not the app, so the phone and CLI can use
+  them and the price table, local servers and CLIs are read in one place.

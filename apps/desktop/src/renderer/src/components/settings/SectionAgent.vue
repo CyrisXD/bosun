@@ -41,7 +41,7 @@ function toggleFallback(name: string, on: boolean): void {
         </select>
       </SettingsRow>
       <SettingsRow label="Model">
-        <div class="flex w-full max-w-[280px]"><ModelPicker v-model="model" :host="host" :harness="bot.harness" :provider="own?.provider" label="Model" testid="bot-model" @change="(m) => update({ model: m })" /></div>
+        <div class="flex w-full max-w-[280px]"><ModelPicker v-model="model" :host="host" :harness="bot.harness" :provider="own?.provider" :account="own?.id" label="Model" testid="bot-model" @change="(m) => update({ model: m })" /></div>
       </SettingsRow>
       <SettingsRow label="Effort" hint="How hard the agent thinks before it answers.">
         <Segmented

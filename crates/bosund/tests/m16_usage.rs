@@ -517,7 +517,20 @@ async fn a_usage_limit_the_cli_reports_is_remembered() {
     c.call("bot.update", json!({ "id": bot["id"], "account": "main" })).await.unwrap();
     let chat = bot["chat_id"].as_str().unwrap();
     std::fs::write(config.path().join("usage-limited"), "").unwrap();
-    let done = say(&c, chat, "hello").await;
+    c.call("chat.subscribe", json!({ "chat_id": chat })).await.unwrap();
+    c.call("chat.send", json!({ "chat_id": chat, "text": "hello" })).await.unwrap();
+    // The turn waits for the limit (see m31_agents); here it is stopped by hand.
+    let card = eventually(|| async {
+        let all = c.call("chat.messages", json!({ "chat_id": chat })).await.unwrap();
+        all.as_array()
+            .unwrap()
+            .iter()
+            .flat_map(|m| m["blocks"].as_array().cloned().unwrap_or_default())
+            .find(|b| b["type"] == "limit" && b["answer"].is_null())
+    })
+    .await;
+    c.call("card.answer", json!({ "card_id": card["card_id"], "answer": "stop" })).await.unwrap();
+    let done = wait_done(&c, chat).await;
     assert_eq!(done["status"], "error");
     let limits = c.call("usage.limits", json!({})).await.unwrap();
     let l = &limits[0];

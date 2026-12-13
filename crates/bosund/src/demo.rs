@@ -378,6 +378,7 @@ impl Seeder<'_> {
             harness: Some(harness.into()),
             model: Some(model.into()),
             account: None,
+            source: None,
             project_id: None,
             template: None,
             approval_mode: None,
@@ -720,10 +721,10 @@ impl Seeder<'_> {
         // Atlas and Ledger pay as they go, so their budgets mean something.
         for bot in [&b.atlas, &b.ledger] {
             let mut bot = self.d.db.bot(&bot.id)?;
-            bot.account = Some(api.name.clone());
+            bot.source = Some(api.id.clone());
+            bot.model = Some("anthropic/claude-sonnet-4.5".into());
             if bot.harness == "codex" {
                 bot.harness = "claude".into();
-                bot.model = Some("anthropic/claude-sonnet-4.5".into());
             }
             self.d.db.save_bot(&bot)?;
         }
@@ -1839,7 +1840,13 @@ mod tests {
         assert!(claim_home(&config).is_err());
         assert!(config.home.join("bosun.db").exists(), "the running demo's data is kept");
         drop(first);
-        claim_home(&config).unwrap();
+        // Another test spawning a process at this moment holds a copy of the lock's file until
+        // its exec closes it (flock is per open file), so the lock frees within a moment.
+        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(5);
+        while claim_home(&config).is_err() {
+            assert!(std::time::Instant::now() < deadline, "the lock was never freed");
+            std::thread::sleep(std::time::Duration::from_millis(20));
+        }
         assert!(!config.home.join("bosun.db").exists());
         config.fake_harness = None;
         assert!(claim_home(&config).is_err());

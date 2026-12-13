@@ -37,7 +37,6 @@ const colour = ref<string>(BOT_COLORS[0].hex)
 const template = ref('')
 const harness = ref('')
 const model = ref('')
-const account = ref('')
 const mode = ref<ApprovalMode>('ask')
 const hostKey = ref('local')
 const error = ref('')
@@ -45,7 +44,7 @@ const busy = ref(false)
 const input = ref<HTMLInputElement>()
 const host = computed(() => app.hosts.find((h) => h.key === hostKey.value))
 const templates = computed(() => TEMPLATES[kind.value] ?? [])
-const accounts = computed(() => (harness.value ? (host.value?.accounts.filter((a) => a.harness === harness.value) ?? []) : []))
+const agentName = (h: string): string => host.value?.agents.find((a) => a.harness === h)?.name ?? h
 
 watch(
   () => app.createOpen,
@@ -54,7 +53,6 @@ watch(
     step.value = 1
     name.value = ''
     model.value = ''
-    account.value = ''
     // Empty means the host's default agent.
     harness.value = ''
     mode.value = 'ask'
@@ -65,7 +63,6 @@ watch(
     colour.value = BOT_COLORS.find((c) => !used.has(c.hex))?.hex ?? BOT_COLORS[0].hex
   },
 )
-watch(harness, () => (account.value = ''))
 
 async function pick(k: BotKind): Promise<void> {
   kind.value = k
@@ -92,7 +89,6 @@ async function create(): Promise<void> {
       ...(template.value && { template: template.value }),
       ...(harness.value && { harness: harness.value }),
       ...(model.value.trim() && { model: model.value.trim() }),
-      ...(account.value && { account: account.value }),
     })
     app.createOpen = false
   } catch (e) {
@@ -155,20 +151,13 @@ const SEG = 'h-7 flex-1 rounded-md px-2 text-[13px] whitespace-nowrap'
         <label class="flex flex-col gap-1.5 text-[13px] text-muted-foreground">
           Agent
           <select v-model="harness" aria-label="Agent" data-testid="create-bot-harness" :class="FIELD" class="text-sm text-foreground">
-            <option value="">Default agent</option>
-            <option v-for="h in host?.harnesses ?? []" :key="h" :value="h">{{ h }}</option>
+            <option value="">Best ready agent</option>
+            <option v-for="h in host?.harnesses ?? []" :key="h" :value="h">{{ agentName(h) }}</option>
           </select>
         </label>
         <label class="flex flex-col gap-1.5 text-[13px] text-muted-foreground">
           Model
-          <ModelPicker v-model="model" :host="host" :harness="harness || host?.harnesses[0] || ''" :provider="accounts.find((a) => a.id === account)?.provider" label="Model" testid="create-bot-model" class="text-sm text-foreground" />
-        </label>
-        <label v-if="accounts.length" class="col-span-2 flex flex-col gap-1.5 text-[13px] text-muted-foreground">
-          Account
-          <select v-model="account" aria-label="Account" data-testid="create-bot-account" :class="FIELD" class="text-sm text-foreground">
-            <option value="">Default</option>
-            <option v-for="a in accounts" :key="a.id" :value="a.id">{{ a.name }}</option>
-          </select>
+          <ModelPicker v-model="model" :host="host" :harness="harness || host?.harnesses[0] || ''" label="Model" testid="create-bot-model" class="text-sm text-foreground" />
         </label>
         <label v-if="app.hosts.length > 1" class="col-span-2 flex flex-col gap-1.5 text-[13px] text-muted-foreground">
           Runs on

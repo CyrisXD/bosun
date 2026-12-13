@@ -3,6 +3,7 @@
 // other. One is open at a time and takes the height left. Overview shows the bot and what it
 // tracks (a project adds its repo, workers, pull requests, run commands and worktrees); a project
 // also has Browser and Source control; Settings is the bot's (and the project's).
+import { limitLine } from '../lib/limit'
 import { BotFace, faceForStatus } from '@bosun/ui'
 import { ArrowDown, ArrowUp, ChevronRight, GitBranch } from 'lucide-vue-next'
 import { computed, onBeforeUnmount, onMounted, watch } from 'vue'
@@ -51,6 +52,7 @@ const openItems = computed(() => (host.value?.items ?? []).filter((i) => i.bot_i
 const statusLine = computed(() => {
   const b = bot.value
   if (!b) return ''
+  if (b.limited) return limitLine(b.limit_resets_at)
   const doing = openItems.value.find((i) => i.status === 'in_progress')
   switch (b.status) {
     case 'thinking':

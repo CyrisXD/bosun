@@ -1,6 +1,6 @@
 //! M2 checks with the fake harness: a turn streams text, posts a rich block, asks a card question
-//! and resumes after the answer; permission prompts become approval cards that block nothing else;
-//! a usage-limit error falls back to the next account.
+//! and resumes after the answer; permission prompts become approval cards that block nothing else.
+//! Usage limits and sign-ins are in `m31_agents.rs`.
 
 mod common;
 
@@ -155,42 +155,6 @@ async fn bots_use_memory_and_items_through_mcp() {
     assert_eq!(done["status"], "error");
     assert_eq!(block(&done, "error").unwrap()["message"], "the model fell over");
     assert_eq!(c.call("bot.list", Value::Null).await.unwrap()[0]["status"], "error");
-    h.stop().await;
-}
-
-#[tokio::test]
-async fn usage_limit_falls_back_to_the_next_account() {
-    let home = tempfile::tempdir().unwrap();
-    let limited = tempfile::tempdir().unwrap();
-    let spare = tempfile::tempdir().unwrap();
-    std::fs::write(limited.path().join("usage-limited"), "").unwrap();
-    let h = start(home.path()).await;
-    let c = client(&h).await;
-    c.call(
-        "account.add",
-        json!({ "name": "main", "harness": "fake", "config_dir": limited.path(), "fallback_order": 0 }),
-    )
-    .await
-    .unwrap();
-    let bot = make_bot(&c, "Deck").await;
-    c.call("bot.update", json!({ "id": bot["id"], "account": "main" })).await.unwrap();
-    let chat = bot["chat_id"].as_str().unwrap();
-
-    // With no fallback the usage-limit error reaches the chat.
-    let done = say(&c, chat, "hello").await;
-    assert_eq!(done["status"], "error");
-    assert!(block(&done, "error").unwrap()["message"].as_str().unwrap().contains("usage limit"));
-
-    // With a second account the turn moves on to it.
-    c.call(
-        "account.add",
-        json!({ "name": "spare", "harness": "fake", "config_dir": spare.path(), "fallback_order": 1 }),
-    )
-    .await
-    .unwrap();
-    let done = say(&c, chat, "hello again").await;
-    assert_eq!(done["status"], "done");
-    assert_eq!(text_of(&done), "You said: hello again");
     h.stop().await;
 }
 

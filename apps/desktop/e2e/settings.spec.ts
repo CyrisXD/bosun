@@ -1,6 +1,6 @@
 import { type Locator, type Page, expect, test } from '@playwright/test'
 import { execFileSync } from 'node:child_process'
-import { chmodSync, mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
+import { chmodSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { launch, openSection, shot } from './helpers'
@@ -90,7 +90,7 @@ test('settings: the section strip of a narrow panel, the list of a wide one, and
     await expect(page.getByTestId('app-settings-title')).toHaveText('General')
     await expect(page.getByTestId('show-tools')).toHaveClass(/switch/)
     await themed(page, 'settings-app-general')
-    for (const tab of ['hosts', 'vault', 'accounts']) {
+    for (const tab of ['hosts', 'vault', 'agents']) {
       await page.locator(`[data-settings-tab="${tab}"]`).click()
       await expect(page.getByTestId('settings')).toHaveAttribute('data-tab', tab)
       await themed(page, `settings-app-${tab}`)
@@ -98,53 +98,6 @@ test('settings: the section strip of a narrow panel, the list of a wide one, and
   } finally {
     await t.close()
     rmSync(repo, { recursive: true, force: true })
-  }
-})
-
-test('settings: signing in to a second Claude account takes one click', async () => {
-  test.setTimeout(60_000)
-  const own = realpathSync(mkdtempSync(join(tmpdir(), 'bosun-own-')))
-  const fake = join(import.meta.dirname, '../../../target/debug/bosun-fake-harness')
-  // The owner is already signed in to Claude Code outside Bosun.
-  mkdirSync(join(own, 'claude'), { recursive: true })
-  writeFileSync(join(own, 'claude/.fake-login'), 'owner@example.com\nmax\n')
-  const t = await launch({
-    BOSUN_CLAUDE: fake,
-    // The owner's own setup, never the real one.
-    CLAUDE_CONFIG_DIR: join(own, 'claude'),
-    CODEX_HOME: join(own, 'codex'),
-    // The fake "browser" finishes the sign-in after a moment.
-    FAKE_SIGNIN_WAIT_MS: '2500',
-  })
-  const { app, page, rpc } = t
-  try {
-    await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0]!.setSize(1360, 860))
-    rpc('bot.create', { name: 'Atlas', colour: '#44e3ff', kind: 'personal' })
-    await page.getByTestId('open-settings').click()
-    await page.locator('[data-settings-tab="accounts"]').click()
-    // The owner's own sign-in is shown as the Default account, so adding it again makes sense.
-    const ownRow = page.getByTestId('account-default')
-    await expect(ownRow).toHaveCount(1)
-    await expect(ownRow).toContainText('owner@example.com (Max)')
-    await expect(ownRow).toContainText('Claude Code · used by bots with no account')
-    await page.getByTestId('account-signin-claude').click()
-    const row = page.getByTestId('account-signin')
-    await expect(row).toHaveAttribute('data-state', 'waiting')
-    await expect(row).toContainText('Finish signing in in your browser.')
-    await expect(page.getByTestId('account-signin-copy')).toBeVisible()
-    await themed(page, 'accounts-signin-waiting')
-    await expect(row).toHaveAttribute('data-state', 'done', { timeout: 15_000 })
-    await expect(page.getByTestId('account-signin-result')).toContainText('Added second@example.com (Max)')
-    const account = page.getByTestId('account-row')
-    await expect(account).toHaveCount(1)
-    await expect(account).toContainText('second@example.com (Max)')
-    await expect(account).toContainText('Claude Code · Max plan')
-    await themed(page, 'accounts-signin-done')
-    await page.getByTestId('account-signin-dismiss').click()
-    await expect(row).toHaveCount(0)
-  } finally {
-    await t.close()
-    rmSync(own, { recursive: true, force: true })
   }
 })
 

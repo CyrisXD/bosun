@@ -91,9 +91,8 @@ test('every settings section saves and survives a restart', async () => {
     let { page, rpc } = t
     const atlas = rpc<BotRow>('bot.create', { name: 'Atlas', colour: '#44e3ff', kind: 'personal' })
     rpc('project.add', { path: repo, name: 'Harbor', colour: '#3d8bff', hello: false })
-    rpc('account.add', { name: 'main', harness: 'fake', config_dir: join(accounts, 'main'), fallback_order: 0 })
-    rpc('account.add', { name: 'spare', harness: 'fake', config_dir: join(accounts, 'spare'), fallback_order: 1 })
-    rpc('account.add', { name: 'third', harness: 'fake', config_dir: join(accounts, 'third'), fallback_order: 2 })
+    rpc('account.add', { name: 'main', harness: 'fake', config_dir: join(accounts, 'main') })
+    const spare = rpc<{ id: string }>('account.add', { name: 'spare', harness: 'fake', config_dir: join(accounts, 'spare') })
     const key = rpc<{ id: string }>('vault.add', { kind: 'api_key', name: 'Echo key', origin: 'http://127.0.0.1:9', secret: 'fake-secret' })
     rpc('memory.write', { bot_id: atlas.id, text: '- likes tea\n- lives in Lisbon\n' })
     const bot = (): BotRow => rpc<BotRow>('bot.get', { id: atlas.id })
@@ -111,16 +110,17 @@ test('every settings section saves and survives a restart', async () => {
     await page.locator('[data-colour="Violet"]').click()
     await expect(page.locator('[data-testid="bot-row"][data-bot="Atlas Prime"]')).toBeVisible()
 
-    // Agent: model, effort, account and the accounts to fall back to.
+    // Agent: model and effort, and a sign-in of its own.
     await section('agent')
     await page.getByTestId('bot-run').click()
     const runMenu = page.getByTestId('bot-run-menu')
-    await runMenu.locator('[data-col="account"] button').filter({ hasText: 'main' }).click()
     await runMenu.getByTestId('quick-model-input').fill('fake-2')
     await page.keyboard.press('Enter')
     await runMenu.locator('[data-effort="high"]').click()
-    await page.locator('[data-testid="fallback-account"][data-account="spare"]').check()
-    await expect.poll(() => bot()).toMatchObject({ name: 'Atlas Prime', model: 'fake-2', settings: { effort: 'high', fallback_accounts: ['spare'] } })
+    await page.keyboard.press('Escape')
+    await page.getByTestId('bot-signin-pin').check()
+    await page.getByTestId('bot-signin-pin-select').selectOption(spare.id)
+    await expect.poll(() => bot()).toMatchObject({ name: 'Atlas Prime', model: 'fake-2', account: spare.id, settings: { effort: 'high' } })
 
     // Instructions, with a preview.
     await section('instructions')
@@ -245,9 +245,8 @@ test('every settings section saves and survives a restart', async () => {
     await section('agent')
     await expect(page.getByTestId('bot-run')).toHaveAttribute('data-model', 'fake-2')
     await expect(page.getByTestId('bot-run')).toHaveAttribute('data-thinking', 'high')
-    await expect(page.getByTestId('bot-run')).toHaveAttribute('aria-label', /main/)
-    await expect(page.locator('[data-testid="fallback-account"][data-account="spare"]')).toBeChecked()
-    await expect(page.locator('[data-testid="fallback-account"][data-account="third"]')).not.toBeChecked()
+    await expect(page.getByTestId('bot-signin-pin')).toBeChecked()
+    await expect(page.getByTestId('bot-signin-pin-select')).toHaveValue(spare.id)
     await section('instructions')
     await expect(page.getByTestId('bot-instructions')).toHaveValue('# Job\n\nKeep **short** notes.')
     await section('memory')

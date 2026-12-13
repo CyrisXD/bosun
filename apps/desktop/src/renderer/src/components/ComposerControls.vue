@@ -1,6 +1,6 @@
 <script setup lang="ts">
-// The quick controls under the message field: how the bot asks, and what runs it (agent, account,
-// model and how hard it thinks, in one menu). Each is the same value its settings page holds.
+// The quick controls under the message field: how the bot asks, and what runs it (agent, model
+// and how hard it thinks, in one menu; the model says where it runs). Each is the same value its settings page holds.
 // Approvals count from the bot's next action, even in a turn that is running; agent, model and thinking from its next turn.
 import type { ApprovalMode, Bot } from '@bosun/client'
 import { Check, ChevronDown, ShieldAlert, ShieldCheck } from 'lucide-vue-next'
@@ -25,10 +25,12 @@ const MODES: { value: ApprovalMode; label: string; hint: string }[] = [
 const mode = computed(() => MODES.find((m) => m.value === props.bot.approval_mode) ?? MODES[0]!)
 const offline = computed(() => props.host.state !== 'open')
 
-function saveRun(p: { harness: string; account: string; model: string; effort: string }): void {
-  const same = p.harness === props.bot.harness && p.account === (props.bot.account ?? '') && p.model === (props.bot.model ?? '') && p.effort === props.bot.settings.effort
+function saveRun(p: { harness: string; source: string; model: string; effort: string }): void {
+  const same = p.harness === props.bot.harness && p.source === (props.bot.source ?? '') && p.model === (props.bot.model ?? '') && p.effort === props.bot.settings.effort
   if (same) return
-  void update({ harness: p.harness, account: p.account, model: p.model, settings: { ...props.bot.settings, effort: p.effort } })
+  // Another agent's sign-ins are not this one's: a pin goes with the agent it was for.
+  const pin = p.harness === props.bot.harness ? {} : { account: '' }
+  void update({ harness: p.harness, source: p.source, model: p.model, ...pin, settings: { ...props.bot.settings, effort: p.effort } })
 }
 
 const CHIP =

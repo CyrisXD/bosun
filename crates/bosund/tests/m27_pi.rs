@@ -77,8 +77,21 @@ async fn a_pi_turn_streams_resumes_and_gets_bosuns_tools() {
     let row = rows.as_array().unwrap().iter().find(|r| r["harness"] == "pi").expect("a pi usage row");
     assert_eq!((row["provider"].as_str(), row["model"].as_str()), (Some("fake"), Some("fake/fake-pi-1")));
 
-    // A failed model call is the turn's error, sorted like any other.
-    let done = say(&c, &chat, "[[error:429 rate limit exceeded]]").await;
+    // A rate limit waits for its reset like any agent's; stopped by hand it is the turn's error.
+    c.call("chat.send", json!({ "chat_id": chat, "text": "[[error:429 rate limit exceeded]]" }))
+        .await
+        .unwrap();
+    let card = eventually(|| async {
+        let all = c.call("chat.messages", json!({ "chat_id": chat })).await.unwrap();
+        all.as_array()
+            .unwrap()
+            .iter()
+            .flat_map(|m| m["blocks"].as_array().cloned().unwrap_or_default())
+            .find(|b| b["type"] == "limit" && b["answer"].is_null())
+    })
+    .await;
+    c.call("card.answer", json!({ "card_id": card["card_id"], "answer": "stop" })).await.unwrap();
+    let done = wait_done(&c, &chat).await;
     assert!(block(&done, "error").is_some(), "{done}");
     let _ = bot;
     h.stop().await;
@@ -194,6 +207,9 @@ async fn a_missing_pi_says_so() {
     assert_eq!(c.call("harness.models", json!({ "harness": "pi" })).await.unwrap(), json!(null));
     let (_, chat) = pi_bot(&c, "Pia").await;
     let done = say(&c, &chat, "hello").await;
-    assert_eq!(block(&done, "error").unwrap()["message"], "The pi CLI is not installed.");
+    assert_eq!(
+        block(&done, "error").unwrap()["message"],
+        "Pi is not installed. Install it in Settings → Agents."
+    );
     h.stop().await;
 }

@@ -39,7 +39,9 @@
 //!
 //! Without `[[say]]` it replies "You said: <prompt>" and "(turn N)" from the second turn of a
 //! resumed session. A config dir (`CLAUDE_CONFIG_DIR`) holding a file `usage-limited` makes every
-//! turn fail with a usage-limit error, to test account fallback.
+//! turn fail with a usage-limit error; when the file holds a time (Unix seconds), only until
+//! then, and the error says it resets then. A file `signed-out` there makes every turn fail as
+//! Claude Code does when it is not signed in, until `auth login` signs the folder in again.
 
 use std::io::{BufRead, Write};
 
@@ -248,14 +250,26 @@ fn stream_text(sid: &str, index: usize, text: &str) {
 }
 
 async fn turn(args: &Args, sid: &str, prompt: &str, context: &str) {
-    let limited = std::env::var_os("CLAUDE_CONFIG_DIR")
-        .is_some_and(|d| std::path::Path::new(&d).join("usage-limited").exists());
-    if limited {
+    let config = std::env::var_os("CLAUDE_CONFIG_DIR").map(std::path::PathBuf::from);
+    if config.as_ref().is_some_and(|d| d.join("signed-out").exists()) {
         emit(
             json!({ "type": "result", "subtype": "error_during_execution", "is_error": true, "session_id": sid,
-            "result": "Claude AI usage limit reached|1765500000" }),
+            "result": "Not logged in · Please run /login" }),
         );
         return;
+    }
+    let limit = config.as_ref().and_then(|d| std::fs::read_to_string(d.join("usage-limited")).ok());
+    if let Some(limit) = limit {
+        let now =
+            std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_secs());
+        let until = limit.trim().parse::<u64>().ok();
+        if until.is_none_or(|t| now < t) {
+            emit(
+                json!({ "type": "result", "subtype": "error_during_execution", "is_error": true, "session_id": sid,
+                "result": format!("Claude AI usage limit reached|{}", until.unwrap_or(1765500000)) }),
+            );
+            return;
+        }
     }
     let dir = state_dir();
     let _ = std::fs::create_dir_all(&dir);
@@ -681,6 +695,7 @@ fn fake_auth(args: &[String]) -> i32 {
             let email = said.next().filter(|e| !e.is_empty()).unwrap_or("second@example.com").to_string();
             let plan = said.next().unwrap_or("max").to_string();
             let _ = std::fs::write(dir.join(".fake-login"), format!("{email}\n{plan}\n"));
+            let _ = std::fs::remove_file(dir.join("signed-out"));
             println!("Login successful.");
             0
         }
@@ -745,7 +760,7 @@ async fn main() {
     }
     let args = parse_args();
     if args.all.iter().any(|a| a == "--version") {
-        println!("0.0.0 (bosun fake harness)");
+        println!("9.9.9 (bosun fake harness)");
         return;
     }
     let sid = args.resume.clone().unwrap_or_else(|| uuid::Uuid::new_v4().to_string());

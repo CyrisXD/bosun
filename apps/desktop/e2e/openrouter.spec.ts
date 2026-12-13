@@ -11,7 +11,7 @@ interface Account {
   model: string
 }
 
-test('signing in with OpenRouter adds an account without copying a key', async () => {
+test('signing in with OpenRouter adds a model source without copying a key', async () => {
   // A stand-in OpenRouter that swaps any code for a key.
   const router = createServer((req, res) => {
     let body = ''
@@ -31,18 +31,13 @@ test('signing in with OpenRouter adds an account without copying a key', async (
   try {
     rpc('bot.create', { name: 'Atlas', colour: '#44e3ff', kind: 'personal' })
     await page.getByTestId('open-settings').click()
-    await page.locator('[data-settings-tab="accounts"]').click()
+    await page.locator('[data-settings-tab="agents"]').click()
 
-    // Pick the agent; the model can stay its default.
-    await page.getByTestId('account-signin-openrouter').click()
-    const form = page.getByTestId('account-openrouter-form')
-    await expect(form).toBeVisible()
-    await page.getByTestId('account-openrouter-harness').selectOption('fake')
-    await shot(page, 'openrouter-signin.png')
-    await page.getByTestId('account-openrouter-start').click()
+    // One click: OpenRouter is a model source for every agent, no agent or model to pick first.
+    await page.getByTestId('model-source-openrouter').click()
 
-    // The browser opens OpenRouter's page; the card waits for it.
-    const card = page.getByTestId('account-signin')
+    // The browser opens OpenRouter's page; the row waits for it.
+    const card = page.getByTestId('openrouter-signin')
     await expect(card).toHaveAttribute('data-state', 'waiting')
     await expect(card).toContainText('Finish signing in to OpenRouter')
     const opened = await app.evaluate(() => (globalThis as { bosunOpened?: string[] }).bosunOpened ?? [])
@@ -59,9 +54,11 @@ test('signing in with OpenRouter adds an account without copying a key', async (
     expect(page2).toContain('Signed in to OpenRouter')
 
     await expect(card).toHaveAttribute('data-state', 'done')
-    await expect(page.getByTestId('account-signin-result')).toContainText('Added OpenRouter')
+    await expect(card).toContainText('OpenRouter added')
     const added = rpc<Account[]>('account.list').find((a) => a.provider === 'openrouter')!
-    expect(added).toMatchObject({ name: 'OpenRouter', harness: 'fake', model: '~anthropic/claude-sonnet-latest' })
+    expect(added).toMatchObject({ name: 'OpenRouter', harness: '' })
+    await expect(page.locator('[data-testid="model-source"][data-kind="openrouter"]')).toContainText('OpenRouter')
+    await expect(page.getByTestId('model-source-openrouter')).toHaveCount(0)
     await shot(page, 'openrouter-added.png')
   } finally {
     await t.close()

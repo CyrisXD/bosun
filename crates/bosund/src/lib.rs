@@ -1,5 +1,6 @@
 //! The Bosun daemon library. `main.rs` is a thin wrapper so tests can run a daemon in-process.
 
+pub mod agents;
 pub mod botcfg;
 pub mod cards;
 pub mod cdp;
@@ -102,6 +103,8 @@ pub struct Daemon {
     pub usage: usage::UsageState,
     /// Account sign-ins in progress or just finished.
     pub signins: signin::SignIns,
+    /// The agents as last found, their installs, and turns waiting for a usage limit.
+    pub agents: agents::Agents,
     /// Local tool installs running or failed.
     pub localtools: localtools::LocalTools,
     /// Simulator setups and live views.
@@ -244,6 +247,7 @@ pub async fn start(config: Config) -> anyhow::Result<Handle> {
         pulls: Mutex::new(HashMap::new()),
         usage: usage::UsageState::new(&config.home),
         signins: signin::SignIns::default(),
+        agents: agents::Agents::default(),
         localtools: localtools::LocalTools::default(),
         sims: simulators::Sims::default(),
         network: network::Network::default(),
@@ -251,6 +255,8 @@ pub async fn start(config: Config) -> anyhow::Result<Handle> {
         shutdown: CancellationToken::new(),
     });
 
+    // Bots pinned to an API or local account run on it as their model source (safe to repeat).
+    daemon.migrate_agents().map_err(|e| anyhow::anyhow!(e.message)).context("move bots to model sources")?;
     daemon.settle_projects().context("settle projects")?;
     // Bots' own skill files and MCP servers move into the library once.
     daemon
@@ -284,9 +290,11 @@ pub async fn start(config: Config) -> anyhow::Result<Handle> {
         workers::spawn_pr_poller(daemon.clone());
         routines::spawn_scheduler(daemon.clone());
         computers::spawn_idle_reaper(daemon.clone());
-        // Tests and app tests run on the fake agent: no tidy-up runs by the clock there.
+        // Tests and app tests run on the fake agent: no tidy-up runs by the clock there, and no
+        // real agent is asked about itself.
         if config.fake_harness.is_none() {
             memory::spawn_nightly_tidy(daemon.clone());
+            daemon.spawn_agent_check();
         }
     }
     let app = rpc::router(daemon.clone());

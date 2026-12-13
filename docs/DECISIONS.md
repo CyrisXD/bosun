@@ -1445,3 +1445,24 @@ that fails to load as "Picture no longer available", so they read the same.
 - **UI**: the Library is three App settings pages (Skills, MCP servers, Tools; Tools replaced
   Local tools and keeps its install page under the list). A bot's "Skills and tools" section only
   switches items on and off; making and setting up is in the Library.
+
+## 2026-12-13 Agents instead of accounts
+- **The `accounts` table stays**: sign-ins are its `login` rows and model sources its `api` rows
+  (`harness` "" = machine-wide). A new table would have meant moving keys, usage rows and
+  proxy routes for no gain; the meaning changed, the storage did not.
+- **`bots.source` is added in `Db::open`** (checked with `pragma_table_info`), not as a numbered
+  migration, so it cannot collide with a migration number another branch adds at the same time.
+- **The in-use sign-in is a kv key** (`agent.in_use.<harness>`, "" = System default), not a
+  column: one value per agent, and the CLI's own sign-in has no row to mark.
+- **No automatic switching on a limit**: switching silently moved spend and context between
+  sign-ins. The turn waits on a card and wakes 5 s after the reset the agent reported (15 min when
+  it gave none). The wait lives in memory; a restart ends it rather than resuming a stale turn.
+- **A lost sign-in is a card, not a Settings error**, and "Sign in again" logs the same folder in
+  again in a temp run folder; a failure signs nothing out and deletes nothing.
+- **Sign-ins are listed by name**, System default first, so the list does not jump when one is
+  put in use.
+- **Installs never use `sudo`**: Claude Code's own installer (user-local), npm global for Codex
+  and Pi (Homebrew for a brew-installed Codex). If npm's global folder needs root the job fails
+  and says so. Tests run a stand-in installer (`BOSUN_AGENT_INSTALLER`, debug builds only).
+- **Pi has no Sign in button**: its sign-ins and keys live in Pi's own setup; the card says to run
+  `pi` and `/login`, or add an API key. Pi counts as ready when it lists at least one model.

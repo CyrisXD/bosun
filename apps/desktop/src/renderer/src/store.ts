@@ -1,11 +1,12 @@
 // App state. The daemon owns the truth; this is a cache of what the app shows, refreshed when the
 // daemon signals a change. Several hosts can be connected at once.
 import {
-  type Account, type AppSettings, type Attachment, type Bot, BosunClient, type Message, type ChatEvent, type ChatState, chatEvents, type ConnState, type Device, type Group, type HostInfo, isOldPairLink,
+  type Account, type AgentStatus, type AppSettings, type Attachment, type Bot, BosunClient, type Message, type ChatEvent, type ChatState, chatEvents, type ConnState, type Device, type Group, type HostInfo, isOldPairLink,
   type Item, type Loose, type BotCreate, type MentionRef, type Methods, mergeFresh, parsePairLink, type PendingCard, type Project, type ProjectStatus, type Routine, RpcError, type Run, type Sandbox, UNAUTHORIZED, upsertMessage, type VaultEntry, type Worker,
 } from '@bosun/client'
 import { cardFailed, cardText, pictureUrl } from '@bosun/ui'
 import { type Raw, computed, markRaw, reactive, watch } from 'vue'
+import { refreshChoices } from './lib/models'
 import { type SideSort, type SideState, addFolder, moveRow, normalizeSide, placeBefore, placeFolderBefore, removeFolder } from './lib/side'
 
 export type { ChatState }
@@ -29,6 +30,8 @@ export interface HostConn {
   vault: VaultEntry[]
   computers: Sandbox[]
   accounts: Account[]
+  /** The agents on this host: installed, signed in, their sign-ins. */
+  agents: AgentStatus[]
   harnesses: string[]
   /** Cards that wait for an answer, oldest first. */
   cards: PendingCard[]
@@ -352,6 +355,8 @@ async function refresh(host: HostConn, topic: string): Promise<void> {
     if (all || topic === 'computers') host.computers = await c.call('computer.list')
     if (all || topic === 'vault') host.vault = await c.call('vault.list')
     if (all || topic === 'accounts') host.accounts = await c.call('account.list')
+    if (all || topic === 'accounts' || topic === 'agents') host.agents = await c.call('agent.list').catch(() => host.agents)
+    if (topic === 'accounts' || topic === 'agents' || topic === 'local_models') refreshChoices(host)
     if (all || topic === 'devices') host.devices = await c.call('device.list')
     if (all || topic === 'host') host.info = await c.call('host.info')
     if (all || topic === 'settings') host.settings = await c.call('settings.get').catch(() => null)
@@ -413,7 +418,7 @@ watch(
 export function addHost(def: { key: string; url: string; token: string; local: boolean }): HostConn {
   const client = markRaw(new BosunClient({ url: def.url, token: def.token }))
   const host = reactive<HostConn>({
-    ...def, client, state: 'connecting', info: null, bots: [], groups: [], projects: [], items: [], routines: [], runs: [], workers: [], vault: [], computers: [], accounts: [], harnesses: [], cards: [], devices: [], settings: null,
+    ...def, client, state: 'connecting', info: null, bots: [], groups: [], projects: [], items: [], routines: [], runs: [], workers: [], vault: [], computers: [], accounts: [], agents: [], harnesses: [], cards: [], devices: [], settings: null,
   }) as HostConn
   app.hosts.push(host)
   client.on('state', (s) => (host.state = s))

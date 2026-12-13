@@ -97,7 +97,10 @@ async fn a_codex_turn_streams_resumes_and_carries_the_bots_setup() {
     let c = client(&h).await;
     let (_, chat) = codex_bot(&c, "Cody").await;
     let done = say(&c, &chat, "hello").await;
-    assert_eq!(block(&done, "error").unwrap()["message"], "The codex CLI is not installed.");
+    assert_eq!(
+        block(&done, "error").unwrap()["message"],
+        "Codex is not installed. Install it in Settings → Agents."
+    );
     h.stop().await;
 }
 

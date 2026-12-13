@@ -2,12 +2,12 @@
 // The app's own settings, as a page over the whole window: tabs on the left, the open one beside
 // them. A bot's or a project's settings are not here; they are the Settings tab of the right panel.
 import { UiButton } from '@bosun/ui'
-import { ArrowLeft, BookOpen, KeyRound, Palette, Plug, Server, Settings2, Wrench, WalletCards } from 'lucide-vue-next'
+import { ArrowLeft, BookOpen, Bot, KeyRound, Palette, Plug, Server, Settings2, Wrench } from 'lucide-vue-next'
 import { DialogContent, DialogPortal, DialogRoot, DialogTitle } from 'reka-ui'
 import { type Component, computed, ref } from 'vue'
 import { app, restartDemo, selectedHost, setConfirmClear, setDemo, setShowTools, setTheme } from '../store'
 import { LIST } from '../lib/botEdit'
-import AccountsSettings from './AccountsSettings.vue'
+import AgentsSettings from './AgentsSettings.vue'
 import HostsSettings from './HostsSettings.vue'
 import LibraryPage from './library/LibraryPage.vue'
 import SettingsRow from './SettingsRow.vue'
@@ -22,7 +22,7 @@ const TABS: { id: string; label: string; icon: Component }[] = [
   { id: 'appearance', label: 'Appearance', icon: Palette },
   { id: 'hosts', label: 'Hosts', icon: Server },
   { id: 'vault', label: 'Vault', icon: KeyRound },
-  { id: 'accounts', label: 'Accounts', icon: WalletCards },
+  { id: 'agents', label: 'Agents', icon: Bot },
   { id: 'skills', label: 'Skills', icon: BookOpen },
   { id: 'mcp', label: 'MCP servers', icon: Plug },
   { id: 'tools', label: 'Tools', icon: Wrench },
@@ -101,7 +101,7 @@ async function install(): Promise<void> {
               <HostsSettings v-else-if="open.id === 'hosts'" />
               <VaultSettings v-else-if="open.id === 'vault'" />
               <LibraryPage v-else-if="LIBRARY[open.id]" :kind="LIBRARY[open.id]!" />
-              <AccountsSettings v-else />
+              <AgentsSettings v-else />
             </div>
           </div>
         </main>

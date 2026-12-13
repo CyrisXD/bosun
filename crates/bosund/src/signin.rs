@@ -172,9 +172,46 @@ impl Daemon {
 
     fn cli_for(&self, harness: &str) -> RpcResult<(PathBuf, &'static str)> {
         match harness {
-            "claude" => Ok((self.config.claude_bin.clone(), "CLAUDE_CONFIG_DIR")),
-            "codex" => Ok((self.config.codex_bin.clone(), "CODEX_HOME")),
+            "claude" => Ok((self.agent_bin("claude"), "CLAUDE_CONFIG_DIR")),
+            "codex" => Ok((self.agent_bin("codex"), "CODEX_HOME")),
+            // Tests: the fake agent signs in the way Claude Code does.
+            "fake" if self.config.fake_harness.is_some() => Ok((self.agent_bin("fake"), "CLAUDE_CONFIG_DIR")),
             other => Err(RpcErr::invalid(format!("{other} has no sign-in: use claude or codex"))),
+        }
+    }
+
+    /// The agent's own config folder when Bosun was told one (`CLAUDE_CONFIG_DIR`, `CODEX_HOME`).
+    fn own_dir(&self, harness: &str) -> Option<PathBuf> {
+        match harness {
+            "codex" => self.config.codex_home.clone(),
+            _ => self.config.claude_config_dir.clone(),
+        }
+    }
+
+    /// The owner's own setup folder of an agent.
+    pub(crate) fn own_setup_dir(&self, harness: &str) -> Option<PathBuf> {
+        self.own_setup(harness)
+    }
+
+    /// Whether Claude Code (or the fake agent) is signed in in a folder, and as whom.
+    pub(crate) async fn claude_signed_in(&self, harness: &str, dir: Option<&Path>) -> (bool, Identity) {
+        let Ok((bin, var)) = self.cli_for(harness) else { return (false, Identity::default()) };
+        let mut cmd = Command::new(bin);
+        cmd.args(["auth", "status", "--json"]).stdin(Stdio::null()).kill_on_drop(true);
+        match dir.map(Path::to_path_buf).or_else(|| self.own_dir(harness)) {
+            Some(dir) => cmd.env(var, dir),
+            None => cmd.env_remove(var),
+        };
+        match tokio::time::timeout(CLI_TIMEOUT, cmd.output()).await {
+            Ok(Ok(out)) => {
+                let text = String::from_utf8_lossy(&out.stdout);
+                let logged_in = serde_json::from_str::<Value>(&text)
+                    .ok()
+                    .and_then(|v| v.get("loggedIn").and_then(Value::as_bool))
+                    .unwrap_or(false);
+                (logged_in, claude_identity(&text))
+            }
+            _ => (false, Identity::default()),
         }
     }
 
@@ -225,6 +262,27 @@ impl Daemon {
     /// Start the CLI's own sign-in in a new folder. The app follows it with `account.signin.get`
     /// on every `accounts` change.
     pub fn signin_start(self: &Arc<Self>, harness: &str) -> RpcResult<SignIn> {
+        self.signin_begin(harness, None)
+    }
+
+    /// Sign in again where a sign-in lives: an account's folder (`id`), or the agent's own
+    /// (`id` empty). Nothing is added; the account notes who signed in.
+    pub fn signin_again(self: &Arc<Self>, harness: &str, id: &str) -> RpcResult<SignIn> {
+        let account = if id.is_empty() {
+            None
+        } else {
+            let a = self.account(id)?;
+            if a.kind == "api" || a.harness != harness {
+                return Err(RpcErr::invalid("that is not a sign-in of this agent"));
+            }
+            Some(a)
+        };
+        self.signin_begin(harness, Some(account))
+    }
+
+    /// `again`: `None` makes a new sign-in in a new folder; `Some(None)` signs the agent's own
+    /// in again; `Some(Some(a))` signs `a`'s folder in again.
+    fn signin_begin(self: &Arc<Self>, harness: &str, again: Option<Option<Account>>) -> RpcResult<SignIn> {
         let (bin, dir_var) = self.cli_for(harness)?;
         {
             // One sign-in per agent at a time: another start gets the one that is waiting.
@@ -236,17 +294,36 @@ impl Daemon {
                 return Ok(j.info.clone());
             }
         }
-        let id = new_id("acct");
-        let root = self.signin_root().join(&id);
-        let dir = root.join(harness);
-        std::fs::create_dir_all(&dir).map_err(RpcErr::internal)?;
-        let dir = dir.canonicalize().map_err(RpcErr::internal)?;
+        let fresh = again.is_none();
+        let (id, root, dir) = match &again {
+            None => {
+                let id = new_id("acct");
+                let root = self.signin_root().join(&id);
+                let dir = root.join(harness);
+                std::fs::create_dir_all(&dir).map_err(RpcErr::internal)?;
+                let dir = dir.canonicalize().map_err(RpcErr::internal)?;
+                (id, root, Some(dir))
+            }
+            // Again: only the page's address and the browser script live in a folder of the run's.
+            Some(a) => {
+                let id = new_id("signin");
+                let root = self.config.home.join("run").join(&id);
+                std::fs::create_dir_all(&root).map_err(RpcErr::internal)?;
+                let dir = match a {
+                    Some(a) if !a.config_dir.is_empty() => Some(PathBuf::from(&a.config_dir)),
+                    _ => self.own_dir(harness),
+                };
+                (id, root, dir)
+            }
+        };
         #[cfg(unix)]
         {
             use std::os::unix::fs::PermissionsExt;
             let _ = std::fs::set_permissions(&root, std::fs::Permissions::from_mode(0o700));
         }
-        self.link_own_setup(harness, &dir);
+        if let (true, Some(dir)) = (fresh, &dir) {
+            self.link_own_setup(harness, dir);
+        }
         let script = root.join("open-browser");
         std::fs::write(&script, BROWSER_SCRIPT).map_err(RpcErr::internal)?;
         #[cfg(unix)]
@@ -258,13 +335,16 @@ impl Daemon {
         let url_file = root.join("signin-url");
 
         let mut cmd = Command::new(&bin);
-        if harness == "claude" {
-            cmd.args(["auth", "login", "--claudeai"]);
-        } else {
+        if harness == "codex" {
             cmd.arg("login");
+        } else {
+            cmd.args(["auth", "login", "--claudeai"]);
         }
-        cmd.env(dir_var, &dir)
-            .env("BROWSER", &script)
+        match &dir {
+            Some(dir) => cmd.env(dir_var, dir),
+            None => cmd.env_remove(dir_var),
+        };
+        cmd.env("BROWSER", &script)
             .env("BOSUN_SIGNIN_URL_FILE", &url_file)
             .env("BOSUN_SIGNIN_OPEN", self.config.open_bin.clone().unwrap_or_default())
             .stdin(Stdio::piped())
@@ -360,21 +440,30 @@ impl Daemon {
                     }
                 }
             };
-            let result = match outcome {
-                Ok(()) => d.signin_finish(&id, &harness, &dir).await,
-                Err(e) => Err(e),
+            let result = match (outcome, &again, &dir) {
+                (Ok(()), None, Some(dir)) => d.signin_finish(&id, &harness, dir).await,
+                (Ok(()), Some(a), _) => d.signin_refresh(&harness, dir.as_deref(), a.clone()).await,
+                (Ok(()), None, None) => Err("the sign-in has no folder".into()),
+                (Err(e), _, _) => Err(e),
             };
             match result {
                 Ok(account) => {
                     let _ = std::fs::remove_file(&url_file);
                     let _ = std::fs::remove_file(&script);
+                    if !fresh {
+                        let _ = std::fs::remove_dir_all(&root);
+                    }
+                    d.agents_changed();
                     d.signin_update(&id, |s| {
                         s.state = "done".into();
-                        s.account = Some(account);
+                        s.account = account;
                     });
                 }
                 Err(e) => {
-                    d.sign_out(&harness, &dir).await;
+                    // A new folder is signed out and goes; a sign-in that was there stays.
+                    if let (true, Some(dir)) = (fresh, &dir) {
+                        d.sign_out(&harness, dir).await;
+                    }
                     let _ = std::fs::remove_dir_all(&root);
                     d.signin_update(&id, |s| {
                         s.state = if e == "cancelled" { "cancelled".into() } else { "failed".into() };
@@ -403,18 +492,7 @@ impl Daemon {
     /// Who is signed in, as the CLI says. `dir` `None` = the owner's own default account.
     pub async fn signin_identity(&self, harness: &str, dir: Option<&Path>) -> Identity {
         match harness {
-            "claude" => {
-                let mut cmd = Command::new(&self.config.claude_bin);
-                cmd.args(["auth", "status", "--json"]).stdin(Stdio::null()).kill_on_drop(true);
-                match dir.map(Path::to_path_buf).or_else(|| self.config.claude_config_dir.clone()) {
-                    Some(dir) => cmd.env("CLAUDE_CONFIG_DIR", dir),
-                    None => cmd.env_remove("CLAUDE_CONFIG_DIR"),
-                };
-                match tokio::time::timeout(CLI_TIMEOUT, cmd.output()).await {
-                    Ok(Ok(out)) => claude_identity(&String::from_utf8_lossy(&out.stdout)),
-                    _ => Identity::default(),
-                }
-            }
+            "claude" | "fake" => self.claude_signed_in(harness, dir).await.1,
             "codex" => {
                 let home = dir.map(Path::to_path_buf).or_else(|| self.own_setup("codex"));
                 home.and_then(|h| std::fs::read_to_string(h.join("auth.json")).ok())
@@ -427,7 +505,7 @@ impl Daemon {
 
     /// After the CLI says the sign-in worked: find out who it is, refuse one Bosun already has,
     /// and add the account.
-    async fn signin_finish(&self, id: &str, harness: &str, dir: &Path) -> Result<Account, String> {
+    async fn signin_finish(&self, id: &str, harness: &str, dir: &Path) -> Result<Option<Account>, String> {
         let who = self.signin_identity(harness, Some(dir)).await;
         if who.email.is_empty() {
             return Err("the sign-in finished, but the CLI does not say who is signed in".into());
@@ -474,7 +552,40 @@ impl Daemon {
             plan: who.plan,
         };
         self.db.add_account(&a).map_err(|e| e.message)?;
-        Ok(a)
+        Ok(Some(a))
+    }
+
+    /// After signing in again: the folder must say someone is signed in now. An account notes
+    /// who it is.
+    async fn signin_refresh(
+        &self,
+        harness: &str,
+        dir: Option<&Path>,
+        account: Option<Account>,
+    ) -> Result<Option<Account>, String> {
+        lock(&self.agents.who).clear();
+        let who = match harness {
+            "codex" => self.signin_identity(harness, dir).await,
+            _ => {
+                let (ok, who) = self.claude_signed_in(harness, dir).await;
+                if !ok {
+                    return Err("the sign-in finished, but the agent still says it is signed out".into());
+                }
+                who
+            }
+        };
+        let Some(mut a) = account else { return Ok(None) };
+        if !who.email.is_empty() {
+            (a.email, a.plan) = (who.email, who.plan);
+            let _ = self.db.with(|c| {
+                c.execute(
+                    "UPDATE accounts SET email = ?2, plan = ?3 WHERE id = ?1",
+                    [&a.id, &a.email, &a.plan],
+                )
+            });
+            self.hub.changed("accounts");
+        }
+        Ok(Some(a))
     }
 
     /// Sign a folder's account out, so its Keychain item goes too. Errors are ignored: the

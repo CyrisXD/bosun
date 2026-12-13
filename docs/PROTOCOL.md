@@ -229,7 +229,7 @@ run_commands?, env_files?, fence?}`, `project.remove {id}`.
   `project_id`; `bot.update` refuses a change of project; `bot.delete` refuses a project manager.
 
 ## Bots: settings, skills, memory files (M11)
-- `Bot.settings` (`BotSettings`): `effort` ("", low, medium, high), `fallback_accounts`,
+- `Bot.settings` (`BotSettings`): `effort` ("", low, medium, high),
   `worker_harness`, `worker_model`, `max_workers` (1..10, default 3), `workers_open_prs`,
   `vault_allow` (`null` or entry ids), `mcp_servers` and `skills_off`. `bot.update {id, settings}`
   replaces all of it and refuses bad values. `mcp_servers` and `skills_off` are old: skills and
@@ -475,6 +475,41 @@ it should show; an app with a real browser draws it.
 - MCP tools: `memory_add {fact}`, `memory_replace {old, fact}`, `memory_forget {words}`,
   `chat_search {query, limit?}`, and `group_memory_add/replace/forget` in groups. `memory_write` keeps
   lines it would drop.
+
+## Agents instead of accounts (cleanup)
+- A bot's pick is `harness` + `model` + `source` + `settings.effort`. `Bot.source` is null (the
+  agent's sign-in), a local server kind (`ollama`, `splash`, `lmstudio`) or the id of an API-key
+  source (an `api` account row). `Bot.account` is now only an optional pin to one of the agent's
+  sign-ins ("Use a specific sign-in"). `bot.create` and `bot.update` take `source`; an API-key
+  account passed as `account` is stored as the source. `BotSettings.fallback_accounts` is gone.
+- `Bot.limited` and `Bot.limit_resets_at` (ms): the bot is waiting out a usage limit.
+- `agent.list` → `AgentStatus[]` {harness, name, state (`missing`|`old`|`signin`|`ready`),
+  version, latest, update, min_version, can_install, can_sign_in, signins: `AgentSignIn[]`
+  {id ("" = System default, the CLI's own sign-in), name, email, plan, in_use, pinned (bot
+  names), limit}, job: `AgentJob|null` {action, state, log (last lines), error, started_at}, hint}.
+  Signal: `agents` (also `accounts`).
+- `agent.signin.add {harness}` → `SignIn` (the agent's own login in a new folder);
+  `agent.signin.again {harness, id}` → `SignIn` (logs the same folder in again; nothing is
+  signed out or deleted if it fails); `agent.signin.use {harness, id}` marks one in use for every
+  bot on that agent that is not pinned (`id` "" = System default; a turn waiting on a limit for
+  that agent goes on with it); `agent.signin.remove {id}` (bots pinned to it are unpinned).
+- `agent.install {harness}` / `agent.update {harness}` → `AgentJob`. No `sudo`: Claude Code uses
+  its own installer and `claude update`; Codex and Pi use `npm install -g <pkg>@latest` (Codex by
+  `brew upgrade` when Homebrew installed it). Progress comes as `changed {topic: "agents"}`.
+- `model.choices {harness}` → `ModelGroup[]` {source, kind (`signin`|`local`|`openrouter`|`key`),
+  label, models: `ServedModel[]`}: the agent's sign-in first, then running servers on this Mac,
+  then OpenRouter and API keys the agent can speak to. `null` when the agent is not installed.
+- `source.list` → `ModelSource[]` {id, kind, name, provider, detail, ready, bots};
+  `source.add_key {provider: anthropic|openai|compatible, vault_key, base_url?, name?}` →
+  `Account` (machine-wide, `harness` ""); `source.remove {id}` (its bots go back to the
+  sign-in); `source.openrouter.signin {paste?}` → `SignIn`.
+- Blocks `limit {card_id, harness, signin, resets_at|null, answer}` and
+  `sign_in {card_id, harness, signin_id, name, answer}`: a turn whose sign-in hit its usage limit
+  waits (no automatic switch) and goes on by itself a few seconds after `resets_at` (or after
+  15 minutes when unknown); `card.answer` `now`, `stop` (or `switched`, sent by
+  `agent.signin.use`). A signed-out sign-in posts `sign_in`; `card.answer` `signin` runs the
+  agent's login again and the turn goes on once it worked, `stop` ends it. Answers shown after:
+  `resumed`, `signed_in`, `failed`, `expired`, `gone`.
 
 ## Writing a client
 What a new client needs, in the order it needs it. The native iOS spike (`apps/ios-native`) was

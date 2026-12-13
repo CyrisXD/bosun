@@ -54,7 +54,10 @@ export async function launch(extraEnv: Record<string, string> = {}, sameHome?: s
     BOSUN_LOCAL_MODELS: 'off',
     // Never the real OpenRouter: a test that signs in brings a stand-in.
     BOSUN_OPENROUTER_URL: 'http://127.0.0.1:9',
-    // Never the owner's own Claude Code or Codex sign-in: the Accounts page would show it.
+    // Never npm for the agents' latest versions, and never a real install: a test brings its own.
+    BOSUN_NPM_REGISTRY: 'off',
+    BOSUN_AGENT_INSTALLER: join(home, 'no-installer'),
+    // Never the owner's own Claude Code or Codex sign-in: the Agents page would show it.
     CLAUDE_CONFIG_DIR: join(home, 'claude-own'),
     CODEX_HOME: join(home, 'codex-own'),
     ...extraEnv,

@@ -139,22 +139,19 @@ test('usage and cost: the Usage page, a budget bar and the over-budget card', as
     await expect(card.getByTestId('budget-decision')).toHaveText('Allowed once')
     await expect(page.locator('[data-role="bot"]').last()).toContainText('You said: one more thing')
 
-    // ---- an API key account: the key comes from the vault, and no real provider is called ----
-    rpc('vault.add', { kind: 'api_key', name: 'Router key', origin: 'http://127.0.0.1:9', secret: 'fake-secret' })
+    // ---- API keys as model sources: the key comes from the vault, and no real provider is called ----
+    const router = rpc<{ id: string }>('vault.add', { kind: 'api_key', name: 'Router key', origin: 'http://127.0.0.1:9', secret: 'fake-secret' })
+    rpc('account.add', { name: 'Router', harness: '', kind: 'api', provider: 'openrouter', base_url: 'http://127.0.0.1:9', vault_key: router.id, model: 'acme/fast-1' })
+    rpc('vault.add', { kind: 'api_key', name: 'Work key', origin: 'https://api.anthropic.com', secret: 'fake-secret-2' })
     await page.getByTestId('open-settings').click()
-    await page.locator('[data-settings-tab="accounts"]').click()
-    await page.getByTestId('account-add-api').click()
-    // The name fills itself in from the provider; typing one keeps it.
-    await expect(page.getByTestId('account-name')).toHaveValue('OpenRouter')
-    await page.getByTestId('account-name').fill('Router')
-    await page.getByTestId('account-provider').selectOption('openrouter')
-    await page.getByTestId('account-key').selectOption({ label: 'Router key' })
-    await page.getByTestId('account-base-url').fill('http://127.0.0.1:9')
-    await page.getByTestId('account-model').fill('acme/fast-1')
-    await page.getByTestId('account-save').click()
-    const account = page.locator('[data-testid="account-row"][data-kind="api"]')
-    await expect(account).toContainText('Router')
-    await expect(account).toContainText('OpenRouter · acme/fast-1 · key: Router key')
+    await page.locator('[data-settings-tab="agents"]').click()
+    await page.getByTestId('model-source-add-key').click()
+    await page.getByTestId('key-provider').selectOption('anthropic')
+    await page.getByTestId('key-vault').selectOption({ label: 'Work key' })
+    await page.getByTestId('key-add').click()
+    const sources = page.getByTestId('model-source')
+    await expect(sources.filter({ hasText: 'Anthropic API key' })).toContainText('key: Work key')
+    await expect(sources.filter({ hasText: 'Router' })).toContainText('key: Router key')
     await expect(page.getByTestId('settings')).not.toContainText('fake-secret')
 
     // ---- the other host joins ----

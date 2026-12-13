@@ -26,6 +26,36 @@ Updated 2026-12-13.
 
 The computer work that was not committed when phase 2 started is on `main`: `8aebffa` (desktops with a live screen, seats and control leases) and `b1fd87d` (M8 follow-up: shell and desktop in separate containers). There is no `wip/computers` branch. Nothing was pushed; the repo has no remote.
 
+## Agents instead of accounts (2026-12-13)
+- **Settings → Agents** replaces Accounts: one card per agent (Claude Code, Codex, Pi) with its
+  state (not installed, too old, needs sign-in, ready), version, a waiting update, who is signed
+  in, and one next step: Install, Update or Sign in (no `sudo`; the job's last lines show).
+  Under it the agent's sign-ins: "System default" (the CLI's own) plus any Bosun added, one
+  **In use** for every bot on that agent, "Use" to switch, "+ Add another sign-in".
+- **Model sources** under the cards: servers on this Mac (found by themselves, Start / Get),
+  OpenRouter (one-click sign-in, no agent to pick) and API keys from the vault. Every agent that
+  fits can use them; each says which bots use it.
+- **What runs a bot** is agent → model (grouped by where it runs) → thinking, in the composer
+  menu and the bot's Agent settings. The account column and fallback accounts are gone; a quiet
+  "Use a specific sign-in" switch pins one bot to a sign-in.
+- **Usage limits**: no automatic switching. The turn waits behind a card "Waiting for the limit
+  · resets <time>" (Try now / Stop) and goes on by itself after the reset; the bot's status line
+  (desktop chat header, right panel, phone) says the same. Switching the sign-in in use ends the
+  wait at once.
+- **Signed out**: a lost or expired sign-in becomes a card in the chat with "Sign in again"; the
+  turn goes on once it worked.
+- **Migration** (on start, idempotent, nothing signed out): an API-key or local-server account a
+  bot used becomes its source (and the key rows machine-wide); sign-in pins stay; local servers
+  get their row on first use.
+- New bots get the best ready agent (Claude Code, then Codex, then Pi).
+- Tests: `m31_agents` (8: migration, grouping with local detection, proxy routing, pins, limit
+  wait and resume, manual switch and stop, sign-in card, install/too old); e2e `agents.spec`
+  (new), `composer`, `localmodels`, `openrouter`, `bots`, `settings`, `layout`, `usage` updated.
+- Gaps: a limit wait is in memory, so a daemon restart ends it (the card shows "gone"); workers
+  still run on the agent's in-use sign-in only; Pi's own sign-in cannot be started from Bosun
+  (the card says to run `pi` and `/login`, or add an API key); the npm "latest version" check runs every 6 hours and only
+  for npm packages; the real installers were not run in tests (a stand-in installer was).
+
 ## Clear chat, and memory that keeps the prompt cache (2026-12-13)
 - **Clear chat** (chat header "More" menu, the command palette; phone: the chat's menu). A dialog
   asks first ("Don't show again" turns it off; Settings > General "Ask before clearing a chat"

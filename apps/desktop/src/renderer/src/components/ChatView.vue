@@ -1,5 +1,6 @@
 <script setup lang="ts">
 // The chat: header, a windowed message list, find bar and composer.
+import { limitLine } from '../lib/limit'
 import type { Message } from '@bosun/client'
 import { ChevronDown, ChevronUp, Ellipsis, Globe, Search, Settings2, SquareTerminal, X } from 'lucide-vue-next'
 import { DropdownMenuContent, DropdownMenuItem, DropdownMenuPortal, DropdownMenuRoot, DropdownMenuTrigger } from 'reka-ui'
@@ -49,6 +50,7 @@ const botsById = computed(() => new Map((selectedHost.value?.bots ?? []).map((b)
 /** A group's members, for @ autocomplete. */
 const members = computed(() => (group.value?.bot_ids ?? []).flatMap((id) => botsById.value.get(id) ?? []))
 const statusText = computed(() => {
+  if (bot.value?.limited) return limitLine(bot.value.limit_resets_at)
   switch (bot.value?.status) {
     case 'thinking':
       return 'Thinking'

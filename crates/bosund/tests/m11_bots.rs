@@ -94,45 +94,6 @@ async fn settings_are_stored_checked_and_reach_the_agent() {
 }
 
 #[tokio::test]
-async fn a_bot_falls_back_only_to_the_accounts_it_names() {
-    let home = tempfile::tempdir().unwrap();
-    let (limited, also_limited, spare) =
-        (tempfile::tempdir().unwrap(), tempfile::tempdir().unwrap(), tempfile::tempdir().unwrap());
-    std::fs::write(limited.path().join("usage-limited"), "").unwrap();
-    std::fs::write(also_limited.path().join("usage-limited"), "").unwrap();
-    let h = start(home.path()).await;
-    let c = client(&h).await;
-    for (name, dir, order) in [("main", &limited, 0), ("second", &also_limited, 1), ("spare", &spare, 2)] {
-        c.call(
-            "account.add",
-            json!({ "name": name, "harness": "fake", "config_dir": dir.path(), "fallback_order": order }),
-        )
-        .await
-        .unwrap();
-    }
-    let bot = make_bot(&c, "Deck").await;
-    let chat = bot["chat_id"].as_str().unwrap();
-    // Only "second" is named, and it is limited too: the turn fails, "spare" is not tried.
-    c.call(
-        "bot.update",
-        json!({ "id": bot["id"], "account": "main", "settings": { "fallback_accounts": ["second"] } }),
-    )
-    .await
-    .unwrap();
-    assert_eq!(say(&c, chat, "hello").await["status"], "error");
-    // With "spare" named the turn moves on to it.
-    c.call(
-        "bot.update",
-        json!({ "id": bot["id"], "settings": { "fallback_accounts": ["second", "spare"] } }),
-    )
-    .await
-    .unwrap();
-    let done = say(&c, chat, "hello again").await;
-    assert_eq!((done["status"].as_str(), text_of(&done).as_str()), (Some("done"), "You said: hello again"));
-    h.stop().await;
-}
-
-#[tokio::test]
 async fn a_managers_worker_settings_shape_its_next_worker() {
     let home = tempfile::tempdir().unwrap();
     let repo = tempfile::tempdir().unwrap();

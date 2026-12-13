@@ -189,9 +189,9 @@ impl Daemon {
         // A demo's bots say Claude Code or Codex, but every turn is the fake agent.
         let name = if self.config.demo { "fake" } else { name };
         match name {
-            "claude" => Ok(Arc::new(claude::ClaudeHarness::new("claude", self.config.claude_bin.clone()))),
-            "codex" => Ok(Arc::new(codex::CodexHarness::new(self.config.codex_bin.clone()))),
-            "pi" => Ok(Arc::new(pi::PiHarness::new(self.config.pi_bin.clone()))),
+            "claude" => Ok(Arc::new(claude::ClaudeHarness::new("claude", self.agent_bin("claude")))),
+            "codex" => Ok(Arc::new(codex::CodexHarness::new(self.agent_bin("codex")))),
+            "pi" => Ok(Arc::new(pi::PiHarness::new(self.agent_bin("pi")))),
             "fake" => match &self.config.fake_harness {
                 Some(bin) => Ok(Arc::new(claude::ClaudeHarness::new("fake", bin.clone()))),
                 None => Err(RpcErr::invalid("the fake harness is not configured")),
@@ -213,7 +213,7 @@ impl Daemon {
         static KEPT: std::sync::LazyLock<tokio::sync::Mutex<Kept>> =
             std::sync::LazyLock::new(Default::default);
         let mut kept = KEPT.lock().await;
-        let bin = self.config.pi_bin.clone();
+        let bin = self.agent_bin("pi");
         if let Some((at, list)) = kept.get(&bin) {
             let full = list.as_ref().is_some_and(|l| !l.is_empty());
             let ttl = std::time::Duration::from_secs(if full { 300 } else { 30 });

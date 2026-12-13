@@ -153,7 +153,14 @@ test('settings: image generation installs with one click and goes to a bot', asy
   const bin = join(dir, 'bin')
   const repo = '$HF_HUB_CACHE/models--black-forest-labs--FLUX.2-klein-4B'
   // A fake mflux: the "model" arrives in four sparse pieces, a second apart, then the image.
+  const zrepo = '$HF_HUB_CACHE/models--Tongyi-MAI--Z-Image-Turbo'
   const mflux = `#!/bin/sh
+case " $* " in *" -m z-image-turbo "*)
+  s="${zrepo}/snapshots/abc"; mkdir -p "${zrepo}/blobs" "$s/transformer" "$s/text_encoder" "$s/vae" "$s/tokenizer"
+  dd if=/dev/zero of="${zrepo}/blobs/b1" bs=1 count=0 seek=9000000000 2>/dev/null; sleep 1
+  for f in transformer/diffusion_pytorch_model.safetensors.index.json transformer/diffusion_pytorch_model-00003-of-00003.safetensors text_encoder/model.safetensors.index.json text_encoder/model-00003-of-00003.safetensors vae/diffusion_pytorch_model.safetensors tokenizer/tokenizer.json; do echo x > "$s/$f"; done
+  out=""; while [ $# -gt 0 ]; do [ "$1" = "--output" ] && out="$2"; shift; done; echo png > "$out"; exit 0 ;;
+esac
 mkdir -p "${repo}/blobs"
 for i in 1 2 3 4; do dd if=/dev/zero of="${repo}/blobs/b$i" bs=1 count=0 seek=4000000000 2>/dev/null; sleep 1; done
 s="${repo}/snapshots/abc"; mkdir -p "$s/transformer" "$s/text_encoder" "$s/vae" "$s/tokenizer"
@@ -167,8 +174,8 @@ out=""; while [ $# -gt 0 ]; do [ "$1" = "--output" ] && out="$2"; shift; done; e
 case "$1 $2" in
   "tool dir") echo "${bin}" ;;
   "tool list") [ -f "${bin}/mflux-generate-flux2" ] && echo "mflux v0.19.0" ;;
-  "tool install") mkdir -p "${bin}"; cp "${dir}/mflux" "${bin}/mflux-generate-flux2"; chmod +x "${bin}/mflux-generate-flux2" ;;
-  "tool uninstall") rm -f "${bin}/mflux-generate-flux2" ;;
+  "tool install") mkdir -p "${bin}"; for p in mflux-generate-flux2 mflux-generate-z-image-turbo; do cp "${dir}/mflux" "${bin}/$p"; chmod +x "${bin}/$p"; done ;;
+  "tool uninstall") rm -f "${bin}"/mflux-* ;;
 esac
 `,
   )
@@ -197,6 +204,23 @@ esac
     await expect.poll(() => rpc<{ name: string }[]>('skill.list', { bot_id: bot.id }).map((s) => s.name)).toContain('local-image-generation.md')
     await expect(row.locator('input')).toBeChecked()
     await themed(page, 'local-tools-ready')
+
+    // A second model: download it, and bots use it; then back to Klein and delete it.
+    const klein = page.locator('[data-testid="local-model"][data-model="flux2-klein-4b"]')
+    const zimage = page.locator('[data-testid="local-model"][data-model="z-image-turbo"]')
+    await expect(klein).toHaveAttribute('data-selected', 'true')
+    await expect(zimage).toContainText('Downloads 33 GB · Apache 2.0, free to use')
+    await zimage.getByTestId('local-model-download').click()
+    await expect(zimage).toHaveAttribute('data-selected', 'true', { timeout: 20_000 })
+    await expect(zimage).toContainText('In use')
+    await expect.poll(() => rpc<string>('skill.read', { bot_id: bot.id, name: 'local-image-generation.md' })).toContain('-m z-image-turbo')
+    await themed(page, 'local-tools-models')
+    await klein.getByTestId('local-model-use').click()
+    await expect(klein).toHaveAttribute('data-selected', 'true')
+    await zimage.getByTestId('local-model-delete').click()
+    await zimage.getByTestId('local-model-delete-confirm').click()
+    await expect(zimage).toHaveAttribute('data-ready', 'false')
+    await expect(zimage.getByTestId('local-model-download')).toBeVisible()
   } finally {
     await t.close()
     rmSync(dir, { recursive: true, force: true })

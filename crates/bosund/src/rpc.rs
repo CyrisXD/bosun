@@ -84,6 +84,8 @@ pub const METHODS: &[&str] = &[
     "localtool.cancel",
     "localtool.give",
     "localtool.remove",
+    "localtool.select",
+    "localtool.model.remove",
     "usage.summary",
     "usage.list",
     "usage.by",
@@ -554,7 +556,29 @@ pub async fn dispatch(
         }
         "account.balance" => ok(d.key_balance(&p::<IdP>(params)?.id).await?),
         "localtool.list" => ok(d.local_tools().await?),
-        "localtool.install" => ok(d.local_tool_install(&p::<IdP>(params)?.id)?),
+        "localtool.install" => {
+            #[derive(Deserialize)]
+            struct P {
+                id: String,
+                #[serde(default)]
+                model: Option<String>,
+            }
+            let P { id, model } = p(params)?;
+            ok(d.local_tool_install(&id, model.as_deref())?)
+        }
+        "localtool.select" | "localtool.model.remove" => {
+            #[derive(Deserialize)]
+            struct P {
+                id: String,
+                model: String,
+            }
+            let P { id, model } = p(params)?;
+            if method == "localtool.select" {
+                ok(d.local_tool_select(&id, &model).await?)
+            } else {
+                ok(d.local_tool_model_remove(&id, &model).await?)
+            }
+        }
         "localtool.cancel" => ok(d.local_tool_cancel(&p::<IdP>(params)?.id)?),
         "localtool.give" => {
             #[derive(Deserialize)]

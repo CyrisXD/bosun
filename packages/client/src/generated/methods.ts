@@ -57,6 +57,8 @@ export const METHODS = [
   'localtool.cancel',
   'localtool.give',
   'localtool.remove',
+  'localtool.select',
+  'localtool.model.remove',
   'usage.summary',
   'usage.list',
   'usage.by',

@@ -1007,6 +1007,30 @@ proto! {
         pub bots: Vec<String>,
         /// Bosun installed it: removing it uninstalls what Bosun put there.
         pub managed: bool,
+        /// Models it can run. The one picked (`selected`) is what bots use.
+        #[serde(default)]
+        pub models: Vec<LocalModel>,
+    }
+
+    /// A model a local tool can run.
+    pub struct LocalModel {
+        /// Like "flux2-klein-4b".
+        pub id: String,
+        pub name: String,
+        /// What it is good at, in one line.
+        pub summary: String,
+        /// Its licence, like "Apache 2.0".
+        pub licence: String,
+        /// How much it downloads, in bytes.
+        pub download_bytes: i64,
+        /// All its files are on this machine.
+        pub ready: bool,
+        /// Bots use this one.
+        pub selected: bool,
+        /// Bosun downloaded it, so Bosun may delete it.
+        pub managed: bool,
+        /// Something to know first, like too little memory for it. Empty when nothing.
+        pub warning: String,
     }
 
     pub struct LocalToolJob {
@@ -1014,6 +1038,9 @@ proto! {
         pub state: String,
         /// What it is doing, like "Downloading FLUX.2 Klein 4B".
         pub step: String,
+        /// The model it is getting.
+        #[serde(default)]
+        pub model: String,
         pub done_bytes: i64,
         pub total_bytes: i64,
         pub error: String,

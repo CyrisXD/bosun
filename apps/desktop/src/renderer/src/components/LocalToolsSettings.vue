@@ -28,12 +28,12 @@ const stop = onChanged((key, topic) => {
 onMounted(load)
 onBeforeUnmount(stop)
 
-async function call(method: 'localtool.install' | 'localtool.cancel' | 'localtool.remove', id: string): Promise<void> {
+async function call(method: 'localtool.install' | 'localtool.cancel' | 'localtool.remove', id: string, model?: string): Promise<void> {
   if (!host.value) return
   error.value = ''
   busy.value = id
   try {
-    await host.value.client.call(method, { id })
+    await host.value.client.call(method, model ? { id, model } : { id })
   } catch (e) {
     error.value = (e as Error).message
   } finally {
@@ -47,6 +47,18 @@ async function give(id: string, botId: string, on: boolean): Promise<void> {
   error.value = ''
   await host.value.client.call('localtool.give', { id, bot_id: botId, on }).catch((e: Error) => (error.value = e.message))
   await load()
+}
+async function modelCall(method: 'localtool.select' | 'localtool.model.remove', id: string, model: string): Promise<void> {
+  if (!host.value) return
+  error.value = ''
+  removing.value = ''
+  await host.value.client.call(method, { id, model }).catch((e: Error) => (error.value = e.message))
+  await load()
+}
+function removeModel(id: string, model: string): void {
+  const key = `${id}:${model}`
+  if (removing.value !== key) removing.value = key
+  else void modelCall('localtool.model.remove', id, model)
 }
 function remove(id: string): void {
   if (removing.value !== id) removing.value = id
@@ -70,7 +82,7 @@ const percent = (t: LocalTool): number => (t.job && t.job.total_bytes > 0 ? Math
             <template v-if="t.state === 'ready'">Installed · {{ t.model }}<template v-if="t.version"> · mflux {{ t.version }}</template></template>
             <template v-else>{{ t.model }} with mflux · downloads about {{ gb(t.download_bytes) }}</template>
           </p>
-          <p v-if="t.warning" class="mt-1 text-[13px] leading-[18px] text-amber-600 dark:text-amber-400">{{ t.warning }}</p>
+          <p v-if="t.warning && t.models.length <= 1" class="mt-1 text-[13px] leading-[18px] text-amber-600 dark:text-amber-400">{{ t.warning }}</p>
         </div>
         <div class="flex shrink-0 items-start gap-1.5">
           <template v-if="t.unsupported" />
@@ -99,6 +111,34 @@ const percent = (t: LocalTool): number => (t.job && t.job.total_bytes > 0 ? Math
         <span class="min-w-0 flex-1 text-destructive">Install failed: {{ t.job.error }}</span>
         <UiButton size="xs" variant="ghost" @click="call('localtool.cancel', t.id)">Dismiss</UiButton>
       </div>
+
+      <template v-if="!t.unsupported && t.models.length > 1">
+        <div class="border-t border-border px-4 pt-3 pb-1 text-[13px] leading-[18px] text-muted-foreground">Models</div>
+        <div class="px-2 pb-2">
+          <div v-for="m in t.models" :key="m.id" class="flex items-start gap-3 rounded-lg px-2 py-2" data-testid="local-model" :data-model="m.id" :data-ready="m.ready" :data-selected="m.selected">
+            <div class="min-w-0 flex-1">
+              <div class="flex items-center gap-2">
+                <span>{{ m.name }}</span>
+                <span v-if="m.selected" class="rounded-full border border-border px-2 py-0.5 text-[12px] leading-4 text-muted-foreground">In use</span>
+              </div>
+              <p class="text-[13px] leading-[18px] text-muted-foreground">{{ m.summary }}</p>
+              <p class="text-[13px] leading-[18px] text-faint-foreground">{{ m.ready ? 'Downloaded' : `Downloads ${gb(m.download_bytes)}` }} · {{ m.licence }}, free to use</p>
+              <p v-if="m.warning" class="text-[13px] leading-[18px] text-amber-600 dark:text-amber-400">{{ m.warning }}</p>
+            </div>
+            <div class="flex shrink-0 items-center gap-1.5 pt-0.5">
+              <template v-if="m.ready">
+                <UiButton v-if="!m.selected" size="xs" variant="secondary" data-testid="local-model-use" @click="modelCall('localtool.select', t.id, m.id)">Use</UiButton>
+                <template v-if="m.managed">
+                  <UiButton v-if="removing === `${t.id}:${m.id}`" size="xs" variant="destructive" data-testid="local-model-delete-confirm" @click="removeModel(t.id, m.id)">Delete {{ gb(m.download_bytes) }}</UiButton>
+                  <UiButton v-else size="xs" variant="ghost" data-testid="local-model-delete" @click="removeModel(t.id, m.id)">Delete</UiButton>
+                </template>
+              </template>
+              <span v-else-if="t.job?.state === 'running' && t.job.model === m.id" class="text-[13px] text-muted-foreground">Downloading…</span>
+              <UiButton v-else size="xs" variant="secondary" :disabled="t.job?.state === 'running' || busy === t.id" data-testid="local-model-download" @click="call('localtool.install', t.id, m.id)">Download</UiButton>
+            </div>
+          </div>
+        </div>
+      </template>
 
       <template v-if="t.state === 'ready' && !t.job">
         <div class="border-t border-border px-4 pt-3 pb-1 text-[13px] leading-[18px] text-muted-foreground">Bots that can use it</div>

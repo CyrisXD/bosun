@@ -396,6 +396,43 @@ export type KeyBalance = { account_id: string, label: string, usage_usd: number,
 error: string, };
 
 /**
+ * A model a local tool can run.
+ */
+export type LocalModel = { 
+/**
+ * Like "flux2-klein-4b".
+ */
+id: string, name: string, 
+/**
+ * What it is good at, in one line.
+ */
+summary: string, 
+/**
+ * Its licence, like "Apache 2.0".
+ */
+licence: string, 
+/**
+ * How much it downloads, in bytes.
+ */
+download_bytes: number, 
+/**
+ * All its files are on this machine.
+ */
+ready: boolean, 
+/**
+ * Bots use this one.
+ */
+selected: boolean, 
+/**
+ * Bosun downloaded it, so Bosun may delete it.
+ */
+managed: boolean, 
+/**
+ * Something to know first, like too little memory for it. Empty when nothing.
+ */
+warning: string, };
+
+/**
  * A free tool that runs on this machine, which Bosun installs and gives to bots as a skill.
  */
 export type LocalTool = { 
@@ -442,7 +479,11 @@ bots: Array<string>,
 /**
  * Bosun installed it: removing it uninstalls what Bosun put there.
  */
-managed: boolean, };
+managed: boolean, 
+/**
+ * Models it can run. The one picked (`selected`) is what bots use.
+ */
+models: Array<LocalModel>, };
 
 export type LocalToolJob = { 
 /**
@@ -452,7 +493,11 @@ state: string,
 /**
  * What it is doing, like "Downloading FLUX.2 Klein 4B".
  */
-step: string, done_bytes: number, total_bytes: number, error: string, };
+step: string, 
+/**
+ * The model it is getting.
+ */
+model: string, done_bytes: number, total_bytes: number, error: string, };
 
 /**
  * One more MCP server a bot's agent is given. Either a command to start or a URL.

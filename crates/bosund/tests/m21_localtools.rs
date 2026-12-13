@@ -12,6 +12,7 @@ use common::*;
 use serde_json::{Value, json};
 
 const REPO: &str = "models--black-forest-labs--FLUX.2-klein-4B";
+const ZREPO: &str = "models--Tongyi-MAI--Z-Image-Turbo";
 
 struct Fakes {
     dir: tempfile::TempDir,
@@ -35,20 +36,25 @@ fn script(path: &Path, body: &str) {
     std::fs::set_permissions(path, std::fs::Permissions::from_mode(0o755)).unwrap();
 }
 
-/// The fake mflux: downloads the "model" into `HF_HUB_CACHE` and writes the image it was asked for.
+/// The fake mflux: downloads the model named by `-m` into `HF_HUB_CACHE` and writes the image it
+/// was asked for. One script plays every mflux program.
 fn mflux_body(root: &Path) -> String {
     let root = root.display();
     format!(
         r#"if [ -f "{root}/fail" ]; then echo "Downloading 40%" >&2; echo "Error: out of memory" >&2; exit 1; fi
-snap="$HF_HUB_CACHE/{REPO}/snapshots/abc"
-mkdir -p "$HF_HUB_CACHE/{REPO}/blobs" "$snap/transformer" "$snap/text_encoder" "$snap/vae" "$snap/tokenizer"
-head -c 1000 /dev/zero > "$HF_HUB_CACHE/{REPO}/blobs/b1"
-for f in transformer/diffusion_pytorch_model.safetensors text_encoder/model.safetensors.index.json \
-  text_encoder/model-00001-of-00002.safetensors text_encoder/model-00002-of-00002.safetensors \
-  vae/diffusion_pytorch_model.safetensors tokenizer/tokenizer.json; do echo x > "$snap/$f"; done
-out=""; while [ $# -gt 0 ]; do [ "$1" = "--output" ] && out="$2"; shift; done
+model=""; out=""
+while [ $# -gt 0 ]; do [ "$1" = "-m" ] && model="$2"; [ "$1" = "--output" ] && out="$2"; shift; done
+case "$model" in
+  flux2-klein-4b) repo={REPO}; files="transformer/diffusion_pytorch_model.safetensors text_encoder/model.safetensors.index.json text_encoder/model-00001-of-00002.safetensors text_encoder/model-00002-of-00002.safetensors vae/diffusion_pytorch_model.safetensors tokenizer/tokenizer.json" ;;
+  z-image-turbo) repo={ZREPO}; files="transformer/diffusion_pytorch_model.safetensors.index.json transformer/diffusion_pytorch_model-00003-of-00003.safetensors text_encoder/model.safetensors.index.json text_encoder/model-00003-of-00003.safetensors vae/diffusion_pytorch_model.safetensors tokenizer/tokenizer.json" ;;
+  *) echo "unknown model $model" >&2; exit 1 ;;
+esac
+snap="$HF_HUB_CACHE/$repo/snapshots/abc"
+mkdir -p "$HF_HUB_CACHE/$repo/blobs"
+head -c 1000 /dev/zero > "$HF_HUB_CACHE/$repo/blobs/b1"
+for f in $files; do mkdir -p "$(dirname "$snap/$f")"; echo x > "$snap/$f"; done
 echo png > "$out"
-echo "ran $out" >> "{root}/log"
+echo "ran $model $out" >> "{root}/log"
 "#
     )
 }
@@ -64,9 +70,9 @@ fn fakes() -> Fakes {
             r#"case "$1 $2" in
   "tool dir") echo "{bin}" ;;
   "tool list") [ -f "{bin}/mflux-generate-flux2" ] && echo "mflux v0.19.0" ;;
-  "tool install") mkdir -p "{bin}"; printf '%s' '#!/bin/sh
-{mflux}' > "{bin}/mflux-generate-flux2"; chmod +x "{bin}/mflux-generate-flux2"; echo "install $3 $4" >> "{root}/log" ;;
-  "tool uninstall") rm -f "{bin}/mflux-generate-flux2"; echo "uninstall $3" >> "{root}/log" ;;
+  "tool install") mkdir -p "{bin}"; for p in mflux-generate-flux2 mflux-generate-flux2-edit mflux-generate-z-image-turbo mflux-generate-qwen; do printf '%s' '#!/bin/sh
+{mflux}' > "{bin}/$p"; chmod +x "{bin}/$p"; done; echo "install $3 $4" >> "{root}/log" ;;
+  "tool uninstall") rm -f "{bin}"/mflux-*; echo "uninstall $3" >> "{root}/log" ;;
 esac
 "#,
             bin = bin.display(),
@@ -194,5 +200,74 @@ async fn a_failed_install_says_why_and_can_be_dismissed() {
     c.call("localtool.cancel", json!({ "id": "images" })).await.unwrap();
     assert!(tool(&c).await["job"].is_null());
     assert!(c.call("localtool.install", json!({ "id": "nope" })).await.is_err());
+    h.stop().await;
+}
+
+#[tokio::test]
+async fn a_second_model_downloads_is_picked_for_bots_and_can_be_deleted() {
+    let home = tempfile::tempdir().unwrap();
+    let f = fakes();
+    let h = start(home.path(), &f).await;
+    let c = client(&h).await;
+    let bot = make_bot(&c, "Painter").await;
+    let bot_id = bot["id"].as_str().unwrap();
+
+    let t = tool(&c).await;
+    let ids: Vec<&str> = t["models"].as_array().unwrap().iter().map(|m| m["id"].as_str().unwrap()).collect();
+    assert_eq!(ids, ["flux2-klein-4b", "z-image-turbo", "qwen-image"]);
+    assert!(
+        t["models"].as_array().unwrap().iter().all(|m| m["licence"] == "Apache 2.0" && m["ready"] == false)
+    );
+
+    c.call("localtool.install", json!({ "id": "images" })).await.unwrap();
+    settled(&c).await;
+    c.call("localtool.give", json!({ "id": "images", "bot_id": bot_id, "on": true })).await.unwrap();
+
+    // A model that is not downloaded cannot be picked.
+    let refused = c.call("localtool.select", json!({ "id": "images", "model": "z-image-turbo" })).await;
+    assert!(refused.unwrap_err().to_string().contains("download Z-Image Turbo first"));
+
+    // Downloading it makes it the one bots use, and their skill follows.
+    c.call("localtool.install", json!({ "id": "images", "model": "z-image-turbo" })).await.unwrap();
+    let t = settled(&c).await;
+    assert!(t["job"].is_null(), "{t}");
+    assert!(f.log().contains("ran z-image-turbo"));
+    let model =
+        |t: &Value, id: &str| t["models"].as_array().unwrap().iter().find(|m| m["id"] == id).unwrap().clone();
+    assert_eq!(model(&t, "z-image-turbo")["ready"], true);
+    assert_eq!(model(&t, "z-image-turbo")["selected"], true);
+    assert_eq!(model(&t, "z-image-turbo")["managed"], true);
+    assert_eq!(t["model"], "Z-Image Turbo");
+    let skill = || async {
+        c.call("skill.read", json!({ "bot_id": bot_id, "name": "local-image-generation.md" }))
+            .await
+            .unwrap()
+            .as_str()
+            .unwrap()
+            .to_string()
+    };
+    let text = skill().await;
+    assert!(text.contains("mflux-generate-z-image-turbo' -m z-image-turbo -q 8 --steps 9"), "{text}");
+    assert!(text.contains("makes new images only"));
+
+    // Back to Klein, then delete Z-Image: Klein stays in use.
+    c.call("localtool.select", json!({ "id": "images", "model": "flux2-klein-4b" })).await.unwrap();
+    assert!(skill().await.contains("-m flux2-klein-4b"));
+    c.call("localtool.select", json!({ "id": "images", "model": "z-image-turbo" })).await.unwrap();
+    c.call("localtool.model.remove", json!({ "id": "images", "model": "z-image-turbo" })).await.unwrap();
+    assert!(!f.hub().join(ZREPO).exists());
+    let t = tool(&c).await;
+    assert_eq!(model(&t, "z-image-turbo")["ready"], false);
+    assert_eq!(model(&t, "flux2-klein-4b")["selected"], true, "another ready model takes over");
+    assert!(skill().await.contains("-m flux2-klein-4b"));
+    assert_eq!(t["state"], "ready");
+
+    // A model the owner downloaded themselves is never deleted.
+    let theirs = f.hub().join("models--Qwen--Qwen-Image-2512");
+    std::fs::create_dir_all(&theirs).unwrap();
+    assert!(
+        c.call("localtool.model.remove", json!({ "id": "images", "model": "qwen-image" })).await.is_err()
+    );
+    assert!(theirs.exists());
     h.stop().await;
 }

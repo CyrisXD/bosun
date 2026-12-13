@@ -146,7 +146,7 @@ const ADD_TITLE: Record<LibraryKind, string> = { skill: 'Add a skill', mcp: 'Add
       </div>
 
       <div v-if="adding && host" class="min-w-0" data-testid="library-adding">
-        <LibraryBack v-if="!wide" @back="((adding = false), (openId = ''))" />
+        <LibraryBack v-if="!wide" :label="kind === 'skill' ? 'All skills' : 'All MCP servers'" @back="((adding = false), (openId = ''))" />
         <h3 class="pb-4 text-[17px] leading-6 font-medium">{{ ADD_TITLE[kind] }}</h3>
         <AddSkill v-if="kind === 'skill'" :host="host" @added="added" @imported="load" @cancel="adding = false" />
         <McpForm v-else :host="host" @saved="added" @cancel="adding = false" />

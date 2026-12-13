@@ -79,6 +79,8 @@ test('the Library: skills written, imported and given; MCP servers pasted, kept 
     await page.locator('[data-testid="library-row"][data-name="triage"]').click()
     await expect(page.getByTestId('library-list')).toBeHidden()
     await expect(page.getByTestId('library-detail')).toHaveAttribute('data-name', 'triage')
+    await expect(page.getByTestId('library-back')).toHaveText('All skills')
+    await expect(page.getByTestId('skill-text')).toBeVisible()
     await shot(page, 'library-narrow.png')
     await page.getByTestId('library-back').click()
     await expect(page.getByTestId('library-list')).toBeVisible()

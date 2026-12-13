@@ -65,10 +65,10 @@ test('the chat stays in the middle; the right panel has modes; both side columns
     await say(page, 'hello there')
     await expect(page.locator('[data-role="bot"][data-status="done"]').last()).toBeVisible()
     await expect(panel.getByTestId('source-control')).toBeVisible()
-    await shot(page, 'layout-source-tab.png')
+    await shot(page, 'layout-source-mode.png')
     await openMode(page, 'overview')
     await expect(panel.getByTestId('project-overview')).toBeVisible()
-    await shot(page, 'layout-overview-tab.png')
+    await shot(page, 'layout-overview-mode.png')
 
     // The open mode's icon again hides the panel; any icon brings it back.
     await page.getByTestId('mode-overview').click()
@@ -88,7 +88,7 @@ test('the chat stays in the middle; the right panel has modes; both side columns
     await expect(panel).toHaveAttribute('data-mode', 'source')
     await openSection(page, 'project')
     await expect(panel.getByTestId('project-settings')).toBeVisible()
-    await shot(page, 'layout-settings-tab.png')
+    await shot(page, 'layout-settings-fold.png')
 
     // ⌘. hides the panel and leaves the chat alone; a mode asked for from a menu opens it again.
     await page.keyboard.press('Meta+Period')

@@ -181,7 +181,7 @@ const EMPTY = 'px-2 text-[13px] leading-[18px] text-muted-foreground'
       </div>
       <p v-if="workerError" class="selectable px-2 pt-2 text-[13px] text-destructive" data-testid="overview-error">{{ workerError }}</p>
       <h4 class="px-2 pt-4 pb-2 text-[13px] text-muted-foreground">How new workers start</h4>
-      <div class="px-2" data-testid="workers-defaults"><SectionWorkers :host="host!" :bot="bot" /></div>
+      <div data-testid="workers-defaults"><SectionWorkers :host="host!" :bot="bot" /></div>
     </PanelSection>
 
     <PanelSection id="pulls" title="Pull requests" :summary="pullsSummary">

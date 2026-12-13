@@ -47,7 +47,8 @@ watch(
       </h3>
       <span v-if="open && $slots.actions" class="flex shrink-0 items-center gap-1 text-[13px] text-muted-foreground"><slot name="actions" /></span>
     </div>
-    <div v-if="open" class="px-3 pb-4" data-testid="fold-body">
+    <!-- A settings list in a fold is plain rows on the fold's 20 px edge, not a framed card. -->
+    <div v-if="open" class="px-3 pb-4 [&_.settings-empty]:border-0 [&_.settings-empty]:px-2 [&_.settings-list]:rounded-none [&_.settings-list]:border-0 [&_.settings-list>*]:px-2" data-testid="fold-body">
       <slot />
     </div>
   </section>

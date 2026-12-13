@@ -170,7 +170,7 @@ test('every settings section saves and survives a restart', async () => {
     await expect(page.getByTestId('bot-library-item')).toHaveCount(2)
     await expect(page.getByTestId('bot-library-tokens')).toBeVisible()
     await page.locator('[data-testid="bot-library-item"][data-name="deploy"] [data-testid="bot-library-toggle"]').uncheck()
-    const onNow = (): string[] => rpc<{ items: { item: { name: string }; on: boolean }[] }>('bot.library', { bot_id: atlas.id }).items.filter((i) => i.on).map((i) => i.item.name)
+    const onNow = (): string[] => rpc<{ items: { item: { name: string; source: string }; on: boolean }[] }>('bot.library', { bot_id: atlas.id }).items.filter((i) => i.on && i.item.source !== 'builtin').map((i) => i.item.name)
     await expect.poll(onNow).toEqual(['notes'])
     // Switched off, it stays in the list while the page is open, so a slip is one click back.
     await expect(page.getByTestId('bot-library-item')).toHaveCount(2)

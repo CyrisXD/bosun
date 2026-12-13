@@ -1616,3 +1616,8 @@ that fails to load as "Picture no longer available", so they read the same.
 - **⌘F**: the window's handler skips keys a page part already took (`defaultPrevented`) and
   leaves ⌘F to CodeMirror inside `.cm-editor`. In the panel's Overview it opens a filter field
   over the folds (title + summary); Esc closes it. ⌘K, ⌘N and ⌘, still work from the editor.
+- **No boxes inside folds**: `LIST` and `EMPTY` carry `settings-list` / `settings-empty`
+  markers; `PanelSection`'s body drops their frame and pulls rows to the fold's edge. The same
+  sections keep their framed lists in the Settings sheet and the app's Settings page.
+- **Library Back is named for the list** ("All skills", "All MCP servers") so, next to Settings'
+  own Back, the two don't read as the same control.

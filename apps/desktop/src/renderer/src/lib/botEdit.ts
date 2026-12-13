@@ -8,11 +8,12 @@ export const FIELD =
 export const WIDE = FIELD.replace(' max-w-[280px]', '')
 export const AREA =
   'selectable scroll w-full resize-y rounded-lg border border-input bg-transparent px-2.5 py-1.5 outline-none placeholder:text-faint-foreground focus:border-ring'
-export const LIST = 'divide-y divide-border rounded-xl border border-border'
+/** A group of rows. Inside a panel fold it loses its frame (no boxes inside boxes): see PanelSection. */
+export const LIST = 'settings-list divide-y divide-border rounded-xl border border-border'
 /** One row of a LIST that is not a SettingsRow: a name (and a line under it), then its controls. */
 export const ROW = 'flex min-h-[52px] items-center gap-3 px-4 py-2'
 /** What a LIST shows when it has nothing in it yet. */
-export const EMPTY = 'flex min-h-[52px] items-center rounded-xl border border-dashed border-input px-4 text-[13px] leading-[18px] text-muted-foreground'
+export const EMPTY = 'settings-empty flex min-h-[52px] items-center rounded-xl border border-dashed border-input px-4 text-[13px] leading-[18px] text-muted-foreground'
 /** A small square button with only an icon: remove, delete. */
 export const ICON = 'grid size-7 shrink-0 place-items-center rounded-lg text-muted-foreground hover:bg-accent hover:text-foreground'
 /** An add form under a list. */

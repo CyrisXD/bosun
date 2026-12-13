@@ -49,7 +49,7 @@ const H = 'pb-2 text-[13px] font-medium'
 
 <template>
   <div class="min-w-0" data-testid="library-detail" :data-name="item.name">
-    <LibraryBack v-if="!wide" @back="emit('close')" />
+    <LibraryBack v-if="!wide" :label="item.kind === 'skill' ? 'All skills' : item.kind === 'mcp' ? 'All MCP servers' : 'All tools'" @back="emit('close')" />
     <header class="pb-6">
       <h3 class="text-[17px] leading-6 font-medium break-words" data-testid="library-detail-name">{{ item.name }}</h3>
       <p v-if="item.description" class="pt-1 text-[13px] leading-[18px] text-muted-foreground">{{ item.description }}</p>

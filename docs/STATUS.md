@@ -927,3 +927,8 @@ Gaps: no confirmation email, so anyone can add someone else's address.
 - ⌘F in the Files editor is the editor's own find; ⌘F with focus in the Overview filters its folds
   by title and summary; ⌘1–⌘6, ⌘. and ⌘⇧. do nothing while Settings, a sheet or the palette is
   open. `LocalToolsSettings.vue` is `ToolSetup.vue`.
+- Papercuts: the Library's narrow Back names its list ("All skills"); a settings list inside a
+  panel fold is plain rows with hairlines, not a framed card; the slash picker shows a fade when
+  more rows are below; layout shots are `layout-source-mode`, `layout-overview-mode`,
+  `layout-settings-fold`.
+- Tests: `pnpm check` passed (375 Rust tests, 85 unit tests); desktop e2e 51 passed.

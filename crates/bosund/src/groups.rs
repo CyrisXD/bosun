@@ -166,7 +166,7 @@ impl Daemon {
         if let Some(ids) = bot_ids {
             chat.bot_ids = self.check_members(&ids)?;
         }
-        self.db.save_group(&chat)?;
+        self.db.save_group(&chat, self.now())?;
         self.hub.changed("groups");
         self.group_view(chat)
     }

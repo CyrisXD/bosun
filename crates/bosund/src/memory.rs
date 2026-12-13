@@ -279,10 +279,30 @@ impl Daemon {
         chrono::DateTime::from_timestamp_millis(self.now()).unwrap_or_default().with_timezone(&tz)
     }
 
-    /// The folder a bot's memory lives in: `.bosun/memory/` in its project, or its folder in
-    /// the Bosun home. Chat summaries, the journal and `archive.md` are kept here.
+    /// The folder of a bot's own memory files (chat summaries, the journal and `archive.md`):
+    /// `.bosun/memory/<bot>/` in its project (next to `<bot>.md`), or its folder in the Bosun
+    /// home. A project's older shared `.bosun/memory/{chats,journal,archive.md}` move in once.
     pub fn memory_dir(&self, bot: &Bot) -> PathBuf {
-        self.memory_path(bot).parent().map(PathBuf::from).unwrap_or_default()
+        let path = self.memory_path(bot);
+        let shared = path.parent().map(PathBuf::from).unwrap_or_default();
+        if bot.project_id.is_none() {
+            return shared;
+        }
+        if let Some(repo) = shared.parent().and_then(|p| p.parent()) {
+            // The gitignore that keeps the journal out of the repo, also for older projects.
+            let _ = crate::workers::ensure_project_dir(repo);
+        }
+        let own = shared.join(path.file_stem().unwrap_or_default());
+        for name in ["chats", "journal", "archive.md"] {
+            let old = shared.join(name);
+            if old.exists() && !own.join(name).exists() {
+                let _ = std::fs::create_dir_all(&own);
+                if let Err(e) = std::fs::rename(&old, own.join(name)) {
+                    tracing::warn!("{} not moved into {}: {e}", old.display(), own.display());
+                }
+            }
+        }
+        own
     }
 
     fn owner_path(&self, owner: &Owner) -> PathBuf {

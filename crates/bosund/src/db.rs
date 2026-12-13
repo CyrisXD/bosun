@@ -24,6 +24,7 @@ const MIGRATIONS: &[&str] = &[
     include_str!("../migrations/011_account_identity.sql"),
     include_str!("../migrations/012_memory.sql"),
     include_str!("../migrations/013_library.sql"),
+    include_str!("../migrations/014_member_joined.sql"),
 ];
 
 pub struct Db {
@@ -671,22 +672,29 @@ impl Db {
             )?;
             for (i, bot) in chat.bot_ids.iter().enumerate() {
                 c.execute(
-                    "INSERT INTO chat_members (chat_id, bot_id, position) VALUES (?1, ?2, ?3)",
-                    params![chat.id, bot, i as i64],
+                    "INSERT INTO chat_members (chat_id, bot_id, position, joined_at) VALUES (?1, ?2, ?3, ?4)",
+                    params![chat.id, bot, i as i64, chat.created_at],
                 )?;
             }
             Ok(())
         })
     }
-    /// Rename a group and replace its members.
-    pub fn save_group(&self, chat: &Chat) -> RpcResult<()> {
+    /// Rename a group and replace its members. A member already there keeps when it joined; a
+    /// new one joins `now`.
+    pub fn save_group(&self, chat: &Chat, now: i64) -> RpcResult<()> {
         self.with(|c| {
             c.execute("UPDATE chats SET title = ?2 WHERE id = ?1", params![chat.id, chat.title])?;
+            let joined: std::collections::HashMap<String, i64> =
+                list(c, "SELECT bot_id, joined_at FROM chat_members WHERE chat_id = ?1", [&chat.id], |r| {
+                    Ok((r.get(0)?, r.get(1)?))
+                })?
+                .into_iter()
+                .collect();
             c.execute("DELETE FROM chat_members WHERE chat_id = ?1", [&chat.id])?;
             for (i, bot) in chat.bot_ids.iter().enumerate() {
                 c.execute(
-                    "INSERT INTO chat_members (chat_id, bot_id, position) VALUES (?1, ?2, ?3)",
-                    params![chat.id, bot, i as i64],
+                    "INSERT INTO chat_members (chat_id, bot_id, position, joined_at) VALUES (?1, ?2, ?3, ?4)",
+                    params![chat.id, bot, i as i64, joined.get(bot).copied().unwrap_or(now)],
                 )?;
             }
             Ok(())
@@ -821,7 +829,8 @@ impl Db {
         })?;
         Ok(rows.len() as u32)
     }
-    /// Search archived messages of the chats a bot is in. `(chat_id, at, who, snippet)`.
+    /// Search archived messages of the chats a bot is in, from when it joined (a group's archive
+    /// from before a bot was added is not its to read). `(chat_id, at, who, snippet)`.
     pub fn search_archive(
         &self,
         bot_id: &str,
@@ -832,7 +841,8 @@ impl Db {
             list(
                 c,
                 "SELECT chat_id, at, who, snippet(archive_fts, 0, '**', '**', '…', 16) FROM archive_fts \
-                 WHERE archive_fts MATCH ?1 AND chat_id IN (SELECT chat_id FROM chat_members WHERE bot_id = ?2) \
+                 WHERE archive_fts MATCH ?1 AND at >= (SELECT joined_at FROM chat_members m \
+                 WHERE m.chat_id = archive_fts.chat_id AND m.bot_id = ?2) \
                  ORDER BY rank LIMIT ?3",
                 params![query, bot_id, limit],
                 |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?)),

@@ -904,3 +904,6 @@ Gaps: no confirmation email, so anyone can add someone else's address.
 - Skills are laid out for agents as copies with only harmless front matter (no `allowed-tools`,
   `hooks`, `shell`, `context`, `agent`, `model`); the Library notes what Bosun ignores.
 - The Files mode refuses `.git` in any case.
+- A project bot's summaries, journal and archive are in `.bosun/memory/<bot>/` (older shared
+  files move in); the journal is gitignored. `chat_search` only finds what a group said after the
+  bot joined (migration 014).

@@ -500,7 +500,8 @@ it should show; an app with a real browser draws it.
 - `settings.get` → `AppSettings {confirm_clear_chat}`; `settings.set {…}` sends
   `changed {topic: "settings"}`.
 - MCP tools: `memory_add {fact}`, `memory_replace {old, fact}`, `memory_forget {words}`,
-  `chat_search {query, limit?}`, and `group_memory_add/replace/forget` in groups. `memory_write` keeps
+  `chat_search {query, limit?}` (archives of the bot's chats, from when it joined), and
+  `group_memory_add/replace/forget` in groups. `memory_write` keeps
   lines it would drop.
 
 ## Agents instead of accounts (cleanup)

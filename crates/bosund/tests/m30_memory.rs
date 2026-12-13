@@ -221,6 +221,16 @@ async fn clearing_a_group_has_every_member_sum_up_in_order() {
     // The group's catch-up after a clear only has what was said since.
     let done = say(&c, chat, "@Beta [[context]]").await;
     assert!(!text_of(&done).contains("hello"), "{}", text_of(&done));
+    // A bot added later can't read what the group said before it joined; Beta still can.
+    tokio::time::sleep(std::time::Duration::from_millis(5)).await;
+    let gamma = make_bot(&c, "Gamma").await;
+    c.call("group.update", json!({ "chat_id": chat, "bot_ids": [alpha["id"], beta["id"], gamma["id"]] }))
+        .await
+        .unwrap();
+    let done = say(&c, chat, r#"@Gamma [[show:chat_search {"query":"hello"}]]"#).await;
+    assert!(text_of(&done).contains("I found no record"), "{}", text_of(&done));
+    let done = say(&c, chat, r#"@Beta [[show:chat_search {"query":"hello"}]]"#).await;
+    assert!(text_of(&done).contains("**hello**"), "{}", text_of(&done));
     h.stop().await;
 }
 
@@ -324,5 +334,56 @@ async fn the_ask_before_clearing_setting_is_kept_by_the_daemon() {
     assert_eq!(c.call("settings.get", json!({})).await.unwrap()["confirm_clear_chat"], true);
     c.call("settings.set", json!({ "confirm_clear_chat": false })).await.unwrap();
     assert_eq!(c.call("settings.get", json!({})).await.unwrap()["confirm_clear_chat"], false);
+    h.stop().await;
+}
+
+/// A project bot's chat summaries and journal are its own (`.bosun/memory/<bot>/`), a project's
+/// older shared folder moves in, and the journal stays out of git.
+#[tokio::test]
+async fn a_project_bot_keeps_its_summaries_in_its_own_folder() {
+    let home = tempfile::tempdir().unwrap();
+    let repo = home.path().join("repo");
+    std::fs::create_dir_all(repo.join(".bosun/memory/chats")).unwrap();
+    assert!(
+        std::process::Command::new("git")
+            .arg("-C")
+            .arg(&repo)
+            .args(["init", "-q"])
+            .status()
+            .unwrap()
+            .success()
+    );
+    std::fs::write(repo.join(".bosun/memory/chats/2026-01-01-old-plans.md"), "Old plans\nDone.\n").unwrap();
+    std::fs::write(repo.join(".bosun/.gitignore"), "worktrees/\nchats/\n").unwrap();
+    let h = start(home.path()).await;
+    let c = client(&h).await;
+    let project =
+        c.call("project.add", json!({ "path": repo, "name": "Harbor", "hello": false })).await.unwrap();
+    let pm = project["bot"].clone();
+    let other = make_bot(&c, "Deck").await;
+    let bot = h.daemon.db.bot(pm["id"].as_str().unwrap()).unwrap();
+    let own = h.daemon.memory_dir(&bot);
+    assert!(own.parent().unwrap().ends_with(".bosun/memory") && own != own.parent().unwrap(), "{own:?}");
+    // The old summary moved in and is in this bot's index, not another bot's.
+    assert!(own.join("chats/2026-01-01-old-plans.md").is_file());
+    assert!(!repo.join(".bosun/memory/chats").exists());
+    let text = text_of(&say(&c, pm["chat_id"].as_str().unwrap(), "[[args]]").await);
+    assert!(text.contains(": Old plans ("), "{text}");
+    let text = text_of(&say(&c, other["chat_id"].as_str().unwrap(), "[[args]]").await);
+    assert!(!text.contains("Old plans"), "{text}");
+    // The journal is ignored by git.
+    let ignore = std::fs::read_to_string(repo.join(".bosun/.gitignore")).unwrap();
+    assert!(ignore.lines().any(|l| l == "memory/**/journal/"), "{ignore}");
+    h.daemon.journal(&bot.id, "item", "done", "", "Ship it");
+    let journal = std::fs::read_dir(own.join("journal")).unwrap().count();
+    assert_eq!(journal, 1);
+    let out = std::process::Command::new("git")
+        .arg("-C")
+        .arg(&repo)
+        .args(["check-ignore", "-q"])
+        .arg(own.join("journal"))
+        .status()
+        .unwrap();
+    assert!(out.success(), "the journal is ignored");
     h.stop().await;
 }

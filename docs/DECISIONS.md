@@ -1556,3 +1556,13 @@ that fails to load as "Picture no longer available", so they read the same.
   "the bot still asks". `library.get` returns `ignored` (the keys left out) and the skill's Setup
   says "Bosun ignores allowed-tools; the bot still asks." Pi gets the same copies.
 - **`.git` in any case** is refused by the Files mode (`.GIT` is `.git` on APFS).
+- **A project bot's own memory folder.** The review said project bots share
+  `.bosun/memory/` and see each other's summaries. A project has exactly one bot (a unique
+  index), so that can't happen today, but the plan's layout is cheap and safe if that rule ever
+  changes: chat summaries, the journal and `archive.md` live in `.bosun/memory/<bot>/` next to
+  `<bot>.md`. An older shared `chats/`, `journal/` or `archive.md` moves in on first use.
+  `.bosun/.gitignore` gets `memory/**/journal/` (added to older ones too): the journal is a log
+  of this Mac's work, not project knowledge.
+- **`chat_search` starts when a bot joined.** `chat_members.joined_at` (a group's creation time,
+  or when a member was added; members from before the column keep 0 and see what they saw).
+  A bot added to a group can't read the archive from before it joined.

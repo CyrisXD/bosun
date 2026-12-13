@@ -164,8 +164,11 @@ test('the chat stays in the middle; the right panel has modes; both side columns
     }
     await pull(-160)
 
-    // The left column drags like the right one: 220 to 440 px.
-    const side = page.getByTestId('sidebar')
+    // The left column's list drags like the right one: 220 to 440 px (beside the 76 px rail).
+    const side = { boundingBox: async () => {
+      const b = (await page.getByTestId('sidebar').boundingBox())!
+      return { ...b, width: b.width - 76 }
+    } } as unknown as Locator
     const drag = async (dx: number): Promise<void> => {
       const box = (await page.getByTestId('sidebar-resize').boundingBox())!
       const y = box.y + box.height / 2
@@ -190,7 +193,7 @@ test('the chat stays in the middle; the right panel has modes; both side columns
     expect(await width(panel)).toBe(460)
     t = await t.restart()
     ;({ page, rpc } = t)
-    expect(await width(page.getByTestId('sidebar'))).toBe(300)
+    expect(await width(side)).toBe(300)
     await page.locator('[data-testid="project-row"][data-project="Harbor"]').click()
     expect(await width(page.getByTestId('panel'))).toBe(460)
     // Each mode keeps its own: Source control was left at its narrowest.

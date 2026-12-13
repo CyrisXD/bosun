@@ -91,7 +91,6 @@ test('add a project, meet its manager, use each tab, change settings and remove 
     rpc('item.add', { bot_id: pm.id, title: 'Approve the release plan', status: 'needs_you' })
     await expect(page.getByTestId('needs-badge')).toHaveText('1')
     await expect(page.locator('[data-testid="bot-row"][data-bot="Nightwatch"]').getByTestId('next-run')).toHaveText(/^in /)
-    await expect(page.locator('nav h2')).toHaveText(['Projects', 'Bots', 'Automations'])
     await shot(page, 'm10-sidebar.png')
 
     // Overview: the manager's workers and items.

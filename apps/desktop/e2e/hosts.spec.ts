@@ -85,18 +85,22 @@ test('a second host is added with a pairing link and both hosts chat', async () 
     expect(() => execFileSync(join(BIN, 'bosun'), ['--home', join(t.home, 'cli'), '--link', link, 'status'], { stdio: 'pipe' })).toThrow(/expired or was already used/)
     await page.keyboard.press('Escape')
 
-    // Bots from both hosts, each under its host's label.
-    await expect(page.getByTestId('host-label')).toHaveCount(2)
-    const studio = page.locator('section[data-host]').filter({ has: page.locator('[data-bot="Ada"]') })
-    const other = page.locator('section[data-host]').filter({ has: page.locator('[data-bot="Brook"]') })
-    await expect(studio.getByTestId('host-label')).toContainText(/studio/i)
-    await expect(other.getByTestId('host-label')).toContainText(/mini/i)
+    // Each host's sections in the rail, under its name: this host's one section, the other's Bots.
+    await expect(page.getByTestId('rail-host')).toHaveCount(2)
+    await expect(page.getByTestId('rail-host').first()).toContainText(/studio/i)
+    await expect(page.getByTestId('rail-host').last()).toContainText(/mini/i)
+    const studioTile = page.locator('[data-testid="section-tile"][data-section="All"]')
+    const miniTile = page.locator('[data-testid="section-tile"][data-section="Bots"]')
+    await expect(page.locator('[data-testid="bot-row"][data-bot="Ada"]')).toBeVisible()
+    await miniTile.click()
+    await expect(page.getByTestId('section-head')).toContainText(/mini/i)
 
     // Chat on each: the message lands on that host's daemon and nowhere else.
     await page.locator('[data-testid="bot-row"][data-bot="Brook"]').click()
     await say(page, '[[say:Hello from the mini.]]')
     await expect(page.locator('[data-role="bot"][data-status="done"]').last()).toContainText('Hello from the mini.')
     await shot(page, 'm9-hosts.png')
+    await studioTile.click()
     await page.locator('[data-testid="bot-row"][data-bot="Ada"]').click()
     await say(page, '[[say:Hello from the studio.]]')
     await expect(page.locator('[data-role="bot"][data-status="done"]').last()).toContainText('Hello from the studio.')

@@ -48,6 +48,8 @@ test('the right panel: one mode at a time, folds that say what is set, widths an
     const summary = (id: string) => fold(id).getByTestId('fold-summary')
 
     // ---- a personal bot: Overview, Browser, Terminal; the Overview's folds in one column ----
+    // The widths below are for a window without the sections rail.
+    await page.getByTestId('rail-toggle').click()
     await page.locator('[data-testid="bot-row"][data-bot="Atlas"]').click()
     expect(await modes(page)).toEqual(['overview', 'browser', 'terminal'])
     await expect(panel).toHaveAttribute('data-mode', 'overview')

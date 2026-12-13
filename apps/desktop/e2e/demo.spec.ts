@@ -16,6 +16,8 @@ async function picture(page: Page, name: string): Promise<void> {
 
 const projectRow = (page: Page, name: string) => page.locator(`[data-testid="project-row"][data-project="${name}"]`)
 const botRow = (page: Page, name: string) => page.locator(`[data-testid="bot-row"][data-bot="${name}"]`)
+/** The demo's sections: the list shows one at a time, picked from the rail. */
+const tile = (page: Page, name: string) => page.locator(`[data-testid="section-tile"][data-section="${name}"]`)
 
 /** Flip the switch in Settings > General; the app starts again on the other daemon. */
 async function setDemo(page: Page, on: boolean): Promise<void> {
@@ -44,16 +46,23 @@ test('demo mode shows a full sample setup and leaves the owner’s data alone', 
     await expect(botRow(page, 'Mine')).toBeVisible()
 
     await setDemo(page, true)
+    const tiles = await page.getByTestId('section-tile').evaluateAll((els) => els.map((e) => e.getAttribute('data-section')))
+    expect(tiles).toEqual(['Work', 'Personal', 'Automations'])
+    await tile(page, 'Work').click()
     for (const name of ['Lumen', 'Harbor API', 'Tidewater', 'Field Notes']) await expect(projectRow(page, name)).toBeVisible()
-    for (const name of ['Atlas', 'Ledger', 'Scout', 'Quill', 'Nightly QA', 'Price Watch', 'Release Notes']) await expect(botRow(page, name)).toBeVisible()
-    await expect(botRow(page, 'Mine')).toHaveCount(0)
     await expect(page.getByText('Client work', { exact: true })).toBeVisible()
+    await tile(page, 'Personal').click()
+    for (const name of ['Atlas', 'Ledger', 'Scout', 'Quill']) await expect(botRow(page, name)).toBeVisible()
     await expect(page.locator('[data-testid="group-row"][data-group="Launch crew"]')).toBeVisible()
+    await tile(page, 'Automations').click()
+    for (const name of ['Nightly QA', 'Price Watch', 'Release Notes']) await expect(botRow(page, name)).toBeVisible()
+    await expect(botRow(page, 'Mine')).toHaveCount(0)
 
     for (const theme of ['dark', 'light'] as const) {
       await setTheme(page, theme)
 
       // A project: the chat with charts and a waiting decision, workers in the panel.
+      await tile(page, 'Work').click()
       await projectRow(page, 'Lumen').click()
       await expect(page.locator('[data-block="decision"]').last()).toBeVisible()
       await expect(page.locator('[data-block="chart"]').first()).toBeVisible()
@@ -68,20 +77,26 @@ test('demo mode shows a full sample setup and leaves the owner’s data alone', 
       await openMode(page, 'overview')
 
       // An approval, a research answer, a budget card, a group, an automation with a picture.
+      await tile(page, 'Work').click()
       await projectRow(page, 'Harbor API').click()
       await expect(page.locator('[data-block="approval"]')).toBeVisible()
       await picture(page, `${theme}-4-approval.png`)
+      await tile(page, 'Personal').click()
       await botRow(page, 'Atlas').click()
       await expect(page.locator('[data-block="table"]').first()).toBeVisible()
       await picture(page, `${theme}-5-research.png`)
+      await tile(page, 'Personal').click()
       await botRow(page, 'Ledger').click()
       await expect(page.locator('[data-block="budget"]')).toBeVisible()
       await picture(page, `${theme}-6-budget.png`)
+      await tile(page, 'Personal').click()
       await page.locator('[data-testid="group-row"][data-group="Launch crew"]').click()
       await picture(page, `${theme}-7-group.png`)
+      await tile(page, 'Automations').click()
       await botRow(page, 'Nightly QA').click()
       await expect(page.locator('img[data-block="image"]')).toBeVisible()
       await picture(page, `${theme}-8-automation.png`)
+      await tile(page, 'Work').click()
       await projectRow(page, 'Tidewater').click()
       await expect(page.locator('img[data-block="image"]')).toBeVisible()
       await picture(page, `${theme}-9-image.png`)
@@ -96,6 +111,7 @@ test('demo mode shows a full sample setup and leaves the owner’s data alone', 
     await page.keyboard.press('Escape')
 
     // Chatting in the demo works with the fake agent and costs nothing.
+    await tile(page, 'Personal').click()
     await botRow(page, 'Quill').click()
     await say(page, 'should we ship')
     await expect(page.locator('[data-block="decision"]').last()).toBeVisible()

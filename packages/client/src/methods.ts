@@ -48,6 +48,7 @@ import type {
   MemoryVersion,
   TidyResult,
   AppSettings,
+  SideLayout,
   MentionRef,
   Message,
   Project,
@@ -295,6 +296,8 @@ export interface Methods {
   'memory.tidy': [{ bot_id: string }, TidyResult]
   'settings.get': [void, AppSettings]
   'settings.set': [Partial<AppSettings>, AppSettings]
+  'side.get': [void, SideLayout]
+  'side.set': [SideLayout, SideLayout]
   'library.list': [{ kind?: 'skill' | 'mcp' | 'tool' } | undefined, LibraryItem[]]
   'library.get': [{ id: string }, LibraryDetail]
   'library.skill.write': [{ id?: string; name?: string; text: string; files?: { path: string; text: string }[] }, LibraryItem]

@@ -418,6 +418,7 @@ impl Seeder<'_> {
         let lumen_start = self.chats(&b)?;
         let live = self.workers(&b, lumen_start)?;
         self.groups(&b)?;
+        self.layout(&b)?;
         self.items(&b)?;
         self.routines(&b)?;
         self.usage(&b)?;
@@ -1374,6 +1375,45 @@ impl Seeder<'_> {
                 task: "Add per-key rate limits to the public API",
             },
         ])
+    }
+
+    /// The bot list the way an owner might keep it: sections for work and for home, folders in
+    /// them, automations on their own.
+    fn layout(&self, b: &Bots) -> RpcResult<()> {
+        let section = |id: &str, name: &str, kinds: &[&str]| SideSection {
+            id: id.into(),
+            name: name.into(),
+            kinds: kinds.iter().map(|k| k.to_string()).collect(),
+        };
+        let folder = |id: &str, name: &str, section: &str| SideFolder { id: id.into(), name: name.into(), section: section.into() };
+        let place = |key: String, section: &str, folder: Option<&str>| SidePlace {
+            key,
+            section: section.into(),
+            folder: folder.map(Into::into),
+        };
+        let bot = |b: &Bot| format!("bot:{}", b.id);
+        let mut places = vec![
+            place(bot(&b.harbor), "s_work", Some("f_clients")),
+            place(bot(&b.notes), "s_work", Some("f_clients")),
+            place(bot(&b.ledger), "s_personal", Some("f_studio")),
+            place(bot(&b.scout), "s_personal", Some("f_studio")),
+        ];
+        for g in self.d.list_groups()? {
+            let home = if g.name == "Ops room" { "s_work" } else { "s_personal" };
+            places.push(place(format!("group:{}", g.id), home, None));
+        }
+        self.d.set_side_layout(SideLayout {
+            rev: self.d.side_layout()?.rev,
+            sections: vec![
+                section("s_work", "Work", &["project"]),
+                section("s_personal", "Personal", &["bot", "group"]),
+                section("s_automations", "Automations", &["automation"]),
+            ],
+            folders: vec![folder("f_clients", "Client work", "s_work"), folder("f_studio", "Studio", "s_personal")],
+            places,
+            order: vec![],
+        })?;
+        Ok(())
     }
 
     fn groups(&self, b: &Bots) -> RpcResult<()> {

@@ -191,6 +191,8 @@ pub const METHODS: &[&str] = &[
     "memory.tidy",
     "settings.get",
     "settings.set",
+    "side.get",
+    "side.set",
     "library.list",
     "library.get",
     "library.skill.write",
@@ -1103,6 +1105,8 @@ pub async fn dispatch(
         "chat.compact" => ok(d.compact_chat(&p::<ChatP>(params)?.chat_id).await?),
         "settings.get" => ok(d.app_settings()),
         "settings.set" => ok(d.set_app_settings(params)?),
+        "side.get" => ok(d.side_layout()?),
+        "side.set" => ok(d.set_side_layout(p(params)?)?),
         "card.answer" => {
             #[derive(Deserialize)]
             struct P {

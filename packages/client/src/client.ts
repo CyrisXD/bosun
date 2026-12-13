@@ -41,6 +41,8 @@ export interface ClientOptions {
 }
 
 export const UNAUTHORIZED = -32001
+/** A write based on an older version than the one stored (`side.set`). */
+export const SIDE_CONFLICT = -32009
 
 /** One connection to one daemon: typed calls, change signals and live chat events. */
 export class BosunClient {

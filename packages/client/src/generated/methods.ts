@@ -164,6 +164,8 @@ export const METHODS = [
   'memory.tidy',
   'settings.get',
   'settings.set',
+  'side.get',
+  'side.set',
   'library.list',
   'library.get',
   'library.skill.write',

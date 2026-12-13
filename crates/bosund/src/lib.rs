@@ -41,6 +41,7 @@ pub mod routines;
 pub mod rpc;
 pub mod sandbox;
 pub mod screens;
+pub mod side;
 pub mod signin;
 pub mod simulators;
 pub mod suggest;
@@ -85,6 +86,8 @@ pub struct Daemon {
     pub worker_asks: Mutex<HashMap<String, workers::WorkerAsk>>,
     /// Held while a scheduler pass runs.
     pub scheduler_lock: tokio::sync::Mutex<()>,
+    /// Held while the bot list's layout is checked and saved.
+    pub side_lock: Mutex<()>,
     pub vault: vault::VaultState,
     /// Where automation bots' computers run.
     pub sandbox: Arc<dyn sandbox::Sandbox>,
@@ -232,6 +235,7 @@ pub async fn start(config: Config) -> anyhow::Result<Handle> {
         terms: Mutex::new(HashMap::new()),
         worker_asks: Mutex::new(HashMap::new()),
         scheduler_lock: tokio::sync::Mutex::new(()),
+        side_lock: Mutex::new(()),
         vault: vault::VaultState::default(),
         sandbox: config.sandbox.clone().unwrap_or_else(|| {
             Arc::new(sandbox::DockerSandbox::new(

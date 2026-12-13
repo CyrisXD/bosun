@@ -1214,6 +1214,41 @@ default_effort: string,
 default: boolean, };
 
 /**
+ * A folder inside a section.
+ */
+export type SideFolder = { id: string, name: string, section: string, };
+
+/**
+ * How the owner arranged the bot list on this host: sections, folders in them and rows in
+ * those. Rows with no place sit loose in the home section of their kind.
+ */
+export type SideLayout = { 
+/**
+ * Bumped on every save; `side.set` must name the one it changes. 0: never saved.
+ */
+rev: number, sections: Array<SideSection>, folders: Array<SideFolder>, places: Array<SidePlace>, 
+/**
+ * The owner's own order of rows (`bot:…`, `group:…`) and folders (`folder:<id>`), for
+ * the Manual sort. Anything not in it comes after, as it was.
+ */
+order: Array<string>, };
+
+/**
+ * Where one row sits. `key` is `bot:<id>` (projects by their manager bot) or `group:<id>`.
+ */
+export type SidePlace = { key: string, section: string, folder: string | null, };
+
+/**
+ * A section of the bot list: the top level, in the owner's order.
+ */
+export type SideSection = { id: string, name: string, 
+/**
+ * Kinds whose rows land here until the owner moves them: `project`, `bot`, `automation`,
+ * `group`. Every kind has exactly one home section.
+ */
+kinds: Array<string>, };
+
+/**
  * A sign-in Bosun runs to add a subscription account: the CLI's own login in a folder
  * Bosun keeps for the account.
  */

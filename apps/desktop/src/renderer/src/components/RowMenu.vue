@@ -27,7 +27,7 @@ const ITEM = 'flex h-8 cursor-default items-center gap-2 rounded-lg px-2.5 outli
               <ContextMenuSubContent :class="BOX" :side-offset="4" data-testid="row-submenu">
                 <template v-for="(c, n) in e.children" :key="n">
                   <ContextMenuSeparator v-if="c.separator" class="mx-1 my-1 h-px bg-border" />
-                  <ContextMenuItem v-else :class="[ITEM, c.danger && 'text-destructive']" :disabled="c.disabled" :data-menu="c.id" @select="c.run?.()">
+                  <ContextMenuItem v-else :class="[ITEM, c.danger && 'text-destructive', c.inset && 'pl-7']" :disabled="c.disabled" :data-menu="c.id" @select="c.run?.()">
                     <span class="min-w-0 flex-1 truncate">{{ c.label }}</span>
                     <Check v-if="c.checked" :size="14" class="shrink-0 text-muted-foreground" />
                   </ContextMenuItem>

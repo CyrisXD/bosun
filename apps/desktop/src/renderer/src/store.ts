@@ -1,13 +1,13 @@
 // App state. The daemon owns the truth; this is a cache of what the app shows, refreshed when the
 // daemon signals a change. Several hosts can be connected at once.
 import {
-  type Account, type AgentStatus, type AppSettings, type Attachment, type Bot, BosunClient, type Message, type ChatEvent, type ChatState, chatEvents, type ConnState, type Device, type Group, type HostInfo, isOldPairLink,
-  type Item, type Loose, type BotCreate, type MentionRef, type Methods, mergeFresh, parsePairLink, type PendingCard, type Project, type ProjectStatus, type Routine, RpcError, type Run, type Sandbox, UNAUTHORIZED, upsertMessage, type VaultEntry, type Worker,
+  type Account, type AgentStatus, type AppSettings, type SideLayout, type Attachment, type Bot, BosunClient, type Message, type ChatEvent, type ChatState, chatEvents, type ConnState, type Device, type Group, type HostInfo, isOldPairLink,
+  type Item, type Loose, type BotCreate, type MentionRef, type Methods, mergeFresh, parsePairLink, type PendingCard, type Project, type ProjectStatus, type Routine, RpcError, type Run, type Sandbox, SIDE_CONFLICT, UNAUTHORIZED, upsertMessage, type VaultEntry, type Worker,
 } from '@bosun/client'
 import { cardFailed, cardText, pictureUrl } from '@bosun/ui'
 import { type Raw, computed, markRaw, reactive, watch } from 'vue'
 import { refreshChoices } from './lib/models'
-import { type SideSort, type SideState, addFolder, moveRow, normalizeSide, placeBefore, placeFolderBefore, removeFolder } from './lib/side'
+import { type LocalSide, type SideKind, type SideSort, cloneLayout, dropHost, fromLocal, readLocal } from './lib/side'
 
 export type { ChatState }
 
@@ -39,6 +39,8 @@ export interface HostConn {
   devices: Device[]
   /** Settings the daemon keeps for every app (null until read). */
   settings: AppSettings | null
+  /** How the owner arranged the bot list (null until read). */
+  side: SideLayout | null
 }
 
 const PAGE = 80
@@ -94,8 +96,10 @@ export const app = reactive({
   sidebarWidth: clampSidebar(Number(localStorage.getItem('bosun.sidebarWidth')) || 272),
   /** The window's width, to keep room for the chat between the two columns. */
   winWidth: window.innerWidth,
-  /** Folders and sort of the left column (this desktop only). */
-  side: normalizeSide(readJson<unknown>(SIDE_KEY, null)) as SideState,
+  /** The sort of the left column (this desktop only). */
+  sideSort: readLocal(readJson<unknown>(SIDE_KEY, null)).sort as SideSort,
+  /** A change to the list that did not save, shown under it for a moment. */
+  sideNote: '',
   /** The app's own settings page: closed, or the tab that is open. */
   settingsTab: 'general',
   /** Where each project's repo stands, by `host:project`. Read while a project is on screen. */
@@ -190,38 +194,90 @@ export function setSidebarWidth(px: number): void {
   localStorage.setItem('bosun.sidebarWidth', String(app.sidebarWidth))
 }
 
-function saveSide(): void {
-  localStorage.setItem(SIDE_KEY, JSON.stringify(app.side))
+function localSide(): LocalSide {
+  return readLocal(readJson<unknown>(SIDE_KEY, null))
 }
 export function setSideSort(sort: SideSort): void {
-  app.side.sort = sort
-  saveSide()
+  app.sideSort = sort
+  localStorage.setItem(SIDE_KEY, JSON.stringify({ ...localSide(), sort }))
 }
-export function newSideFolder(host: string, name: string, firstRow?: string): void {
-  const folder = addFolder(app.side, host, name)
-  if (firstRow) moveRow(app.side, firstRow, folder.id)
-  saveSide()
+
+/** What kind of row a bot makes in the list (null for the main bot or one that is gone). */
+export function sideKind(host: HostConn, botId: string): SideKind | null {
+  const bot = host.bots.find((b) => b.id === botId)
+  if (!bot || bot.kind === 'main') return null
+  return bot.project_id ? 'project' : bot.kind === 'automation' ? 'automation' : 'bot'
 }
-export function renameSideFolder(id: string, name: string): void {
-  const folder = app.side.folders.find((f) => f.id === id)
-  if (folder) folder.name = name.trim()
-  saveSide()
+
+// Changes to a host's layout go one at a time: each is made on the last saved layout and sent
+// with its version. The list shows the change at once; if someone else saved first, the change is
+// made again on theirs.
+const sideQueue = new Map<string, Promise<void>>()
+const sidePending = new Map<string, number>()
+const sideSaved = new Map<string, SideLayout>()
+let sideNoteTimer: ReturnType<typeof setTimeout> | undefined
+
+export function editSide(hostKey: string, change: (l: SideLayout) => void): Promise<void> {
+  const host = app.hosts.find((h) => h.key === hostKey)
+  if (!host?.side) return Promise.resolve()
+  const shown = cloneLayout(host.side)
+  change(shown)
+  host.side = shown
+  sidePending.set(hostKey, (sidePending.get(hostKey) ?? 0) + 1)
+  const run = async (): Promise<void> => {
+    const c = host.client
+    try {
+      for (let tries = 0; ; tries++) {
+        const base = sideSaved.get(hostKey) ?? (await c.call('side.get'))
+        const draft = cloneLayout(base)
+        change(draft)
+        try {
+          sideSaved.set(hostKey, await c.call('side.set', draft))
+          break
+        } catch (e) {
+          if (e instanceof RpcError && e.code === SIDE_CONFLICT && tries < 2) {
+            sideSaved.set(hostKey, await c.call('side.get'))
+            continue
+          }
+          throw e
+        }
+      }
+    } catch (e) {
+      sideSaved.delete(hostKey)
+      app.sideNote = `Not saved: ${e instanceof Error ? e.message : String(e)}`
+      clearTimeout(sideNoteTimer)
+      sideNoteTimer = setTimeout(() => (app.sideNote = ''), 6000)
+    } finally {
+      const left = (sidePending.get(hostKey) ?? 1) - 1
+      sidePending.set(hostKey, left)
+      if (!left) host.side = sideSaved.get(hostKey) ?? (await c.call('side.get').catch(() => host.side))
+    }
+  }
+  const next = (sideQueue.get(hostKey) ?? Promise.resolve()).then(run)
+  sideQueue.set(hostKey, next)
+  return next
 }
-export function deleteSideFolder(id: string): void {
-  removeFolder(app.side, id)
-  saveSide()
-}
-export function moveSideRow(key: string, folderId: string | null): void {
-  moveRow(app.side, key, folderId)
-  saveSide()
-}
-export function orderSideRow(shown: string[], key: string, before: string | null): void {
-  placeBefore(app.side, shown, key, before)
-  saveSide()
-}
-export function orderSideFolder(id: string, before: string | null): void {
-  placeFolderBefore(app.side, id, before)
-  saveSide()
+
+/** A host's layout as the daemon has it, unless this app is still saving a change of its own. */
+async function readSide(host: HostConn): Promise<void> {
+  const l = await host.client.call('side.get').catch(() => null)
+  if (!l) return
+  if (!sidePending.get(host.key)) {
+    sideSaved.set(host.key, l)
+    host.side = l
+  }
+  // Folders this desktop kept before sections go to the host once, when it has none of its own.
+  const local = localSide()
+  if (l.rev === 0 && !sidePending.get(host.key)) {
+    const moved = fromLocal(local, host.key, l, (id) => sideKind(host, id))
+    if (moved) {
+      await editSide(host.key, (draft) => {
+        // Someone else arranged this host meanwhile: theirs stays.
+        if (draft.rev === 0) Object.assign(draft, cloneLayout(moved), { rev: 0 })
+      })
+      if (!app.sideNote) localStorage.setItem(SIDE_KEY, JSON.stringify(dropHost(localSide(), host.key)))
+    }
+  }
 }
 
 /** Does this bot wait for the owner: itself, one of its workers, or something it tracks. */
@@ -453,6 +509,7 @@ async function refresh(host: HostConn, topic: string): Promise<void> {
     if (all || topic === 'devices') host.devices = await c.call('device.list')
     if (all || topic === 'host') host.info = await c.call('host.info')
     if (all || topic === 'settings') host.settings = await c.call('settings.get').catch(() => null)
+    if (all || topic === 'side') await readSide(host)
     if (all) host.harnesses = await c.call('harness.list')
     if (topic.startsWith('group-memory:')) app.groupMemoryTick++
     if (topic.startsWith('memory:')) app.memoryTick++
@@ -511,7 +568,7 @@ watch(
 export function addHost(def: { key: string; url: string; token: string; local: boolean }): HostConn {
   const client = markRaw(new BosunClient({ url: def.url, token: def.token }))
   const host = reactive<HostConn>({
-    ...def, client, state: 'connecting', info: null, bots: [], groups: [], projects: [], items: [], routines: [], runs: [], workers: [], vault: [], computers: [], accounts: [], agents: [], harnesses: [], cards: [], devices: [], settings: null,
+    ...def, client, state: 'connecting', info: null, bots: [], groups: [], projects: [], items: [], routines: [], runs: [], workers: [], vault: [], computers: [], accounts: [], agents: [], harnesses: [], cards: [], devices: [], settings: null, side: null,
   }) as HostConn
   app.hosts.push(host)
   client.on('state', (s) => (host.state = s))
@@ -819,8 +876,7 @@ export async function boot(): Promise<void> {
     return
   }
   const host = addHost({ key: app.demo ? 'demo' : 'local', url: local.url, token: local.token, local: true })
-  if (app.demo) arrangeDemoSide(host)
-  else for (const saved of await window.bosunShell.hosts().catch(() => [])) addHost({ ...saved, local: false })
+  if (!app.demo) for (const saved of await window.bosunShell.hosts().catch(() => [])) addHost({ ...saved, local: false })
   const off = host.client.on('changed', () => {
     off()
     // First read done (or under way): the app is usable.
@@ -848,28 +904,3 @@ export async function restartDemo(): Promise<void> {
   location.reload()
 }
 
-/** Folders the way an owner might keep them. The demo's bots are new each start, so this is set
- * again each time, by name. */
-function arrangeDemoSide(host: HostConn): void {
-  const stop = watch(
-    () => host.bots.length,
-    (n) => {
-      if (!n) return
-      stop()
-      const state: SideState = { folders: [], place: {}, order: [], sort: 'recent' }
-      for (const [name, members] of [
-        ['Client work', ['Harbor API', 'Field Notes']],
-        ['Studio', ['Ledger', 'Scout']],
-      ] as const) {
-        const folder = addFolder(state, host.key, name)
-        for (const m of members) {
-          const bot = host.bots.find((b) => b.name === m)
-          if (bot) moveRow(state, `${host.key}/${bot.id}`, folder.id)
-        }
-      }
-      app.side = state
-      saveSide()
-    },
-    { immediate: true },
-  )
-}

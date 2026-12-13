@@ -1,7 +1,7 @@
 // What right-click menus hold, and the menus several places share.
 import type { Worker } from '@bosun/client'
 import { reviewWorker } from './source'
-import { type HostConn, app, moveSideRow, openFold, openWorker, selectBot, setView } from '../store'
+import { type HostConn, app, openFold, openWorker, selectBot, setView } from '../store'
 import { type SideSort, SORTS } from './side'
 
 export interface MenuEntry {
@@ -14,6 +14,8 @@ export interface MenuEntry {
   danger?: boolean
   disabled?: boolean
   checked?: boolean
+  /** Drawn indented under the entry above it (a folder under its section). */
+  inset?: boolean
 }
 
 export const SEP: MenuEntry = { separator: true }
@@ -39,24 +41,8 @@ export function workerMenu(host: HostConn, w: Worker): MenuEntry[] {
   ]
 }
 
-/** "Move to folder": the host's folders, "No folder" when it is in one, and a new one. */
-export function folderMenu(host: string, key: string, newFolder: (firstRow: string) => void): MenuEntry {
-  const here = app.side.place[key]
-  const folders = app.side.folders.filter((f) => f.host === host)
-  return {
-    label: 'Move to folder',
-    id: 'move-to-folder',
-    children: [
-      ...folders.map((f) => ({ label: f.name, id: `folder-${f.name}`, checked: f.id === here, run: () => moveSideRow(key, f.id) })),
-      ...(here ? [{ label: 'No folder', id: 'folder-none', run: () => moveSideRow(key, null) }] : []),
-      ...(folders.length ? [SEP] : []),
-      { label: 'New folder…', id: 'folder-new', run: () => newFolder(key) },
-    ],
-  }
-}
-
 export function sortMenu(pick: (s: SideSort) => void): MenuEntry {
-  return { label: 'Sort by', id: 'sort-by', children: SORTS.map((s) => ({ label: s.label, id: `sort-${s.id}`, checked: app.side.sort === s.id, run: () => pick(s.id) })) }
+  return { label: 'Sort by', id: 'sort-by', children: SORTS.map((s) => ({ label: s.label, id: `sort-${s.id}`, checked: app.sideSort === s.id, run: () => pick(s.id) })) }
 }
 
 /** Open a settings part of the selected bot: its fold on the panel's Overview. */

@@ -20,6 +20,8 @@ pub mod codes {
     pub const UNAUTHORIZED: i32 = -32001;
     pub const NOT_FOUND: i32 = -32004;
     pub const REFUSED: i32 = -32010;
+    /// A write based on an older version than the one stored (`side.set`): read again and redo.
+    pub const CONFLICT: i32 = -32009;
 }
 
 fn yes() -> bool {
@@ -562,6 +564,45 @@ proto! {
         pub retired: u32,
         /// One line for the owner: what changed, or why nothing did.
         pub note: String,
+    }
+
+    /// A section of the bot list: the top level, in the owner's order.
+    pub struct SideSection {
+        pub id: String,
+        pub name: String,
+        /// Kinds whose rows land here until the owner moves them: `project`, `bot`, `automation`,
+        /// `group`. Every kind has exactly one home section.
+        #[serde(default)]
+        pub kinds: Vec<String>,
+    }
+
+    /// A folder inside a section.
+    pub struct SideFolder {
+        pub id: String,
+        pub name: String,
+        pub section: String,
+    }
+
+    /// Where one row sits. `key` is `bot:<id>` (projects by their manager bot) or `group:<id>`.
+    pub struct SidePlace {
+        pub key: String,
+        pub section: String,
+        #[serde(default)]
+        pub folder: Option<String>,
+    }
+
+    /// How the owner arranged the bot list on this host: sections, folders in them and rows in
+    /// those. Rows with no place sit loose in the home section of their kind.
+    pub struct SideLayout {
+        /// Bumped on every save; `side.set` must name the one it changes. 0: never saved.
+        pub rev: i64,
+        pub sections: Vec<SideSection>,
+        pub folders: Vec<SideFolder>,
+        pub places: Vec<SidePlace>,
+        /// The owner's own order of rows (`bot:…`, `group:…`) and folders (`folder:<id>`), for
+        /// the Manual sort. Anything not in it comes after, as it was.
+        #[serde(default)]
+        pub order: Vec<String>,
     }
 
     /// Settings the daemon keeps for every app and phone.

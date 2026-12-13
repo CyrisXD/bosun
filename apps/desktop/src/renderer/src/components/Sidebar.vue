@@ -1,95 +1,121 @@
 <script setup lang="ts">
-// The left column: the main bot pinned at the top, then per host the owner's folders, projects
-// (each with its manager), bots, automations and groups. Folders, their order and the sort belong
-// to this desktop only.
-import type { Bot, Group, Project, Worker } from '@bosun/client'
+// The left column: the main bot pinned at the top, then per host the owner's sections, in each
+// its folders and rows (projects with their manager, bots, automations, groups). Sections,
+// folders and places are kept on the host; the sort and what is folded belong to this desktop.
+import type { Bot, Group, Project, SideLayout, Worker } from '@bosun/client'
 import { BotFace, faceForStatus } from '@bosun/ui'
 import { ArrowUpDown, ChartNoAxesColumn, Check, ChevronRight, Folder, FolderOpen, Monitor, Plus, Search, Settings, Smartphone } from 'lucide-vue-next'
 import { DropdownMenuContent, DropdownMenuItem, DropdownMenuPortal, DropdownMenuRoot, DropdownMenuSeparator, DropdownMenuTrigger } from 'reka-ui'
 import { computed, ref } from 'vue'
 import { shortTime, untilTime } from '@bosun/ui/lib/time'
-import { type MenuEntry, SEP, copyText, folderMenu, openSection, sortMenu, workerMenu } from '../lib/menu'
-import { SORTS, type SideFolder, type Sortable, rowKey, sortFolders, sortRows } from '../lib/side'
+import { type MenuEntry, SEP, copyText, openSection, sortMenu, workerMenu } from '../lib/menu'
 import {
-  type HostConn, RUNNING, MAIN_BOT, SIDEBAR_MAX, SIDEBAR_MIN, app, moveSideRow, needsLine, needsYou, openWorker, orderSideFolder, orderSideRow, selectBot, selectGroup, setSideSort, setSidebarWidth, setView,
+  SORTS, type SideEntry, type SideItem, type SideNode, moveFolder, moveRow, moveSection, placeBefore, placeOf, sideTree, startingLayout,
+} from '../lib/side'
+import {
+  type HostConn, RUNNING, MAIN_BOT, SIDEBAR_MAX, SIDEBAR_MIN, app, editSide, needsLine, needsYou, openWorker, selectBot, selectGroup, setSideSort, setSidebarWidth, setView,
   toggleFolded,
   sidebarWidth, startMain,
 } from '../store'
-import FolderDialog, { type FolderAsk } from './FolderDialog.vue'
 import RowMenu from './RowMenu.vue'
+import SideDialog, { type SideAsk } from './SideDialog.vue'
 
-interface Row extends Sortable {
+interface Row extends SideEntry {
   host: HostConn
-  bot: Bot
+  bot: Bot | null
+  group: Group | null
   project: Project | null
-  kind: 'project' | 'bot' | 'automation'
-  folder: string | null
   /** Items that wait for the owner. */
   count: number
   workers: Worker[]
   next: number | null
 }
-interface Block {
-  id: string
-  label: string
-  folder: SideFolder | null
-  rows: Row[]
-  open: boolean
-  /** How many of its rows need the owner. */
-  needs: number
-}
+type FolderItem = Extract<SideItem<Row>, { type: 'folder' }>
+/** One line of the list as drawn, top to bottom. */
+type Line =
+  | { t: 'section'; id: string; node: SideNode<Row>; open: boolean; first: boolean; index: number }
+  | { t: 'folder'; id: string; item: FolderItem; section: string; open: boolean; siblings: string[] }
+  | { t: 'row'; id: string; row: Row; section: string; folder: string | null; siblings: string[] }
+  | { t: 'empty'; id: string; section: string; folder: string | null }
 
 const filter = ref('')
-const hosts = computed(() => {
-  const q = filter.value.trim().toLowerCase()
+const query = computed(() => filter.value.trim().toLowerCase())
+const isFolded = (id: string): boolean => app.folded.includes(id)
+
+function rowsOf(host: HostConn): Row[] {
+  const q = query.value
   const match = (name: string): boolean => !q || name.toLowerCase().includes(q)
-  const { sort, order, place } = app.side
+  const bots: Row[] = host.bots.flatMap((bot) => {
+    // The main bot has its own place at the top.
+    if (bot.kind === 'main') return []
+    const project = (bot.project_id && host.projects.find((p) => p.id === bot.project_id)) || null
+    if (bot.project_id && !project) return []
+    if (!(match(bot.name) || (project && match(project.name)))) return []
+    const next = host.routines.filter((r) => r.bot_id === bot.id && r.active && r.next_run_at).map((r) => r.next_run_at!)
+    return [{
+      key: `bot:${bot.id}`, host, bot, group: null, project,
+      kind: project ? 'project' : bot.kind === 'automation' ? 'automation' : 'bot',
+      name: project?.name ?? bot.name,
+      at: bot.last_message_at ?? bot.created_at,
+      needs: needsYou(host, bot),
+      busy: bot.status !== 'idle' && bot.status !== 'waiting',
+      count: host.items.filter((i) => i.bot_id === bot.id && i.status === 'needs_you').length,
+      workers: project ? host.workers.filter((w) => w.bot_id === bot.id && RUNNING.includes(w.status)) : [],
+      next: bot.kind === 'automation' && next.length ? Math.min(...next) : null,
+    } satisfies Row]
+  })
+  // Projects come in the host's order, bots newest first, as before there were sorts.
+  const projectOrder = new Map(host.projects.map((p, i) => [p.id, i]))
+  bots.sort((a, b) => (a.project && b.project ? projectOrder.get(a.project.id)! - projectOrder.get(b.project.id)! : b.at - a.at))
+  const groups: Row[] = host.groups.filter((g) => match(g.name)).map((group) => ({
+    key: `group:${group.id}`, host, bot: null, group, project: null, kind: 'group', name: group.name,
+    at: group.last_message_at ?? group.created_at, needs: false, busy: false, count: 0, workers: [], next: null,
+  }))
+  return [...bots, ...groups]
+}
+
+const layoutOf = (host: HostConn): SideLayout => host.side ?? startingLayout()
+
+const hosts = computed(() => {
+  const q = query.value
   return app.hosts.map((host) => {
-    const rows: Row[] = host.bots.flatMap((bot) => {
-      // The main bot has its own place at the top.
-      if (bot.kind === 'main') return []
-      const project = (bot.project_id && host.projects.find((p) => p.id === bot.project_id)) || null
-      if (bot.project_id && !project) return []
-      if (!(match(bot.name) || (project && match(project.name)))) return []
-      const key = rowKey(host.key, bot.id)
-      const next = host.routines.filter((r) => r.bot_id === bot.id && r.active && r.next_run_at).map((r) => r.next_run_at!)
-      return [{
-        key, host, bot, project,
-        kind: project ? 'project' : bot.kind === 'automation' ? 'automation' : 'bot',
-        name: project?.name ?? bot.name,
-        at: bot.last_message_at ?? bot.created_at,
-        needs: needsYou(host, bot),
-        busy: bot.status !== 'idle' && bot.status !== 'waiting',
-        folder: place[key] ?? null,
-        count: host.items.filter((i) => i.bot_id === bot.id && i.status === 'needs_you').length,
-        workers: project ? host.workers.filter((w) => w.bot_id === bot.id && RUNNING.includes(w.status)) : [],
-        next: bot.kind === 'automation' && next.length ? Math.min(...next) : null,
-      } satisfies Row]
+    const layout = layoutOf(host)
+    const tree = sideTree(layout, rowsOf(host), app.sideSort)
+    const lines: Line[] = []
+    /** Everything in the order it is drawn, for placing a dragged thing in Manual. */
+    const keys: string[] = []
+    tree.forEach((node, index) => {
+      // Until the owner arranges anything, an empty section is not drawn, as before sections.
+      if (!node.count && (q || layout.rev === 0)) return
+      const open = !!q || !isFolded(`section:${node.section.id}`)
+      lines.push({ t: 'section', id: `section:${node.section.id}`, node, open, first: !lines.length, index })
+      const siblings = node.items.map((i) => i.key)
+      keys.push(...siblings.flatMap((k) => [k, ...((node.items.find((i) => i.key === k) as FolderItem | undefined)?.rows?.map((r) => r.key) ?? [])]))
+      if (!open) return
+      for (const item of node.items) {
+        if (item.type === 'row') {
+          lines.push({ t: 'row', id: item.key, row: item.row, section: node.section.id, folder: null, siblings })
+          continue
+        }
+        if (q && !item.rows.length) continue
+        const fopen = !!q || !isFolded(item.key)
+        lines.push({ t: 'folder', id: item.key, item, section: node.section.id, open: fopen, siblings })
+        if (!fopen) continue
+        const inside = item.rows.map((r) => r.key)
+        for (const row of item.rows) lines.push({ t: 'row', id: row.key, row, section: node.section.id, folder: item.folder.id, siblings: inside })
+        if (!item.rows.length) lines.push({ t: 'empty', id: `empty:${item.key}`, section: node.section.id, folder: item.folder.id })
+      }
+      if (!node.items.length) lines.push({ t: 'empty', id: `empty:${node.section.id}`, section: node.section.id, folder: null })
     })
-    // Projects come in the host's order, bots newest first, as before there were sorts.
-    const projectOrder = new Map(host.projects.map((p, i) => [p.id, i]))
-    rows.sort((a, b) => (a.project && b.project ? projectOrder.get(a.project.id)! - projectOrder.get(b.project.id)! : b.at - a.at))
-    const sorted = (list: Row[]): Row[] => sortRows(list, sort, order)
-    const folders = sortFolders(
-      app.side.folders.filter((f) => f.host === host.key).map((folder) => ({ folder, rows: sorted(rows.filter((r) => r.folder === folder.id)) })),
-      sort,
-    )
-    const loose = rows.filter((r) => !r.folder || !folders.some((f) => f.folder.id === r.folder))
-    const blocks: Block[] = [
-      ...folders
-        .filter((f) => !q || f.rows.length)
-        .map((f) => ({ id: `folder:${f.folder.id}`, label: f.folder.name, folder: f.folder, rows: f.rows, open: !!q || !app.folded.includes(`folder:${f.folder.id}`), needs: f.rows.filter((r) => r.needs).length })),
-      ...(['project', 'bot', 'automation'] as const)
-        .map((kind) => ({ id: `section:${kind}`, label: { project: 'Projects', bot: 'Bots', automation: 'Automations' }[kind], folder: null, rows: sorted(loose.filter((r) => r.kind === kind)), open: true, needs: 0 }))
-        .filter((s) => s.rows.length),
-    ]
-    return { host, blocks, chats: host.groups.filter((c) => match(c.name)), keys: blocks.flatMap((b) => b.rows.map((r) => r.key)) }
+    return { host, layout, lines, keys }
   })
 })
-const shown = computed(() => hosts.value.reduce((n, h) => n + h.blocks.length + h.chats.length, 0))
+type HostView = (typeof hosts.value)[number]
+const shown = computed(() => hosts.value.reduce((n, h) => n + h.lines.filter((l) => l.t === 'row').length, 0))
 const groupable = computed(() => app.hosts.some((h) => h.bots.filter((b) => b.kind !== 'main').length > 1))
-const selected = (r: Row): boolean => app.sel?.host === r.host.key && app.sel.botId === r.bot.id
-const sub = (r: Row): string => (r.needs ? needsLine(r.host, r.bot) : r.bot.last_message || 'No messages yet')
+const selected = (r: Row): boolean => app.sel?.host === r.host.key && (r.bot ? app.sel.botId === r.bot.id : app.sel.groupId === r.group?.id)
+const sub = (r: Row): string => (r.bot ? (r.needs ? needsLine(r.host, r.bot) : r.bot.last_message || 'No messages yet') : r.group!.last_message || `${r.group!.bot_ids.length} bots`)
+const openRow = (r: Row): Promise<void> => (r.bot ? selectBot(r.host.key, r.bot.id) : selectGroup(r.host.key, r.group!.id))
 
 // ---- the main bot: one a host, pinned above everything. It is made the first time it is opened. ----
 const mains = computed(() =>
@@ -128,17 +154,212 @@ function mainMenu(m: Main): MenuEntry[] {
   ]
 }
 
-// ---- folders ----
-const ask = ref<FolderAsk | null>(null)
-const firstHost = (): string => app.sel?.host ?? app.hosts[0]?.key ?? 'local'
-const newFolder = (host: string, firstRow?: string): void => void (ask.value = { mode: 'new', host, firstRow })
+// ---- sections and folders: made, renamed and deleted in a dialog ----
+const ask = ref<SideAsk | null>(null)
+/** The host a new section or folder goes to from the top menus: the one on screen. */
+const hereHost = (): HostView | undefined => hosts.value.find((h) => h.host.key === app.sel?.host) ?? hosts.value[0]
+function newSection(host?: string, after?: string, firstRow?: string): void {
+  const h = host ?? hereHost()?.host.key
+  if (h) ask.value = { mode: 'new-section', host: h, after, firstRow }
+}
+/** A new folder from the top menus goes in the section of what is on screen, else the first. */
+function newFolderHere(): void {
+  const h = hereHost()
+  if (!h) return
+  const sel = app.sel
+  const key = sel?.botId ? `bot:${sel.botId}` : sel?.groupId ? `group:${sel.groupId}` : ''
+  const line = h.lines.find((l): l is Extract<Line, { t: 'row' }> => l.t === 'row' && l.id === key)
+  ask.value = { mode: 'new-folder', host: h.host.key, section: line?.section ?? h.layout.sections[0]!.id }
+}
+
+// ---- moving: drag, the "Move to" menu and Alt+↑/↓ all end here ----
+/** Rows and folders keep the owner's order only in Manual, and not while a search hides some. */
+const ordering = (): boolean => app.sideSort === 'manual' && !query.value
+const announce = ref('')
+function change(h: HostView, what: (l: SideLayout) => void, said?: string): void {
+  void editSide(h.host.key, what)
+  if (said) announce.value = said
+}
+function moveRowTo(h: HostView, key: string, section: string, folder: string | null): void {
+  change(h, (l) => {
+    moveRow(l, key, section, folder)
+    if (ordering()) placeBefore(l, h.keys, key, null)
+  })
+}
+/** Alt+↑/↓: a section moves among sections; in Manual a row or folder moves among its neighbours. */
+function nudgeLine(e: KeyboardEvent, h: HostView, line: Line): void {
+  if (!e.altKey || (e.key !== 'ArrowUp' && e.key !== 'ArrowDown')) return
+  e.preventDefault()
+  stepLine(h, line, e.key === 'ArrowUp' ? -1 : 1)
+}
+function canStep(h: HostView, line: Line, by: -1 | 1): boolean {
+  if (line.t === 'section') {
+    const at = h.layout.sections.findIndex((s) => s.id === line.node.section.id)
+    return at + by >= 0 && at + by < h.layout.sections.length
+  }
+  if (line.t === 'empty' || !ordering()) return false
+  const at = line.siblings.indexOf(line.id)
+  return at + by >= 0 && at + by < line.siblings.length
+}
+function stepLine(h: HostView, line: Line, by: -1 | 1): void {
+  if (!canStep(h, line, by)) return
+  const where = by < 0 ? 'up' : 'down'
+  if (line.t === 'section') {
+    const all = h.layout.sections
+    const at = all.findIndex((s) => s.id === line.node.section.id)
+    const before = by < 0 ? all[at - 1]!.id : (all[at + 2]?.id ?? null)
+    change(h, (l) => moveSection(l, line.node.section.id, before), `Moved ${line.node.section.name} ${where}.`)
+  } else if (line.t !== 'empty') {
+    const at = line.siblings.indexOf(line.id)
+    const before = by < 0 ? line.siblings[at - 1]! : (line.siblings[at + 2] ?? afterLast(h, line.siblings))
+    const name = line.t === 'row' ? line.row.name : line.item.folder.name
+    change(h, (l) => placeBefore(l, h.keys, line.id, before), `Moved ${name} ${where}.`)
+  }
+}
+/** What comes right after a run of siblings in the whole list, so "down" from the last one stays put. */
+function afterLast(h: HostView, siblings: string[]): string | null {
+  const last = h.keys.indexOf(siblings[siblings.length - 1]!)
+  return h.keys.slice(last + 1).find((k) => !siblings.includes(k)) ?? null
+}
+
+// ---- drag ----
+const drag = ref<{ kind: 'row' | 'folder' | 'section'; key: string; host: string } | null>(null)
+const over = ref<{ id: string; mark: 'line' | 'fill' } | null>(null)
+function startDrag(e: DragEvent, h: HostView, line: Line, label: string): void {
+  e.stopPropagation()
+  const kind = line.t === 'row' ? 'row' : line.t === 'folder' ? 'folder' : 'section'
+  const key = line.t === 'section' ? line.node.section.id : line.t === 'folder' ? line.item.folder.id : line.id
+  drag.value = { kind, key, host: h.host.key }
+  e.dataTransfer?.setData('text/plain', label)
+  if (e.dataTransfer) e.dataTransfer.effectAllowed = 'move'
+}
+function endDrag(): void {
+  drag.value = null
+  over.value = null
+}
+/** What a drop of the dragged thing on `line` would do, and how the line shows it; null when it does nothing. */
+function dropOn(h: HostView, line: Line): { mark: 'line' | 'fill'; run: (l: SideLayout) => void } | null {
+  const d = drag.value
+  if (!d || d.host !== h.host.key) return null
+  const manual = ordering()
+  const l0 = h.layout
+  if (line.t === 'section') {
+    const sec = line.node.section.id
+    if (d.kind === 'section') return d.key === sec ? null : { mark: 'line', run: (l) => moveSection(l, d.key, sec) }
+    if (d.kind === 'folder') {
+      return { mark: 'fill', run: (l) => {
+        moveFolder(l, d.key, sec)
+        if (manual) placeBefore(l, h.keys, `folder:${d.key}`, null)
+      } }
+    }
+    return { mark: 'fill', run: (l) => {
+      moveRow(l, d.key, sec, null)
+      if (manual) placeBefore(l, h.keys, d.key, null)
+    } }
+  }
+  if (d.kind === 'section') return null
+  if (line.t === 'empty') {
+    if (d.kind === 'folder') return line.folder ? null : { mark: 'fill', run: (l) => moveFolder(l, d.key, line.section) }
+    return { mark: 'fill', run: (l) => moveRow(l, d.key, line.section, line.folder) }
+  }
+  if (line.t === 'folder') {
+    const f = line.item.folder
+    if (d.kind === 'row') {
+      return { mark: 'fill', run: (l) => {
+        moveRow(l, d.key, f.section, f.id)
+        if (manual) placeBefore(l, h.keys, d.key, null)
+      } }
+    }
+    if (d.key === f.id) return null
+    const from = l0.folders.find((x) => x.id === d.key)
+    if (!manual && from?.section === f.section) return null
+    return { mark: manual ? 'line' : 'fill', run: (l) => {
+      moveFolder(l, d.key, f.section)
+      if (manual) placeBefore(l, h.keys, `folder:${d.key}`, `folder:${f.id}`)
+    } }
+  }
+  // On a row.
+  if (d.kind === 'row') {
+    if (d.key === line.id) return null
+    const kind = (d.key.startsWith('group:') ? 'group' : 'bot') as 'group' | 'bot'
+    const here = placeOf(l0, d.key, kind)
+    if (!manual && here.section === line.section && here.folder === line.folder && l0.places.some((p) => p.key === d.key)) return null
+    return { mark: manual ? 'line' : 'fill', run: (l) => {
+      moveRow(l, d.key, line.section, line.folder)
+      if (manual) placeBefore(l, h.keys, d.key, line.id)
+    } }
+  }
+  // A folder on a loose row: into that row's section, and before it in Manual.
+  if (line.folder) return null
+  const from = l0.folders.find((x) => x.id === d.key)
+  if (!manual && from?.section === line.section) return null
+  return { mark: manual ? 'line' : 'fill', run: (l) => {
+    moveFolder(l, d.key, line.section)
+    if (manual) placeBefore(l, h.keys, `folder:${d.key}`, line.id)
+  } }
+}
+function hover(e: DragEvent, h: HostView, line: Line): void {
+  const act = dropOn(h, line)
+  if (!act) return
+  e.preventDefault()
+  e.stopPropagation()
+  if (e.dataTransfer) e.dataTransfer.dropEffect = 'move'
+  over.value = { id: line.id, mark: act.mark }
+}
+function leave(line: Line): void {
+  if (over.value?.id === line.id) over.value = null
+}
+function drop(h: HostView, line: Line): void {
+  const act = dropOn(h, line)
+  if (act) change(h, act.run)
+  endDrag()
+}
+const marked = (line: Line, mark: 'line' | 'fill'): boolean => over.value?.id === line.id && over.value.mark === mark
 
 // ---- right-click menus ----
 async function open(r: Row, then?: () => void): Promise<void> {
-  await selectBot(r.host.key, r.bot.id)
+  await openRow(r)
   then?.()
 }
-function rowMenu(r: Row): MenuEntry[] {
+function moveMenu(h: HostView, line: Extract<Line, { t: 'row' }>): MenuEntry {
+  const r = line.row
+  return {
+    label: 'Move to',
+    id: 'move-to',
+    children: [
+      ...h.layout.sections.flatMap((s): MenuEntry[] => [
+        { label: s.name, id: `move-section-${s.name}`, checked: line.section === s.id && !line.folder, run: () => moveRowTo(h, r.key, s.id, null) },
+        ...h.layout.folders
+          .filter((f) => f.section === s.id)
+          .map((f): MenuEntry => ({ label: f.name, id: `move-folder-${f.name}`, inset: true, checked: line.folder === f.id, run: () => moveRowTo(h, r.key, s.id, f.id) })),
+      ]),
+      SEP,
+      { label: 'New folder…', id: 'move-new-folder', run: () => (ask.value = { mode: 'new-folder', host: h.host.key, section: line.section, firstRow: r.key }) },
+      { label: 'New section…', id: 'move-new-section', run: () => newSection(h.host.key, line.section, r.key) },
+    ],
+  }
+}
+/** Move up / Move down, where the order is the owner's. */
+function stepMenu(h: HostView, line: Line): MenuEntry[] {
+  if (line.t !== 'section' && !ordering()) return []
+  return [
+    { label: 'Move up', id: 'move-up', disabled: !canStep(h, line, -1), run: () => stepLine(h, line, -1) },
+    { label: 'Move down', id: 'move-down', disabled: !canStep(h, line, 1), run: () => stepLine(h, line, 1) },
+  ]
+}
+function rowMenu(h: HostView, line: Extract<Line, { t: 'row' }>): MenuEntry[] {
+  const r = line.row
+  const steps = stepMenu(h, line)
+  if (r.group) {
+    return [
+      { label: 'Open chat', id: 'open', run: () => void open(r) },
+      SEP,
+      moveMenu(h, line),
+      ...steps,
+      SEP,
+      { label: 'Copy name', id: 'copy-name', run: () => copyText(r.name) },
+    ]
+  }
   return [
     { label: 'Open chat', id: 'open', run: () => void open(r) },
     ...(r.project
@@ -149,7 +370,8 @@ function rowMenu(r: Row): MenuEntry[] {
       : []),
     { label: 'Settings', id: 'open-settings', run: () => void open(r, () => openSection(r.project ? 'project' : 'profile')) },
     SEP,
-    folderMenu(r.host.key, r.key, (first) => newFolder(r.host.key, first)),
+    moveMenu(h, line),
+    ...steps,
     SEP,
     { label: 'Copy name', id: 'copy-name', run: () => copyText(r.name) },
     ...(r.project ? [{ label: 'Copy folder path', id: 'copy-path', run: () => copyText(r.project!.path) }] : []),
@@ -157,91 +379,52 @@ function rowMenu(r: Row): MenuEntry[] {
     { label: r.project ? 'Remove project…' : 'Delete bot…', id: 'remove', danger: true, run: () => void open(r, () => openSection('danger')) },
   ]
 }
-function folderMenuOf(f: SideFolder, rows: number): MenuEntry[] {
+function folderMenu(h: HostView, line: Extract<Line, { t: 'folder' }>): MenuEntry[] {
+  const f = line.item.folder
+  const host = h.host.key
   return [
-    { label: 'Rename…', id: 'folder-rename', run: () => (ask.value = { mode: 'rename', host: f.host, folder: f }) },
-    { label: 'New folder…', id: 'folder-new', run: () => newFolder(f.host) },
+    { label: 'Rename…', id: 'folder-rename', run: () => (ask.value = { mode: 'rename-folder', host, folder: f }) },
+    {
+      label: 'Move to section',
+      id: 'folder-move',
+      children: h.layout.sections.map((s) => ({ label: s.name, id: `folder-to-${s.name}`, checked: s.id === f.section, run: () => change(h, (l) => moveFolder(l, f.id, s.id)) })),
+    },
+    ...stepMenu(h, line),
     SEP,
-    { label: 'Delete folder…', id: 'folder-delete', danger: true, run: () => (ask.value = { mode: 'delete', host: f.host, folder: f, rows }) },
+    { label: 'New folder…', id: 'folder-new', run: () => (ask.value = { mode: 'new-folder', host, section: f.section }) },
+    SEP,
+    { label: 'Delete folder…', id: 'folder-delete', danger: true, run: () => (ask.value = { mode: 'delete-folder', host, folder: f, rows: line.item.rows.length }) },
   ]
 }
-function groupMenu(host: HostConn, c: Group): MenuEntry[] {
+function groupsIn(node: SideNode<Row>): number {
+  return node.items.reduce((n, it) => n + (it.type === 'row' ? Number(it.row.kind === 'group') : it.rows.filter((r) => r.kind === 'group').length), 0)
+}
+function sectionMenu(h: HostView, line: Extract<Line, { t: 'section' }>): MenuEntry[] {
+  const s = line.node.section
+  const host = h.host.key
+  const folders = h.layout.folders.filter((f) => f.section === s.id).length
   return [
-    { label: 'Open chat', id: 'open', run: () => void selectGroup(host.key, c.id) },
-    { label: 'Copy name', id: 'copy-name', run: () => copyText(c.name) },
+    { label: 'Rename…', id: 'section-rename', run: () => (ask.value = { mode: 'rename-section', host, section: s }) },
+    { label: 'New folder…', id: 'section-new-folder', run: () => (ask.value = { mode: 'new-folder', host, section: s.id }) },
+    { label: 'New section…', id: 'section-new', run: () => newSection(host, s.id) },
+    SEP,
+    ...stepMenu(h, line),
+    SEP,
+    {
+      label: 'Delete section…', id: 'section-delete', danger: true, disabled: h.layout.sections.length < 2,
+      run: () => (ask.value = { mode: 'delete-section', host, section: s, folders, rows: line.node.count, groups: groupsIn(line.node) }),
+    },
   ]
 }
 const listMenu = computed<MenuEntry[]>(() => [
   { label: 'New project', id: 'new-project', run: () => (app.projectOpen = true) },
   { label: 'New bot', id: 'new-bot', run: () => (app.createOpen = true) },
   ...(groupable.value ? [{ label: 'New group', id: 'new-group', run: () => (app.groupOpen = true) }] : []),
-  { label: 'New folder…', id: 'new-folder', run: () => newFolder(firstHost()) },
+  { label: 'New section…', id: 'new-section', run: () => newSection() },
+  { label: 'New folder…', id: 'new-folder', run: () => newFolderHere() },
   SEP,
   sortMenu(setSideSort),
 ])
-
-// ---- drag: a row into or out of a folder in any sort; rows and folders into place in Manual ----
-const drag = ref<{ kind: 'row' | 'folder'; id: string; host: string } | null>(null)
-const over = ref('')
-function startDrag(e: DragEvent, kind: 'row' | 'folder', id: string, host: string, label: string): void {
-  drag.value = { kind, id, host }
-  e.dataTransfer?.setData('text/plain', label)
-  if (e.dataTransfer) e.dataTransfer.effectAllowed = 'move'
-}
-function endDrag(): void {
-  drag.value = null
-  over.value = ''
-}
-/** Can what is being dragged go on this target. */
-function takes(target: string, host: string, self?: string): boolean {
-  const d = drag.value
-  if (!d || d.host !== host || d.id === self) return false
-  if (d.kind === 'folder') return app.side.sort === 'manual' && (target.startsWith('folder:') || target.startsWith('loose:'))
-  return true
-}
-function hover(e: DragEvent, target: string, host: string, self?: string): void {
-  if (!takes(target, host, self)) return
-  e.preventDefault()
-  if (e.dataTransfer) e.dataTransfer.dropEffect = 'move'
-  over.value = target
-}
-function dropOnRow(r: Row, keys: string[]): void {
-  const d = drag.value
-  if (d?.kind === 'row' && takes(`row:${r.key}`, r.host.key, r.key)) {
-    moveSideRow(d.id, r.folder)
-    if (ordering()) orderSideRow(keys, d.id, r.key)
-  }
-  endDrag()
-}
-function dropOnFolder(f: SideFolder, keys: string[]): void {
-  const d = drag.value
-  if (d && takes(`folder:${f.id}`, f.host, f.id)) {
-    if (d.kind === 'folder') orderSideFolder(d.id, f.id)
-    else {
-      moveSideRow(d.id, f.id)
-      // In Manual it lands at the folder's end.
-      if (ordering()) orderSideRow(keys, d.id, null)
-    }
-  }
-  endDrag()
-}
-/** On a section's label or the "no folder" place: out of its folder. In Manual, also to the end: a row after the rows, a folder after the folders. */
-function dropLoose(host: string, keys: string[]): void {
-  const d = drag.value
-  if (d?.host === host) {
-    if (d.kind === 'folder') {
-      if (app.side.sort === 'manual') orderSideFolder(d.id, null)
-    } else {
-      moveSideRow(d.id, null)
-      if (ordering()) orderSideRow(keys, d.id, null)
-    }
-  }
-  endDrag()
-}
-/** Rows are put in place only in Manual, and not while a search hides some of them. */
-const ordering = (): boolean => app.side.sort === 'manual' && !filter.value.trim()
-/** While a row that sits in a folder is dragged, there is a place to drop it for no folder. */
-const draggingOut = (host: string): boolean => drag.value?.kind === 'row' && drag.value.host === host && !!app.side.place[drag.value.id]
 
 // ---- the edge that resizes the column ----
 function startResize(e: PointerEvent): void {
@@ -265,7 +448,6 @@ function nudge(e: KeyboardEvent): void {
 }
 
 const ROW = 'flex h-[52px] min-w-0 flex-1 items-center gap-2.5 rounded-xl px-2 text-left'
-const LABEL = 'flex h-7 items-center px-2 text-xs text-faint-foreground'
 const MENU_ITEM = 'flex h-8 cursor-default items-center gap-2 rounded-lg px-2.5 outline-none data-[highlighted]:bg-accent'
 const MENU_BOX = 'no-drag z-50 w-44 rounded-xl border border-border bg-popover p-1 text-[13px] outline-none'
 const ICON_BUTTON = 'grid size-8 shrink-0 place-items-center rounded-lg text-muted-foreground outline-none hover:bg-accent hover:text-foreground data-[state=open]:bg-accent'
@@ -316,7 +498,7 @@ const ICON_BUTTON = 'grid size-8 shrink-0 place-items-center rounded-lg text-mut
             <div class="px-2.5 pt-1.5 pb-1 text-xs text-faint-foreground">Sort by</div>
             <DropdownMenuItem v-for="s in SORTS" :key="s.id" :class="MENU_ITEM" :data-sort="s.id" @select="setSideSort(s.id)">
               <span class="flex-1">{{ s.label }}</span>
-              <Check v-if="app.side.sort === s.id" :size="14" class="text-muted-foreground" />
+              <Check v-if="app.sideSort === s.id" :size="14" class="text-muted-foreground" />
             </DropdownMenuItem>
           </DropdownMenuContent>
         </DropdownMenuPortal>
@@ -331,7 +513,8 @@ const ICON_BUTTON = 'grid size-8 shrink-0 place-items-center rounded-lg text-mut
             <DropdownMenuItem :class="MENU_ITEM" data-testid="new-bot" @select="app.createOpen = true">New bot</DropdownMenuItem>
             <DropdownMenuItem v-if="groupable" :class="MENU_ITEM" data-testid="new-group" @select="app.groupOpen = true">New group</DropdownMenuItem>
             <DropdownMenuSeparator class="mx-1 my-1 h-px bg-border" />
-            <DropdownMenuItem :class="MENU_ITEM" data-testid="new-folder" @select="newFolder(firstHost())">New folder…</DropdownMenuItem>
+            <DropdownMenuItem :class="MENU_ITEM" data-testid="new-section" @select="newSection()">New section…</DropdownMenuItem>
+            <DropdownMenuItem :class="MENU_ITEM" data-testid="new-folder" @select="newFolderHere()">New folder…</DropdownMenuItem>
           </DropdownMenuContent>
         </DropdownMenuPortal>
       </DropdownMenuRoot>
@@ -345,103 +528,120 @@ const ICON_BUTTON = 'grid size-8 shrink-0 place-items-center rounded-lg text-mut
             <i class="size-1.5 rounded-full" :class="h.host.state === 'open' ? 'bg-success' : 'bg-faint-foreground'" :title="h.host.state === 'open' ? 'Online' : 'Offline'" />
           </div>
 
-          <template v-for="b in h.blocks" :key="b.id">
-            <!-- A folder: its name, how many it holds, and whether something in it needs the owner. -->
-            <RowMenu v-if="b.folder" :items="folderMenuOf(b.folder, b.rows.length)">
+          <template v-for="line in h.lines" :key="line.id">
+            <!-- A section: the owner's top level. Its name folds it; folded, it says how many and whether one needs the owner. -->
+            <RowMenu v-if="line.t === 'section'" :items="sectionMenu(h, line)">
               <div
-                class="mt-0.5 flex h-8 items-center rounded-lg text-muted-foreground" :class="over === b.id ? 'bg-accent text-foreground' : 'hover:bg-secondary hover:text-foreground'"
-                draggable="true" data-testid="folder-row" :data-folder="b.label" :data-open="b.open" @contextmenu.stop
-                @dragstart="startDrag($event, 'folder', b.folder.id, h.host.key, b.label)" @dragover="hover($event, b.id, h.host.key, b.folder.id)" @dragleave="over === b.id && (over = '')" @drop.prevent="dropOnFolder(b.folder, h.keys)">
-                <button type="button" class="flex h-full min-w-0 flex-1 items-center gap-2 rounded-lg px-2 text-left" :aria-expanded="b.open" data-testid="folder-toggle" @click="toggleFolded(b.id)">
-                  <ChevronRight :size="13" class="shrink-0 transition-transform duration-150" :class="b.open && 'rotate-90'" />
-                  <component :is="b.open ? FolderOpen : Folder" :size="15" :stroke-width="1.75" class="shrink-0" />
-                  <span class="truncate text-[13px] font-medium">{{ b.label }}</span>
-                  <span class="shrink-0 text-xs text-faint-foreground tabular-nums">{{ b.rows.length }}</span>
-                  <i v-if="b.needs && !b.open" class="ml-auto size-2 shrink-0 rounded-full bg-warning" data-testid="folder-needs" :title="`${b.needs} ${b.needs === 1 ? 'needs' : 'need'} you`" />
+                class="relative flex h-7 items-center rounded-lg" :class="[!line.first && 'mt-3', marked(line, 'fill') && 'bg-accent', drag?.kind === 'section' && drag.key === line.node.section.id && 'opacity-50']"
+                draggable="true" data-testid="section-row" :data-section="line.node.section.name" :data-open="line.open" @contextmenu.stop
+                @dragstart="startDrag($event, h, line, line.node.section.name)" @dragover="hover($event, h, line)" @dragleave="leave(line)" @drop.prevent.stop="drop(h, line)">
+                <i v-if="marked(line, 'line')" class="pointer-events-none absolute inset-x-2 -top-1.5 h-0.5 rounded-full bg-foreground" />
+                <h2 class="flex h-full min-w-0 flex-1">
+                <button
+                  type="button" class="group flex h-full min-w-0 flex-1 items-center gap-1 rounded-lg px-2 text-left text-xs font-medium text-muted-foreground outline-none hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring"
+                  :aria-expanded="line.open" data-testid="section-toggle" :title="query ? undefined : 'Alt+↑ or Alt+↓ moves it'" @click="toggleFolded(line.id)" @keydown="nudgeLine($event, h, line)">
+                  <span class="truncate">{{ line.node.section.name }}</span>
+                  <ChevronRight :size="12" class="shrink-0 text-faint-foreground transition-transform duration-150 group-hover:text-muted-foreground" :class="line.open && 'rotate-90'" />
+                  <span v-if="!line.open && line.node.count" class="shrink-0 font-normal text-faint-foreground tabular-nums">{{ line.node.count }}</span>
+                  <i v-if="!line.open && line.node.needs" class="ml-auto size-2 shrink-0 rounded-full bg-warning" data-testid="section-needs" :title="`${line.node.needs} ${line.node.needs === 1 ? 'needs' : 'need'} you`" />
+                </button>
+                </h2>
+              </div>
+            </RowMenu>
+
+            <!-- A folder: its name, how many it holds, and whether something in it needs the owner. -->
+            <RowMenu v-else-if="line.t === 'folder'" :items="folderMenu(h, line)">
+              <div
+                class="relative mt-0.5 flex h-8 items-center rounded-lg text-muted-foreground" :class="[marked(line, 'fill') ? 'bg-accent text-foreground' : 'hover:bg-secondary hover:text-foreground', drag?.kind === 'folder' && drag.key === line.item.folder.id && 'opacity-50']"
+                draggable="true" data-testid="folder-row" :data-folder="line.item.folder.name" :data-open="line.open" @contextmenu.stop
+                @dragstart="startDrag($event, h, line, line.item.folder.name)" @dragover="hover($event, h, line)" @dragleave="leave(line)" @drop.prevent.stop="drop(h, line)">
+                <i v-if="marked(line, 'line')" class="pointer-events-none absolute inset-x-2 -top-px h-0.5 rounded-full bg-foreground" />
+                <button
+                  type="button" class="flex h-full min-w-0 flex-1 items-center gap-2 rounded-lg px-2 text-left outline-none focus-visible:ring-2 focus-visible:ring-ring" :aria-expanded="line.open"
+                  data-testid="folder-toggle" @click="toggleFolded(line.id)" @keydown="nudgeLine($event, h, line)">
+                  <ChevronRight :size="13" class="shrink-0 transition-transform duration-150" :class="line.open && 'rotate-90'" />
+                  <component :is="line.open ? FolderOpen : Folder" :size="15" :stroke-width="1.75" class="shrink-0" />
+                  <span class="truncate text-[13px] font-medium">{{ line.item.folder.name }}</span>
+                  <span class="shrink-0 text-xs text-faint-foreground tabular-nums">{{ line.item.rows.length }}</span>
+                  <i v-if="line.item.needs && !line.open" class="ml-auto size-2 shrink-0 rounded-full bg-warning" data-testid="folder-needs" :title="`${line.item.needs} ${line.item.needs === 1 ? 'needs' : 'need'} you`" />
                 </button>
               </div>
             </RowMenu>
-            <h2 v-else :class="[LABEL, over === `loose:${h.host.key}:${b.id}` && 'rounded-lg bg-accent text-foreground']" @dragover="hover($event, `loose:${h.host.key}:${b.id}`, h.host.key)" @dragleave="over = ''" @drop.prevent="dropLoose(h.host.key, h.keys)">{{ b.label }}</h2>
 
-            <template v-if="b.open">
-              <p v-if="b.folder && !b.rows.length" class="py-1 pl-[34px] text-[13px] text-faint-foreground" data-testid="folder-empty">Empty. Drag a bot or project here.</p>
-              <template v-for="r in b.rows" :key="r.key">
-                <RowMenu :items="rowMenu(r)">
-                  <div
-                    class="relative flex items-center rounded-xl" :class="[selected(r) ? 'bg-accent' : 'hover:bg-secondary', b.folder && 'ml-3', drag?.id === r.key && 'opacity-50']"
-                    draggable="true" data-testid="side-row" :data-key="r.key" :data-needs="r.needs" @contextmenu.stop
-                    @dragstart="startDrag($event, 'row', r.key, h.host.key, r.name)" @dragover="hover($event, `row:${r.key}`, h.host.key, r.key)" @dragleave="over === `row:${r.key}` && (over = '')" @drop.prevent="dropOnRow(r, h.keys)">
-                    <!-- Manual sort: the line says where the row will land. -->
-                    <i v-if="over === `row:${r.key}` && app.side.sort === 'manual'" class="pointer-events-none absolute inset-x-2 -top-px h-0.5 rounded-full bg-foreground" />
-                    <button
-                      type="button" :data-testid="r.project ? 'project-row' : 'bot-row'" :data-project="r.project?.name" :data-bot="r.bot.name" :class="[ROW, over === `row:${r.key}` && app.side.sort !== 'manual' && 'bg-accent']"
-                      @click="selectBot(h.host.key, r.bot.id)">
-                      <BotFace :state="r.needs ? 'confused' : faceForStatus(r.bot.status)" :color="r.bot.colour" :size="36" />
-                      <span class="min-w-0 flex-1">
-                        <span class="flex items-center gap-2">
-                          <span class="truncate font-medium">{{ r.name }}</span>
-                          <span v-if="r.count" class="ml-auto shrink-0 rounded-full bg-warning/15 px-1.5 text-xs text-warning tabular-nums" data-testid="needs-badge" :title="`${r.count} need you`">{{ r.count }}</span>
-                          <i v-else-if="r.needs" class="ml-auto size-2 shrink-0 rounded-full bg-warning" data-testid="needs-dot" title="Needs you" />
-                          <span v-else-if="r.next" class="ml-auto shrink-0 text-xs text-faint-foreground" data-testid="next-run" title="Next run">{{ untilTime(r.next) }}</span>
-                          <span v-else class="ml-auto shrink-0 text-xs text-faint-foreground">{{ shortTime(r.bot.last_message_at) }}</span>
-                        </span>
-                        <span class="block truncate text-[13px] leading-[18px]" :class="r.needs ? 'text-warning' : 'text-muted-foreground'" data-testid="row-line">{{ sub(r) }}</span>
+            <!-- Nothing here yet. While something is carried it is a place to drop. -->
+            <div
+              v-else-if="line.t === 'empty'" class="flex h-8 items-center rounded-lg border border-dashed text-[13px]"
+              :class="[line.folder ? 'ml-3 pl-[34px]' : 'pl-2', !drag ? 'border-transparent text-faint-foreground' : marked(line, 'fill') ? 'border-foreground text-foreground' : 'border-input text-muted-foreground']"
+              :data-testid="line.folder ? 'folder-empty' : 'section-empty'" @dragover="hover($event, h, line)" @dragleave="leave(line)" @drop.prevent.stop="drop(h, line)">
+              {{ drag ? 'Drop here' : line.folder ? 'Empty. Drag a bot or project here.' : 'Empty. Drag bots or folders here.' }}
+            </div>
+
+            <template v-else>
+              <RowMenu :items="rowMenu(h, line)">
+                <div
+                  class="relative flex items-center rounded-xl" :class="[selected(line.row) ? 'bg-accent' : 'hover:bg-secondary', line.folder && 'ml-3', drag?.key === line.id && 'opacity-50']"
+                  draggable="true" data-testid="side-row" :data-key="line.id" :data-needs="line.row.needs" @contextmenu.stop
+                  @dragstart="startDrag($event, h, line, line.row.name)" @dragover="hover($event, h, line)" @dragleave="leave(line)" @drop.prevent.stop="drop(h, line)">
+                  <!-- Manual sort: the line says where the row will land. -->
+                  <i v-if="marked(line, 'line')" class="pointer-events-none absolute inset-x-2 -top-px h-0.5 rounded-full bg-foreground" />
+                  <button
+                    v-if="line.row.group" type="button" data-testid="group-row" :data-group="line.row.name" :class="[ROW, marked(line, 'fill') && 'bg-accent']"
+                    @click="openRow(line.row)" @keydown="nudgeLine($event, h, line)">
+                    <!-- Group chats: the faces of the first members, stacked. -->
+                    <span class="relative size-9 shrink-0">
+                      <BotFace
+                        v-for="(m, n) in h.host.bots.filter((x) => line.row.group!.bot_ids.includes(x.id)).slice(0, 2)" :key="m.id" state="idle" still :color="m.colour" :size="24"
+                        class="absolute" :class="n ? 'right-0 bottom-0' : 'top-0 left-0'" />
+                    </span>
+                    <span class="min-w-0 flex-1">
+                      <span class="flex items-baseline gap-2">
+                        <span class="truncate font-medium">{{ line.row.name }}</span>
+                        <span class="ml-auto shrink-0 text-xs text-faint-foreground">{{ shortTime(line.row.group.last_message_at) }}</span>
                       </span>
-                    </button>
-                    <button
-                      v-if="r.workers.length" type="button" class="mr-1 grid size-6 shrink-0 place-items-center rounded-md text-muted-foreground hover:bg-accent hover:text-foreground"
-                      :aria-expanded="!app.folded.includes(r.project!.id)" :aria-label="`Workers of ${r.name}`" data-testid="project-fold" @click="toggleFolded(r.project!.id)">
-                      <ChevronRight :size="14" class="transition-transform duration-150" :class="!app.folded.includes(r.project!.id) && 'rotate-90'" />
-                    </button>
-                  </div>
+                      <span class="block truncate text-[13px] leading-[18px] text-muted-foreground">{{ sub(line.row) }}</span>
+                    </span>
+                  </button>
+                  <button
+                    v-else type="button" :data-testid="line.row.project ? 'project-row' : 'bot-row'" :data-project="line.row.project?.name" :data-bot="line.row.bot!.name"
+                    :class="[ROW, marked(line, 'fill') && 'bg-accent']" @click="openRow(line.row)" @keydown="nudgeLine($event, h, line)">
+                    <BotFace :state="line.row.needs ? 'confused' : faceForStatus(line.row.bot!.status)" :color="line.row.bot!.colour" :size="36" />
+                    <span class="min-w-0 flex-1">
+                      <span class="flex items-center gap-2">
+                        <span class="truncate font-medium">{{ line.row.name }}</span>
+                        <span v-if="line.row.count" class="ml-auto shrink-0 rounded-full bg-warning/15 px-1.5 text-xs text-warning tabular-nums" data-testid="needs-badge" :title="`${line.row.count} need you`">{{ line.row.count }}</span>
+                        <i v-else-if="line.row.needs" class="ml-auto size-2 shrink-0 rounded-full bg-warning" data-testid="needs-dot" title="Needs you" />
+                        <span v-else-if="line.row.next" class="ml-auto shrink-0 text-xs text-faint-foreground" data-testid="next-run" title="Next run">{{ untilTime(line.row.next) }}</span>
+                        <span v-else class="ml-auto shrink-0 text-xs text-faint-foreground">{{ shortTime(line.row.bot!.last_message_at) }}</span>
+                      </span>
+                      <span class="block truncate text-[13px] leading-[18px]" :class="line.row.needs ? 'text-warning' : 'text-muted-foreground'" data-testid="row-line">{{ sub(line.row) }}</span>
+                    </span>
+                  </button>
+                  <button
+                    v-if="line.row.workers.length" type="button" class="mr-1 grid size-6 shrink-0 place-items-center rounded-md text-muted-foreground hover:bg-accent hover:text-foreground"
+                    :aria-expanded="!app.folded.includes(line.row.project!.id)" :aria-label="`Workers of ${line.row.name}`" data-testid="project-fold" @click="toggleFolded(line.row.project!.id)">
+                    <ChevronRight :size="14" class="transition-transform duration-150" :class="!app.folded.includes(line.row.project!.id) && 'rotate-90'" />
+                  </button>
+                </div>
+              </RowMenu>
+              <!-- Live workers sit under their project. -->
+              <template v-if="line.row.project && !app.folded.includes(line.row.project.id)">
+                <RowMenu v-for="w in line.row.workers" :key="w.id" :items="workerMenu(h.host, w)">
+                  <button
+                    type="button" data-testid="worker-row" :title="w.branch" :data-status="w.status" :class="line.folder ? 'pl-[66px]' : 'pl-[54px]'"
+                    class="flex h-7 w-full items-center gap-2 rounded-lg pr-2 text-left text-[13px] text-muted-foreground hover:bg-secondary hover:text-foreground"
+                    @contextmenu.stop @click="openRow(line.row).then(() => openWorker(w.id))">
+                    <i class="size-1.5 shrink-0 rounded-full" :class="w.status === 'waiting' ? 'bg-warning' : 'bg-success'" />
+                    <span class="truncate">{{ w.name }}</span>
+                    <span v-if="w.status === 'waiting'" class="ml-auto shrink-0 text-xs text-warning">Needs you</span>
+                  </button>
                 </RowMenu>
-                <!-- Live workers sit under their project. -->
-                <template v-if="r.project && !app.folded.includes(r.project.id)">
-                  <RowMenu v-for="w in r.workers" :key="w.id" :items="workerMenu(h.host, w)">
-                    <button
-                      type="button" data-testid="worker-row" :title="w.branch" :data-status="w.status" :class="b.folder ? 'pl-[66px]' : 'pl-[54px]'"
-                      class="flex h-7 w-full items-center gap-2 rounded-lg pr-2 text-left text-[13px] text-muted-foreground hover:bg-secondary hover:text-foreground"
-                      @contextmenu.stop @click="selectBot(h.host.key, r.bot.id).then(() => openWorker(w.id))">
-                      <i class="size-1.5 shrink-0 rounded-full" :class="w.status === 'waiting' ? 'bg-warning' : 'bg-success'" />
-                      <span class="truncate">{{ w.name }}</span>
-                      <span v-if="w.status === 'waiting'" class="ml-auto shrink-0 text-xs text-warning">Needs you</span>
-                    </button>
-                  </RowMenu>
-                </template>
               </template>
             </template>
           </template>
-
-          <div
-            v-if="draggingOut(h.host.key)" class="mt-1 grid h-9 place-items-center rounded-lg border border-dashed text-[13px]" :class="over === `out:${h.host.key}` ? 'border-foreground text-foreground' : 'border-input text-muted-foreground'"
-            data-testid="drop-loose" @dragover="hover($event, `out:${h.host.key}`, h.host.key)" @dragleave="over = ''" @drop.prevent="dropLoose(h.host.key, h.keys)">
-            Drop here for no folder
-          </div>
-
-          <template v-if="h.chats.length">
-            <h2 :class="LABEL">Groups</h2>
-            <!-- Group chats: the faces of the first members, stacked. -->
-            <RowMenu v-for="c in h.chats" :key="c.id" :items="groupMenu(h.host, c)">
-              <button
-                type="button" data-testid="group-row" :data-group="c.name" class="w-full" @contextmenu.stop
-                :class="[ROW, app.sel?.host === h.host.key && app.sel.groupId === c.id ? 'bg-accent' : 'hover:bg-secondary']" @click="selectGroup(h.host.key, c.id)">
-                <span class="relative size-9 shrink-0">
-                  <BotFace
-                    v-for="(m, n) in h.host.bots.filter((x) => c.bot_ids.includes(x.id)).slice(0, 2)" :key="m.id" state="idle" still :color="m.colour" :size="24"
-                    class="absolute" :class="n ? 'right-0 bottom-0' : 'top-0 left-0'" />
-                </span>
-                <span class="min-w-0 flex-1">
-                  <span class="flex items-baseline gap-2">
-                    <span class="truncate font-medium">{{ c.name }}</span>
-                    <span class="ml-auto shrink-0 text-xs text-faint-foreground">{{ shortTime(c.last_message_at) }}</span>
-                  </span>
-                  <span class="block truncate text-[13px] leading-[18px] text-muted-foreground">{{ c.last_message || `${c.bot_ids.length} bots` }}</span>
-                </span>
-              </button>
-            </RowMenu>
-          </template>
         </section>
-        <p v-if="filter.trim() && !shown" class="px-2 py-3 text-[13px] text-muted-foreground" data-testid="no-match">Nothing matches.</p>
+        <p v-if="query && !shown" class="px-2 py-3 text-[13px] text-muted-foreground" data-testid="no-match">Nothing matches.</p>
+        <p v-if="app.sideNote" class="px-2 py-2 text-[13px] text-destructive" role="alert" data-testid="side-note">{{ app.sideNote }}</p>
+        <p class="sr-only" aria-live="polite">{{ announce }}</p>
       </nav>
     </RowMenu>
     <div class="flex h-11 shrink-0 items-center px-3">
@@ -458,6 +658,6 @@ const ICON_BUTTON = 'grid size-8 shrink-0 place-items-center rounded-lg text-mut
         <ChartNoAxesColumn :size="16" :stroke-width="1.75" />
       </button>
     </div>
-    <FolderDialog v-model:ask="ask" />
+    <SideDialog v-model:ask="ask" />
   </aside>
 </template>

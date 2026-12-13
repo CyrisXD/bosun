@@ -217,11 +217,24 @@ const sidePending = new Map<string, number>()
 const sideSaved = new Map<string, SideLayout>()
 let sideNoteTimer: ReturnType<typeof setTimeout> | undefined
 
+function showSideNote(text: string): void {
+  app.sideNote = text
+  clearTimeout(sideNoteTimer)
+  sideNoteTimer = setTimeout(() => (app.sideNote = ''), 6000)
+}
+
 export function editSide(hostKey: string, change: (l: SideLayout) => void): Promise<void> {
   const host = app.hosts.find((h) => h.key === hostKey)
-  if (!host?.side) return Promise.resolve()
+  if (!host) return Promise.resolve()
+  if (!host.side) {
+    showSideNote(host.state === 'open' ? 'This host keeps no sections yet. Update Bosun there.' : 'This host is not reachable, so the list cannot change now.')
+    return Promise.resolve()
+  }
   const shown = cloneLayout(host.side)
   change(shown)
+  // Shown as saved already (an arranged list draws its empty sections too); the real version
+  // comes back with the save.
+  shown.rev += 1
   host.side = shown
   sidePending.set(hostKey, (sidePending.get(hostKey) ?? 0) + 1)
   const run = async (): Promise<void> => {
@@ -244,9 +257,7 @@ export function editSide(hostKey: string, change: (l: SideLayout) => void): Prom
       }
     } catch (e) {
       sideSaved.delete(hostKey)
-      app.sideNote = `Not saved: ${e instanceof Error ? e.message : String(e)}`
-      clearTimeout(sideNoteTimer)
-      sideNoteTimer = setTimeout(() => (app.sideNote = ''), 6000)
+      showSideNote(`Not saved: ${e instanceof Error ? e.message : String(e)}`)
     } finally {
       const left = (sidePending.get(hostKey) ?? 1) - 1
       sidePending.set(hostKey, left)

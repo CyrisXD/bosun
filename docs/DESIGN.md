@@ -29,19 +29,35 @@ With several hosts there is one row per host, tagged with the host. On the phone
 row of Home once it exists (it is made on the Mac).
 
 **Sidebar** (left; drag its edge, 220 to 440 px). Search, a sort menu and a `+` menu on top. Then
-the owner's folders, then Projects, Bots, Automations, Groups. A section with nothing in it is not
-drawn. With more than one host, each host gets its own block under its name and an online dot. A
+the owner's **sections**, an accordion: each is a quiet label (12 px, medium, muted ink) with a
+chevron after the name; a click folds it, and folded it shows how many it holds and the amber dot
+when one of them needs the owner. Sections hold folders and rows in any mix. A new host starts with
+Projects, Bots, Automations, Groups, and until the owner arranges anything an empty one is not
+drawn (the list looks as it did before sections); after that every section shows, an empty one
+with a faint "Empty" that becomes a dashed drop place while something
+is carried (same height, so nothing jumps). With more than one host, each host gets its own block under its name and an online dot. A
 project row shows its manager's face; its running workers sit under it as small rows and can be
 folded. The foot has three icons: Settings, Computers, Usage.
-- **Folders** group projects and bots on this desktop only. Make one from the `+` menu or a
-  right-click; move a row with "Move to folder" or by dragging it onto the folder; drag it to
-  "No folder" (or a section label) to take it out. A name is needed, 60 characters at most, and
-  no two folders of a host share one. Deleting a folder leaves what was in it in the list.
-- **Sort**: Recent (the default), Activity (what needs the owner, then what is working), Name,
-  Manual. In Manual, rows and folders go where they are dropped.
+- **Sections and folders** are kept on the host, so every app and phone on it shows them. Make
+  one from the `+` menu, the list's right-click, a section's right-click or a row's "Move to".
+  A name is needed, 60 characters at most; no two sections share one, nor two folders in one
+  section. Rows of any kind (projects, bots, automations, groups) move with "Move to" (each
+  section, its folders indented under it, then New folder…, New section…) or by dragging onto a
+  section, a folder or another row. A folder moves with "Move to section" or by dragging, and
+  takes its rows along. A new row lands loose in the section of its kind. Deleting a folder leaves
+  its rows loose in its section; deleting a section asks where its folders and rows go (the
+  section above by default) and its kinds go there too, so nothing is ever deleted with it. The
+  last section cannot be deleted.
+- **Sort** (this desktop only): Recent (the default), Activity (what needs the owner, then what is
+  working), Name, Manual. It orders rows inside each folder and section; sections always keep the
+  owner's order. Manual mixes folders and rows where they were dropped; the other sorts put
+  folders first. A search opens every section and folder with a match and hides the rest.
+- **Moving with the keyboard**: Alt+↑ / Alt+↓ on a focused section moves it; in Manual it moves a
+  focused row or folder among its neighbours. Sections (always) and rows and folders (in Manual)
+  have Move up / Move down in their right-click menu. A polite live region says what moved.
 - **Needs you.** A bot needs the owner when it waits, one of its workers waits, or one of its
   items is marked "needs you". Its row then shows the confused face in amber, "Needs you" in
-  amber as its line, and an amber count (items) or dot. A folded folder shows the dot for its
+  amber as its line, and an amber count (items) or dot. A folded folder or section shows the dot for its
   rows. The chat header and the panel say "Needs you" too.
   Wherever it can, "Needs you" says what for: the row's line and the panel's line are the thing
   itself ("Wants to use Bash", the question asked, "gfx-tune is waiting in its terminal", an
@@ -131,7 +147,7 @@ between fit and the picture's own pixels; a drag moves a zoomed picture; 0 or Es
 Copy, Save to Downloads and Open in Preview (Share on the phone) sit at the top right. It fades
 over 120 ms, the page behind does not scroll, and closing gives the keyboard back.
 
-**Right-click menus.** Sidebar rows (open, a mode, move to folder, copy, remove), folders, workers,
+**Right-click menus.** Sidebar rows (open, a mode, move to, copy, remove), sections, folders, workers,
 groups, the list itself (new, sort), chat messages (copy), changed files (open, stage, discard,
 copy path) and commits (open, compare, copy). Text fields get the system's Cut, Copy, Paste.
 
@@ -189,8 +205,8 @@ takes the full width. Usage, Computers, the command palette (⌘K), the settings
 project, bot and group dialogs are sheets over the window. Terminals are a mode of the panel.
 None of them is open until asked for.
 
-**Phone** (`apps/mobile`, see `docs/MOBILE.md`). One column: Home is the sidebar's sections with
-"Needs you" first, then a chat or a project pushed over it. Same tokens, faces and blocks as the
+**Phone** (`apps/mobile`, see `docs/MOBILE.md`). One column: Home is the sidebar's sections (as arranged
+on the Mac, folding with a tap) with "Needs you" first, then a chat or a project pushed over it. Same tokens, faces and blocks as the
 desktop. No sidebar, no panel, no editing. A project's screen has the panel's modes as a segmented
 strip at the top: Overview, Files (read only) and Terminal.
 

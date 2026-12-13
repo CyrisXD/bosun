@@ -33,7 +33,10 @@ Not done: a real phone. That needs an Apple developer team for signing, which th
 
 - **Home**: Needs you (cards and items waiting for the owner, a worker's permission requests and
   questions among them), Projects (manager face, live worker count, "Needs you" when the manager
-  or one of its workers waits), Bots, Automations, Groups. Pull to refresh; updates live.
+  or one of its workers waits), then the host's sections as the owner arranged them on the Mac
+  (`side.get`): each folds with a tap (remembered on the phone), folders show as small headings
+  with their rows under them, in the owner's Manual order. The phone does not edit them. Pull to
+  refresh; updates live.
 - **Chat**: streaming replies, every block the desktop draws, cards answered with one tap, `@`
   for a group's members, a photo from the library or camera as an attachment.
 - **Project**: workers (state, branch, +/−, files not committed), open pull requests with their

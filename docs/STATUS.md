@@ -957,3 +957,18 @@ Gaps: no confirmation email, so anyone can add someone else's address.
   prefers an exact id over a `:free` variant; Remove on a kept server shows its error; the Tools
   page's simulator section is "Simulator devices".
 - Tests: `pnpm check` passed (377 Rust tests, 85 unit tests); desktop e2e 51 passed, 1 skipped.
+
+## Sections in the bot list (2026-12-14, branch `sidebar-sections`)
+- The sidebar has sections: any number, made, renamed, moved (drag, Alt+↑/↓, Move up/down) and
+  deleted (contents move to a section the owner picks); each folds like an accordion and, folded,
+  shows its count and the needs-you dot. Sections hold folders and rows in any mix; folders hold
+  rows. Projects, bots, automations and groups move by drag or "Move to".
+- The layout is on the daemon (`side.get` / `side.set` with a version, `changed {topic: "side"}`),
+  so the phone's Home shows the same sections (folding on the phone). Folders kept by the desktop
+  before move to the host on first read. The demo daemon seeds a layout.
+- Tests: `crates/bosund/src/side.rs` (checks), `tests/m33_side.rs` (save, version, signal,
+  pruning), `packages/ui/src/lib/side.test.ts` (tree, sorts, moves), the desktop's
+  `lib/side.test.ts` (carrying old folders), the sidebar e2e in `layout.spec.ts` and the phone e2e.
+- Gaps: no editing on the phone; a drag cannot move a row to another host; the phone's first e2e
+  test fails at the attachment check (an image is now drawn as a picture, not an attachment
+  block); this branch does not touch that.

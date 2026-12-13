@@ -58,12 +58,31 @@ test('the phone pairs, shows what needs the owner, chats, answers cards, follows
     await expect(home.getByTestId('need')).toContainText('Renew the domain')
     await expect(page.getByTestId('badge')).toHaveText('1')
     await expect(home.locator('[data-testid="project-row"][data-project="Harbor"]')).toBeVisible()
-    await expect(home.getByTestId('home-bots').getByTestId('bot-row')).toHaveText([/Ada/, /Juno/])
-    await expect(home.getByTestId('home-automations').getByTestId('bot-row')).toHaveText([/Nightwatch/])
+    await expect(home.locator('[data-testid="home-section"][data-section="Bots"]').getByTestId('bot-row')).toHaveText([/Ada/, /Juno/])
+    await expect(home.locator('[data-testid="home-section"][data-section="Automations"]').getByTestId('bot-row')).toHaveText([/Nightwatch/])
     await expect(home.locator('[data-testid="group-row"][data-group="Launch"]')).toBeVisible()
     // Every row is a 44 pt touch target or more.
     const heights = await home.locator('[data-testid="bot-row"], [data-testid="need"], [data-testid="project-row"]').evaluateAll((els) => els.map((e) => e.getBoundingClientRect().height))
     expect(Math.min(...heights)).toBeGreaterThanOrEqual(44)
+
+    // ---- the sections the owner made on the Mac, with their folders; a section folds ----
+    const side = rpc<Record<string, unknown> & { sections: unknown[] }>('side.get', {})
+    rpc('side.set', {
+      ...side,
+      sections: [{ id: 's_mine', name: 'Personal', kinds: [] }, ...side.sections],
+      folders: [{ id: 'f_home', name: 'Home', section: 's_mine' }],
+      places: [{ key: `bot:${ada.id}`, section: 's_mine', folder: 'f_home' }, { key: `bot:${juno.id}`, section: 's_mine', folder: null }],
+    })
+    const personal = home.locator('[data-testid="home-section"][data-section="Personal"]')
+    await expect(personal.getByTestId('home-folder')).toHaveText('Home')
+    await expect(personal.getByTestId('bot-row')).toHaveText([/Ada/, /Juno/])
+    expect(await home.getByTestId('home-section').evaluateAll((els) => els.map((e) => e.getAttribute('data-section')))).toEqual(['Personal', 'Projects', 'Automations', 'Groups'])
+    await shot(page, 'phone-sections.png')
+    await personal.getByTestId('home-section-toggle').tap()
+    await expect(personal).toHaveAttribute('data-open', 'false')
+    await expect(personal.getByTestId('bot-row')).toHaveCount(0)
+    await expect(personal.getByTestId('home-section-toggle')).toContainText('2')
+    await personal.getByTestId('home-section-toggle').tap()
 
     // ---- chat: a reply streams, with a table, a chart and a PR card ----
     await home.locator('[data-testid="bot-row"][data-bot="Ada"]').tap()
@@ -311,9 +330,9 @@ test('the main bot is first on Home, and its cards are answered from the phone',
     const row = home.getByTestId('home-main').getByTestId('main-row')
     await expect(row).toContainText('Bosun')
     await expect(row).toContainText('Manages your projects, bots and groups')
-    await expect(home.getByTestId('home-bots').getByTestId('bot-row')).toHaveText([/Ada/, /Old notes/])
+    await expect(home.locator('[data-testid="home-section"][data-section="Bots"]').getByTestId('bot-row')).toHaveText([/Ada/, /Old notes/])
     const first = await row.boundingBox()
-    const bots = await home.getByTestId('home-bots').boundingBox()
+    const bots = await home.locator('[data-testid="home-section"][data-section="Bots"]').boundingBox()
     expect(first!.y).toBeLessThan(bots!.y)
 
     // Ask it to delete a bot: the card comes up in its chat, and Allow on the phone does it.

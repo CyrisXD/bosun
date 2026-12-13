@@ -573,7 +573,7 @@ const ICON_BUTTON = 'grid size-8 shrink-0 place-items-center rounded-lg text-mut
               v-else-if="line.t === 'empty'" class="flex h-8 items-center rounded-lg border border-dashed text-[13px]"
               :class="[line.folder ? 'ml-3 pl-[34px]' : 'pl-2', !drag ? 'border-transparent text-faint-foreground' : marked(line, 'fill') ? 'border-foreground text-foreground' : 'border-input text-muted-foreground']"
               :data-testid="line.folder ? 'folder-empty' : 'section-empty'" @dragover="hover($event, h, line)" @dragleave="leave(line)" @drop.prevent.stop="drop(h, line)">
-              {{ drag ? 'Drop here' : line.folder ? 'Empty. Drag a bot or project here.' : 'Empty. Drag bots or folders here.' }}
+              {{ drag ? 'Drop here' : line.folder ? 'Empty. Drag a bot or project here.' : 'Empty' }}
             </div>
 
             <template v-else>

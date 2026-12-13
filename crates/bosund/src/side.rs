@@ -18,7 +18,11 @@ const MAX_ROWS: usize = 10_000;
 
 /// The list before the owner changed anything: one section a kind, as the list always looked.
 pub fn starting_layout() -> SideLayout {
-    let section = |id: &str, name: &str, kind: &str| SideSection { id: id.into(), name: name.into(), kinds: vec![kind.into()] };
+    let section = |id: &str, name: &str, kind: &str| SideSection {
+        id: id.into(),
+        name: name.into(),
+        kinds: vec![kind.into()],
+    };
     SideLayout {
         rev: 0,
         sections: vec![
@@ -59,7 +63,11 @@ pub fn validate(mut l: SideLayout) -> RpcResult<SideLayout> {
     if l.sections.is_empty() {
         return Err(RpcErr::invalid("Keep at least one section."));
     }
-    if l.sections.len() > MAX_SECTIONS || l.folders.len() > MAX_FOLDERS || l.places.len() > MAX_ROWS || l.order.len() > MAX_ROWS {
+    if l.sections.len() > MAX_SECTIONS
+        || l.folders.len() > MAX_FOLDERS
+        || l.places.len() > MAX_ROWS
+        || l.order.len() > MAX_ROWS
+    {
         return Err(RpcErr::invalid("Too many sections, folders or rows."));
     }
     let mut ids = HashSet::new();
@@ -134,8 +142,13 @@ impl Daemon {
     /// The layout, less rows whose bot or group is gone.
     pub fn side_layout(&self) -> RpcResult<SideLayout> {
         let mut l = self.stored_side();
-        let mut live: HashSet<String> =
-            self.db.bots()?.into_iter().filter(|b| b.kind != BotKind::Main).map(|b| format!("bot:{}", b.id)).collect();
+        let mut live: HashSet<String> = self
+            .db
+            .bots()?
+            .into_iter()
+            .filter(|b| b.kind != BotKind::Main)
+            .map(|b| format!("bot:{}", b.id))
+            .collect();
         live.extend(self.list_groups()?.into_iter().map(|g| format!("group:{}", g.id)));
         l.places.retain(|p| live.contains(&p.key));
         l.order.retain(|k| k.starts_with("folder:") || live.contains(k));

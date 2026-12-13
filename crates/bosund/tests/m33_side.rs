@@ -17,12 +17,16 @@ async fn sections_are_kept_on_the_host_with_a_version() {
     // Before the owner changes anything: one section a kind, rev 0.
     let l = c.call("side.get", json!({})).await.unwrap();
     assert_eq!(l["rev"], 0);
-    let names: Vec<_> = l["sections"].as_array().unwrap().iter().map(|s| s["name"].as_str().unwrap()).collect();
+    let names: Vec<_> =
+        l["sections"].as_array().unwrap().iter().map(|s| s["name"].as_str().unwrap()).collect();
     assert_eq!(names, ["Projects", "Bots", "Automations", "Groups"]);
 
     // A new section with a folder holding the bot; everyone hears of it.
     let mut next = l.clone();
-    next["sections"].as_array_mut().unwrap().insert(0, json!({ "id": "s_personal", "name": "Personal", "kinds": [] }));
+    next["sections"]
+        .as_array_mut()
+        .unwrap()
+        .insert(0, json!({ "id": "s_personal", "name": "Personal", "kinds": [] }));
     next["folders"] = json!([{ "id": "f_home", "name": "Home", "section": "s_personal" }]);
     next["places"] = json!([{ "key": key, "section": "s_bots", "folder": "f_home" }]);
     let saved = c.call("side.set", next.clone()).await.unwrap();

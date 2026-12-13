@@ -1385,7 +1385,11 @@ impl Seeder<'_> {
             name: name.into(),
             kinds: kinds.iter().map(|k| k.to_string()).collect(),
         };
-        let folder = |id: &str, name: &str, section: &str| SideFolder { id: id.into(), name: name.into(), section: section.into() };
+        let folder = |id: &str, name: &str, section: &str| SideFolder {
+            id: id.into(),
+            name: name.into(),
+            section: section.into(),
+        };
         let place = |key: String, section: &str, folder: Option<&str>| SidePlace {
             key,
             section: section.into(),
@@ -1409,7 +1413,10 @@ impl Seeder<'_> {
                 section("s_personal", "Personal", &["bot", "group"]),
                 section("s_automations", "Automations", &["automation"]),
             ],
-            folders: vec![folder("f_clients", "Client work", "s_work"), folder("f_studio", "Studio", "s_personal")],
+            folders: vec![
+                folder("f_clients", "Client work", "s_work"),
+                folder("f_studio", "Studio", "s_personal"),
+            ],
             places,
             order: vec![],
         })?;

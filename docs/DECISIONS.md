@@ -1643,3 +1643,34 @@ that fails to load as "Picture no longer available", so they read the same.
   fold summary shortens them. Anything else is gh's own line.
 - **The chat's find bar covers panel keys only while focus is in it**: it stays open beside the
   chat, so ⌘1–⌘6 still work once the owner clicks elsewhere.
+
+## 2026-12-14 Sections in the bot list
+- **The layout lives on the daemon** (`side.get` / `side.set`, kv key `side_layout`), not in the
+  desktop's storage as folders did. Why: the phone and a second Mac should show the same list, and
+  AGENTS.md has the daemon own state. The sort and what is folded stay per app: they are how one
+  screen likes to look, not how the bots are organised.
+- **Whole layout, with a version.** `side.set` takes the whole layout and the `rev` it was based
+  on; a stale `rev` is refused (`-32009`) and the app makes its change again on the fresh layout
+  (twice at most). Why: every change is small and the layout is small, so one method beats ten
+  (add section, move folder, …), and no change made elsewhere is silently lost. The app queues
+  its own changes per host and shows each one at once.
+- **Starting layout: one section a kind** (Projects, Bots, Automations, Groups), each the home of
+  its kind. Rows without a place sit loose in their kind's home, so a new bot needs no write and
+  lands where it always did. Until the first save an empty section is not drawn, so a fresh
+  install looks as it did before sections.
+- **Every kind has exactly one home.** Deleting a section hands its kinds, folders and rows to the
+  section the owner picks (the one above by default). Nothing is deleted with a section, and the
+  last one cannot go. A kind without a home after a save goes to the first section.
+- **Folders this desktop kept before** go to the host the first time it is read with `rev` 0: each
+  folder to the section of the kind most of its rows are (Projects when even or empty), rows and
+  the Manual order kept. The folders of a host stay in local storage until that host is reached.
+- **Groups are rows like the rest** and can be moved into any section or folder.
+- **Manual mixes folders and rows** in one order (`order` holds row keys and `folder:<id>`); the
+  other sorts put folders first and order them by what is in them, as before. Sections always
+  keep the owner's order.
+- **Keyboard:** Alt+↑/↓ and Move up / Move down in the menus, plus "Move to" with every section
+  and folder. Dragging needs no keyboard twin beyond these.
+- **The phone shows, the Mac arranges.** Editing on the phone was left out: drag on a phone list
+  needs its own gestures, and the owner arranges on the Mac.
+- **Demo**: the demo daemon seeds Work (projects, Client work folder), Personal (bots, groups,
+  Studio folder) and Automations, so the demo shows sections without the app doing anything.

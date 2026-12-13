@@ -3,7 +3,7 @@
 // a reply streams come from @bosun/client.
 import {
   type Attachment, BosunClient, type Bot, type ChatEvent, type ChatState, type ConnState, type Group, type HostInfo, type Item, type MentionRef, type PendingCard, type Project,
-  type Routine, RpcError, UNAUTHORIZED, type Worker, chatEvents, isOldPairLink, mergeFresh, parsePairLink, upsertMessage,
+  type Routine, RpcError, type SideLayout, UNAUTHORIZED, type Worker, chatEvents, isOldPairLink, mergeFresh, parsePairLink, upsertMessage,
 } from '@bosun/client'
 import { cardFailed, cardText, pictureUrl } from '@bosun/ui'
 import { type Raw, computed, markRaw, reactive } from 'vue'
@@ -26,6 +26,8 @@ export interface Host {
   routines: Routine[]
   workers: Worker[]
   cards: PendingCard[]
+  /** How the owner arranged the bot list on the Mac (null until read). */
+  side: SideLayout | null
 }
 
 export type Screen =
@@ -47,6 +49,8 @@ export const app = reactive({
   stack: [] as Screen[],
   chats: {} as Record<string, ChatState>,
   theme: (localStorage.getItem('bosun.theme') ?? 'dark') as 'dark' | 'light',
+  /** Sections of Home folded on this phone. */
+  folded: JSON.parse(localStorage.getItem('bosun.folded') ?? '[]') as string[],
   /** A card that just arrived somewhere else in the app. */
   banner: null as null | { host: string; card: PendingCard; text: string; who: string },
   /** The last save of the hosts failed (no Keychain access). */
@@ -65,6 +69,14 @@ export function push(screen: Screen): void {
 }
 export function pop(): void {
   app.stack.pop()
+}
+
+/** Fold or unfold a section of Home (this phone only). */
+export function toggleFolded(id: string): void {
+  const i = app.folded.indexOf(id)
+  if (i >= 0) app.folded.splice(i, 1)
+  else app.folded.push(id)
+  localStorage.setItem('bosun.folded', JSON.stringify(app.folded))
 }
 
 export function setTheme(theme: 'dark' | 'light'): void {
@@ -139,6 +151,7 @@ async function refresh(host: Host, topic: string): Promise<void> {
     if (all || topic === 'workers') host.workers = await c.call('worker.list', {})
     if (all || topic === 'cards') noteCards(host, await c.call('card.pending'), !host.loaded)
     if (all || topic === 'host') host.info = await c.call('host.info')
+    if (all || topic === 'side') host.side = await c.call('side.get').catch(() => host.side)
     if (all || topic === 'usage') app.usageTick++
     if (all || topic === 'workers' || topic.startsWith('git:') || topic.startsWith('files:')) app.gitTick++
     if (topic.startsWith('chat:')) await reloadChat(host, topic.slice(5))
@@ -154,7 +167,7 @@ async function refresh(host: Host, topic: string): Promise<void> {
 
 function addHost(def: SavedHost): Host {
   const client = markRaw(new BosunClient({ url: def.url, token: def.token }))
-  const host = reactive<Host>({ ...def, client, state: 'connecting', info: null, loaded: false, bots: [], groups: [], projects: [], items: [], routines: [], workers: [], cards: [] }) as Host
+  const host = reactive<Host>({ ...def, client, state: 'connecting', info: null, loaded: false, bots: [], groups: [], projects: [], items: [], routines: [], workers: [], cards: [], side: null }) as Host
   app.hosts.push(host)
   client.on('state', (s) => {
     host.state = s

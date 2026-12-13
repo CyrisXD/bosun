@@ -508,6 +508,16 @@ it should show; an app with a real browser draws it.
 - `memory.add {bot_id? | chat_id?, fact}` → the result in words ("Added."): the owner's
   `/remember`. One dated line with `· from: owner`, history source `owner`; no turn runs. A
   near-copy of a line already there, or an empty fact, is refused.
+- `side.get` → `SideLayout {rev, sections[{id, name, kinds}], folders[{id, name, section}],
+  places[{key, section, folder?}], order}`: how the owner arranged the bot list on this host.
+  `key` is `bot:<id>` (a project by its manager) or `group:<id>`; a row with no place sits loose
+  in the section whose `kinds` holds its kind (`project`, `bot`, `automation`, `group`; each kind
+  has exactly one). `order` is the Manual order of row keys and `folder:<id>`. Before the first
+  save `rev` is 0 and the sections are Projects, Bots, Automations, Groups. Rows of deleted bots
+  and groups are left out. `side.set {…the whole layout, rev}` saves it when `rev` is the stored
+  one (else error `-32009`, read again and redo), checks names (needed, 60 characters, no two
+  sections alike, no two folders alike in a section) and ids, drops places and order entries that
+  point at nothing, gives every kind a home, and sends `changed {topic: "side"}`.
 - `settings.get` → `AppSettings {confirm_clear_chat}`; `settings.set {…}` sends
   `changed {topic: "settings"}`.
 - MCP tools: `memory_add {fact}`, `memory_replace {old, fact}`, `memory_forget {words}`,

@@ -1,8 +1,9 @@
 <script setup lang="ts">
-// Hosts: the machines this app talks to. This Mac is always there; others are added from a pairing
-// link copied on that machine. Below: pairing a phone or another computer with this Mac, by picking
-// how it reaches this Mac (Tailscale, or this network), and the devices that have paired, each with
-// its own access that can be taken away. Nothing is typed.
+// Two pages of Settings → Machines. Hosts (`part="hosts"`): the machines this app talks to. This
+// Mac is always there; others are added from a pairing link copied on that machine. Devices
+// (`part="devices"`): the devices paired with this Mac, each with its own access that can be taken
+// away, and pairing another one by picking how it reaches this Mac (Tailscale, or this network).
+// Nothing is typed.
 import type { Device, NetworkOption, NetworkStatus } from '@bosun/client'
 import { UiButton } from '@bosun/ui'
 import { Check, ClipboardPaste, LoaderCircle, Smartphone, X } from 'lucide-vue-next'
@@ -13,6 +14,7 @@ import { EMPTY, ICON, LIST, ROW } from '../lib/botEdit'
 import { app, forgetHost, onChanged, pairHost } from '../store'
 import SettingsGroup from './settings/SettingsGroup.vue'
 
+const props = defineProps<{ part: 'hosts' | 'devices' }>()
 const error = ref('')
 const busy = ref(false)
 const local = computed(() => app.hosts.find((h) => h.local) ?? null)
@@ -24,7 +26,7 @@ async function add(): Promise<void> {
   busy.value = true
   try {
     const link = await window.bosunShell.copiedPairLink()
-    if (!link) throw new Error('No pairing link is copied. On the other machine: Settings, Hosts, pick how to reach it, then Copy link.')
+    if (!link) throw new Error('No pairing link is copied. On the other machine: Settings, Devices, pick how to reach it, then Copy link.')
     await pairHost(link)
   } catch (e) {
     error.value = (e as Error).message
@@ -44,9 +46,9 @@ async function loadNet(): Promise<void> {
   // Keep the pick; else where it listens now; else the first way a phone can use.
   if (!opts.some((o) => o.ip === choice.value)) choice.value = (opts.find((o) => o.ip === net.value?.listening) ?? opts.find((o) => o.phone) ?? opts[0])?.ip ?? ''
 }
-watch(() => local.value?.key, () => void loadNet(), { immediate: true })
+watch(() => local.value?.key, () => void (props.part === 'devices' && loadNet()), { immediate: true })
 const stopWatch = onChanged((key, topic) => {
-  if (key === local.value?.key && (topic === 'network' || topic === '*')) void loadNet()
+  if (props.part === 'devices' && key === local.value?.key && (topic === 'network' || topic === '*')) void loadNet()
 })
 onBeforeUnmount(stopWatch)
 const describe = (o: NetworkOption): string =>
@@ -110,8 +112,8 @@ async function revoke(d: Device): Promise<void> {
 </script>
 
 <template>
-  <div data-testid="hosts">
-  <SettingsGroup hint="Machines that run your bots. Each keeps its own bots, chats and secrets.">
+  <div data-testid="hosts" :data-part="part">
+  <SettingsGroup v-if="part === 'hosts'" hint="Machines that run your bots. Each keeps its own bots, chats and secrets.">
     <div :class="LIST">
       <div v-for="h in app.hosts" :key="h.key" :class="ROW" data-testid="host-row" :data-host="h.info?.name" :data-state="h.state">
         <i class="size-1.5 shrink-0 rounded-full" :class="h.state === 'open' ? 'bg-success' : h.state === 'unauthorized' ? 'bg-destructive' : 'bg-faint-foreground'" />
@@ -124,12 +126,12 @@ async function revoke(d: Device): Promise<void> {
       <UiButton :disabled="busy" data-testid="host-add" @click="add">
         <LoaderCircle v-if="busy" :size="14" class="animate-spin motion-reduce:animate-none" /><ClipboardPaste v-else :size="14" />Add copied host
       </UiButton>
-      <span class="text-[13px] text-muted-foreground">Copy a pairing link on the other machine first.</span>
+      <span class="text-[13px] text-muted-foreground">Copy a pairing link on the other machine first (Settings, Devices).</span>
     </div>
     <p v-if="error" class="mt-2 text-[13px] text-destructive" data-testid="host-error">{{ error }}</p>
   </SettingsGroup>
 
-    <SettingsGroup v-if="local" title="Devices paired with this Mac" hint="Other machines and phones that can use this Mac's bots. Each has its own access; revoking one leaves the others alone.">
+    <SettingsGroup v-if="part === 'devices' && local" title="Devices paired with this Mac" hint="Phones and computers that can use this Mac's bots. Each has its own access.">
       <p v-if="!devices.length" :class="EMPTY" data-testid="devices-empty">None yet. Pair one below.</p>
       <div v-else :class="LIST" data-testid="devices">
         <div v-for="d in devices" :key="d.id" :class="ROW" data-testid="device-row" :data-device="d.name" :data-online="d.online">
@@ -141,7 +143,7 @@ async function revoke(d: Device): Promise<void> {
       </div>
     </SettingsGroup>
 
-    <SettingsGroup v-if="local" title="Pair a phone or another computer" hint="Pick how it will reach this Mac. Bosun listens there for paired devices only.">
+    <SettingsGroup v-if="part === 'devices' && local" title="Pair a phone or another computer" hint="Pick how it will reach this Mac. Bosun listens there for paired devices only.">
       <div v-if="net" class="flex flex-col gap-2" role="radiogroup" aria-label="How it reaches this Mac" data-testid="pair-options">
         <button
           v-for="o in net.options" :key="o.ip" type="button" role="radio" :aria-checked="o.ip === choice" data-testid="pair-option" :data-kind="o.kind"

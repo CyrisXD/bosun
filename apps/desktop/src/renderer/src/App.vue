@@ -13,6 +13,7 @@ import RightPanel from './components/RightPanel.vue'
 import ComputersOverlay from './components/ComputersOverlay.vue'
 import DevicesView from './components/DevicesView.vue'
 import SettingsDialog from './components/SettingsDialog.vue'
+import SettingsSheet from './components/settings/SettingsSheet.vue'
 import Sidebar from './components/Sidebar.vue'
 import UsageView from './components/UsageView.vue'
 import { MAIN_BOT, allBots, app, modes, selectedBot, selectedGroup, setDemo, setView, startMain, toggleExpanded, togglePanel } from './store'
@@ -104,6 +105,7 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onKey))
     <CommandPalette />
     <ClearChatDialog />
     <SettingsDialog />
+    <SettingsSheet />
     <ComputersOverlay />
     <UsageView />
     <DevicesView />

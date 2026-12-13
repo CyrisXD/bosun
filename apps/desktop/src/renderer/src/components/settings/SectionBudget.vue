@@ -6,6 +6,7 @@ import { FIELD, LIST } from '../../lib/botEdit'
 import { budgetBars, budgetWarning, usd } from '../../lib/usage'
 import { type HostConn, app, onChanged } from '../../store'
 import SettingsRow from '../SettingsRow.vue'
+import Disclosure from './Disclosure.vue'
 
 const props = defineProps<{ host: HostConn; scope: 'bot' | 'project'; scopeId: string; name: string }>()
 const state = ref<BudgetState | null>(null)
@@ -47,18 +48,20 @@ async function save(): Promise<void> {
       <SettingsRow v-for="b in state ? budgetBars(state) : []" :key="b.label" :label="b.label" :hint="b.included ? `Plus ${usd(b.included)} covered by a subscription.` : undefined">
         <span class="tabular-nums" data-testid="budget-spent" :data-period="b.label">{{ usd(b.spent) }}<span v-if="b.limit" class="text-muted-foreground"> of {{ usd(b.limit) }}</span></span>
       </SettingsRow>
-      <SettingsRow label="Daily budget" hint="US dollars a day. Empty: no limit.">
+      <SettingsRow label="Daily budget" hint="US dollars. Empty: no limit.">
         <input v-model="daily" inputmode="decimal" placeholder="No limit" :class="FIELD" class="!w-28 text-right tabular-nums" aria-label="Daily budget in US dollars" data-testid="budget-daily" @change="save" />
       </SettingsRow>
-      <SettingsRow label="Monthly budget" hint="US dollars a calendar month. Empty: no limit.">
+      <SettingsRow label="Monthly budget" hint="US dollars a calendar month.">
         <input v-model="monthly" inputmode="decimal" placeholder="No limit" :class="FIELD" class="!w-28 text-right tabular-nums" aria-label="Monthly budget in US dollars" data-testid="budget-monthly" @change="save" />
       </SettingsRow>
     </div>
     <p v-if="budgetWarning(state, name)" class="mt-2 text-[13px]" :class="state?.state === 'over' ? 'text-destructive' : 'text-warning'" data-testid="budget-warning">{{ budgetWarning(state, name) }}</p>
-    <p class="mt-3 text-[13px] leading-[18px] text-muted-foreground">
-      At 80% you get a warning. At 100% the next run waits for you to allow it, raise the budget or stop it. Only charged money counts, not what a subscription covers.
-      <button type="button" class="underline decoration-border underline-offset-2 hover:text-foreground" data-testid="budget-open-usage" @click="app.usageOpen = true">Open the Usage page</button>
-    </p>
+    <div class="mt-2 flex flex-wrap items-start gap-x-4">
+      <Disclosure class="min-w-0 flex-1" label="What happens at the limit">
+        At 80% you get a warning. At 100% the next run waits for you to allow it, raise the budget or stop it. Only charged money counts, not what a subscription covers.
+      </Disclosure>
+      <button type="button" class="h-7 shrink-0 text-[13px] text-muted-foreground underline decoration-border underline-offset-2 hover:text-foreground" data-testid="budget-open-usage" @click="app.usageOpen = true">All usage</button>
+    </div>
     <p v-if="error" class="mt-2 text-[13px] text-destructive">{{ error }}</p>
   </div>
 </template>

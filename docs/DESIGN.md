@@ -119,24 +119,59 @@ over 120 ms, the page behind does not scroll, and closing gives the keyboard bac
 groups, the list itself (new, sort), chat messages (copy), changed files (open, stage, discard,
 copy path) and commits (open, compare, copy). Text fields get the system's Cut, Copy, Paste.
 
-**Settings pages** (the panel's sections and the app's Settings) are built from the same few
-parts (`components/settings/SettingsGroup.vue`, `Segmented.vue`, the classes in `lib/botEdit.ts`):
-a group is a title in medium ink, one muted line on what it is for, 12 px, then its rows; 32 px
-between groups; the page's own title (17 px) is the only heading above the first group. Rows sit
-in one bordered list, at least 52 px high, text 16 px in. An on/off that saves at once is a switch
-(ink when on); a pick of some of many (fallback accounts, vault entries) stays a checkbox. A list
-with nothing in it is a dashed box of the same height that says so and what to do. Remove is an
-X, delete is a bin, both 28 px; a delete asks in place (the row turns into the question with
-Cancel and Delete). A choice of a few is the segmented control. Add forms sit under their list.
+**Settings pages** (the panel's sections and the app's Settings) are built from one set of parts
+in `components/settings/` and the classes in `lib/botEdit.ts`:
+- **Page title** (17 px), the only heading above the first group.
+- **Group** (`SettingsGroup`): a title in medium ink and one muted line on what it is for; a longer
+  explanation sits behind "Learn more" (`Disclosure`, its `more` slot), never as a paragraph
+  before the controls. 32 px between groups.
+- **Row** (`SettingsRow`): label, a short hint, the control on the right. Rows sit in one bordered
+  list, at least 52 px high, text 16 px in. Under 420 px of container (a slim fold) a control that
+  does not fit drops under its label; a switch stays beside it. Rows carry `data-setting` so the
+  Settings search can find them.
+- **Card list** for things with more than a row's worth (agents, tools): a 12 px bordered card each,
+  never a card inside a card.
+- **Disclosure / accordion** (`Disclosure`): a chevron line that opens in place.
+- **Two columns where wide**: the Library's list with its item beside it once the page has 880 px.
+- **Empty state** (`EmptyState`): a dashed box with one line on what goes here and the way to add it.
+- **Delete asked in place** (`ConfirmDelete`): the button turns into the question with Cancel and
+  Delete; nothing goes until the second press.
+- **Sheet** (`SettingsSheet`, opened through `lib/sheet.ts`): long editing (instructions, memory
+  files, a routine's form) opens over the chat at 880 px (640 for a form), with the bot's face and
+  name in its header; Esc or the X closes it. The panel keeps switches, pickers and short fields.
+- **Summaries** (`lib/summaries.ts`): one line per section for a folded row ("Claude Code · Opus
+  5.5 · High", "38 lines", "4 skills · 2 MCP · ~6k tokens", "$12 of $50 this month", "Ask").
+An on/off that saves at once is a switch (ink when on); a pick of some of many (vault entries)
+stays a checkbox. Remove is an X, delete a bin, both 28 px. A choice of a few is the segmented
+control. Add forms sit under their list, or in the Library's detail column.
+
+**Library pages** (Skills, MCP servers, Tools). One muted line, then a toolbar: search, "Used by"
+(a bot filter) and the one primary Add. Rows: the kind's icon with the health dot on its corner,
+name, one line, the token cost (when the list has room) and Used by as a stack of faces with
+"All bots", a bot's name, "3 bots" or "None". Once the page has 880 px (a window of about 1200 px)
+the open item or the Add form stands beside the list, and the first item is open rather than an empty column; below that it covers
+the list with Back. An item: name, line, health and cost; Used by (All bots / Some / None, Some
+with a switch per bot grouped Projects, Bots, Automations); Setup (SKILL.md with preview; the MCP
+server's fields with vault secrets and Test connection; a tool's install and models); Delete last,
+asked in place. A tool's bots are only its Used by: the install card has no switches of its own.
+Simulators sit under the Tools list. Empty: one line, Add, and for skills "Import from
+~/.claude/skills".
 
 **Fields.** No focus outline anywhere: a field in focus has a stronger border, a button reached
 by keyboard a light tint. Every dropdown has the same chevron with room around it. A model is
 picked from a list that is searched by typing; any name can still be typed.
 
-**Over the top.** App Settings is a page over the whole window with tabs on its left (General,
-Appearance, Hosts, Vault, Accounts; ⌘, opens it, Esc or Back closes it). Usage, Computers, the
-command palette (⌘K) and the new project, bot and group dialogs are sheets over the window.
-Terminals are a drawer under the chat. None of them is open until asked for.
+**Over the top.** App Settings is a page over the whole window (⌘, opens it, Esc or Back closes
+it). Its nav on the left has a search field ("Find a setting": pages and rows by name or other
+words; Enter or a click opens the page, scrolls to the row and rings it once) and small group
+headings: App (General, Appearance), Library (Skills, MCP servers, Tools), Models (Agents, with
+model sources on the same page), Security (Vault), Machines (Hosts, Devices), then a "Usage and
+budgets" link at the foot that opens the Usage sheet. The page column starts right at the nav:
+720 px for forms, up to 1100 px for the Library. Below 900 px the nav folds into a "Settings"
+menu button at the top left that opens it as a drawer (Esc closes the drawer first), and the page
+takes the full width. Usage, Computers, the command palette (⌘K), the settings sheet and the new
+project, bot and group dialogs are sheets over the window. Terminals are a drawer under the chat.
+None of them is open until asked for.
 
 **Phone** (`apps/mobile`, see `docs/MOBILE.md`). One column: Home is the sidebar's sections with
 "Needs you" first, then a chat or a project pushed over it. Same tokens, faces and blocks as the
@@ -219,3 +254,15 @@ The "Remove first" pass over the phase 2 screenshots (`m10-*` to `m17-*` in `doc
   messages load above it, quieter, with "Show more". The sidebar row reads "Chat cleared · <title>".
 - Settings > Memory gained Tidy up (nightly switch, Tidy now) and History (Restore).
 - Pictures: `screenshots/clear-dialog.png`, `screenshots/clear-divider.png`.
+
+## Settings shell review (2026-12-14)
+"Remove first" over `screenshots/settings-shell-*` and `settings-sheet-*`.
+- Removed: the "Usage and cost" row in General (the nav's Usage link says it); the Tools page's
+  second set of bot switches (Used by is the one place); the tool card's own name and summary in
+  the item's Setup (the item header says them); the empty "Pick one" column (the first item opens).
+- Shortened: four-line hints on Agents, Vault access, Memory tidy-up and Budget to one line with
+  "Learn more".
+- Kept on purpose: group headings over single pages (Models, Security): the plan's groups, and they
+  say where Agents and Vault belong as more pages arrive.
+- Not seen in the app: the narrow nav, since the window stops at 920 px; it was checked in the test
+  with a smaller minimum size.

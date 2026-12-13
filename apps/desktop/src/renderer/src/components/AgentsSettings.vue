@@ -129,7 +129,8 @@ const CARD = 'rounded-xl border border-border px-4 py-3'
 
 <template>
   <div v-if="host">
-    <SettingsGroup :hint="`The coding agents on ${host.info?.name ?? host.key}. Every bot on an agent uses the sign-in marked In use, unless the bot is pinned to its own in its Agent settings.`" data-testid="agents">
+    <SettingsGroup title="Coding agents" :hint="`On ${host.info?.name ?? host.key}. Bots on an agent run on its sign-in marked In use.`" data-testid="agents">
+      <template #more>A bot can be pinned to another sign-in in its own Agent settings, for client work on a client's account. When a sign-in hits its usage limit, its bots wait on a card and go on by themselves after the reset.</template>
       <div class="flex flex-col gap-3">
         <div v-for="a in agents" :key="a.harness" :class="CARD" data-testid="agent-card" :data-harness="a.harness" :data-state="a.state">
           <div class="flex min-h-9 items-center gap-3">

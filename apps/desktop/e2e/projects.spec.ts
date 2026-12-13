@@ -149,8 +149,10 @@ test('add a project, meet its manager, use each tab, change settings and remove 
     // The manager's own settings are sections of the same page; it cannot be deleted on its own.
     await openSection(page, 'instructions')
     const manager = page.getByTestId('bot-settings')
-    await manager.getByTestId('bot-instructions').fill('Keep STATUS.md true.')
-    await manager.getByTestId('bot-instructions').blur()
+    await manager.getByTestId('instructions-edit').click()
+    await page.getByTestId('bot-instructions').fill('Keep STATUS.md true.')
+    await page.getByTestId('bot-instructions').blur()
+    await page.getByTestId('sheet-close').click()
     await openSection(page, 'approvals')
     await manager.locator('[data-mode="auto"]').click()
     await openSection(page, 'danger')

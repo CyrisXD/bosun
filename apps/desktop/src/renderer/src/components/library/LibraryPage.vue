@@ -1,15 +1,18 @@
 <script setup lang="ts">
 // A Library page (Skills, MCP servers or Tools): every item of that kind, who has it and what it
-// costs. Pick one to see it beside the list, or over it when the window is narrow.
+// costs. When the page has 880 px (a window of about 1200 px) the open item (or the Add form)
+// sits beside the list; narrower, it is pushed over the list with Back.
 import type { LibraryItem } from '@bosun/client'
 import { UiButton } from '@bosun/ui'
 import { Plus, Search } from 'lucide-vue-next'
-import { computed, ref, watch } from 'vue'
-import { EMPTY, FIELD } from '../../lib/botEdit'
+import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
+import { FIELD } from '../../lib/botEdit'
 import { type LibraryKind, has } from '../../lib/library'
 import { app, selectedHost } from '../../store'
 import LocalToolsSettings from '../LocalToolsSettings.vue'
+import EmptyState from '../settings/EmptyState.vue'
 import AddSkill from './AddSkill.vue'
+import LibraryBack from './LibraryBack.vue'
 import LibraryDetail from './LibraryDetail.vue'
 import LibraryRow from './LibraryRow.vue'
 import McpForm from './McpForm.vue'
@@ -24,6 +27,16 @@ const query = ref('')
 const botFilter = ref('')
 const openId = ref('')
 const adding = ref(false)
+
+// ---- two columns from 880 px ----
+const root = ref<HTMLElement | null>(null)
+const wide = ref(true)
+let seen: ResizeObserver | null = null
+onMounted(() => {
+  seen = new ResizeObserver(([e]) => (wide.value = (e?.contentRect.width ?? 0) >= 880))
+  if (root.value) seen.observe(root.value)
+})
+onBeforeUnmount(() => seen?.disconnect())
 
 async function load(): Promise<void> {
   if (!host.value) return
@@ -49,7 +62,14 @@ const shown = computed(() => {
     (i) => (!q || i.name.toLowerCase().includes(q) || i.description.toLowerCase().includes(q)) && (!botFilter.value || has(i, botFilter.value)),
   )
 })
+// Beside the list there is room for an item: show the first rather than an empty column.
+watch([wide, shown, adding], () => {
+  if (wide.value && !openId.value && !adding.value && shown.value.length) openId.value = shown.value[0]!.id
+})
 const open = computed(() => items.value.find((i) => i.id === openId.value) ?? null)
+/** Narrower, the open item or the Add form covers the list. */
+const covered = computed(() => !wide.value && (!!open.value || adding.value))
+
 function changed(item: LibraryItem): void {
   items.value = items.value.map((i) => (i.id === item.id ? item : i))
   if (!items.value.some((i) => i.id === item.id)) items.value.push(item)
@@ -62,53 +82,76 @@ function added(item: LibraryItem | null): void {
   adding.value = false
   void load()
 }
-const EMPTY_TEXT: Record<LibraryKind, string> = {
-  skill: 'No skills yet. A skill is a SKILL.md that tells a bot how to do a kind of work. Write one, or import a folder, a .zip or a GitHub link.',
-  mcp: 'No MCP servers yet. Add one to give bots its tools. Paste the setup text the server gives you.',
-  tool: 'No tools on this machine.',
+function startAdd(): void {
+  adding.value = true
+  if (!wide.value) openId.value = ''
+}
+async function importClaude(): Promise<void> {
+  if (!host.value) return
+  error.value = ''
+  try {
+    const r = await host.value.client.call('library.skill.import', { source: 'claude' })
+    if (!r.added.length) error.value = r.skipped.length ? `Nothing new. Skipped ${r.skipped.join('; ')}.` : 'No skills found in ~/.claude/skills.'
+    await load()
+  } catch (e) {
+    error.value = (e as Error).message
+  }
 }
 const HINT: Record<LibraryKind, string> = {
-  skill: 'Bots read a skill only when the work calls for it, so each one costs little until used.',
-  mcp: 'Every bot that has a server pays for its tool list on every turn. Tokens go in the vault; the agent never sees them.',
-  tool: 'Free programs that run on this machine. Bosun installs them and gives them to the bots you pick.',
+  skill: 'Know-how a bot reads only when the work calls for it, so each costs little until used.',
+  mcp: 'Tools from other apps. Every bot that has one pays for its tool list each turn.',
+  tool: 'Free programs that run on this machine, given to the bots you pick.',
 }
+const EMPTY_TEXT: Record<LibraryKind, string> = {
+  skill: 'No skills yet. A skill is a SKILL.md that tells a bot how to do one kind of work.',
+  mcp: 'No MCP servers yet. Paste the setup text a server gives you to add it.',
+  tool: 'No tools on this machine.',
+}
+const ADD_TITLE: Record<LibraryKind, string> = { skill: 'Add a skill', mcp: 'Add an MCP server', tool: '' }
 </script>
 
 <template>
-  <div class="@container" data-testid="library-page" :data-kind="kind">
-    <p class="-mt-3 pb-4 text-[13px] leading-[18px] text-muted-foreground">{{ HINT[kind] }}</p>
-    <div class="grid gap-8 @[1000px]:grid-cols-[minmax(0,1fr)_minmax(0,1fr)]">
-      <div class="min-w-0" :class="open && 'hidden @[1000px]:block'">
-        <div class="flex items-center gap-2 pb-3">
-          <label class="relative min-w-0 flex-1">
+  <div ref="root" class="@container" data-testid="library-page" :data-kind="kind" :data-wide="wide || undefined">
+    <p class="-mt-3 pb-5 text-[13px] leading-[18px] text-muted-foreground">{{ HINT[kind] }}</p>
+    <div class="grid items-start gap-8 @[880px]:grid-cols-[minmax(0,1fr)_minmax(0,1fr)]">
+      <div class="min-w-0" :class="covered && 'hidden'">
+        <div class="flex flex-wrap items-center gap-2 pb-3">
+          <label class="relative min-w-[160px] flex-1">
             <Search :size="14" :stroke-width="1.75" class="pointer-events-none absolute top-1/2 left-2.5 -translate-y-1/2 text-muted-foreground" />
-            <input v-model="query" type="search" placeholder="Search" aria-label="Search" data-testid="library-search" :class="FIELD" class="!w-full pl-8" />
+            <input v-model="query" type="search" :placeholder="`Search ${kind === 'mcp' ? 'servers' : kind === 'skill' ? 'skills' : 'tools'}`" aria-label="Search" data-testid="library-search" :class="FIELD" class="!max-w-none pl-8" />
           </label>
-          <select v-model="botFilter" aria-label="Bot" data-testid="library-bot-filter" :class="FIELD" class="!w-[150px] shrink-0">
-            <option value="">All bots</option>
-            <option v-for="b in bots" :key="b.id" :value="b.id">{{ b.name }}</option>
-          </select>
-          <UiButton v-if="kind !== 'tool'" size="md" data-testid="library-add" @click="adding = !adding"><Plus :size="14" />Add</UiButton>
+          <label class="flex h-8 shrink-0 items-center rounded-lg border border-input pl-2.5 text-[13px] text-muted-foreground focus-within:border-ring">
+            Used by
+            <select v-model="botFilter" aria-label="Used by" data-testid="library-bot-filter" class="h-full max-w-[140px] bg-transparent pr-7 pl-1.5 text-foreground outline-none">
+              <option value="">All bots</option>
+              <option v-for="b in bots" :key="b.id" :value="b.id">{{ b.name }}</option>
+            </select>
+          </label>
+          <UiButton v-if="kind !== 'tool'" size="md" variant="primary" :aria-pressed="adding" data-testid="library-add" @click="startAdd"><Plus :size="14" />Add</UiButton>
         </div>
-        <template v-if="adding && host">
-          <AddSkill v-if="kind === 'skill'" class="mb-3" :host="host" @added="added" @imported="load" @cancel="adding = false" />
-          <div v-else class="mb-3 rounded-xl border border-border p-4">
-            <McpForm :host="host" @saved="added" @cancel="adding = false" />
-          </div>
-        </template>
-        <div v-if="shown.length" class="divide-y divide-border overflow-hidden rounded-xl border border-border" data-testid="library-list">
-          <LibraryRow v-for="i in shown" :key="i.id" :item="i" :bots="bots" :selected="i.id === openId" @open="((openId = i.id), (adding = false))" />
+        <div v-if="shown.length" class="@container/list divide-y divide-border overflow-hidden rounded-xl border border-border" data-testid="library-list">
+          <LibraryRow v-for="i in shown" :key="i.id" :item="i" :bots="bots" :selected="i.id === openId && !adding" @open="((openId = i.id), (adding = false))" />
         </div>
-        <p v-else-if="loaded && items.length" :class="EMPTY" data-testid="library-none">Nothing matches.</p>
-        <p v-else-if="loaded" :class="EMPTY" data-testid="library-empty">{{ EMPTY_TEXT[kind] }}</p>
-        <p v-if="error" class="pt-2 text-[13px] text-destructive">{{ error }}</p>
-        <div v-if="kind === 'tool'" class="pt-6">
-          <h3 class="pb-3 text-[13px] font-medium">Installed tools</h3>
-          <LocalToolsSettings />
-        </div>
+        <EmptyState v-else-if="loaded && items.length" text="Nothing matches." data-testid="library-none" />
+        <EmptyState v-else-if="loaded" :text="EMPTY_TEXT[kind]" data-testid="library-empty">
+          <UiButton v-if="kind !== 'tool'" size="sm" data-testid="library-empty-add" @click="startAdd"><Plus :size="14" />Add</UiButton>
+          <UiButton v-if="kind === 'skill'" size="sm" variant="ghost" data-testid="library-empty-import" @click="importClaude">Import from ~/.claude/skills</UiButton>
+        </EmptyState>
+        <p v-if="error" class="pt-2 text-[13px] text-destructive" data-testid="library-page-error">{{ error }}</p>
+        <section v-if="kind === 'tool'" class="pt-8" data-testid="library-sims">
+          <h3 class="font-medium">Simulators</h3>
+          <p class="pb-3 text-[13px] leading-[18px] text-muted-foreground">For app projects: bots run and test phone apps in them.</p>
+          <LocalToolsSettings sims />
+        </section>
       </div>
-      <LibraryDetail v-if="open && host" :host="host" :item="open" :bots="bots" @close="openId = ''" @changed="changed" @deleted="((openId = ''), load())" />
-      <p v-else class="hidden pt-10 text-center text-[13px] text-faint-foreground @[1000px]:block">Pick one to see who has it and how it is set up.</p>
+
+      <div v-if="adding && host" class="min-w-0" data-testid="library-adding">
+        <LibraryBack v-if="!wide" @back="((adding = false), (openId = ''))" />
+        <h3 class="pb-4 text-[17px] leading-6 font-medium">{{ ADD_TITLE[kind] }}</h3>
+        <AddSkill v-if="kind === 'skill'" :host="host" @added="added" @imported="load" @cancel="adding = false" />
+        <McpForm v-else :host="host" @saved="added" @cancel="adding = false" />
+      </div>
+      <LibraryDetail v-else-if="open && host" :host="host" :item="open" :bots="bots" :wide="wide" @close="openId = ''" @changed="changed" @deleted="((openId = ''), load())" />
     </div>
   </div>
 </template>

@@ -122,16 +122,25 @@ test('every settings section saves and survives a restart', async () => {
     await page.getByTestId('bot-signin-pin-select').selectOption(spare.id)
     await expect.poll(() => bot()).toMatchObject({ name: 'Atlas Prime', model: 'fake-2', account: spare.id, settings: { effort: 'high' } })
 
-    // Instructions, with a preview.
+    // Instructions: written in a sheet over the chat, with a preview; the fold shows the start.
     await section('instructions')
+    await page.getByTestId('instructions-edit').click()
+    const sheet = page.getByTestId('settings-sheet')
+    await expect(sheet).toHaveAttribute('data-sheet', 'Instructions')
     await page.getByTestId('bot-instructions').fill('# Job\n\nKeep **short** notes.')
     await page.getByTestId('bot-instructions').blur()
     await page.getByTestId('instructions-show').click()
     await expect(page.getByTestId('instructions-preview').locator('h1')).toHaveText('Job')
     await expect(page.getByTestId('instructions-preview').locator('strong')).toHaveText('short')
+    await shot(page, 'sheet-instructions.png')
+    await page.getByTestId('sheet-close').click()
+    await expect(sheet).toHaveCount(0)
+    await expect(page.getByTestId('instructions-peek').locator('strong')).toHaveText('short')
 
-    // Memory: read it, forget one line, add and delete a second file.
+    // Memory: the fold says how much; the sheet reads it, forgets one line, adds and deletes a file.
     await section('memory')
+    await expect(page.getByTestId('memory-section')).toContainText('2 lines')
+    await page.getByTestId('memory-open').click()
     await expect(page.getByTestId('memory-text')).toHaveValue('- likes tea\n- lives in Lisbon\n')
     await page.getByTestId('memory-line').filter({ hasText: 'likes tea' }).getByTestId('memory-forget').click()
     await expect(page.getByTestId('memory-line')).toHaveCount(1)
@@ -145,6 +154,8 @@ test('every settings section saves and survives a restart', async () => {
     await page.getByTestId('memory-delete').click()
     await page.getByTestId('memory-delete').click()
     await expect(page.getByTestId('memory-file')).toHaveCount(1)
+    await page.keyboard.press('Escape')
+    await expect(page.getByTestId('settings-sheet')).toHaveCount(0)
 
     // Skills and tools: the bot takes items from the Library, a switch for each. Making and
     // setting them up is the Library's (library.spec.ts).
@@ -179,6 +190,7 @@ test('every settings section saves and survives a restart', async () => {
     await page.getByTestId('routine-approval').selectOption('never')
     await shot(page, 'm11-routine-form.png')
     await page.getByTestId('routine-save').click()
+    await expect(page.getByTestId('settings-sheet')).toHaveCount(0)
     const row = page.locator('[data-testid="settings-routine"][data-name="Morning"]')
     await expect(row.getByTestId('settings-routine-when')).toContainText('Next')
     expect(rpc<{ name: string; approval_mode: string; triggers: unknown[] }[]>('routine.list', { bot_id: atlas.id })).toMatchObject([
@@ -189,6 +201,7 @@ test('every settings section saves and survives a restart', async () => {
     await expect(page.getByTestId('routine-cron')).toHaveValue('30 7 * * 1')
     await expect(page.getByTestId('routine-approval')).toHaveValue('never')
     await page.getByTestId('routine-cancel').click()
+    await expect(page.getByTestId('settings-sheet')).toHaveCount(0)
     await row.getByTestId('settings-routine-run').click()
     await expect.poll(() => rpc<{ status: string }[]>('run.list', {}).map((r) => r.status)).toEqual(['done'])
 
@@ -248,9 +261,13 @@ test('every settings section saves and survives a restart', async () => {
     await expect(page.getByTestId('bot-signin-pin')).toBeChecked()
     await expect(page.getByTestId('bot-signin-pin-select')).toHaveValue(spare.id)
     await section('instructions')
+    await page.getByTestId('instructions-edit').click()
     await expect(page.getByTestId('bot-instructions')).toHaveValue('# Job\n\nKeep **short** notes.')
+    await page.getByTestId('sheet-close').click()
     await section('memory')
+    await page.getByTestId('memory-open').click()
     await expect(page.getByTestId('memory-text')).toHaveValue('- lives in Lisbon\n')
+    await page.getByTestId('sheet-close').click()
     await section('skills')
     await expect(page.getByTestId('bot-library-item')).toHaveCount(1)
     await expect(page.locator('[data-testid="bot-library-item"][data-name="notes"] [data-testid="bot-library-toggle"]')).toBeChecked()

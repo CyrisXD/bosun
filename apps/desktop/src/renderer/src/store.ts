@@ -539,7 +539,7 @@ function saveHosts(): void {
 
 /** Add a remote host from a pairing link. Checks the link works before keeping it. */
 export async function pairHost(link: string): Promise<void> {
-  if (isOldPairLink(link)) throw new Error('This link is from an older Bosun. Make a new one on that host: Settings, Hosts, "Make a pairing link".')
+  if (isOldPairLink(link)) throw new Error('This link is from an older Bosun. Make a new one on that host: Settings, Devices, "Show pairing code".')
   const parsed = parsePairLink(link)
   if (!parsed) throw new Error('That is not a Bosun pairing link.')
   if (app.hosts.some((h) => h.url === parsed.url)) throw new Error('That host is already here.')

@@ -1466,3 +1466,32 @@ that fails to load as "Picture no longer available", so they read the same.
   and says so. Tests run a stand-in installer (`BOSUN_AGENT_INSTALLER`, debug builds only).
 - **Pi has no Sign in button**: its sign-ins and keys live in Pi's own setup; the card says to run
   `pi` and `/login`, or add an API key. Pi counts as ready when it lists at least one model.
+
+## 2026-12-14 Settings shell and shared settings parts
+- **Nav groups follow what exists**: App (General, Appearance), Library, Models (Agents; model
+  sources stay on the Agents page), Security (Vault), Machines (Hosts, Devices). There is no
+  Notifications or Approval defaults page because there are no such settings yet. Usage is not a
+  page here: a link at the nav's foot opens the Usage sheet, so it has no heading of its own (a
+  heading "Usage" over one link "Usage" said the same thing twice).
+- **Devices split from Hosts**: Hosts is the machines this app talks to; Devices is what is paired
+  with this Mac and pairing another. Same component (`HostsSettings`, `part` prop).
+- **The search index is a static list** (`lib/settingsIndex.ts`), not a scan of the drawn pages:
+  pages are drawn one at a time. An e2e test walks the index and checks every entry's
+  `data-setting` is on its page, so the list cannot drift silently.
+- **Narrow is decided by the window** (`matchMedia('(max-width: 899px)')`), not a container
+  query: the nav itself is what changes, and it is the window that sets it.
+- **The Library's two columns start at an 880 px page**, not 1000: with the 240 px nav, 1000
+  would have kept a 1280 px window to one column. **It opens its first item when wide**, so the
+  right column is never empty; narrower, nothing opens by itself.
+- **Tools have one Used by**: the install card lost its "Bots that can use it" switches;
+  `localtool.give` stays in the daemon for the main bot and old clients.
+- **Long editing is a sheet, not the fold**: `lib/sheet.ts` holds one open sheet (a component and
+  a props getter that follows the bot); `SettingsSheet.vue` is mounted once in `App.vue`.
+  `openInstructions(host, botId)`, `openMemory(host, botId)` and `openRoutine(host, botId,
+  routine|null)` are the ways in. The old full editors moved: `SectionInstructions` and
+  `SectionMemory` keep their names and props (`host`, `bot`) but now show the first lines / a
+  count with Edit or Open; the editors are `InstructionsEditor.vue` and `MemoryEditor.vue`.
+  `SectionRoutines` opens `RoutineForm` in the sheet. No Section*.vue props or emits changed.
+- **Summaries are pure functions** (`lib/summaries.ts`) that take what the caller already has
+  (a bot, `BotLibrary`, `BudgetState`, routines, vault entries), so the panel can show folded
+  rows without each section loading its data twice.

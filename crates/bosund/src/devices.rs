@@ -99,7 +99,7 @@ impl Daemon {
                 Ok(Who::Local)
             } else {
                 Err(unauthorized(
-                    "This host gives every device its own token now, and this link is from before that. Make a new pairing link on the host (Settings, Hosts) and use it here.",
+                    "This host gives every device its own token now, and this link is from before that. Make a new pairing link on the host (Settings, Devices) and use it here.",
                 ))
             };
         }

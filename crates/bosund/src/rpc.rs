@@ -85,6 +85,17 @@ pub const METHODS: &[&str] = &[
     "localtool.give",
     "localtool.remove",
     "localtool.select",
+    "sim.status",
+    "sim.setup",
+    "sim.cancel",
+    "sim.boot",
+    "sim.shutdown",
+    "sim.view",
+    "sim.screenshot",
+    "sim.tap",
+    "sim.swipe",
+    "sim.type",
+    "sim.button",
     "localtool.model.remove",
     "usage.summary",
     "usage.list",
@@ -556,6 +567,50 @@ pub async fn dispatch(
         }
         "account.balance" => ok(d.key_balance(&p::<IdP>(params)?.id).await?),
         "localtool.list" => ok(d.local_tools().await?),
+        "sim.status" => ok(d.sim_status().await),
+        "sim.setup" | "sim.cancel" => {
+            #[derive(Deserialize)]
+            struct P {
+                platform: String,
+            }
+            let platform = p::<P>(params)?.platform;
+            if method == "sim.setup" { ok(d.sim_setup(&platform)?) } else { ok(d.sim_cancel(&platform)?) }
+        }
+        "sim.boot" | "sim.shutdown" | "sim.view" | "sim.screenshot" | "sim.tap" | "sim.swipe"
+        | "sim.type" | "sim.button" => {
+            #[derive(Deserialize)]
+            struct P {
+                id: String,
+                #[serde(default)]
+                x: f64,
+                #[serde(default)]
+                y: f64,
+                #[serde(default)]
+                x2: f64,
+                #[serde(default)]
+                y2: f64,
+                #[serde(default)]
+                text: String,
+                #[serde(default)]
+                name: String,
+            }
+            let a = p::<P>(params)?;
+            let r = |e: String| RpcErr::refused(e);
+            match method {
+                "sim.boot" => ok(d.sim_boot(&a.id).await.map_err(r)?),
+                "sim.shutdown" => ok(d.sim_shutdown(&a.id).await.map_err(r)?),
+                "sim.view" => ok(d.sim_view(&a.id).await.map_err(r)?),
+                "sim.screenshot" => {
+                    use base64::Engine;
+                    let png = d.sim_screenshot(&a.id).await.map_err(r)?;
+                    ok(base64::engine::general_purpose::STANDARD.encode(png))
+                }
+                "sim.tap" => ok(d.sim_tap(&a.id, a.x, a.y).await.map_err(r)?),
+                "sim.swipe" => ok(d.sim_swipe(&a.id, (a.x, a.y), (a.x2, a.y2)).await.map_err(r)?),
+                "sim.type" => ok(d.sim_type(&a.id, &a.text).await.map_err(r)?),
+                _ => ok(d.sim_button(&a.id, &a.name).await.map_err(r)?),
+            }
+        }
         "localtool.install" => {
             #[derive(Deserialize)]
             struct P {

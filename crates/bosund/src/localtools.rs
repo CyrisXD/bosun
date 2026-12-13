@@ -496,7 +496,7 @@ impl Daemon {
     }
 
     /// Run one step; its output is kept only for the failure message.
-    async fn run_step(&self, mut cmd: Command, what: &str) -> Result<(), String> {
+    pub(crate) async fn run_step(&self, mut cmd: Command, what: &str) -> Result<(), String> {
         cmd.stdout(Stdio::piped()).stderr(Stdio::piped());
         let mut child = cmd.spawn().map_err(|e| format!("could not {what}: {e}"))?;
         let (mut out, mut err) = (child.stdout.take(), child.stderr.take());

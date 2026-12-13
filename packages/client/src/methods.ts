@@ -49,6 +49,8 @@ import type {
   Run,
   Sandbox,
   SignIn,
+  SimStatus,
+  SimView,
   DefaultAccount,
   Skill,
   Trigger,
@@ -151,6 +153,17 @@ export interface Methods {
   'account.signin.cancel': [{ id: string }, SignIn]
   'localtool.list': [void, LocalTool[]]
   'localtool.install': [{ id: string; model?: string }, null]
+  'sim.status': [void, SimStatus]
+  'sim.setup': [{ platform: 'ios' | 'android' }, null]
+  'sim.cancel': [{ platform: 'ios' | 'android' }, null]
+  'sim.boot': [{ id: string }, null]
+  'sim.shutdown': [{ id: string }, null]
+  'sim.view': [{ id: string }, SimView]
+  'sim.screenshot': [{ id: string }, string]
+  'sim.tap': [{ id: string; x: number; y: number }, null]
+  'sim.swipe': [{ id: string; x: number; y: number; x2: number; y2: number }, null]
+  'sim.type': [{ id: string; text: string }, null]
+  'sim.button': [{ id: string; name: string }, null]
   'localtool.select': [{ id: string; model: string }, null]
   'localtool.model.remove': [{ id: string; model: string }, null]
   'localtool.cancel': [{ id: string }, null]

@@ -752,6 +752,66 @@ url: string,
  */
 account: Account | null, error: string, started_at: number, };
 
+export type SimDevice = { 
+/**
+ * "ios:<udid>" or "android:<avd name>".
+ */
+id: string, platform: string, name: string, 
+/**
+ * Like "iOS 26.2" or "Android 35".
+ */
+os: string, 
+/**
+ * "booted" or "shutdown".
+ */
+state: string, };
+
+export type SimPlatform = { 
+/**
+ * "ios" or "android".
+ */
+platform: string, 
+/**
+ * "ready", "setup" (one click away: Bosun can install what is missing) or
+ * "unavailable" (needs something Bosun cannot install, said in `reason`).
+ */
+state: string, 
+/**
+ * What is missing or wrong. Empty when ready.
+ */
+reason: string, 
+/**
+ * What setting up installs, in one line, for the button's hint.
+ */
+setup: string, 
+/**
+ * About how much setting up downloads, in bytes. 0 when not known.
+ */
+setup_bytes: number, devices: Array<SimDevice>, 
+/**
+ * A setup running or failed.
+ */
+job: LocalToolJob | null, };
+
+/**
+ * iOS simulators and Android emulators on the host, and whether each can be used.
+ */
+export type SimStatus = { ios: SimPlatform, android: SimPlatform, };
+
+/**
+ * A live view of a booted device: an MJPEG stream when there is one, else the app asks for
+ * screenshots.
+ */
+export type SimView = { id: string, 
+/**
+ * MJPEG stream on the host (127.0.0.1). Empty: poll `sim.screenshot`.
+ */
+stream_url: string, 
+/**
+ * Taps, swipes, typing and buttons work.
+ */
+input: boolean, };
+
 /**
  * One of a bot's skills: a Markdown file in its skills folder.
  */

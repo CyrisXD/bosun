@@ -31,6 +31,7 @@ pub mod rpc;
 pub mod sandbox;
 pub mod screens;
 pub mod signin;
+pub mod simulators;
 pub mod term;
 pub mod trust;
 pub mod turns;
@@ -93,6 +94,8 @@ pub struct Daemon {
     pub signins: signin::SignIns,
     /// Local tool installs running or failed.
     pub localtools: localtools::LocalTools,
+    /// Simulator setups and live views.
+    pub sims: simulators::Sims,
     pub addr: std::sync::OnceLock<SocketAddr>,
     pub shutdown: CancellationToken,
 }
@@ -230,6 +233,7 @@ pub async fn start(config: Config) -> anyhow::Result<Handle> {
         usage: usage::UsageState::new(&config.home),
         signins: signin::SignIns::default(),
         localtools: localtools::LocalTools::default(),
+        sims: simulators::Sims::default(),
         addr: std::sync::OnceLock::new(),
         shutdown: CancellationToken::new(),
     });

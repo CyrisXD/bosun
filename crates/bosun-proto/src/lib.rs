@@ -1055,6 +1055,50 @@ proto! {
         pub plan: String,
     }
 
+    /// iOS simulators and Android emulators on the host, and whether each can be used.
+    pub struct SimStatus {
+        pub ios: SimPlatform,
+        pub android: SimPlatform,
+    }
+
+    pub struct SimPlatform {
+        /// "ios" or "android".
+        pub platform: String,
+        /// "ready", "setup" (one click away: Bosun can install what is missing) or
+        /// "unavailable" (needs something Bosun cannot install, said in `reason`).
+        pub state: String,
+        /// What is missing or wrong. Empty when ready.
+        pub reason: String,
+        /// What setting up installs, in one line, for the button's hint.
+        pub setup: String,
+        /// About how much setting up downloads, in bytes. 0 when not known.
+        pub setup_bytes: i64,
+        pub devices: Vec<SimDevice>,
+        /// A setup running or failed.
+        pub job: Option<LocalToolJob>,
+    }
+
+    pub struct SimDevice {
+        /// "ios:<udid>" or "android:<avd name>".
+        pub id: String,
+        pub platform: String,
+        pub name: String,
+        /// Like "iOS 26.2" or "Android 35".
+        pub os: String,
+        /// "booted" or "shutdown".
+        pub state: String,
+    }
+
+    /// A live view of a booted device: an MJPEG stream when there is one, else the app asks for
+    /// screenshots.
+    pub struct SimView {
+        pub id: String,
+        /// MJPEG stream on the host (127.0.0.1). Empty: poll `sim.screenshot`.
+        pub stream_url: String,
+        /// Taps, swipes, typing and buttons work.
+        pub input: bool,
+    }
+
     /// A sign-in Bosun runs to add a subscription account: the CLI's own login in a folder
     /// Bosun keeps for the account.
     pub struct SignIn {

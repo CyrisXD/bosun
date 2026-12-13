@@ -175,6 +175,49 @@ pub fn tool_defs() -> Vec<Value> {
             &[],
         ),
         tool(
+            "sim_list",
+            "List the iOS simulators and Android emulators on the owner's Mac, with their ids and whether each is booted. The owner watches them live in Bosun's Devices view.",
+            json!({}),
+            &[],
+        ),
+        tool(
+            "sim_boot",
+            "Boot a simulator or emulator (it stays on, without a window; the owner sees it in Bosun).",
+            json!({ "device": s("Device id or name from sim_list.") }),
+            &["device"],
+        ),
+        tool(
+            "sim_shutdown",
+            "Shut a simulator or emulator down when you are done with it.",
+            json!({ "device": s("Device id or name.") }),
+            &["device"],
+        ),
+        tool(
+            "sim_screenshot",
+            "Look at a booted device's screen: you get a picture. Look before and after you act.",
+            json!({ "device": s("Device id or name. Leave out when one device is booted.") }),
+            &[],
+        ),
+        tool(
+            "sim_act",
+            "Use a booted device, in order. Coordinates are 0..1 from the top left of the screen (x across, y down). iOS taps and typing need the helper set up in Settings, Local tools.",
+            json!({ "device": s("Device id or name. Leave out when one device is booted."),
+                "actions": { "type": "array", "description": "Up to 20 actions: {\"type\":\"tap\",\"x\":0.5,\"y\":0.5}, {\"type\":\"swipe\",\"x\":0.5,\"y\":0.8,\"x2\":0.5,\"y2\":0.2} (to scroll down the page, swipe up), {\"type\":\"type\",\"text\":\"...\"}, {\"type\":\"button\",\"name\":\"home|back|lock|enter|delete|volume_up|volume_down\"} (back is Android only), {\"type\":\"wait\",\"ms\":500}.", "items": { "type": "object" } } }),
+            &["actions"],
+        ),
+        tool(
+            "sim_install",
+            "Install an app on a booted device: the .app folder of a simulator build (xcodebuild -sdk iphonesimulator) or an .apk. Then open it with sim_launch.",
+            json!({ "device": s("Device id or name. Leave out when one device is booted."), "path": s("Absolute path to the .app or .apk.") }),
+            &["path"],
+        ),
+        tool(
+            "sim_launch",
+            "Open an installed app on a booted device by its bundle id (iOS) or package name (Android).",
+            json!({ "device": s("Device id or name. Leave out when one device is booted."), "app": s("Bundle id or package name.") }),
+            &["app"],
+        ),
+        tool(
             "computer_observe",
             "Look at your computer's whole screen (1280x800): you get a picture. Use it when page text is not enough, such as dialogs, pop-ups, canvases or other programs.",
             json!({}),
@@ -363,6 +406,22 @@ async fn answer(d: Arc<Daemon>, ctx: TurnCtx, body: Value, id: Value) -> Value {
                         json!({ "content": [{ "type": "text", "text": d.redact(&e) }], "isError": true })
                     }
                 })
+            } else if name == "sim_screenshot" {
+                let shot = async {
+                    let dev = d.sim_find(opt(&args, "device")).await?;
+                    Ok::<_, String>((dev.name.clone(), d.sim_screenshot(&dev.id).await?))
+                };
+                Ok(match shot.await {
+                    Ok((device, png)) => {
+                        use base64::Engine;
+                        let data = base64::engine::general_purpose::STANDARD.encode(png);
+                        json!({ "content": [
+                            { "type": "text", "text": format!("{device} right now.") },
+                            { "type": "image", "data": data, "mimeType": "image/png" },
+                        ], "isError": false })
+                    }
+                    Err(e) => json!({ "content": [{ "type": "text", "text": e }], "isError": true }),
+                })
             } else if name == "computer_observe" {
                 // The one tool that answers with a picture.
                 Ok(match d.computer_observe(&ctx.bot_id).await {
@@ -444,6 +503,80 @@ pub async fn call_tool(d: &Arc<Daemon>, ctx: &TurnCtx, name: &str, args: Value) 
         "browser_type" => d.browser_type(&ctx.bot_id, arg(&args, "selector")?, arg(&args, "text")?).await,
         "browser_screenshot" => d.browser_screenshot(ctx).await,
         "browser_downloads" => d.browser_downloads(&ctx.bot_id).await,
+        "sim_list" => {
+            let st = d.sim_status().await;
+            let mut out = String::new();
+            for p in [&st.ios, &st.android] {
+                let label = if p.platform == "ios" { "iOS simulators" } else { "Android emulators" };
+                if p.state == "unavailable" || (p.state == "setup" && p.devices.is_empty()) {
+                    out.push_str(&format!(
+                        "{label}: not available. {} The owner can set it up in Settings, Local tools.\n",
+                        p.reason
+                    ));
+                    continue;
+                }
+                out.push_str(&format!(
+                    "{label}:{}\n",
+                    if p.state == "setup" {
+                        " (view only until the owner sets up the helper in Settings, Local tools)"
+                    } else {
+                        ""
+                    }
+                ));
+                for dv in &p.devices {
+                    out.push_str(&format!("- {} ({}), {}, id {}\n", dv.name, dv.os, dv.state, dv.id));
+                }
+            }
+            Ok(out)
+        }
+        "sim_boot" => {
+            let dev = d.sim_find(Some(arg(&args, "device")?)).await?;
+            d.sim_boot(&dev.id).await?;
+            Ok(format!("{} is booted.", dev.name))
+        }
+        "sim_shutdown" => {
+            let dev = d.sim_find(Some(arg(&args, "device")?)).await?;
+            d.sim_shutdown(&dev.id).await?;
+            Ok(format!("{} is shut down.", dev.name))
+        }
+        "sim_install" => {
+            let dev = d.sim_find(opt(&args, "device")).await?;
+            d.sim_install(&dev.id, arg(&args, "path")?).await?;
+            Ok(format!("Installed on {}.", dev.name))
+        }
+        "sim_launch" => {
+            let dev = d.sim_find(opt(&args, "device")).await?;
+            d.sim_launch(&dev.id, arg(&args, "app")?).await?;
+            Ok(format!("Opened {} on {}.", arg(&args, "app")?, dev.name))
+        }
+        "sim_act" => {
+            let dev = d.sim_find(opt(&args, "device")).await?;
+            let actions = args.get("actions").and_then(Value::as_array).ok_or("missing `actions`")?;
+            if actions.len() > 20 {
+                return Err("at most 20 actions at once".into());
+            }
+            let num =
+                |a: &Value, k: &str| a.get(k).and_then(Value::as_f64).ok_or_else(|| format!("missing `{k}`"));
+            for (i, a) in actions.iter().enumerate() {
+                let done = match a["type"].as_str().unwrap_or_default() {
+                    "tap" => d.sim_tap(&dev.id, num(a, "x")?, num(a, "y")?).await,
+                    "swipe" => {
+                        d.sim_swipe(&dev.id, (num(a, "x")?, num(a, "y")?), (num(a, "x2")?, num(a, "y2")?))
+                            .await
+                    }
+                    "type" => d.sim_type(&dev.id, a["text"].as_str().unwrap_or_default()).await,
+                    "button" => d.sim_button(&dev.id, a["name"].as_str().unwrap_or_default()).await,
+                    "wait" => {
+                        let ms = a["ms"].as_u64().unwrap_or(500).min(10_000);
+                        tokio::time::sleep(std::time::Duration::from_millis(ms)).await;
+                        Ok(())
+                    }
+                    other => Err(format!("unknown action {other:?}")),
+                };
+                done.map_err(|e| format!("action {} failed: {e}", i + 1))?;
+            }
+            Ok(format!("Done on {}. Look with sim_screenshot.", dev.name))
+        }
         "computer_act" => d.computer_act(&ctx.bot_id, args.get("actions").unwrap_or(&Value::Null)).await,
         "request_takeover" => {
             let reason = arg(&args, "reason")?.to_string();

@@ -43,9 +43,7 @@ test("a project's Overview: workers, pull requests and run commands; worktrees i
     await page.locator('[data-testid="project-row"][data-project="Harbor"]').click()
     await say(page, '[[do:worker_start {"name":"search","task":"Add a search box to the header. [[write:search.ts one]] [[commit:Add a search box]] [[sleep:60000]]"}]]')
     await expect(page.getByTestId('overview-worker')).toContainText('bosun/search')
-    await openMode(page, 'overview')
-    await openSection(page, 'pulls')
-    await openSection(page, 'commands')
+    await openSection(page, 'workers')
     const overview = page.getByTestId('project-overview')
 
     // ---- workers: task, branch, state, diff stat and actions ----
@@ -56,7 +54,8 @@ test("a project's Overview: workers, pull requests and run commands; worktrees i
     await expect(worker.getByTestId('overview-worker-diff')).toContainText('+1')
     for (const action of ['overview-terminal', 'overview-review', 'overview-message', 'overview-stop']) await expect(worker.getByTestId(action)).toBeVisible()
 
-    // ---- pull requests, from the recorded answer ----
+    // ---- pull requests, from the recorded answer (one fold open at a time) ----
+    await openSection(page, 'pulls')
     const pull = (n: number) => overview.locator(`[data-testid="pull"][data-number="${n}"]`)
     await expect(overview.getByTestId('pull')).toHaveCount(3)
     await expect(pull(42)).toContainText('Add a search box')
@@ -74,6 +73,7 @@ test("a project's Overview: workers, pull requests and run commands; worktrees i
     await expect(overview.getByTestId('pull')).toHaveCount(3)
 
     // ---- run commands: start, the log, the port it opened, stop ----
+    await openSection(page, 'commands')
     const command = (name: string) => overview.locator(`[data-testid="command"][data-name="${name}"]`)
     await expect(command('Dev server').getByTestId('command-status')).toHaveText('Not started')
     await command('Dev server').getByTestId('command-start').click()
@@ -81,8 +81,9 @@ test("a project's Overview: workers, pull requests and run commands; worktrees i
     await expect(command('Dev server').getByTestId('command-log')).toContainText('Local: http://localhost:4321/')
     await expect(command('Dev server').getByTestId('command-port')).toHaveText('localhost:4321')
 
-    await expect(page.getByTestId('panel').getByTestId('item')).toContainText('Cut the release')
     await shot(page, 'm14-overview.png')
+    await openSection(page, 'overview')
+    await expect(page.getByTestId('panel').getByTestId('item')).toContainText('Cut the release')
 
     // ---- worktrees, at the foot of Source control ----
     await openMode(page, 'source')
@@ -101,7 +102,7 @@ test("a project's Overview: workers, pull requests and run commands; worktrees i
     await expect(source.getByTestId('overview-worktree')).toHaveCount(3)
     await expect(tree('old/spike')).toHaveCount(0)
     expect(git('branch', '--list', 'old/spike')).toContain('old/spike')
-    await openMode(page, 'overview')
+    await openSection(page, 'commands')
 
     await command('Dev server').getByTestId('command-stop').click()
     await expect(command('Dev server')).toHaveAttribute('data-status', 'stopped')
@@ -118,6 +119,7 @@ test("a project's Overview: workers, pull requests and run commands; worktrees i
     await expect(command('Tests').getByTestId('command-log')).toContainText('3 passed')
 
     // ---- worker actions: a message, stop, then remove its worktree after asking ----
+    await openSection(page, 'workers')
     await worker.getByTestId('overview-message').click()
     await worker.getByTestId('overview-message-text').fill('Keep the box small.')
     await worker.getByTestId('overview-message-send').click()

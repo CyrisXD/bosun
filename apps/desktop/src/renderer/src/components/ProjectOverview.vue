@@ -3,7 +3,7 @@
 // repo's open pull requests, and its run commands to start and stop.
 import type { PullRequest, Worker } from '@bosun/client'
 import { UiButton } from '@bosun/ui'
-import { ExternalLink, RefreshCw } from 'lucide-vue-next'
+import { Bot, ExternalLink, GitPullRequest, Play, RefreshCw } from 'lucide-vue-next'
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { addCommand, commandLog, ctl, loadCommands, loadPulls, startCommand, stopCommand } from '../lib/control'
 import { openInPane } from '../lib/pane'
@@ -154,8 +154,8 @@ const EMPTY = 'px-2 text-[13px] leading-[18px] text-muted-foreground'
 </script>
 
 <template>
-  <section v-if="project && bot" class="min-w-0" data-testid="project-overview">
-    <PanelSection id="workers" title="Workers" :summary="workersSummary" :warn="workers.some((w) => w.status === 'waiting')">
+  <section v-if="project && bot" class="contents" data-testid="project-overview">
+    <PanelSection id="workers" title="Workers" :icon="Bot" :summary="workersSummary" :warn="workers.some((w) => w.status === 'waiting')">
       <p v-if="!workers.length" :class="EMPTY" data-testid="overview-no-workers">No workers yet. Ask {{ bot.name }} in chat to start one.</p>
       <div v-for="w in workers" :key="w.id" class="px-2 py-2" data-testid="overview-worker" :data-status="w.status" :data-name="w.name">
         <div class="flex items-center gap-2">
@@ -191,7 +191,7 @@ const EMPTY = 'px-2 text-[13px] leading-[18px] text-muted-foreground'
       <div data-testid="workers-defaults"><SectionWorkers :host="host!" :bot="bot" /></div>
     </PanelSection>
 
-    <PanelSection id="pulls" title="Pull requests" :summary="pullsSummary">
+    <PanelSection id="pulls" title="Pull requests" :icon="GitPullRequest" :summary="pullsSummary">
       <template #actions>
         <span v-if="ctl.pulls" class="hidden text-xs whitespace-nowrap text-faint-foreground @[380px]:inline">Checked {{ shortTime(ctl.pulls.fetched_at) === 'now' ? 'just now' : `${shortTime(ctl.pulls.fetched_at)} ago` }}</span>
         <button type="button" class="grid size-7 shrink-0 place-items-center rounded-lg hover:bg-accent hover:text-foreground" title="Check again" aria-label="Check pull requests again" data-testid="pulls-refresh" :disabled="ctl.pullsLoading" @click="loadPulls(true)">
@@ -240,7 +240,7 @@ const EMPTY = 'px-2 text-[13px] leading-[18px] text-muted-foreground'
       </div>
     </PanelSection>
 
-    <PanelSection id="commands" title="Run" :summary="runSummary">
+    <PanelSection id="commands" title="Run" :icon="Play" :summary="runSummary">
       <template #actions>
         <button type="button" class="no-drag h-7 rounded-md px-2 hover:bg-secondary hover:text-foreground" data-testid="commands-edit" @click="settings">Edit</button>
       </template>

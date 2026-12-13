@@ -2,10 +2,11 @@
 // A group's panel: the same Overview of folds as a bot's, with what a group has: its members,
 // the memory they share, what they track, and what they spent. Deleting it is last.
 import { BotFace, UiButton, faceForStatus } from '@bosun/ui'
-import { Users, X } from 'lucide-vue-next'
+import { Database, ListChecks, TriangleAlert, Users, X } from 'lucide-vue-next'
 import { computed, ref, watch } from 'vue'
 import { app, selectBot, selectedGroup, selectedHost } from '../store'
 import PanelItems from './panel/PanelItems.vue'
+import PanelGroup from './panel/PanelGroup.vue'
 import PanelSection from './panel/PanelSection.vue'
 import PanelShell from './panel/PanelShell.vue'
 
@@ -84,8 +85,9 @@ async function remove(): Promise<void> {
         </div>
       </div>
     </Teleport>
-    <div class="scroll min-h-0 flex-1 pb-10" data-testid="group-panel">
-      <PanelSection id="overview" title="Overview" :summary="openItems ? `${openItems} open ${openItems === 1 ? 'item' : 'items'}` : 'Nothing tracked'">
+    <div class="scroll flex min-h-0 flex-1 flex-col gap-5 px-4 pt-3 pb-10" data-testid="group-panel">
+      <PanelGroup id="work">
+      <PanelSection id="overview" title="Tracking" :icon="ListChecks" :summary="openItems ? `${openItems} open ${openItems === 1 ? 'item' : 'items'}` : 'Nothing tracked'">
         <div class="px-2">
           <input
             v-model="name" aria-label="Group name" data-testid="group-rename"
@@ -95,7 +97,9 @@ async function remove(): Promise<void> {
         </div>
         <PanelItems :host="host" :bots="members" />
       </PanelSection>
-      <PanelSection id="members" title="Members" :summary="members.map((b) => b.name).join(', ')">
+      </PanelGroup>
+      <PanelGroup id="setup" title="Setup">
+      <PanelSection id="members" title="Members" :icon="Users" :summary="members.map((b) => b.name).join(', ')">
         <div v-for="b in members" :key="b.id" class="group/member flex h-10 items-center rounded-lg hover:bg-secondary" data-testid="group-panel-member" :data-bot="b.name">
           <button type="button" class="flex h-full min-w-0 flex-1 items-center gap-2.5 px-2 text-left" @click="selectBot(host.key, b.id)">
             <BotFace :state="faceForStatus(b.status)" :color="b.colour" :size="24" />
@@ -116,18 +120,20 @@ async function remove(): Promise<void> {
         </select>
         <p v-if="error" class="px-2 pt-1 text-[13px] text-destructive" data-testid="group-error">{{ error }}</p>
       </PanelSection>
-      <PanelSection id="memory" title="Group memory" :summary="memoryLines ? `${memoryLines} ${memoryLines === 1 ? 'line' : 'lines'}` : 'Empty'">
+      <PanelSection id="memory" title="Group memory" :icon="Database" :summary="memoryLines ? `${memoryLines} ${memoryLines === 1 ? 'line' : 'lines'}` : 'Empty'">
         <textarea
           v-model="memory" rows="8" placeholder="Nothing yet. Members keep shared facts here." data-testid="group-memory" aria-label="Group memory"
           class="selectable scroll mx-2 w-[calc(100%-16px)] resize-y rounded-lg border border-input bg-transparent px-2.5 py-1.5 text-[13px] leading-[18px] outline-none placeholder:text-faint-foreground focus:border-ring"
           @change="save" />
       </PanelSection>
-      <h2 class="px-5 pt-7 pb-1 text-xs text-muted-foreground">Settings</h2>
-      <PanelSection id="danger" title="Danger">
+      </PanelGroup>
+      <PanelGroup id="danger">
+      <PanelSection id="danger" title="Danger" :icon="TriangleAlert">
         <div class="px-2">
           <UiButton variant="destructive" size="sm" data-testid="group-delete" @click="remove" @blur="confirmDelete = false">{{ confirmDelete ? 'Delete this group and its chat' : 'Delete group' }}</UiButton>
         </div>
       </PanelSection>
+      </PanelGroup>
     </div>
   </PanelShell>
 </template>

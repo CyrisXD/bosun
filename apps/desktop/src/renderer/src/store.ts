@@ -85,8 +85,8 @@ export const app = reactive({
   modeDots: {} as Record<string, PanelMode[]>,
   /** The mode a bot just brought on screen, and who, for the small "Opened by" mark. */
   openedBy: null as null | { chat: string; mode: PanelMode; name: string; at: number },
-  /** Overview folds that are open, by kind of chat (bot, project, automation, group). */
-  folds: readJson<Record<string, string[]>>('bosun.folds', {}),
+  /** The Overview fold that is open (one at a time), by kind of chat. A new key: the old one held several. */
+  folds: readJson<Record<string, string[]>>('bosun.panel-folds', {}),
   /** A fold to bring into view (and open) on the Overview. */
   focusFold: '',
   /** A long edit open in a sheet over the chat: which part, for the bot on screen. */
@@ -360,23 +360,43 @@ export function markMode(view: PanelMode, chat: string): void {
 /** Open an Overview fold (a settings part or a list) and bring it into view. */
 export function openFold(id: string): void {
   const kind = foldKind.value
-  const open = app.folds[kind] ?? defaultFolds(kind)
-  if (!open.includes(id)) setFolds(kind, [...open, id])
+  setFolds(kind, alone(id, app.folds[kind] ?? defaultFolds(kind)))
   app.focusFold = id
   setView('overview')
 }
 
 /** Which kind of chat the Overview's folds are remembered for. */
 export const foldKind = computed(() => (selectedGroup.value ? 'group' : selectedProject.value ? 'project' : (selectedBot.value?.kind ?? 'personal')))
-export const defaultFolds = (kind: string): string[] => (kind === 'group' ? ['overview', 'members'] : kind === 'project' ? ['overview', 'workers'] : ['overview'])
+/** A project opens on its workers, a group on its members, a bot on what it tracks (with nothing
+ * tracked its Agent opens instead: see PanelSection's `openByDefault`). */
+export const defaultFolds = (kind: string): string[] => [kind === 'project' ? 'workers' : kind === 'group' ? 'members' : 'overview']
 export function setFolds(kind: string, open: string[]): void {
   app.folds[kind] = open
-  localStorage.setItem('bosun.folds', JSON.stringify(app.folds))
+  localStorage.setItem('bosun.panel-folds', JSON.stringify(app.folds))
 }
-export function toggleFold(id: string): void {
+/** "Delete bot…" opens Danger; the next chat of that kind should not open on it too. */
+watch(
+  () => selKey.value,
+  () => {
+    for (const [kind, open] of Object.entries(app.folds)) if (open.length === 1 && open[0] === 'danger') delete app.folds[kind]
+    localStorage.setItem('bosun.panel-folds', JSON.stringify(app.folds))
+  },
+)
+/** The folds on screen now (each PanelSection adds itself), so a bot's Agent can open when the
+ * remembered one is not drawn here (Tracking with nothing tracked). */
+export const drawnFolds = reactive(new Set<string>())
+/** Stored when the owner folds the open card, so nothing opens by itself in its place. */
+export const NO_FOLD = '-'
+/** Folds outside the Overview's accordion (Source control's Worktrees) keep their own state. */
+const LOOSE_FOLDS = ['worktrees']
+/** The Overview is an accordion: opening a fold folds the one that was open. */
+const alone = (id: string, open: string[]): string[] =>
+  LOOSE_FOLDS.includes(id) ? [...new Set([...open.filter((f) => f !== NO_FOLD), id])] : [...open.filter((f) => LOOSE_FOLDS.includes(f)), id]
+/** `isOpen` is what the fold shows now, which may be its own default rather than a stored choice. */
+export function toggleFold(id: string, isOpen: boolean): void {
   const kind = foldKind.value
-  const open = app.folds[kind] ?? defaultFolds(kind)
-  setFolds(kind, open.includes(id) ? open.filter((f) => f !== id) : [...open, id])
+  const open = (app.folds[kind] ?? defaultFolds(kind)).filter((f) => f !== id && f !== NO_FOLD)
+  setFolds(kind, isOpen ? (open.some((f) => !LOOSE_FOLDS.includes(f)) ? open : [...open, NO_FOLD]) : alone(id, open))
 }
 
 /** Narrow enough to stay out of the way, wide enough for a mode's tool row. */

@@ -1643,3 +1643,19 @@ that fails to load as "Picture no longer available", so they read the same.
   fold summary shortens them. Anything else is gh's own line.
 - **The chat's find bar covers panel keys only while focus is in it**: it stays open beside the
   chat, so ⌘1–⌘6 still work once the owner clicks elsewhere.
+
+## Overview as accordion cards (2026-12-14)
+- **From the owner's Claude Design board** ("Bosun sidebar", the "After — accordion" frame): fold
+  cards with an icon, the summary under the title, grouped Setup and Running, one open at a time.
+- **Kept apart from the design**: Profile stays its own card (name, colour, kind; the design folded a
+  profile pick into Agent, but tests, menus and "Settings" links open Profile by name). Vault
+  access sits under Running beside Approvals (both say what the bot may do). Tracking, a project's
+  Workers, Pull requests and Run, and Danger are not in the design; they go in a Work group on top
+  and a heading-less card at the foot.
+- **Tracking is left out when empty**, the top row saying "Idle · Nothing tracked" (the design's
+  choice). This undoes M18's "empty sections kept" for this card only; Routines and the rest keep
+  their "None".
+- **The open card's icon takes the bot's colour**: identity colour, the one hue the design used.
+- **Folds are stored under a new key** (`bosun.panel-folds`): the old key held several open folds,
+  which an accordion can't show. Everyone starts on the default once.
+- **Worktrees** (Source control) uses the same card but stays out of the accordion.

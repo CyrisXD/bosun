@@ -39,8 +39,13 @@ The computer work that was not committed when phase 2 started is on `main`: `8ae
 - Tests: `m28_openrouter.rs` (a stand-in OpenRouter that checks the S256 challenge: callback, wrong
   state, code reuse, paste, cancel, the key in the proxy call and never in the agent's env or the
   vault list, the cost kept) and `openrouter.spec.ts` (the app's button, form, card and callback).
-- Gaps: never run against the real OpenRouter (needs the owner's account); the paste flow on a
-  real second device was not tried.
+- Checked for real: the owner signed in with OpenRouter for Pi, and a Pi bot on that account
+  answered through Bosun's proxy (`meta/muse-ember-1.1:free`, cost reported by OpenRouter: $0).
+- Message box: on a model server on this Mac the model list is what that server serves (it used
+  to offer every OpenRouter id, which the server then refused with "model not found"); a typed
+  name is also looked for under the agent's other accounts, and picking one moves the bot there.
+- Gaps: the paste flow on a real second device was not tried; Claude Code and Codex on a real
+  OpenRouter account were not run.
 
 ## Pi as an agent (2026-12-13)
 - A bot's agent can be Pi (`pi`, set with `BOSUN_PI`). Each turn runs `pi --mode json` and reads

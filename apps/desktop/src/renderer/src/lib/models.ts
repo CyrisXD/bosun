@@ -2,7 +2,7 @@
 // can still be typed. It comes from the host's price table (`provider/model` ids) plus the short
 // names an agent takes for "the latest of this kind".
 import { reactive } from 'vue'
-import type { ServedModel } from '@bosun/client'
+import type { LocalServer, ServedModel } from '@bosun/client'
 import type { HostConn } from '../store'
 
 export interface ModelChoice {
@@ -16,6 +16,7 @@ const known = reactive<Record<string, string[]>>({})
 const asking = new Set<string>()
 export function loadModels(host: HostConn | null | undefined): void {
   // A list that came back empty or not at all (the host was away) is asked for again next time.
+  loadLocalServers(host)
   if (!host || known[host.key]?.length || asking.has(host.key)) return
   const key = host.key
   asking.add(key)
@@ -25,6 +26,20 @@ export function loadModels(host: HostConn | null | undefined): void {
     .then((ids) => (known[key] = ids))
     .catch(() => {})
     .finally(() => asking.delete(key))
+}
+
+/** What the model servers on a host serve (Ollama, Splash, LM Studio), asked again after a minute. */
+const local = reactive<Record<string, LocalServer[]>>({})
+const localAt = new Map<string, number>()
+export function loadLocalServers(host: HostConn | null | undefined): void {
+  if (!host) return
+  if (Date.now() - (localAt.get(host.key) ?? 0) < 60_000) return
+  const key = host.key
+  localAt.set(key, Date.now())
+  void host.client
+    .call('localmodel.servers')
+    .then((list) => (local[key] = list))
+    .catch(() => localAt.delete(key))
 }
 
 /** Models an agent says it can run (Pi lists what its sign-ins and keys allow), per host. Asked
@@ -50,6 +65,8 @@ export function servedNote(m: ServedModel): string {
   return parts.join(' · ')
 }
 
+const LOCAL_KINDS = ['ollama', 'splash', 'lmstudio']
+
 const CLAUDE_ALIASES: ModelChoice[] = [
   { id: 'fable', note: 'Latest Fable' },
   { id: 'opus', note: 'Latest Opus' },
@@ -62,7 +79,10 @@ const CLAUDE_ALIASES: ModelChoice[] = [
  * a provider's own API (and the agent's own sign-in) takes them without the provider in front,
  * and Anthropic writes versions with dashes.
  */
-export function modelChoices(ids: string[], harness: string, provider: string, agent: ServedModel[] = []): ModelChoice[] {
+export function modelChoices(ids: string[], harness: string, provider: string, agent: ServedModel[] = [], served: ServedModel[] = []): ModelChoice[] {
+  // A server on this Mac runs only what it serves; a compatible server's list is not known.
+  if (LOCAL_KINDS.includes(provider)) return served.map((m) => ({ id: m.id, note: servedNote(m) }))
+  if (provider === 'compatible') return []
   // What Pi itself says it can run is the truest list there is.
   if (harness === 'pi' && !provider && agent.length) return agent.map((m) => ({ id: m.id, note: servedNote(m) }))
   if (provider === 'openrouter') return ids.map((id) => ({ id, note: '' }))
@@ -79,7 +99,8 @@ export function modelChoices(ids: string[], harness: string, provider: string, a
 }
 
 export function modelsOf(host: HostConn | null | undefined, harness: string, provider: string): ModelChoice[] {
-  return modelChoices((host && known[host.key]) || [], harness, provider, (host && agentModels[`${host.key}:${harness}`]) || [])
+  const served = (host && local[host.key]?.find((s) => s.kind === provider)?.models) || []
+  return modelChoices((host && known[host.key]) || [], harness, provider, (host && agentModels[`${host.key}:${harness}`]) || [], served)
 }
 
 /** Choices that match what was typed: every word must be in the id or the note. */

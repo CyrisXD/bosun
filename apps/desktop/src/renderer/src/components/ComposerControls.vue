@@ -54,7 +54,7 @@ const known = computed(() => modelsOf(props.host, props.bot.harness, account.val
 watch(() => [props.host.key, props.bot.harness], () => loadAgentModels(props.host, props.bot.harness), { immediate: true })
 // The accounts this agent can run on (an API key, a model on this Mac, a sign-in): picking one
 // sets the bot's account and its model goes back to the account's own.
-type Row = { id: string; label: string; note: string; account?: string }
+type Row = { id: string; label: string; note: string; account?: string; model?: string }
 const accountRows = computed<Row[]>(() => {
   const mine = props.host.accounts.filter((a) => a.harness === props.bot.harness)
   if (!mine.length) return []
@@ -63,17 +63,33 @@ const accountRows = computed<Row[]>(() => {
     ...(account.value ? [{ id: 'account:', label: 'Own sign-in', note: `${props.bot.harness}’s own`, account: '' }] : []),
   ]
 })
+// What is typed is also looked for on the agent's other accounts (and its own sign-in):
+// picking one of those moves the bot to that account with that model.
+const elsewhere = (text: string): Row[] => {
+  if (!text) return []
+  const others = [
+    ...props.host.accounts.filter((a) => a.harness === props.bot.harness && a.id !== account.value?.id).map((a) => ({ id: a.id, name: a.name, provider: a.provider })),
+    ...(account.value ? [{ id: '', name: `${props.bot.harness}’s own sign-in`, provider: '' }] : []),
+  ]
+  return others.flatMap((a) =>
+    filterModels(modelsOf(props.host, props.bot.harness, a.provider), text, 20).map((m) => ({ id: `account:${a.id}:${m.id}`, label: m.id, note: `On ${a.name}`, account: a.id, model: m.id })),
+  )
+}
 const rows = computed<Row[]>(() => {
   const text = typed.value.trim()
   const words = text.toLowerCase().split(/\s+/).filter(Boolean)
+  const here = filterModels(known.value, text)
+  const there = elsewhere(text).filter((r) => !here.some((m) => m.id === r.model))
   return [
     ...accountRows.value.filter((r) => words.every((w) => r.label.toLowerCase().includes(w))),
     ...(text ? [] : [{ id: '', label: 'Default', note: account.value?.model ? `${account.value.name}’s model` : 'The agent’s own' }]),
-    ...filterModels(known.value, text).map((m) => ({ ...m, label: m.id })),
-    ...(text && !known.value.some((m) => m.id === text) ? [{ id: text, label: text, note: 'Use this name' }] : []),
+    ...here.map((m) => ({ ...m, label: m.id })),
+    ...there,
+    ...(text && !known.value.some((m) => m.id === text) && !there.some((r) => r.model === text) ? [{ id: text, label: text, note: 'Use this name' }] : []),
   ]
 })
 function isCurrent(r: Row): boolean {
+  if (r.model !== undefined) return false
   if (r.account !== undefined) return r.account === (account.value?.id ?? '') && r.account !== ''
   return r.id === (props.bot.model ?? '')
 }
@@ -90,6 +106,10 @@ function reveal(): void {
 function pickModel(id: string): void {
   modelOpen.value = false
   const row = rows.value.find((r) => r.id === id)
+  if (row?.model !== undefined) {
+    void update({ account: row.account, model: row.model })
+    return
+  }
   if (row?.account !== undefined) {
     if (row.account !== (account.value?.id ?? '')) void update({ account: row.account, model: '' })
     return

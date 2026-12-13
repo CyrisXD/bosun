@@ -230,6 +230,22 @@ test('the model list offers the agent’s accounts, so a bot can move to one fro
     await expect(row.locator('svg')).toBeVisible()
     await models.locator('[data-model="account:"]').click()
     await expect.poll(() => bot().account).toBeNull()
+
+    // On a model server on this Mac the list is what that server serves, not every model there
+    // is; a model from elsewhere is found under the account that runs it, and picking it moves there.
+    const ids = rpc<string[]>('model.list')
+    const far = ids[0]!
+    const mac = rpc<{ id: string }>('account.add', { name: 'Splash here', harness: 'fake', kind: 'api', provider: 'splash', base_url: 'http://127.0.0.1:9', model: 'qwen-small' })
+    await model.click()
+    await models.locator(`[data-model="account:${mac.id}"]`).click()
+    await expect.poll(() => bot().account).toBe(mac.id)
+    await model.click()
+    await expect(models.locator(`[data-model="${far}"]`)).toHaveCount(0)
+    await page.getByTestId('quick-model-input').fill(far)
+    const there = models.locator(`[data-model="account::${far}"]`)
+    await expect(there).toContainText('On fake’s own sign-in')
+    await there.click()
+    await expect.poll(() => [bot().account, bot().model]).toEqual([null, far])
   } finally {
     await t.close()
   }

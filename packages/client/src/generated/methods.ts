@@ -45,6 +45,7 @@ export const METHODS = [
   'git.stash.pop',
   'git.push',
   'account.list',
+  'account.defaults',
   'account.add',
   'account.remove',
   'account.signin.start',

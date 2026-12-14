@@ -1719,3 +1719,20 @@ that fails to load as "Picture no longer available", so they read the same.
 - **Folds are stored under a new key** (`bosun.panel-folds`): the old key held several open folds,
   which an accordion can't show. Everyone starts on the default once.
 - **Worktrees** (Source control) uses the same card but stays out of the accordion.
+
+## The bot's header replaces the Profile fold (2026-12-14)
+- **The header sits above the folds, always open**: face, name, kind and state, then what runs the
+  bot and three figures (speed, open items, today's spend). The Profile card is gone, and name and
+  colour are edited in place from a pencil on the face (hover reveals it; the colour circles open
+  under a hairline; a manager's colour is its project's, so that line points to Project).
+- Why: the owner asked for the bot to be visible at the top of the panel rather than behind a fold,
+  and the panel's top row was already the bot's identity for Overview.
+- **Speed is output tokens a second**, measured by the app from a turn's first streamed words to its
+  `done`, over the turn's output tokens (`lib/speed.ts`, kept by message id in memory). It is a dash
+  until this app has watched a turn, and turns under 400 ms or with no text are not shown: the
+  figure is what the app saw, not a promise about the model. Why not a daemon column: a turn's
+  duration is not stored, and a wall-clock estimate per turn would include tool waits.
+- **The panel's top row keeps a filter button** for Overview (⌘F opens the same field), so the row
+  is not an empty strip above the header.
+- Change: to make the speed survive restarts, store `started_at` and `ended_at` on `messages` and
+  read it; to bring the fold back, restore `SectionProfile` and its `openSection('profile')` calls.

@@ -26,6 +26,21 @@ Updated 2026-12-14.
 
 The computer work that was not committed when phase 2 started is on `main`: `8aebffa` (desktops with a live screen, seats and control leases) and `b1fd87d` (M8 follow-up: shell and desktop in separate containers). There is no `wip/computers` branch. Nothing was pushed; the repo has no remote.
 
+## The bot's header at the top of the panel (2026-12-14)
+- The Overview now opens on the bot itself instead of a Profile fold: an always-open header with
+  the animated face (52 px), the name and kind, a state dot and line, what runs it (agent, model,
+  effort) and three figures — the last turn's speed in output tokens a second, open items and
+  today's spend. A pencil on the face (shown on hover) edits the name and the colour circles in
+  place; a manager's colour stays its project's. The Profile fold and `SectionProfile.vue` are
+  gone, and "Settings" in the menus opens Agent.
+- Speed is measured in the app (`lib/speed.ts`): from a turn's first streamed words to its `done`,
+  over the turn's output tokens, kept per message in memory and shown as a dash until a turn has
+  been watched. It does not survive a restart (see `docs/DECISIONS.md`).
+- The panel's top row keeps a filter button, so Overview's row is not empty; ⌘F opens the field.
+- Tests: `panel.spec.ts` checks the header's figures and the in-place edit; `bots.spec.ts`,
+  `colours.spec.ts` and `settings.spec.ts` use the new `openHeroEdit` helper; fold lists and the
+  narrow-fit check dropped `profile`.
+
 ## Panel Overview as accordion cards (2026-12-14)
 - The right panel's Overview matches the owner's Claude Design board: fold cards (icon, title,
   what is set under it, chevron) in groups Work (projects and tracked items), Setup and Running,

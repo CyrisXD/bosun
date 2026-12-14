@@ -120,6 +120,18 @@ export async function openSection(page: Page, id: string): Promise<void> {
   await fold.getByTestId('fold-body').waitFor()
 }
 
+/** Open the panel header's in-place edit (the name and the colour under the face). */
+export async function openHeroEdit(page: Page): Promise<void> {
+  await openMode(page, 'overview')
+  const hero = page.getByTestId('panel-hero')
+  await hero.waitFor()
+  if (!(await page.getByTestId('hero-edit-panel').count())) {
+    await hero.hover()
+    await page.getByTestId('hero-edit').click()
+  }
+  await page.getByTestId('hero-edit-panel').waitFor()
+}
+
 /** Screenshots are only written on request, so a plain test run leaves the repo clean. */
 export async function shot(page: Page, name: string): Promise<void> {
   if (process.env.BOSUN_SHOTS) await page.screenshot({ path: join(SHOTS, name) })

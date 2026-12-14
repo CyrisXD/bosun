@@ -83,7 +83,6 @@ test('the chat stays in the middle; the right panel has modes; both side columns
     expect(await modes.evaluateAll((els) => els.map((e) => e.getAttribute('data-testid')))).toEqual(['mode-overview', 'mode-browser', 'mode-terminal'])
     await expect(panel).toHaveAttribute('data-mode', 'overview')
     await shot(page, 'layout-bot-overview.png')
-    await openSection(page, 'profile')
     await page.locator('[data-testid="project-row"][data-project="Harbor"]').click()
     await expect(panel).toHaveAttribute('data-mode', 'source')
     await openSection(page, 'project')
@@ -430,7 +429,7 @@ test('sections in a rail, folders, sorts and right-click menus in the sidebar; a
     await expect(page.getByTestId('row-menu').locator('[data-menu]')).toHaveText(['Open chat', 'Settings', 'Move to', 'Copy name', 'Delete bot…'])
     await menu(page, 'open-settings').click()
     await expect(page.getByTestId('panel')).toHaveAttribute('data-mode', 'overview')
-    await expect(page.locator('[data-testid="panel-section"][data-section="profile"]')).toHaveAttribute('data-collapsed', 'false')
+    await expect(page.locator('[data-testid="panel-section"][data-section="agent"]')).toHaveAttribute('data-collapsed', 'false')
     await expect(page.getByTestId('chat-title')).toHaveText('Atlas')
     // "Delete bot…" opens that bot's Danger fold; another bot opens on its Overview.
     await botRow(page, 'Zed').click()

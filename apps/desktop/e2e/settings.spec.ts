@@ -3,7 +3,7 @@ import { execFileSync } from 'node:child_process'
 import { chmodSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { launch, openSection, shot, openMode } from './helpers'
+import { launch, openHeroEdit, openSection, shot, openMode } from './helpers'
 
 /** The same screen in both themes. */
 async function themed(page: Page, name: string): Promise<void> {
@@ -40,7 +40,7 @@ test('settings: the folds of the Overview, the memory sheet, and the app pages',
     // One column of fold cards under Setup and Running, in the agreed order.
     await expect(panel.getByTestId('panel-group-title')).toHaveText(['Setup', 'Running'])
     expect(await panel.locator('[data-testid="panel-section"]').evaluateAll((els) => els.map((e) => e.getAttribute('data-section')))).toEqual([
-      'profile', 'agent', 'instructions', 'memory', 'skills', 'approvals', 'vault', 'routines', 'usage', 'danger',
+      'agent', 'instructions', 'memory', 'skills', 'approvals', 'vault', 'routines', 'usage', 'danger',
     ])
     // A folded row says what is inside it, so it rarely needs opening.
     await expect(fold('skills').getByTestId('fold-summary')).toContainText('1')
@@ -49,9 +49,12 @@ test('settings: the folds of the Overview, the memory sheet, and the app pages',
     await expect(page.locator('[data-testid="bot-library-item"][data-name="deploy"] [data-testid="bot-library-toggle"]')).toBeChecked()
     await themed(page, 'settings-narrow-skills')
     // One fold open at a time.
-    await openSection(page, 'profile')
+    await openSection(page, 'agent')
     await expect(fold('skills')).toHaveAttribute('data-collapsed', 'true')
-    await themed(page, 'settings-narrow-profile')
+    // The header's own edit: the name field and the colour, open in place under the face.
+    await openHeroEdit(page)
+    await themed(page, 'panel-hero-edit')
+    await page.getByTestId('hero-edit-done').click()
     await openSection(page, 'approvals')
     await themed(page, 'settings-narrow-approvals')
 

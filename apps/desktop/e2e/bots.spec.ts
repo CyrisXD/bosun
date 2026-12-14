@@ -3,7 +3,7 @@ import { execFileSync } from 'node:child_process'
 import { mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { launch, openSection, ROOT, say, shot, openMode } from './helpers'
+import { launch, openHeroEdit, openSection, ROOT, say, shot, openMode } from './helpers'
 
 interface BotRow {
   id: string
@@ -101,14 +101,16 @@ test('every settings section saves and survives a restart', async () => {
     await page.locator('[data-testid="bot-row"][data-bot="Atlas"]').click()
     await openMode(page, 'overview')
     expect(await page.getByTestId('panel').locator('[data-testid="panel-section"]').evaluateAll((els) => els.map((e) => e.getAttribute('data-section')))).toEqual([
-      'profile', 'agent', 'instructions', 'memory', 'skills', 'approvals', 'vault', 'routines', 'usage', 'danger',
+      'agent', 'instructions', 'memory', 'skills', 'approvals', 'vault', 'routines', 'usage', 'danger',
     ])
 
-    // Profile.
-    await section('profile')
+    // The header: name and colour are edited in place, under the face.
+    await openHeroEdit(page)
+    await expect(page.getByTestId('bot-kind')).toHaveText('Personal')
     await page.getByTestId('bot-settings-name').fill('Atlas Prime')
     await page.getByTestId('bot-settings-name').blur()
     await page.locator('[data-colour="Violet"]').click()
+    await page.getByTestId('hero-edit-done').click()
     await expect(page.locator('[data-testid="bot-row"][data-bot="Atlas Prime"]')).toBeVisible()
 
     // Agent: model and effort, and a sign-in of its own.
@@ -254,9 +256,10 @@ test('every settings section saves and survives a restart', async () => {
     ;({ page, rpc } = t)
     await page.locator('[data-testid="bot-row"][data-bot="Atlas Prime"]').click()
     await openMode(page, 'overview')
-    await section('profile')
+    await openHeroEdit(page)
     await expect(page.getByTestId('bot-settings-name')).toHaveValue('Atlas Prime')
     await expect(page.locator('[data-colour="Violet"]')).toHaveAttribute('aria-checked', 'true')
+    await page.getByTestId('hero-edit-done').click()
     await section('agent')
     await expect(page.getByTestId('bot-run')).toHaveAttribute('data-model', 'fake-2')
     await expect(page.getByTestId('bot-run')).toHaveAttribute('data-thinking', 'high')

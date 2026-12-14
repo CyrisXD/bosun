@@ -1239,6 +1239,11 @@ Gaps: no confirmation email, so anyone can add someone else's address.
   (paste, signed in, the turn goes on); with the real microsandbox the card got Claude Code's
   claude.ai page and the code box. A real sign-in to the end was not done (it needs the owner's
   account), and Codex's device login was only seen printing its page and code by hand.
+- While a VM is made or its agents installed, the turn shows "Setting up this bot's own
+  computer…"; the reply takes its place. Workers show nothing yet.
+- A saved session the agent can't find (a bot that ran on this computer, then moved into its VM)
+  no longer fails as `error_during_execution`: the turn starts a new session, told the chat so far.
+  Claude Code's own error text (`errors`) is shown when its result has none.
 - VM gaps: no "Set up" button for microsandbox (the card says it isn't set up);
   Pi can't run in a VM; Codex with an API-key account and Claude Code with a local model don't
   work inside yet; a daemon bound only to a non-loopback address isn't reachable from the VM;

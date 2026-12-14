@@ -586,6 +586,7 @@ impl Daemon {
                     scratch: &self.config.home.join("run").join(&id),
                     read_dirs: &[self.memory_dir(&bot)],
                     account_dir: self.config.claude_config_dir.as_deref(),
+                    note: None,
                 },
             )
             .await

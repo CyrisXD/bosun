@@ -44,7 +44,8 @@
 //! resumed session. A config dir (`CLAUDE_CONFIG_DIR`) holding a file `usage-limited` makes every
 //! turn fail with a usage-limit error; when the file holds a time (Unix seconds), only until
 //! then, and the error says it resets then. A file `signed-out` there makes every turn fail as
-//! Claude Code does when it is not signed in, until `auth login` signs the folder in again.
+//! Claude Code does when it is not signed in, until `auth login` signs the folder in again. A file
+//! `sessions-lost` makes resuming any session fail as Claude Code does when it can't find it.
 
 use std::io::{BufRead, Write};
 
@@ -258,6 +259,15 @@ async fn turn(args: &Args, sid: &str, prompt: &str, context: &str) {
         emit(
             json!({ "type": "result", "subtype": "error_during_execution", "is_error": true, "session_id": sid,
             "result": "Not logged in · Please run /login" }),
+        );
+        return;
+    }
+    if let Some(id) =
+        args.resume.as_ref().filter(|_| config.as_ref().is_some_and(|d| d.join("sessions-lost").exists()))
+    {
+        emit(
+            json!({ "type": "result", "subtype": "error_during_execution", "is_error": true, "session_id": sid,
+            "errors": [format!("No conversation found with session ID: {id}")] }),
         );
         return;
     }

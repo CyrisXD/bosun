@@ -550,6 +550,29 @@ async fn a_usage_limit_the_cli_reports_is_remembered() {
     h.stop().await;
 }
 
+/// A session the agent can't find (made before the bot moved into its VM) starts again, told the
+/// chat so far, instead of failing the turn.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_lost_session_starts_a_new_one() {
+    let (home, config) = (tempfile::tempdir().unwrap(), tempfile::tempdir().unwrap());
+    let h = start(home.path()).await;
+    let c = client(&h).await;
+    c.call("account.add", json!({ "name": "main", "harness": "fake", "config_dir": config.path() }))
+        .await
+        .unwrap();
+    let bot = make_bot(&c, "Lost").await;
+    c.call("bot.update", json!({ "id": bot["id"], "account": "main" })).await.unwrap();
+    let chat = bot["chat_id"].as_str().unwrap();
+    c.call("chat.subscribe", json!({ "chat_id": chat })).await.unwrap();
+    say(&c, chat, "hello").await;
+    std::fs::write(config.path().join("sessions-lost"), "").unwrap();
+    let reply = say(&c, chat, "again").await;
+    assert_eq!(reply["status"], "done", "{reply}");
+    let text = reply["blocks"].to_string();
+    assert!(text.contains("You said:") && text.contains("again"), "{text}");
+    h.stop().await;
+}
+
 /// A reply's context is the prompt size of its last model call, as the agent reported it, not
 /// the sum of the turn's tokens; unknown when the agent said nothing.
 #[tokio::test(flavor = "multi_thread")]

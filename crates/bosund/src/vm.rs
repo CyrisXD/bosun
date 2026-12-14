@@ -24,7 +24,7 @@
 
 use std::path::{Path, PathBuf};
 
-use bosun_proto::Bot;
+use bosun_proto::{Block, Bot};
 use tokio::process::Command;
 use tokio::sync::Mutex;
 
@@ -305,37 +305,54 @@ impl Daemon {
             let status = msb(&bin, &["status".into(), name.clone(), "--format".into(), "json".into()]).await;
             let made =
                 status.is_ok() && std::fs::read_to_string(&stamp).ok().as_deref() == Some(want.as_str());
-            if !made {
-                tracing::info!("making the VM of {}", bot.name);
-                let _ = std::fs::remove_file(&installed);
-                msb(&bin, &args)
-                    .await
-                    .map_err(|e| RpcErr::internal(format!("could not make the VM: {e}")))?;
-                std::fs::write(&stamp, &want)?;
-            } else if !status.as_deref().unwrap_or_default().contains("\"Running\"") {
-                msb(&bin, &["start".into(), name.clone()])
-                    .await
-                    .map_err(|e| RpcErr::internal(format!("could not start the VM: {e}")))?;
+            // The first run takes a minute: say so, or the chat looks stuck.
+            let note = place.note.filter(|_| !made || !installed.exists());
+            if let Some((chat, msg)) = note {
+                let _ = self.push_block(chat, msg, Block::Text { text: SETUP_NOTE.into() });
             }
-            if !installed.exists() {
-                tracing::info!("installing the agents in the VM of {}", bot.name);
-                let run = VmRun {
-                    msb: bin.clone(),
-                    name: name.clone(),
-                    cwd: GUEST_HOME.into(),
-                    mounts: vec![],
-                    git_user: None,
-                };
-                let (p, a, e) = run.command("sh", &["-c".into(), INSTALL.into()], &[], false);
-                let out = Command::new(p).args(a).env_clear().envs(e).output().await?;
-                if !out.status.success() {
-                    return Err(RpcErr::internal(format!(
-                        "could not install the agents in the VM: {}",
-                        String::from_utf8_lossy(&out.stderr).trim()
-                    )));
+            let set_up = async {
+                if !made {
+                    tracing::info!("making the VM of {}", bot.name);
+                    let _ = std::fs::remove_file(&installed);
+                    msb(&bin, &args)
+                        .await
+                        .map_err(|e| RpcErr::internal(format!("could not make the VM: {e}")))?;
+                    std::fs::write(&stamp, &want)?;
+                } else if !status.as_deref().unwrap_or_default().contains("\"Running\"") {
+                    msb(&bin, &["start".into(), name.clone()])
+                        .await
+                        .map_err(|e| RpcErr::internal(format!("could not start the VM: {e}")))?;
                 }
-                std::fs::write(&installed, "")?;
+                if !installed.exists() {
+                    tracing::info!("installing the agents in the VM of {}", bot.name);
+                    let run = VmRun {
+                        msb: bin.clone(),
+                        name: name.clone(),
+                        cwd: GUEST_HOME.into(),
+                        mounts: vec![],
+                        git_user: None,
+                    };
+                    let (p, a, e) = run.command("sh", &["-c".into(), INSTALL.into()], &[], false);
+                    let out = Command::new(p).args(a).env_clear().envs(e).output().await?;
+                    if !out.status.success() {
+                        return Err(RpcErr::internal(format!(
+                            "could not install the agents in the VM: {}",
+                            String::from_utf8_lossy(&out.stderr).trim()
+                        )));
+                    }
+                    std::fs::write(&installed, "")?;
+                }
+                Ok::<(), RpcErr>(())
             }
+            .await;
+            if let Some((chat, msg)) = note {
+                let _ = self.edit_blocks(chat, msg, |b| {
+                    if matches!(b, Block::Text { text } if text == SETUP_NOTE) {
+                        *b = Block::Text { text: String::new() };
+                    }
+                });
+            }
+            set_up?;
         }
         let mut mounts = rw;
         mounts.extend(ro);
@@ -402,6 +419,9 @@ fn device_code(line: &str) -> Option<String> {
 }
 
 /// How long a sign-in in a VM may wait for the owner.
+/// Shown in a VM bot's reply while its VM is made and the agents installed.
+const SETUP_NOTE: &str = "Setting up this bot's own computer. The first time takes a minute or two…";
+
 const SIGNIN_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(15 * 60);
 
 impl Daemon {

@@ -6,7 +6,9 @@
 mod common;
 
 use common::*;
-use serde_json::json;
+use std::time::Duration;
+
+use serde_json::{Value, json};
 
 #[tokio::test(flavor = "multi_thread")]
 async fn a_sandboxed_bot_keeps_its_folder_and_loses_the_rest() {
@@ -177,8 +179,22 @@ async fn a_bot_in_a_vm_runs_through_msb_with_its_folders_and_the_daemons_port() 
 
     // The agent answers from inside: the VM's home, none of the daemon's variables, and Bosun's
     // tools at the daemon's address as the VM sees it (which the stand-in can't resolve).
-    let m = say(&c, &chat, "[[env:HOME]] [[env:AWS_SECRET_ACCESS_KEY]] [[show:bot_list {}]]").await;
+    // The first turn says the VM is being set up, then the reply takes its place.
+    c.call("chat.subscribe", json!({ "chat_id": chat })).await.unwrap();
+    c.call(
+        "chat.send",
+        json!({ "chat_id": chat, "text": "[[env:HOME]] [[env:AWS_SECRET_ACCESS_KEY]] [[show:bot_list {}]]" }),
+    )
+    .await
+    .unwrap();
+    let is_note = |p: &Value| {
+        p["event"]["type"] == "block"
+            && p["event"]["block"]["text"].as_str().is_some_and(|t| t.starts_with("Setting up"))
+    };
+    c.wait_note(Duration::from_secs(30), |m, p| m == "chat.event" && is_note(p)).await.expect("a setup note");
+    let m = wait_done(&c, &chat).await;
     let reply = text_of(&m);
+    assert!(!reply.contains("Setting up"), "{reply}");
     assert!(reply.contains("/root") && !reply.contains("fake-from-the-daemon"), "{reply}");
     assert!(reply.contains("http://host.microsandbox.internal:"), "{reply}");
 
@@ -203,7 +219,15 @@ async fn a_bot_in_a_vm_runs_through_msb_with_its_folders_and_the_daemons_port() 
     assert!(calls().contains(&format!("exec bosun-{} --stream -w ", id.replace('_', "-"))), "{}", calls());
 
     // A second turn uses the same VM; a new list of sites rebuilds it.
-    say(&c, &chat, "again").await;
+    c.call("chat.send", json!({ "chat_id": chat, "text": "again" })).await.unwrap();
+    let mut noted = false;
+    c.wait_note(Duration::from_secs(30), |m, p| {
+        noted |= m == "chat.event" && is_note(p);
+        m == "chat.event" && p["event"]["type"] == "done"
+    })
+    .await
+    .expect("the turn finishes");
+    assert!(!noted, "no note once it is set up");
     assert_eq!(calls().lines().filter(|l| l.starts_with("create")).count(), 1);
     settings["allow_sites"] = json!(["github.com"]);
     c.call("bot.update", json!({ "id": id, "settings": settings })).await.unwrap();

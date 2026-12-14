@@ -373,6 +373,8 @@ pub struct RunPlace<'a> {
     pub read_dirs: &'a [PathBuf],
     /// The agent's own config folder, when not the default.
     pub account_dir: Option<&'a Path>,
+    /// The chat and message a turn streams to, for a note while its VM is set up.
+    pub note: Option<(&'a str, &'a str)>,
 }
 
 impl Daemon {

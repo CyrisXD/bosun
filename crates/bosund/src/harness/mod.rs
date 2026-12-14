@@ -119,6 +119,8 @@ pub enum FailKind {
     Auth,
     /// The CLI is not installed.
     Missing,
+    /// The session to resume is gone (it was made elsewhere, like before the bot moved into its VM).
+    LostSession,
     Cancelled,
     Other,
 }
@@ -143,6 +145,8 @@ impl HarnessError {
             || m.contains("quota")
         {
             FailKind::UsageLimit
+        } else if m.contains("no conversation found") {
+            FailKind::LostSession
         } else if m.contains("not logged in")
             || m.contains("please run /login")
             || m.contains("unauthorized")

@@ -509,6 +509,8 @@ impl Daemon {
                 // in again. Each try reads the bot and its route afresh, so a sign-in the owner
                 // switched to in the meantime is the one used.
                 let mut bot = bot.clone();
+                // Its saved session was not found: start a new one, told the chat so far.
+                let mut lost = false;
                 loop {
                     if let Ok(b) = self.db.bot(&bot.id) {
                         bot = b;
@@ -652,7 +654,7 @@ impl Daemon {
                             break;
                         }
                     }
-                    let stored = if spec.opts.fresh {
+                    let stored = if spec.opts.fresh || lost {
                         None
                     } else {
                         self.db.session_memory(&spec.chat_id, &bot.id, &bot.harness, account).ok().flatten()
@@ -749,6 +751,7 @@ impl Daemon {
                                 scratch: &scratch,
                                 read_dirs: &read_dirs,
                                 account_dir: account_dir.as_deref(),
+                                note: Some((&spec.chat_id, &msg.id)),
                             },
                         )
                         .await
@@ -856,6 +859,10 @@ impl Daemon {
                                     }
                                 }
                             }
+                            if e.kind == FailKind::LostSession && !lost {
+                                lost = true;
+                                continue;
+                            }
                             // Signed out: a card to sign in again, not a failed turn.
                             if e.kind == FailKind::Auth && !route.is_api() && !cancel.is_cancelled() {
                                 if quiet {
@@ -923,6 +930,8 @@ impl Daemon {
                 *text = self.redact(text);
             }
         }
+        // A note that was cleared (its VM set up) leaves no empty line.
+        done.blocks.retain(|b| !matches!(b, Block::Text { text } if text.is_empty()));
         done.status = MessageStatus::Done;
         if let Some(e) = &error {
             done.status = MessageStatus::Error;

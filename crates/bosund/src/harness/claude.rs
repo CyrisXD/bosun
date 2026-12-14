@@ -101,10 +101,15 @@ impl StreamParser {
                 out.extend(result_usage(&v).into_iter().map(HarnessEvent::Usage));
                 let text = v["result"].as_str().unwrap_or("").to_string();
                 self.result = Some(if v["is_error"].as_bool() == Some(true) {
-                    let msg = if text.is_empty() {
-                        v["subtype"].as_str().unwrap_or("error").to_string()
-                    } else {
+                    // Claude Code puts why in `errors` when there is no reply text.
+                    let errors: Vec<&str> =
+                        v["errors"].as_array().into_iter().flatten().filter_map(|e| e.as_str()).collect();
+                    let msg = if !text.is_empty() {
                         text
+                    } else if !errors.is_empty() {
+                        errors.join("; ")
+                    } else {
+                        v["subtype"].as_str().unwrap_or("error").to_string()
                     };
                     Err(HarnessError::classify(msg))
                 } else {
@@ -399,5 +404,16 @@ mod tests {
         let mut p = StreamParser::default();
         p.line(r#"{"type":"result","subtype":"error","is_error":true,"result":"Claude AI usage limit reached|1765500000"}"#);
         assert_eq!(p.result.unwrap().unwrap_err().kind, FailKind::UsageLimit);
+    }
+
+    #[test]
+    fn a_missing_session_says_so() {
+        let mut p = StreamParser::default();
+        p.line(r#"{"type":"result","subtype":"error_during_execution","is_error":true,"errors":["No conversation found with session ID: x"]}"#);
+        let e = p.result.unwrap().unwrap_err();
+        assert_eq!(
+            (e.kind, e.message.as_str()),
+            (FailKind::LostSession, "No conversation found with session ID: x")
+        );
     }
 }

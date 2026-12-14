@@ -12,8 +12,13 @@ talks to it. The plan is `docs/PLAN.md`. Status is `docs/STATUS.md`. Choices are
 
 ## Commands
 - Set up: `pnpm install` (Rust: `rustup`, stable).
-- Check everything: `pnpm check` (fmt, clippy `-D warnings`, cargo test, typecheck, unit tests).
-- Run the app: `pnpm dev`. End-to-end tests: `pnpm e2e` (builds the app, runs Playwright for Electron).
+- Check everything: `pnpm check` (fmt, clippy `-D warnings`, tests, typecheck, unit tests). Rust tests run with
+  `cargo nextest` when installed (`cargo install cargo-nextest --locked`), else `cargo test`.
+- Run the app: `pnpm dev`. End-to-end tests: `pnpm e2e` (builds the app, runs Playwright for Electron,
+  6 workers; `E2E_WORKERS=1` for one at a time).
+- While building, run only the tests for what you changed: `cargo nextest run -p bosund -E 'binary(servers)'`
+  (or `cargo test -p bosund --test servers`), `npx playwright test e2e/<spec>.spec.ts`. Run `pnpm check` and
+  the full e2e once, at the end. Take screenshots only of screens you changed, once, at the end.
 - Daemon alone: `cargo run -p bosund`. CLI: `cargo run -p bosun-cli -- <args>`.
 
 ## Rules

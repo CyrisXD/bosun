@@ -234,12 +234,14 @@ test('every settings section saves and survives a restart', async () => {
     await openMode(page, 'overview')
     await expect(page.locator('[data-testid="panel-section"][data-section="project"]')).toHaveCount(1)
     await section('workers')
+    const pm = (): BotRow => rpc<BotRow[]>('bot.list').find((b) => b.kind === 'project') as BotRow
     await page.getByTestId('worker-harness').selectOption('fake')
+    // The harness change saves and the fold re-reads; type the model only after that, or the re-read clears it.
+    await expect.poll(() => pm().settings.worker_harness).toBe('fake')
     await page.getByTestId('worker-model').fill('fake-worker-9')
     await page.getByTestId('worker-model').blur()
     await page.getByTestId('max-workers').fill('1')
     await page.getByTestId('max-workers').blur()
-    const pm = (): BotRow => rpc<BotRow[]>('bot.list').find((b) => b.kind === 'project') as BotRow
     await expect.poll(() => pm().settings).toMatchObject({ worker_harness: 'fake', worker_model: 'fake-worker-9', max_workers: 1 })
     await shot(page, 'm11-settings.png')
     // Its next worker uses them, and a second one waits its turn.

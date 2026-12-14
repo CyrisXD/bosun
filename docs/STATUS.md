@@ -26,6 +26,15 @@ Updated 2026-12-14.
 
 The computer work that was not committed when phase 2 started is on `main`: `8aebffa` (desktops with a live screen, seats and control leases) and `b1fd87d` (M8 follow-up: shell and desktop in separate containers). There is no `wip/computers` branch. Nothing was pushed; the repo has no remote.
 
+## Faster checks (2026-12-14, branch `test-speed`)
+- `pnpm check` runs in about 46 s (was 2.5 to 8 min): Rust tests run under `cargo nextest` (install it with
+  `cargo install cargo-nextest --locked`). The desktop e2e takes about 45 s with 6 workers (was 3.8 min).
+- AGENTS.md: while building, run only the tests that apply; run the full check and e2e once, at the end.
+- Fixed while making tests parallel: a pull request now shows its worker even when the worker started after
+  the last `gh` call.
+- Known flaky test: `composer.spec.ts` "a waiting message can be sent now…" (about 1 run in 8, the approval
+  card shows as closed late). The retry covers it.
+
 ## Add a server over SSH (2026-12-14, branch `add-server`)
 Settings › Hosts › **Add a server**: pick a machine (Host aliases from `~/.ssh/config` without
 wildcards, Tailscale Linux/macOS peers, or a typed `user@host`), Bosun checks it over SSH (system,

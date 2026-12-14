@@ -9,7 +9,7 @@ import { BotFace, ColourSwatches, faceForStatus } from '@bosun/ui'
 import { Pencil } from 'lucide-vue-next'
 import { computed, nextTick, ref, watch } from 'vue'
 import { useColourDraft } from '../../lib/colourDraft'
-import { choicesOf, effortLabel, resolveRun } from '../../lib/models'
+import { choicesOf, effortLabel, resolveRun, sourceName } from '../../lib/models'
 import { speeds } from '../../lib/speed'
 import { budgetBars, live, usd } from '../../lib/usage'
 import { type HostConn, app, selectedChat } from '../../store'
@@ -36,7 +36,7 @@ const dot = computed(() => {
 const run = computed(() => resolveRun(choicesOf(props.host, props.bot.harness, props.bot.source ?? ''), props.bot.model ?? '', props.bot.settings.effort))
 const runs = computed(() => {
   const agent = props.host.agents.find((a) => a.harness === props.bot.harness)?.name || props.bot.harness
-  return [agent, run.value.known?.name || run.value.model || 'Default model', run.value.effort && effortLabel(run.value.effort)].filter(Boolean).join(' · ')
+  return [agent, run.value.known?.name || run.value.model || 'Default model', sourceName(props.host, props.bot.harness, props.bot.source), run.value.effort && effortLabel(run.value.effort)].filter(Boolean).join(' · ')
 })
 
 // ---- how its work goes ----

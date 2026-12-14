@@ -1,13 +1,14 @@
 <script setup lang="ts">
 // What runs the bot, in one menu that opens upward: agent, then the models that agent can run
 // grouped by where they run (its sign-in, a server on this Mac, OpenRouter, an API key), then the
-// thinking levels that model takes. Picking a model picks where it runs too. The agent is tried
+// thinking levels that model takes. Tabs over the models narrow them to one kind of place before
+// searching. Picking a model picks where it runs too, and the chip always says where. The agent is tried
 // out here; picking a model or a thinking level saves them all at once.
 import type { Bot, ServedModel } from '@bosun/client'
 import { Bot as BotIcon, Check, ChevronDown, Search } from 'lucide-vue-next'
 import { PopoverContent, PopoverPortal, PopoverRoot, PopoverTrigger } from 'reka-ui'
 import { computed, nextTick, ref, useId, watch } from 'vue'
-import { byEffort, choicesOf, effortLabel, filterModels, groupsOf, resolveRun, servedNote } from '../lib/models'
+import { byEffort, choicesOf, effortLabel, filterModels, groupsOf, resolveRun, servedNote, sourceName } from '../lib/models'
 import type { HostConn } from '../store'
 
 const props = withDefaults(defineProps<{ host: HostConn; bot: Bot; disabled?: boolean; side?: 'top' | 'bottom'; testid?: string }>(), { side: 'top', testid: 'quick-run' })
@@ -36,6 +37,7 @@ watch(open, (now) => {
   if (!now) return
   agent.value = props.bot.harness
   typed.value = ''
+  tab.value = 'all'
   void nextTick(() => (at.value = Math.max(0, models.value.findIndex((r) => r.key === modelNow.value))))
 })
 const agents = computed(() => [...new Set([...props.host.harnesses, props.bot.harness])])
@@ -43,6 +45,7 @@ function pickAgent(h: string): void {
   if (h === agent.value) return
   agent.value = h
   typed.value = ''
+  tab.value = 'all'
   chosen.value = null
 }
 
@@ -56,10 +59,41 @@ const listOf = (source: string): ServedModel[] => groups.value?.find((g) => g.so
 const modelNow = computed(() =>
   agent.value === props.bot.harness ? keyOf(savedSource.value, savedRun.value.model) : keyOf('', resolveRun(listOf(''), '', '').model),
 )
+// ---- tabs: one a kind of place that has models for this agent ----
+const TABS: { kind: string; label: string }[] = [
+  { kind: 'signin', label: 'Sign-in' },
+  { kind: 'openrouter', label: 'OpenRouter' },
+  { kind: 'local', label: 'This Mac' },
+  { kind: 'key', label: 'API keys' },
+]
+const tab = ref('all')
+/** Only kinds with models, and only when there is more than one to tell apart. */
+const tabs = computed(() => {
+  const have = TABS.filter((t) => (groups.value ?? []).some((g) => g.kind === t.kind && g.models.length))
+  return have.length > 1 ? [{ kind: 'all', label: 'All' }, ...have] : []
+})
+watch(tabs, (now) => {
+  if (!now.some((t) => t.kind === tab.value)) tab.value = 'all'
+})
+function pickTab(kind: string): void {
+  tab.value = kind
+  at.value = 0
+}
+function onTabKey(e: KeyboardEvent, i: number): void {
+  if (e.key !== 'ArrowRight' && e.key !== 'ArrowLeft') return
+  e.preventDefault()
+  const bar = (e.currentTarget as HTMLElement).parentElement
+  const n = tabs.value.length
+  const next = tabs.value[(i + (e.key === 'ArrowRight' ? 1 : n - 1)) % n]!
+  pickTab(next.kind)
+  bar?.querySelector<HTMLElement>(`[data-tab="${next.kind}"]`)?.focus()
+}
+
 const items = computed<Item[]>(() => {
   const text = typed.value.trim()
   const out: Item[] = []
   for (const g of groups.value ?? []) {
+    if (tab.value !== 'all' && g.kind !== tab.value) continue
     const list = g.models.map((m) => ({
       key: keyOf(g.source, m.id),
       source: g.source,
@@ -135,8 +169,9 @@ const isPicked = (r: Row): boolean => (chosen.value ? chosen.value.key === r.key
 // ---- the chip ----
 const chipModel = computed(() => savedRun.value.known?.name || savedRun.value.model || '…')
 const chipEffort = computed(() => (savedRun.value.effort ? effortLabel(savedRun.value.effort) : ''))
-/** Where it runs, when not on the agent's sign-in. */
-const chipSource = computed(() => (savedSource.value ? (savedGroup.value?.label ?? '') : ''))
+/** Where it runs, when not on the agent's sign-in: shown on the chip, never hidden. */
+const chipSource = computed(() => sourceName(props.host, props.bot.harness, savedSource.value))
+const chipSourceTitle = computed(() => savedGroup.value?.label ?? chipSource.value)
 
 const CHIP =
   'flex h-7 min-w-0 cursor-default items-center gap-1.5 rounded-lg px-2 text-[13px] text-muted-foreground outline-none hover:bg-accent hover:text-foreground focus-visible:ring-1 focus-visible:ring-ring disabled:pointer-events-none disabled:opacity-50 data-[state=open]:bg-accent data-[state=open]:text-foreground'
@@ -150,11 +185,15 @@ const ROW = 'flex min-h-8 w-full cursor-default items-center gap-2 rounded-lg px
     <PopoverTrigger
       :class="CHIP" :disabled="disabled"
       :aria-label="`Runs on ${agentName(bot.harness)}, ${chipModel}${chipSource ? ` from ${chipSource}` : ''}${chipEffort ? `, thinking ${chipEffort.toLowerCase()}` : ''}`"
-      :title="chipSource ? `Agent, model and thinking · ${chipSource}` : 'Agent, model and thinking'" :data-testid="testid" :data-agent="bot.harness" :data-model="savedRun.model" :data-thinking="savedRun.effort" :data-source="savedSource">
+      :title="chipSource ? `Agent, model and thinking · ${chipSourceTitle}` : 'Agent, model and thinking'" :data-testid="testid" :data-agent="bot.harness" :data-model="savedRun.model" :data-thinking="savedRun.effort" :data-source="savedSource">
       <BotIcon :size="14" :stroke-width="1.75" class="shrink-0" />
       <span class="shrink-0 @max-[380px]:hidden">{{ agentName(bot.harness) }}</span>
       <span class="shrink-0 text-faint-foreground @max-[380px]:hidden">·</span>
       <span class="max-w-52 min-w-0 truncate">{{ chipModel }}</span>
+      <template v-if="chipSource">
+        <span class="shrink-0 text-faint-foreground">·</span>
+        <span class="max-w-40 min-w-0 truncate" data-testid="run-source">{{ chipSource }}</span>
+      </template>
       <template v-if="chipEffort">
         <span class="shrink-0 text-faint-foreground">·</span>
         <span class="shrink-0">{{ chipEffort }}</span>
@@ -176,6 +215,14 @@ const ROW = 'flex min-h-8 w-full cursor-default items-center gap-2 rounded-lg px
           </div>
         </section>
         <section :class="COL" data-col="model" aria-label="Model">
+          <div v-if="tabs.length" class="scroll mx-1 mt-1 flex shrink-0 gap-0.5 overflow-x-auto" role="tablist" aria-label="Where models run" data-testid="quick-model-tabs">
+            <button
+              v-for="(t, i) in tabs" :key="t.kind" type="button" role="tab" :aria-selected="tab === t.kind" :tabindex="tab === t.kind ? 0 : -1" :data-tab="t.kind"
+              :class="['h-7 shrink-0 cursor-default rounded-lg px-2.5 text-xs outline-none focus-visible:ring-1 focus-visible:ring-ring', tab === t.kind ? 'bg-accent text-foreground' : 'text-muted-foreground hover:bg-accent/60 hover:text-foreground']"
+              @click="pickTab(t.kind)" @keydown="onTabKey($event, i)">
+              {{ t.label }}
+            </button>
+          </div>
           <label class="m-1 mb-0 flex h-8 shrink-0 items-center gap-2 rounded-lg bg-secondary px-2.5 text-muted-foreground focus-within:text-foreground">
             <Search :size="14" :stroke-width="1.75" class="shrink-0" />
             <input

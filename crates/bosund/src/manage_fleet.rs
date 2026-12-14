@@ -18,8 +18,9 @@ pub(super) const MAX_FILE: usize = 100_000;
 /// Longest tool rule, as Claude Code writes them ("Bash(npm test*)").
 const MAX_RULE: usize = 200;
 
-pub(super) const READ_TOOLS: [&str; 9] = [
+pub(super) const READ_TOOLS: [&str; 10] = [
     "library_list",
+    "model_list",
     "bot_routines",
     "usage_report",
     "budget_get",
@@ -139,6 +140,14 @@ pub(super) fn tool_defs() -> Vec<Value> {
              Always asks the owner with a card first.",
             json!({ "bot": s("Bot name or id."), "project": s("Or a project name or id."),
                 "daily_usd": { "type": "number" }, "monthly_usd": { "type": "number" } }),
+            &[],
+        ),
+        tool(
+            "model_list",
+            "Where an agent's models run (its sign-in, OpenRouter, servers on this Mac, API keys) and the models each \
+             has. Look here before you give a bot a model, and pass the place as `source` to bot_create or bot_update.",
+            json!({ "harness": s("claude, codex or pi. Defaults to the owner's default."),
+                "search": s("Only models whose id has this, e.g. qwen.") }),
             &[],
         ),
         tool(
@@ -396,6 +405,10 @@ impl Daemon {
                     money(b.today_included_usd),
                     money(b.month_included_usd)
                 ))
+            }
+            "model_list" => {
+                let h = text_opt(args, "harness", false).unwrap_or_else(|| self.default_harness());
+                Ok(self.model_list_text(&h, text_opt(args, "search", false).as_deref()).await)
             }
             "account_limits" => {
                 let accounts = self.db.accounts().map_err(msg)?;

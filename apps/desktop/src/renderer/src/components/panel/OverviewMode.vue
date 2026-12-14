@@ -10,7 +10,7 @@ import { untilTime } from '@bosun/ui/lib/time'
 import { ArrowDown, ArrowUp, ChartColumn, Cpu, Database, FileText, GitBranch, KeyRound, ListChecks, FolderGit2, Repeat, Search, ShieldCheck, TriangleAlert, Wrench, X } from 'lucide-vue-next'
 import { computed, nextTick, onBeforeUnmount, ref, watch } from 'vue'
 import { limitLine } from '../../lib/limit'
-import { choicesOf, effortLabel, resolveRun } from '../../lib/models'
+import { choicesOf, effortLabel, resolveRun, sourceName } from '../../lib/models'
 import { approvalsSummary, instructionsSummary, memorySummary as memoryLine, projectSummary, routinesSummary, skillsSummary as skillsLine, vaultSummary as vaultLine } from '../../lib/summaries'
 import { budgetBars, live, usd } from '../../lib/usage'
 import { RUNNING, app, needsLine, needsOf, needsYou, selectedBot, selectedGit, selectedHost, selectedProject } from '../../store'
@@ -91,7 +91,8 @@ const agentSummary = computed(() => {
   if (!b || !host.value) return ''
   const run = resolveRun(choicesOf(host.value, b.harness, b.source ?? ''), b.model ?? '', b.settings.effort)
   const name = host.value.agents.find((a) => a.harness === b.harness)?.name || b.harness
-  return [name, run.known?.name || run.model || 'Default model', run.effort && effortLabel(run.effort)].filter(Boolean).join(' · ')
+  // Where it runs is never hidden: "Pi · qwen3-4b · OpenRouter · Medium".
+  return [name, run.known?.name || run.model || 'Default model', sourceName(host.value, b.harness, b.source), run.effort && effortLabel(run.effort)].filter(Boolean).join(' · ')
 })
 const vaultSummary = computed(() => (bot.value && host.value ? vaultLine(bot.value.settings.vault_allow ?? null, host.value.vault ?? []) : ''))
 // Read once per bot (and when the library or memory changes): what the skills fold and the memory fold say.

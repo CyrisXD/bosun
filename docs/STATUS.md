@@ -41,6 +41,31 @@ The computer work that was not committed when phase 2 started is on `main`: `8ae
 - Gaps: no system notifications; the phone app's own icon badge is unchanged (it counts cards);
   `chat.read` is not limited to the owner (any paired device can mark).
 
+## Bots: rich cards, model sources, Show, steering (2026-12-14)
+- **Rich blocks first**: every bot's prompt says to prefer `chat_block` (tables, charts, diffs, PRs,
+  images) and `card_ask` for choices over plain text, unless the owner asks for plain text. The shared
+  rules stay under 2,000 characters (unit test in `prompt.rs`).
+- **The main bot names where a bot runs**: `bot_create` and `bot_update` take `source` (signin,
+  openrouter, ollama/splash/lmstudio, a key's id); a new `model_list` tool shows each place and its
+  models. A model several places serve with no place named is refused with "ask the owner" (never a
+  silent pick); the reply and the card say "It runs <model> from <place>". Before, `bot_create` had no
+  source at all, so a Pi bot ran wherever Pi itself resolved the model name (the owner's local Splash).
+- **Where it runs is visible**: the run chip in the composer and the Agent fold's summary show the
+  source ("OpenRouter", "Splash on this Mac"); the run menu has tabs (All · Sign-in · OpenRouter ·
+  This Mac · API keys, only those with models) above the search.
+- **Show works for a bot asked by another bot**: its card used to land in the hidden direct chat
+  of the two, so "Show" could not open it. It now goes to the bot's own chat as a message of its own
+  ("Bosun asked me something. To answer, I need you:"), closing with the turn as before.
+- **The asker no longer hangs**: `bot_message` returns as soon as the bot it asked waits on a card
+  ("Qwen is waiting on the owner…"), and the answer comes to the asker later as a new turn.
+- **Steering**: the owner's messages sent during a turn wait in a queue the daemon owns
+  (`chat.queued`, signal `queue`). Above the message field each shows Send now (stops the running
+  turn, closing a card it waits on, and runs this next), Edit (back into the field) and Remove.
+- Tests: `model_pick` unit tests, `m31_agents::the_main_bot_puts_a_bot_on_the_source_the_owner_named`,
+  `tests/steer.rs` (3), e2e `localmodels.spec.ts` (tabs, chip), `composer.spec.ts` (queue tray),
+  `needs.spec.ts` (card from a bot asked by the main bot). Gap: `composer.spec.ts` "quick controls"
+  fails on `main` too (the run menu overflows a 920 px window by 48 px); not touched here.
+
 ## No popup over the chat (2026-12-14)
 - Messages carry no native `title` any more: hovering a reply used to show a tooltip with the time,
   cost and tokens ("Dec 14, 12:05 PM · $3.61, included in a subscription · 495k in, 73.2k out,

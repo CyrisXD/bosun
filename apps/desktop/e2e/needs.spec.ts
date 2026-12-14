@@ -126,3 +126,31 @@ test('a bot that needs you says what for and takes you to it', async () => {
     await t.close()
   }
 })
+
+test('a bot asked by another bot asks the owner in its own chat, where Show finds it', async () => {
+  const t = await launch()
+  const { page, rpc } = t
+  try {
+    const main = rpc<{ chat_id: string }>('bot.create', { name: 'Bosun', colour: '#44e3ff', kind: 'main' })
+    rpc('bot.create', { name: 'Qwen', colour: '#ff7ab6', kind: 'personal' })
+    rpc('chat.send', { chat_id: main.chat_id, text: '[[show:bot_message {"to":"Qwen","message":"[[permission:Bash {\\"command\\":\\"ls\\"}]]"}]]' })
+    const row = page.locator('[data-testid="bot-row"][data-bot="Qwen"]')
+    await expect(row.getByTestId('row-line')).toContainText('Bash')
+    await row.click()
+    const card = page.locator('[data-block="approval"]')
+    await expect(card).toBeVisible()
+    await expect(page.locator('[data-role="bot"]').filter({ has: card })).toContainText('Bosun asked me something')
+    // The header's "Needs you" goes to it.
+    await page.getByTestId('bot-status').click()
+    await expect(card).toBeInViewport()
+    await expect(card).toBeFocused()
+    await shot(page, 'needs-asked-by-bot.png')
+    await card.getByRole('button', { name: 'Allow once' }).click()
+    // Qwen's answer goes back to the main bot, which was not left hanging.
+    await page.getByTestId('main-row').click()
+    await expect(page.locator('[data-role="bot"]').filter({ hasText: 'is waiting on the owner' })).toHaveCount(1)
+    await expect(page.locator('[data-role="bot"]').last()).toContainText('[message from Qwen]', { timeout: 15_000 })
+  } finally {
+    await t.close()
+  }
+})

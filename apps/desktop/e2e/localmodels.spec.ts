@@ -54,9 +54,26 @@ test('a model served on this Mac is a model source by itself, picked in the run 
     const qwen = menu.locator('[data-model="qwen3-coder:30b"][data-source="ollama"]')
     await expect(qwen).toContainText(/\d+K context/)
     await shot(page, 'run-picker-groups.png')
+    // Tabs narrow the list to one kind of place before searching.
+    const tabs = menu.getByTestId('quick-model-tabs').getByRole('tab')
+    await expect(tabs).toHaveText(['All', 'Sign-in', 'This Mac'])
+    await menu.locator('[data-tab="local"]').click()
+    await expect(menu.locator('[data-tab="local"]')).toHaveAttribute('aria-selected', 'true')
+    await expect(menu.getByTestId('quick-model-group')).toHaveText(['On this Mac · Ollama'])
+    await menu.locator('[data-tab="local"]').press('ArrowLeft')
+    await expect(menu.locator('[data-tab="signin"]')).toBeFocused()
+    await expect(menu.getByTestId('quick-model-group')).toHaveText(['Claude subscription'])
+    await menu.locator('[data-tab="signin"]').press('ArrowRight')
+    for (const theme of ['light', 'dark']) {
+      await page.evaluate((t) => document.documentElement.setAttribute('data-theme', t), theme)
+      await page.waitForTimeout(300)
+      await shot(page, `run-picker-tabs-${theme}.png`)
+    }
     await qwen.click()
     await expect.poll(() => rpc<Row & { source: string | null }>('bot.get', { id: bot.id })).toMatchObject({ source: 'ollama', model: 'qwen3-coder:30b' })
     await expect(page.getByTestId('quick-run')).toHaveAttribute('data-source', 'ollama')
+    // Where it runs is on the chip, not only in a tooltip.
+    await expect(page.getByTestId('quick-run').getByTestId('run-source')).toHaveText('Ollama on this Mac')
     await page.keyboard.press('Escape')
 
     // A bot on it answers from the local model, and the turn costs nothing.

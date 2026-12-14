@@ -43,6 +43,35 @@ fn local_only(path: &str) -> bool {
     ["/mcp/", "/mcp-ext/", "/worker-hook/", "/proxy/", "/openrouter/"].iter().any(|p| path.starts_with(p))
 }
 
+/// On the main listener: the same paths answer only to this machine. It listens on loopback
+/// unless started with `BOSUN_BIND` (the Docker image: `0.0.0.0` inside the container, published
+/// on one address), and then another machine must not reach them either.
+pub async fn refuse_local_only_remote(
+    axum::extract::State(d): axum::extract::State<Arc<Daemon>>,
+    axum::extract::ConnectInfo(peer): axum::extract::ConnectInfo<std::net::SocketAddr>,
+    req: Request,
+    next: Next,
+) -> Response {
+    // This machine's own programs come from loopback, or from the one address the daemon is
+    // bound to (`BOSUN_BIND`), which agents then use (`local_addr`).
+    if refused_here(d.addr.get().map(|a| a.ip()), peer.ip(), req.uri().path()) {
+        return Response::builder().status(StatusCode::NOT_FOUND).body(Default::default()).unwrap();
+    }
+    next.run(req).await
+}
+
+/// A peer is this machine: loopback, or the one address the daemon is bound to (`own`).
+pub(crate) fn local_peer(own: Option<IpAddr>, peer: IpAddr) -> bool {
+    let peer = peer.to_canonical();
+    let own = own.map(|ip| ip.to_canonical()).filter(|ip| !ip.is_unspecified());
+    peer.is_loopback() || own == Some(peer)
+}
+
+/// The main listener refuses a local-only path to a peer that is not this machine.
+fn refused_here(own: Option<IpAddr>, peer: IpAddr, path: &str) -> bool {
+    local_only(path) && !local_peer(own, peer)
+}
+
 async fn refuse_local_only(req: Request, next: Next) -> Response {
     if local_only(req.uri().path()) {
         return Response::builder().status(StatusCode::NOT_FOUND).body(Default::default()).unwrap();
@@ -61,12 +90,17 @@ fn program(d: &Daemon, name: &str) -> Option<PathBuf> {
             }),
             "route" => Some(PathBuf::from("/sbin/route")).filter(|p| p.is_file()),
             "ipconfig" => Some(PathBuf::from("/usr/sbin/ipconfig")).filter(|p| p.is_file()),
+            // Linux (a server added over SSH): `ip route get` names the source address.
+            "ip" => ["/usr/sbin/ip", "/sbin/ip", "/usr/bin/ip", "/bin/ip"]
+                .iter()
+                .map(PathBuf::from)
+                .find(|p| p.is_file()),
             _ => None,
         },
     }
 }
 
-async fn output(d: &Daemon, name: &str, args: &[&str]) -> Option<String> {
+pub(crate) async fn output(d: &Daemon, name: &str, args: &[&str]) -> Option<String> {
     let mut cmd = Command::new(program(d, name)?);
     cmd.args(args).stdin(std::process::Stdio::null()).kill_on_drop(true);
     let out = tokio::time::timeout(Duration::from_secs(5), cmd.output()).await.ok()?.ok()?;
@@ -113,13 +147,23 @@ fn tailscale_range(ip: IpAddr) -> bool {
 
 /// This Mac's address on the network its default route uses (Wi-Fi or Ethernet).
 async fn lan(d: &Daemon) -> Option<IpAddr> {
-    let route = output(d, "route", &["-n", "get", "default"]).await?;
-    let iface = route.lines().find_map(|l| l.trim().strip_prefix("interface:"))?.trim().to_string();
-    let ip: IpAddr = output(d, "ipconfig", &["getifaddr", &iface]).await?.trim().parse().ok()?;
+    let ip = match output(d, "route", &["-n", "get", "default"]).await {
+        Some(route) => {
+            let iface = route.lines().find_map(|l| l.trim().strip_prefix("interface:"))?.trim().to_string();
+            output(d, "ipconfig", &["getifaddr", &iface]).await?.trim().parse().ok()?
+        }
+        None => linux_src(&output(d, "ip", &["-4", "route", "get", "1.1.1.1"]).await?)?,
+    };
     match ip {
         IpAddr::V4(v4) if v4.is_private() => Some(ip),
         _ => None,
     }
+}
+
+/// The `src` address in `ip route get` output.
+fn linux_src(out: &str) -> Option<IpAddr> {
+    let words: Vec<&str> = out.split_whitespace().collect();
+    words.windows(2).find(|w| w[0] == "src").and_then(|w| w[1].parse().ok())
 }
 
 impl Daemon {
@@ -190,15 +234,41 @@ impl Daemon {
         };
         // Only if it is still one of this Mac's own ways in: another network can hand out the
         // same private address, and that network was never chosen.
+        if self.try_kept_network(ip).await {
+            return;
+        }
+        // Just after a reboot Tailscale (or the network) may not be up yet: try again for about two
+        // minutes, unless the owner picks something else meanwhile.
+        let d = self.clone();
+        tokio::spawn(async move {
+            for secs in [2, 4, 8, 15, 30, 30, 30] {
+                tokio::select! {
+                    _ = tokio::time::sleep(Duration::from_secs(secs)) => {}
+                    _ = d.shutdown.cancelled() => return,
+                }
+                let still =
+                    d.db.kv_get(KEY).ok().flatten().and_then(|s| s.parse::<IpAddr>().ok()) == Some(ip);
+                if !still || lock(&d.network.open).is_some() || d.try_kept_network(ip).await {
+                    return;
+                }
+            }
+        });
+    }
+
+    /// Open the kept address if it is one of this machine's right now. False when it is not.
+    async fn try_kept_network(self: &Arc<Self>, ip: IpAddr) -> bool {
         if !self.network_status().await.options.iter().any(|o| o.ip == ip.to_string()) {
             *lock(&self.network.error) = format!(
                 "{ip} is not one of this Mac's addresses right now, so nothing listens there. Pick again."
             );
-            return;
+            return false;
         }
+        lock(&self.network.error).clear();
         if let Err(e) = self.open_network(ip).await {
             tracing::warn!("network listener: {e}");
         }
+        self.hub.changed("network");
+        true
     }
 
     fn close_network(&self) {
@@ -242,7 +312,24 @@ impl Daemon {
 
 #[cfg(test)]
 mod tests {
-    use super::local_only;
+    use super::{linux_src, local_only, refused_here};
+
+    #[test]
+    fn the_main_listener_keeps_local_paths_to_this_machine() {
+        let ip = |s: &str| s.parse::<std::net::IpAddr>().unwrap();
+        // Bound to loopback: only loopback.
+        assert!(!refused_here(Some(ip("127.0.0.1")), ip("127.0.0.1"), "/mcp/x"));
+        assert!(refused_here(Some(ip("127.0.0.1")), ip("10.0.0.9"), "/mcp/x"));
+        // Bound to one Tailscale address (agents call it there): that address is this machine.
+        assert!(!refused_here(Some(ip("100.64.0.7")), ip("100.64.0.7"), "/mcp/x"));
+        assert!(!refused_here(Some(ip("100.64.0.7")), ip("100.64.0.7"), "/worker-hook/w"));
+        assert!(refused_here(Some(ip("100.64.0.7")), ip("100.64.0.8"), "/proxy/x"));
+        // Bound to every address (the Docker image): another machine never gets them.
+        assert!(refused_here(Some(ip("0.0.0.0")), ip("172.17.0.1"), "/mcp-ext/a/b"));
+        assert!(!refused_here(Some(ip("0.0.0.0")), ip("::ffff:127.0.0.1"), "/openrouter/back"));
+        // Everything else is up to its own auth.
+        assert!(!refused_here(Some(ip("0.0.0.0")), ip("172.17.0.1"), "/rpc"));
+    }
 
     #[test]
     fn local_routes_stay_off_the_network() {
@@ -252,6 +339,13 @@ mod tests {
         assert!(local_only("/proxy/main/v1/messages"));
         assert!(!local_only("/rpc"));
         assert!(!local_only("/term/w1"));
+    }
+
+    #[test]
+    fn linux_names_its_source_address() {
+        let out = "1.1.1.1 via 10.0.0.1 dev eth0 src 10.0.0.9 uid 1000\n    cache\n";
+        assert_eq!(linux_src(out), Some("10.0.0.9".parse().unwrap()));
+        assert_eq!(linux_src("garbage"), None);
     }
 
     #[test]

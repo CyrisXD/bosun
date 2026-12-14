@@ -1,0 +1,2 @@
+#!/bin/sh
+echo '{"BackendState":"Running","Self":{"HostName":"'"$FAKE_HOST"'","DNSName":"localhost.","TailscaleIPs":["::1"]}}'

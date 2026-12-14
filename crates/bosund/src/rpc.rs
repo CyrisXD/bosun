@@ -34,6 +34,17 @@ pub const METHODS: &[&str] = &[
     "host.pair_link",
     "host.network",
     "host.listen",
+    "server.targets",
+    "server.check",
+    "server.install",
+    "server.job",
+    "server.take_link",
+    "server.cancel",
+    "server.forget",
+    "server.hostkey",
+    "server.trust_key",
+    "server.list",
+    "server.remove",
     "pair",
     "device.list",
     "device.revoke",
@@ -547,6 +558,67 @@ pub async fn dispatch(
             }
             let P { ip } = p(params)?;
             ok(d.network_listen(ip.as_deref()).await?)
+        }
+        // Adding a server runs `ssh` with the owner's keys: this Mac's own app and CLI only, never
+        // a paired device (and bots have no tool for it).
+        m if m.starts_with("server.") && conn.is_some_and(|c| c.device_id().is_some() || !c.local_peer) => {
+            Err(RpcErr::refused("only this Mac can add or remove servers"))
+        }
+        "server.targets" => ok(d.server_targets().await),
+        "server.check" | "server.install" => {
+            #[derive(Deserialize)]
+            struct P {
+                target: String,
+                #[serde(default)]
+                port: Option<u16>,
+                #[serde(default)]
+                bind_all: bool,
+            }
+            let P { target, port, bind_all } = p(params)?;
+            let port = port.unwrap_or(crate::servers::DEFAULT_PORT);
+            if method == "server.check" {
+                ok(d.server_check(target.trim(), port, bind_all).await?)
+            } else {
+                ok(d.server_install(target.trim(), port, bind_all).await?)
+            }
+        }
+        "server.job" => ok(d.server_job(&p::<IdP>(params)?.id)?),
+        "server.take_link" => ok(d.server_take_link(&p::<IdP>(params)?.id)?),
+        "server.cancel" => {
+            d.server_cancel(&p::<IdP>(params)?.id)?;
+            ok(json!({}))
+        }
+        // Drop the record of a server that is gone, without contacting it.
+        "server.forget" => {
+            d.server_forget(&p::<IdP>(params)?.id)?;
+            ok(json!({}))
+        }
+        "server.hostkey" | "server.trust_key" => {
+            #[derive(Deserialize)]
+            struct P {
+                target: String,
+                #[serde(default)]
+                fingerprint: String,
+            }
+            let P { target, fingerprint } = p(params)?;
+            if method == "server.hostkey" {
+                ok(d.server_hostkey(target.trim()).await?)
+            } else {
+                d.server_trust_key(target.trim(), &fingerprint).await?;
+                ok(json!({}))
+            }
+        }
+        "server.list" => ok(d.servers()?),
+        "server.remove" => {
+            #[derive(Deserialize)]
+            struct P {
+                id: String,
+                #[serde(default)]
+                delete_data: bool,
+            }
+            let P { id, delete_data } = p(params)?;
+            d.server_remove(&id, delete_data).await?;
+            ok(json!({}))
         }
         "pair" => Err(RpcErr::refused("this connection is already paired")),
         "device.list" => ok(d.devices()?),

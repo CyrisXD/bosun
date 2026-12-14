@@ -1227,6 +1227,117 @@ default_effort: string,
 default: boolean, };
 
 /**
+ * A server Bosun installed over SSH, so it can be stopped and removed again.
+ */
+export type Server = { id: string, 
+/**
+ * The SSH target it was installed through.
+ */
+target: string, 
+/**
+ * "launchd", "docker" or "systemd".
+ */
+method: string, 
+/**
+ * What the pairing link named.
+ */
+address: string, port: number, 
+/**
+ * The id of the host there (`host.info`), to match it with the app's hosts.
+ */
+host_id: string, name: string, added_at: number, 
+/**
+ * The Docker image it runs (`docker` only), removed with it.
+ */
+image: string, };
+
+/**
+ * What Bosun found on a machine over SSH, and what installing there would do.
+ */
+export type ServerCheck = { target: string, 
+/**
+ * "Darwin" or "Linux" (from `uname -s`).
+ */
+os: string, os_version: string, 
+/**
+ * "arm64" or "amd64".
+ */
+arch: string, user: string, hostname: string, 
+/**
+ * "ok" (usable without sudo), "denied" (there but not usable by this user) or "missing".
+ */
+docker: string, disk_free_mb: number, 
+/**
+ * Its Tailscale name, when Tailscale runs there.
+ */
+tailscale: string | null, 
+/**
+ * What the pairing link will name: its Tailscale name, else its address on the network.
+ */
+address: string, 
+/**
+ * The one address the daemon listens on for other devices; "all" when the owner chose
+ * every interface.
+ */
+listen_ip: string, port: number, 
+/**
+ * "" (nothing), "ours" (a server Bosun installed) or "other" (a bosund Bosun did not install).
+ */
+running: string, 
+/**
+ * The version of a server Bosun installed there earlier.
+ */
+installed_version: string | null, 
+/**
+ * "macos", "docker", "systemd", "pair" (already installed: pair only) or "none".
+ */
+plan: string, 
+/**
+ * What installing will do, in order, in words.
+ */
+steps: Array<string>, 
+/**
+ * Why it cannot be installed now, each with what to do.
+ */
+blockers: Array<string>, warnings: Array<string>, };
+
+/**
+ * An install or a removal running on the owner's Mac.
+ */
+export type ServerJob = { id: string, target: string, 
+/**
+ * "running", "done" or "failed".
+ */
+state: string, steps: Array<ServerStep>, 
+/**
+ * The last lines of output (pairing links are never in it).
+ */
+log: Array<string>, error: string, 
+/**
+ * The server, once it is installed.
+ */
+server: Server | null, 
+/**
+ * A pairing link waits for `server.take_link`.
+ */
+link_ready: boolean, started_at: number, finished_at: number | null, };
+
+export type ServerStep = { key: string, label: string, 
+/**
+ * "waiting", "running", "done", "skipped" or "failed".
+ */
+state: string, };
+
+/**
+ * Machines the owner could add as a server: SSH config aliases and Tailscale peers.
+ */
+export type ServerTargets = { 
+/**
+ * `Host` aliases from `~/.ssh/config` (no wildcards).
+ */
+ssh_hosts: Array<string>, tailscale: Array<TailscalePeer>, };
+
+/**
  * A shell the owner opened in a bot's folder (a project's folder, or the bot's own work
  * folder): their login shell in a terminal, for what a bot asks them to run by hand.
  */
@@ -1357,6 +1468,23 @@ stream_url: string,
  * Taps, swipes, typing and buttons work.
  */
 input: boolean, };
+
+/**
+ * A computer on the owner's tailnet.
+ */
+export type TailscalePeer = { 
+/**
+ * Its name as Tailscale shows it.
+ */
+name: string, 
+/**
+ * What to SSH to: its MagicDNS name, else its address.
+ */
+host: string, 
+/**
+ * "linux", "macOS"…
+ */
+os: string, online: boolean, };
 
 /**
  * What a memory tidy-up did.

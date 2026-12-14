@@ -1,17 +1,22 @@
 <script setup lang="ts">
 // Two pages of Settings → Machines. Hosts (`part="hosts"`): the machines this app talks to. This
-// Mac is always there; others are added from a pairing link copied on that machine. Devices
+// Mac is always there; others are added over SSH ("Add a server", which installs Bosun there) or
+// from a pairing link copied on that machine. A server added over SSH can be stopped and removed
+// from its machine again. Devices
 // (`part="devices"`): the devices paired with this Mac, each with its own access that can be taken
 // away, and pairing another one by picking how it reaches this Mac (Tailscale, or this network).
 // Nothing is typed.
 import type { Device, NetworkOption, NetworkStatus } from '@bosun/client'
 import { UiButton } from '@bosun/ui'
-import { Check, ClipboardPaste, LoaderCircle, Smartphone, X } from 'lucide-vue-next'
+import type { Server } from '@bosun/client'
+import { Check, ClipboardPaste, LoaderCircle, Plus, Smartphone, X } from 'lucide-vue-next'
 import { computed, onBeforeUnmount, ref, watch } from 'vue'
 import { qr } from '../lib/qr'
 import { shortTime } from '@bosun/ui/lib/time'
 import { EMPTY, ICON, LIST, ROW } from '../lib/botEdit'
-import { app, forgetHost, onChanged, pairHost, setDeviceShells } from '../store'
+import { flow, forgetServer, loadServers, openFlow, removeServer } from '../lib/addServer'
+import { app, dropServerHost, forgetHost, onChanged, pairHost, setDeviceShells } from '../store'
+import AddServer from './AddServer.vue'
 import SettingsGroup from './settings/SettingsGroup.vue'
 import SettingsRow from './SettingsRow.vue'
 
@@ -33,6 +38,44 @@ async function add(): Promise<void> {
     error.value = (e as Error).message
   } finally {
     busy.value = false
+  }
+}
+
+// ---- servers this Mac installed over SSH: stop and remove them there ----
+watch(() => local.value?.state, (s) => void (props.part === 'hosts' && s === 'open' && loadServers()), { immediate: true })
+const serverOf = (id?: string): Server | null => (id ? flow.servers.find((s) => s.host_id === id) ?? null : null)
+/** The host whose "Stop and remove" question is open, its "delete data" box, and the answer. */
+const removing = ref('')
+const deleteData = ref(false)
+const removeBusy = ref(false)
+const removeError = ref('')
+function askRemove(key: string): void {
+  removing.value = removing.value === key ? '' : key
+  deleteData.value = false
+  removeError.value = ''
+}
+async function stopAndRemove(key: string, server: Server): Promise<void> {
+  removeBusy.value = true
+  removeError.value = ''
+  try {
+    await removeServer(server, deleteData.value)
+    dropServerHost(key)
+    removing.value = ''
+  } catch (e) {
+    removeError.value = (e as Error).message
+  } finally {
+    removeBusy.value = false
+  }
+}
+/** The machine is gone: drop the record and the host here, without contacting it. */
+async function forget(key: string, server: Server): Promise<void> {
+  removeError.value = ''
+  try {
+    await forgetServer(server)
+    dropServerHost(key)
+    removing.value = ''
+  } catch (e) {
+    removeError.value = (e as Error).message
   }
 }
 
@@ -116,18 +159,40 @@ async function revoke(d: Device): Promise<void> {
   <div data-testid="hosts" :data-part="part">
   <SettingsGroup v-if="part === 'hosts'" hint="Machines that run your bots. Each keeps its own bots, chats and secrets.">
     <div :class="LIST">
-      <div v-for="h in app.hosts" :key="h.key" :class="ROW" data-testid="host-row" :data-host="h.info?.name" :data-state="h.state">
+      <template v-for="h in app.hosts" :key="h.key">
+      <div :class="ROW" data-testid="host-row" :data-host="h.info?.name" :data-state="h.state">
         <i class="size-1.5 shrink-0 rounded-full" :class="h.state === 'open' ? 'bg-success' : h.state === 'unauthorized' ? 'bg-destructive' : 'bg-faint-foreground'" />
         <span class="min-w-0 flex-1 truncate">{{ h.info?.name ?? h.url.replace(/^wss?:\/\/|\/rpc$/g, '') }}</span>
         <span class="shrink-0 truncate text-[13px] text-muted-foreground">{{ [h.local ? 'This Mac' : h.url.replace(/^wss?:\/\/|\/rpc$/g, ''), STATE[h.state]].join(' · ') }}</span>
+        <UiButton v-if="!h.local && serverOf(h.info?.id)" size="xs" variant="ghost" data-testid="host-server-remove" :aria-expanded="removing === h.key" @click="askRemove(h.key)">Stop and remove…</UiButton>
         <button v-if="!h.local" type="button" :class="ICON" :aria-label="`Remove ${h.info?.name ?? 'host'}`" @click="forgetHost(h.key)"><X :size="14" /></button>
       </div>
+        <div v-if="removing === h.key && serverOf(h.info?.id)" class="flex flex-col gap-2.5 px-4 py-3 text-[13px] leading-[18px]" data-testid="host-server-confirm">
+          <p>Stop Bosun on {{ serverOf(h.info?.id)!.target }} and remove {{ h.info?.name ?? 'it' }} from this app? Its bots and chats stay on that machine unless you delete them.</p>
+          <label class="flex items-center gap-2 text-muted-foreground">
+            <input v-model="deleteData" type="checkbox" data-testid="host-server-delete-data" />Also delete its bots, chats and settings there
+          </label>
+          <p v-if="removeError" class="text-destructive" data-testid="host-server-error">{{ removeError }}</p>
+          <div class="flex items-center gap-2">
+            <UiButton size="sm" variant="destructive" :disabled="removeBusy" data-testid="host-server-stop" @click="stopAndRemove(h.key, serverOf(h.info?.id)!)">
+              <LoaderCircle v-if="removeBusy" :size="13" class="animate-spin motion-reduce:animate-none" />{{ deleteData ? 'Stop, remove and delete' : 'Stop and remove' }}
+            </UiButton>
+            <UiButton v-if="removeError || h.state !== 'open'" size="sm" variant="ghost" :disabled="removeBusy" data-testid="host-server-forget" @click="forget(h.key, serverOf(h.info?.id)!)">Forget without contacting</UiButton>
+            <UiButton size="sm" variant="ghost" @click="removing = ''">Cancel</UiButton>
+          </div>
+        </div>
+      </template>
     </div>
-    <div class="flex items-center gap-3 pt-3">
+    <AddServer v-if="flow.stage !== 'closed' && !flow.hidden" />
+    <div v-else class="flex flex-wrap items-center gap-2 pt-3">
+      <button v-if="flow.hidden" type="button" class="flex basis-full items-center gap-2 pb-1 text-left text-[13px] text-muted-foreground hover:text-foreground" data-testid="server-shown" @click="openFlow">
+        <LoaderCircle :size="13" class="animate-spin motion-reduce:animate-none" />Installing on {{ flow.target.replace(/^[^@]*@/, '') }}… Show
+      </button>
+      <UiButton variant="primary" data-testid="server-add" @click="openFlow"><Plus :size="14" />Add a server</UiButton>
       <UiButton :disabled="busy" data-testid="host-add" @click="add">
         <LoaderCircle v-if="busy" :size="14" class="animate-spin motion-reduce:animate-none" /><ClipboardPaste v-else :size="14" />Add copied host
       </UiButton>
-      <span class="text-[13px] text-muted-foreground">Copy a pairing link on the other machine first (Settings, Devices).</span>
+      <span class="min-w-0 basis-full text-[13px] leading-[18px] text-muted-foreground">Add a server installs Bosun on a Mac or Linux machine over SSH. Add copied host takes a pairing link copied on a machine that already runs it.</span>
     </div>
     <p v-if="error" class="mt-2 text-[13px] text-destructive" data-testid="host-error">{{ error }}</p>
   </SettingsGroup>

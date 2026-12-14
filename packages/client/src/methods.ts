@@ -1,4 +1,8 @@
 import type {
+  Server,
+  ServerCheck,
+  ServerJob,
+  ServerTargets,
   Account,
   AccountLimit,
   AgentJob,
@@ -125,6 +129,20 @@ export interface Methods {
   'host.network': [void, NetworkStatus]
   'host.listen': [{ ip: string | null }, NetworkStatus]
   'host.pair_link': [{ address?: string } | void, { link: string; loopback_only: boolean; expires_at: number }]
+  'server.targets': [void, ServerTargets]
+  'server.check': [{ target: string; port?: number; bind_all?: boolean }, ServerCheck]
+  'server.install': [{ target: string; port?: number; bind_all?: boolean }, ServerJob]
+  'server.job': [{ id: string }, ServerJob]
+  'server.take_link': [{ id: string }, { link: string }]
+  'server.cancel': [{ id: string }, Record<string, never>]
+  'server.forget': [{ id: string }, Record<string, never>]
+  'server.hostkey': [
+    { target: string },
+    { host: string; port: number; key_type: string; fingerprint: string },
+  ]
+  'server.trust_key': [{ target: string; fingerprint: string }, Record<string, never>]
+  'server.list': [void, Server[]]
+  'server.remove': [{ id: string; delete_data?: boolean }, Record<string, never>]
   'project.list': [void, Project[]]
   'project.get': [{ id: string }, Project]
   'project.check': [{ path: string }, ProjectCheck]

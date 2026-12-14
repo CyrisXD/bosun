@@ -1864,3 +1864,59 @@ that fails to load as "Picture no longer available", so they read the same.
 - **"Allow shells from paired devices" gates interactive terminals only.** A device can still
   change a project's run commands and start them; that is the owner's own configuration, edited
   in settings, so it is left open and the setting's hint says so.
+
+## 2026-12-14 Add a server: the local daemon runs `ssh`, this Mac's app and CLI only
+- **Where:** the local daemon (`servers.rs`), as `server.targets/check/install/job/take_link/
+  list/remove`. Rust, testable with a stand-in `ssh`, shared by the app and `bosun server`. It uses
+  the system `ssh` and the owner's keys. Refused (`-32010`) to paired devices and to any socket
+  not from loopback, like `host.listen`. Bots have no tool for it (the known risk that a bot on
+  this Mac could read the host token applies, as for every RPC).
+- **SSH:** argument arrays; `-T -x -a`, `BatchMode=yes`, `ConnectTimeout=10`, `ForwardAgent=no`,
+  `ClearAllForwardings=yes`, `PermitLocalCommand=no`, `RemoteCommand=none`, then `--`, the target,
+  one command. Targets match `[A-Za-z0-9._@:-]`, no leading `-`, one `@` at most. The command is a
+  fixed script sent as `sh -c '<script>' bosun '<arg>'…`; values are only quoted positional
+  arguments. Unknown host keys are not accepted silently: the owner runs `ssh <host>` once.
+  Failures say what to run (`ssh-copy-id`, Remote Login, `usermod -aG docker`).
+- **What goes over:** only the two binaries or the image. No token, vault or key of this Mac.
+  Everything is written under the remote home (`~/.bosun-server`, the LaunchAgents or systemd user
+  folder, the `bosund-data` volume); no sudo, and where sudo is needed the check stops and says so.
+- **Listening:** the server's daemon stays on loopback and listens for devices on one address
+  (`host.listen` with its Tailscale IP, else its private IP; Docker: `-p <ip>:<port>:7717`). Every
+  interface only when the owner ticks "Listen on every network", with a warning.
+  `network.rs` now also finds a Linux machine's private address (`ip -4 route get`).
+- **The link is a secret:** `bosun pair` runs there; its output is never logged (log lines with
+  `bosun://` or `code=` are replaced); the daemon keeps it in memory until the app takes it once
+  (`server.take_link`), then the app pairs exactly like "Add copied host". The CLI prints it, like
+  `bosun pair`.
+- **Vault key on servers:** `BOSUN_VAULT_KEY=file` (0600 under the remote home): a headless login
+  over SSH cannot unlock the Keychain.
+- **After the security review:** `StrictHostKeyChecking=yes` and `ControlPath=none` are forced (a
+  man in the middle cannot become "the server"; a shared connection with agent forwarding is never
+  reused); remote text loses control characters before a log or the terminal; only `arm64` and
+  `amd64` are installed; `umask 077` on the server; the plist and unit carry a `bosun:server`
+  marker and a file without it is neither overwritten nor removed; the data volume is created with
+  Bosun's label and only a labelled one is deleted; the link must name the address the check
+  found. The main listener now also refuses `/mcp/`, `/proxy/`, `/worker-hook/`, `/mcp-ext/` and
+  `/openrouter/` to non-loopback peers, which matters for the Docker image (bound to `0.0.0.0` in
+  the container and published on one address).
+- **Review fixes:** "this machine" for those paths is loopback or the daemon's own bound address
+  (`network::local_peer`, shared with the worker hook), so agents keep working with
+  `BOSUN_BIND=<Tailscale or LAN IP>`. An unknown host key is no longer a dead end: the daemon runs
+  `ssh-keyscan`, the dialog shows the SHA256 fingerprint and the command that prints it on the
+  server, and "Trust this key" appends that key to `~/.ssh/known_hosts` (0600) only if a fresh
+  scan still shows the same fingerprint; strict checking stays on. The check reports a busy port
+  (`lsof`/`ss`) and reads the launchd/systemd unit or container state, so a stopped install is
+  installed again rather than "paired". The release build always runs (incremental) and images
+  are tagged `bosund:<version>-<git short hash>-<arch>`, reused only from a clean tree, so a
+  stale binary or image is never sent. Transfers get 120 s + 1 s per 200 KB. `server.cancel`
+  drops the running install (its ssh child is killed); the dialog can hide while installing (it
+  goes on and pairs) or cancel. `server.forget` drops the record of a machine that is gone
+  without contacting it; Docker removal also deletes Bosun's image there. A link nobody took is
+  dropped after 10 minutes. After a reboot a kept listen address that is not up yet (Tailscale
+  starting late) is retried for about 2 minutes. Warnings say what a reboot does: a macOS
+  LaunchAgent starts at login; a Docker container on a Tailscale address may fail before
+  tailscaled is up (`docker start bosund`). No retry timer was added there: it would need a
+  systemd user unit next to Docker, more moving parts than one command.
+- **Remove:** stops the agent/service/container Bosun made (a `bosund` container without Bosun's
+  label is never touched), removes its binaries and service file, keeps the data unless asked,
+  then drops the host from the app without `device.leave` (the daemon is already stopped).

@@ -1,0 +1,3 @@
+#!/bin/sh
+case "$FAKE_KIND" in mac) s=Darwin; m=$(/usr/bin/uname -m) ;; *) s=Linux; m=x86_64 ;; esac
+case "$1" in -s) echo "$s" ;; -m) echo "$m" ;; *) echo "$s" ;; esac

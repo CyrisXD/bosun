@@ -374,3 +374,17 @@ The "Remove first" pass over the phase 2 screenshots (`m10-*` to `m17-*` in `doc
 - An owner's message that waited when the host stopped and is over an hour old by the next start
   is not run by itself: its bubble has a quiet "Not sent · Send again" line under it (red alert
   icon, ink link).
+
+## Add a server (2026-12-14)
+In place under the Hosts list, never a modal: one bordered box that moves through Pick (a radio
+list of SSH hosts and Tailscale machines, a typed field, "Port and network" folded), Found (a
+label/value list, then "Installing will" as a plain list), Installing (one line a step with its
+state icon, the last eight log lines in a muted mono box) and Done (that host's agent cards and
+"Create a bot on <host>"). Blockers are red with the command in mono and Copy command; warnings
+amber. One primary button per stage. "Add a server" is the primary under the list; "Add copied
+host" stays beside it. A server added this way gets "Stop and remove…" on its row, asked in place
+with an "Also delete" box. An unknown host key shows in the Pick stage as a small bordered box: the fingerprint in mono,
+the command that prints it on the server, "Trust this key" (primary) and "Not now". While
+installing: "Cancel install" and "Hide"; hidden, a spinner line "Installing on <host>… Show" sits
+above the Add buttons. "Forget without contacting" joins the remove question when the host is
+offline or stopping failed.

@@ -1,0 +1,3 @@
+#!/bin/sh
+# What the remote daemon itself sees (BOSUN_NET_BIN): Tailscale on ::1, named localhost.
+echo '{"BackendState":"Running","Self":{"HostName":"remote","DNSName":"localhost.","TailscaleIPs":["::1"]}}'

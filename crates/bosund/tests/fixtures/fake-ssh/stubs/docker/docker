@@ -1,0 +1,34 @@
+#!/bin/sh
+# Docker on the fake remote. State lives in ~/.fake/docker.
+s="$HOME/.fake/docker"
+mkdir -p "$s"
+echo "docker $*" >> "$s/calls.log"
+[ "$FAKE_KIND" = mac ] && exit 1
+case "$1" in
+  info) [ "$FAKE_KIND" = denied ] && { echo "permission denied while trying to connect to the Docker daemon socket" >&2; exit 1; }; exit 0 ;;
+  inspect)
+    [ -f "$s/container" ] || exit 1
+    # ~/.fake/docker/foreign: a container named bosund that Bosun did not start (no label).
+    l=1; [ -f "$s/foreign" ] && l=""
+    case "$*" in *State.Running*) echo "$l true" ;; *-f*) echo "$l" ;; esac
+    ;;
+  image) [ -f "$s/image" ] && cat "$s/image" && exit 0; exit 1 ;;
+  load) wc -c > "$s/loaded-bytes"; echo "sha256:fakeimage" > "$s/image"; echo "Loaded image: bosund" ;;
+  run) shift; printf '%s\n' "$@" > "$s/run.args"; touch "$s/container"; echo "c0ffee" ;;
+  rm) rm -f "$s/container" ;;
+  rmi) echo "$2" > "$s/rmi" ;;
+  volume)
+    case "$2" in
+      inspect) [ -f "$s/volume" ] || exit 1; echo 1 ;;
+      create) touch "$s/volume" ;;
+      rm) touch "$s/volume-removed" ;;
+    esac
+    ;;
+  exec)
+    case "$4" in
+      status) [ -f "$s/container" ] && echo "{\"id\":\"host_docker1\",\"name\":\"$FAKE_HOST\",\"tag\":\"\",\"version\":\"0.1.0\",\"protocol\":1}" ;;
+      pair) echo "bosun://pair/$5?code=1111111111111111111111111111111111111111111111111111111111111111" ;;
+    esac
+    ;;
+  logs) echo "(container log)" ;;
+esac

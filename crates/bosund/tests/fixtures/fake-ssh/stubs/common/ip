@@ -1,0 +1,3 @@
+#!/bin/sh
+[ "$FAKE_KIND" = mac ] && exit 1
+echo "1.1.1.1 via 10.0.0.1 dev eth0 src 10.0.0.9 uid 1000"

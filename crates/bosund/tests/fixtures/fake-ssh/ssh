@@ -1,0 +1,67 @@
+#!/bin/bash
+# A stand-in for `ssh` in tests. It never connects anywhere: it runs the command it was given in a
+# fake "remote" home under $FAKE_SSH_ROOT/<host>, with stand-in programs first on PATH.
+# The host name picks what the remote is like:
+#   mac*      macOS, this Mac's chip, Tailscale (its address is ::1, named localhost)
+#   linux*    Linux x86_64 with Docker usable, on a private network (10.0.0.9)
+#   denied*   Linux with Docker that this user cannot use
+#   nodocker* Linux without Docker, with systemd
+#   locked*   refuses this Mac's key
+#   hostkey*  a host key this Mac does not know, until it is in the known_hosts file passed with
+#             -o UserKnownHostsFile=… (then Linux with Docker, as linux*)
+# `ssh -G <target>` prints the target's host name and port 22.
+# Every call is written to $FAKE_SSH_ROOT/calls.log (the arguments one per line, newlines in them
+# as \n, then "--end").
+set -u
+here=$(cd "$(dirname "$0")" && pwd)
+root=${FAKE_SSH_ROOT:?FAKE_SSH_ROOT is not set}
+mkdir -p "$root"
+{ for a in "$@"; do printf '%s\n' "${a//$'\n'/\\n}"; done; echo "--end"; } >> "$root/calls.log"
+if [ "${1:-}" = -G ]; then
+  [ "${2:-}" = -- ] && shift
+  t=${2#*@}
+  printf 'user me\nhostname %s\nport 22\n' "$t"
+  exit 0
+fi
+known=""
+while [ $# -gt 0 ]; do
+  case "$1" in
+    --) shift; break ;;
+    -o) case "$2" in UserKnownHostsFile=*) known=${2#UserKnownHostsFile=} ;; esac; shift 2 ;;
+    -*) shift ;;
+    *) break ;;
+  esac
+done
+target=$1
+cmd=$2
+host=${target#*@}
+case "$host" in
+  locked*) echo "$target: Permission denied (publickey)." >&2; exit 255 ;;
+  hostkey*)
+    if [ -z "$known" ] || ! grep -q "^$host " "$known" 2>/dev/null; then
+      echo "No ED25519 host key is known for $host and you have requested strict checking." >&2
+      echo "Host key verification failed." >&2
+      exit 255
+    fi ;;
+esac
+home="$root/$host/home"
+mkdir -p "$home/.fake"
+path="$here/stubs/common"
+case "$host" in
+  mac*) path="$path:$here/stubs/tailscale:$here/stubs/docker"; kind=mac ;;
+  linux*) path="$path:$here/stubs/docker"; kind=linux ;;
+  denied*) path="$path:$here/stubs/docker"; kind=denied ;;
+  nodocker*) path="$path:$here/stubs/systemd"; kind=nodocker ;;
+  hostkey*) path="$path:$here/stubs/docker"; kind=linux ;;
+  *) kind=linux ;;
+esac
+exec env -i \
+  HOME="$home" USER=me LOGNAME=me TMPDIR="${TMPDIR:-/tmp}" \
+  PATH="$path:/usr/bin:/bin:/usr/sbin:/sbin" \
+  FAKE_HOST="$host" FAKE_KIND="$kind" FAKE_STUBS="$here/stubs" \
+  BOSUN_NET_BIN="$here/stubs/net" BOSUN_CLAUDE=/nonexistent/claude BOSUN_CODEX=/nonexistent/codex \
+  BOSUN_PI=/nonexistent/pi BOSUN_AGENT_INSTALLER=/nonexistent/installer BOSUN_NPM_REGISTRY=off \
+  BOSUN_PRICE_URL=off BOSUN_OPEN=off BOSUN_LOCAL_MODELS=off BOSUN_OPENROUTER_URL=http://127.0.0.1:9 \
+  BOSUN_SUGGEST_HOME="$home/.fake/no-home" BOSUN_GH=false \
+  CLAUDE_CONFIG_DIR="$home/.fake/claude" CODEX_HOME="$home/.fake/codex" \
+  sh -c "$cmd"

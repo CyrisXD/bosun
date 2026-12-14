@@ -81,3 +81,30 @@ async fn group_replies_are_unread_on_the_group() {
     assert_eq!(count().await, 0);
     h.stop().await;
 }
+
+/// A reply still being written is not read: neither a too-high `seq` nor writing in the chat
+/// marks it, so it is unread once it is done.
+#[tokio::test]
+async fn a_streaming_reply_is_never_marked_read() {
+    let home = tempfile::tempdir().unwrap();
+    let h = start(home.path()).await;
+    let c = client(&h).await;
+    let bot = make_bot(&c, "Atlas").await;
+    let chat = bot["chat_id"].as_str().unwrap().to_string();
+    c.call("chat.subscribe", json!({ "chat_id": chat })).await.unwrap();
+
+    c.call("chat.send", json!({ "chat_id": chat, "text": "[[sleep:1500]] slow" })).await.unwrap();
+    eventually(|| async {
+        let all = c.call("chat.messages", json!({ "chat_id": chat })).await.unwrap();
+        all.as_array().unwrap().iter().any(|m| m["status"] == "streaming").then_some(())
+    })
+    .await;
+    // A seq past the end, and the owner writing again, while it streams.
+    c.call("chat.read", json!({ "chat_id": chat, "seq": 9999 })).await.unwrap();
+    c.call("chat.send", json!({ "chat_id": chat, "text": "and then" })).await.unwrap();
+    wait_done(&c, &chat).await;
+    assert_eq!(unread(&c, &bot["id"]).await, 1, "the reply that streamed is unread");
+    wait_done(&c, &chat).await;
+    assert_eq!(unread(&c, &bot["id"]).await, 2);
+    h.stop().await;
+}

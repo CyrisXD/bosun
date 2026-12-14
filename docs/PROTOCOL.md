@@ -524,8 +524,9 @@ it should show; an app with a real browser draws it.
 - The host keeps, per chat, the last `seq` the owner has seen. It is one mark for all of the
   owner's apps and phones on that host. `Bot.unread` and `Group.unread` count the finished bot
   messages after it (not the owner's own, not system dividers, not one still streaming, not archived).
-- `chat.read {chat_id, seq?}` → `null`: seen up to `seq` (the newest message when left out); the
-  mark never moves back. Sending a message also reads the chat. `chat.unread {chat_id}` → `null`:
+- `chat.read {chat_id, seq?}` → `null`: seen up to `seq` (the newest finished message when left
+  out); `seq` is clamped to the newest finished message, so a reply still streaming is never marked;
+  the mark never moves back. Sending a message also reads the chat up to its newest finished message. `chat.unread {chat_id}` → `null`:
   the last bot reply is unread again ("Mark as unread"). Either one, when it changes something,
   sends `changed {topic: "bots"}` (a bot's chat) or `changed {topic: "groups"}` (a group's).
 - Clients mark a chat read when it is on screen, the window or app is in front, and the list is

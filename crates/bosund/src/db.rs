@@ -904,14 +904,14 @@ impl Db {
     /// True when something changed.
     pub fn mark_read(&self, chat_id: &str, seq: Option<i64>) -> RpcResult<bool> {
         self.with(|c| {
-            let seq: i64 = match seq {
-                Some(s) => s,
-                None => c.query_row(
-                    "SELECT COALESCE(MAX(seq), 0) FROM messages WHERE chat_id = ?1",
-                    [chat_id],
-                    |r| r.get(0),
-                )?,
-            };
+            // Never past what is finished: a reply still being written is not read yet, and a
+            // client cannot mark messages that do not exist.
+            let done: i64 = c.query_row(
+                "SELECT COALESCE(MAX(seq), 0) FROM messages WHERE chat_id = ?1 AND status != 'streaming'",
+                [chat_id],
+                |r| r.get(0),
+            )?;
+            let seq = seq.map_or(done, |s| s.min(done));
             c.execute(
                 "INSERT INTO chat_reads (chat_id, seq) VALUES (?1, ?2) \
                  ON CONFLICT(chat_id) DO UPDATE SET seq = ?2 WHERE seq < ?2",

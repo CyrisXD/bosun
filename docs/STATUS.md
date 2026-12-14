@@ -1108,3 +1108,6 @@ Gaps: no confirmation email, so anyone can add someone else's address.
   `panel-head.spec.ts`.
 - The comment that bots hold no RPC token was wrong: host bots run as the owner and could read
   `~/.bosun/token`. Recorded as a known risk in DECISIONS; not redesigned.
+- **Read marks stop at finished messages**: `chat.read` clamps `seq` to the newest finished message,
+  and sending reads only up to it, so a reply that was streaming is unread when it ends. Test:
+  `unread::a_streaming_reply_is_never_marked_read`.

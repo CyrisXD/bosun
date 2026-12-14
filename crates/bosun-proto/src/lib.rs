@@ -1102,6 +1102,16 @@ proto! {
             /// The sign-in's name; empty for the agent's own.
             name: String,
             answer: Option<String>,
+            /// A bot in its own VM signs in there: the sign-in page to open, once the agent
+            /// printed it (only an address on the agents' own sign-in sites).
+            #[serde(default)]
+            url: String,
+            /// Codex in a VM: the one-time code to type on that page.
+            #[serde(default)]
+            user_code: String,
+            /// Claude Code in a VM: the page ends with a code to paste back on the card.
+            #[serde(default)]
+            paste: bool,
         },
         /// The chat was cleared here: what the bot saved (`summary`, about 300 words, its first
         /// line is `title`), the file it is in (`path`), and how many messages were archived.

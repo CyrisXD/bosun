@@ -1231,8 +1231,15 @@ Gaps: no confirmation email, so anyone can add someone else's address.
   installed the agents and ran Claude Code inside, which answered "Not logged in" and Bosun showed
   its sign-in card, in 15 s with the image cached. Measured by hand: a VM boots in about 5 s,
   `msb exec` takes 0.4 s.
-- VM gaps: **signing in inside the VM is not built** (the sign-in card signs in on this computer,
-  which the VM can't use); no "Set up" button for microsandbox (the card says it isn't set up);
+- **Signing in inside the VM**: a VM bot's "Signed out" card runs the agent's own login inside
+  its VM (`claude auth login --claudeai`, or `codex login --device-auth`) and shows the sign-in
+  page (only an address on the agents' sign-in sites), Codex's one-time code, or for Claude Code
+  a box for the code its page ends with, which goes to the login's input (`card.answer` with
+  `code:`). The sign-in is kept in the VM's `/bosun-state`. Tested with the stand-ins end to end
+  (paste, signed in, the turn goes on); with the real microsandbox the card got Claude Code's
+  claude.ai page and the code box. A real sign-in to the end was not done (it needs the owner's
+  account), and Codex's device login was only seen printing its page and code by hand.
+- VM gaps: no "Set up" button for microsandbox (the card says it isn't set up);
   Pi can't run in a VM; Codex with an API-key account and Claude Code with a local model don't
   work inside yet; a daemon bound only to a non-loopback address isn't reachable from the VM;
   workers in a VM (terminal through `msb exec -t`) were only run against the stand-in; the

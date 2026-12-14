@@ -56,6 +56,7 @@ const AGENTS: Record<string, string> = { claude: 'Claude Code', codex: 'Codex', 
     :answer="block.answer" @answer="(c, a) => $emit('answer', c, a)" />
   <SignInCard
     v-else-if="block.type === 'sign_in'" :card-id="block.card_id" :agent="AGENTS[block.harness] ?? block.harness" :name="block.name" :answer="block.answer"
+    :url="block.url" :user-code="block.user_code" :paste="block.paste"
     @answer="(c, a) => $emit('answer', c, a)" />
   <span v-else-if="block.type === 'item'" data-block="item" class="inline-flex h-7 max-w-full items-center gap-2 rounded-full border border-border px-3 text-[13px]">
     <i class="size-1.5 rounded-full" :class="block.status === 'needs_you' ? 'bg-warning' : block.status === 'done' ? 'bg-success' : 'bg-faint-foreground'" />

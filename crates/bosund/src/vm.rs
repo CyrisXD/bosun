@@ -363,6 +363,184 @@ async fn git_user() -> Option<(String, String)> {
     Some((get("user.name").await?, get("user.email").await?))
 }
 
+/// The sign-ins running in VMs, by card: where a pasted code goes.
+type CodeSenders = Option<std::collections::HashMap<String, tokio::sync::mpsc::Sender<String>>>;
+static SIGNINS: std::sync::Mutex<CodeSenders> = std::sync::Mutex::new(None);
+
+fn signins() -> std::sync::MutexGuard<'static, CodeSenders> {
+    SIGNINS.lock().unwrap_or_else(|e| e.into_inner())
+}
+
+/// Terminal colours and the like out of a line of CLI output.
+fn plain(line: &str) -> String {
+    let mut out = String::new();
+    let mut chars = line.chars().peekable();
+    while let Some(c) = chars.next() {
+        if c == '\u{1b}' {
+            if chars.peek() == Some(&'[') {
+                chars.next();
+                for c in chars.by_ref() {
+                    if c.is_ascii_alphabetic() {
+                        break;
+                    }
+                }
+            }
+        } else {
+            out.push(c);
+        }
+    }
+    out.trim().to_string()
+}
+
+/// Codex's one-time code: `ABCD-12345`.
+fn device_code(line: &str) -> Option<String> {
+    let (a, b) = line.split_once('-')?;
+    let ok = |s: &str, n: std::ops::RangeInclusive<usize>| {
+        n.contains(&s.len()) && s.chars().all(|c| c.is_ascii_uppercase() || c.is_ascii_digit())
+    };
+    (ok(a, 4..=5) && ok(b, 4..=6)).then(|| line.to_string())
+}
+
+/// How long a sign-in in a VM may wait for the owner.
+const SIGNIN_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(15 * 60);
+
+impl Daemon {
+    /// Whether a bot runs in its own VM.
+    pub fn in_vm(&self, bot_id: &str) -> bool {
+        self.db.bot(bot_id).is_ok_and(|b| b.settings.isolation == crate::isolation::VM)
+    }
+
+    /// "Sign in again" on the card of a bot in a VM: the agent's own login runs inside the VM,
+    /// where its sign-in is kept. The card shows the page to open (and Codex's one-time code);
+    /// Claude Code's page ends with a code the owner pastes back on the card.
+    pub fn vm_signin_start(self: &std::sync::Arc<Self>, card: &crate::db::Card) -> RpcResult<()> {
+        let harness = card.payload["harness"].as_str().unwrap_or("").to_string();
+        let (program, args): (&str, Vec<String>) = match harness.as_str() {
+            // The fake agent plays Claude Code's login.
+            "claude" | "fake" => ("claude", vec!["auth".into(), "login".into(), "--claudeai".into()]),
+            "codex" => ("codex", vec!["login".into(), "--device-auth".into()]),
+            other => return Err(RpcErr::refused(format!("{other} can't sign in inside a VM"))),
+        };
+        let msb = find_msb(self.config.msb_bin.as_deref())
+            .filter(|p| p.is_file())
+            .ok_or_else(|| RpcErr::refused("the microsandbox runtime is not set up"))?;
+        let run = VmRun {
+            msb,
+            name: vm_name(&card.bot_id),
+            cwd: GUEST_HOME.into(),
+            mounts: vec![],
+            git_user: None,
+        };
+        // No browser inside: the CLI prints the page instead.
+        let (p, a, e) = run.command(program, &args, &[("BROWSER".into(), "false".into())], false);
+        let mut child = Command::new(p)
+            .args(a)
+            .env_clear()
+            .envs(e)
+            .stdin(std::process::Stdio::piped())
+            .stdout(std::process::Stdio::piped())
+            .stderr(std::process::Stdio::piped())
+            .kill_on_drop(true)
+            .spawn()
+            .map_err(|e| RpcErr::internal(format!("could not start the sign-in in the VM: {e}")))?;
+        let (tx, mut codes) = tokio::sync::mpsc::channel::<String>(4);
+        signins().get_or_insert_with(Default::default).insert(card.id.clone(), tx);
+
+        // Each line of output: the page, Codex's code, or Claude Code asking for one.
+        // Claude Code always takes a pasted code once it gave the page (its prompt for one ends
+        // without a line break, so it isn't waited for).
+        let pastes = program == "claude";
+        let show = {
+            let d = self.clone();
+            let card = card.clone();
+            move |line: String| {
+                let line = plain(&line);
+                let url = crate::signin::find_url(&line);
+                let code = device_code(&line);
+                let paste = pastes && url.is_some();
+                if url.is_none() && code.is_none() && !paste {
+                    return;
+                }
+                let id = card.id.clone();
+                let _ = d.edit_blocks(&card.chat_id, &card.message_id, move |b| {
+                    if let bosun_proto::Block::SignIn { card_id, url: u, user_code, paste: p, .. } = b
+                        && *card_id == id
+                    {
+                        if let Some(url) = &url
+                            && u.is_empty()
+                        {
+                            *u = url.clone();
+                        }
+                        if let Some(code) = &code {
+                            *user_code = code.clone();
+                        }
+                        *p |= paste;
+                    }
+                });
+            }
+        };
+        let watch = |out: Option<Box<dyn tokio::io::AsyncRead + Unpin + Send>>| {
+            let show = show.clone();
+            tokio::spawn(async move {
+                use tokio::io::AsyncBufReadExt;
+                let Some(out) = out else { return };
+                let mut lines = tokio::io::BufReader::new(out).lines();
+                while let Ok(Some(line)) = lines.next_line().await {
+                    show(line);
+                }
+            });
+        };
+        watch(child.stdout.take().map(|o| Box::new(o) as _));
+        watch(child.stderr.take().map(|o| Box::new(o) as _));
+
+        let d = self.clone();
+        let card = card.clone();
+        tokio::spawn(async move {
+            use tokio::io::AsyncWriteExt;
+            let mut stdin = child.stdin.take();
+            let deadline = tokio::time::sleep(SIGNIN_TIMEOUT);
+            tokio::pin!(deadline);
+            let worked = loop {
+                tokio::select! {
+                    status = child.wait() => break status.is_ok_and(|s| s.success()),
+                    Some(code) = codes.recv() => {
+                        if let Some(s) = stdin.as_mut() {
+                            let _ = s.write_all(format!("{code}\n").as_bytes()).await;
+                            let _ = s.flush().await;
+                        }
+                    }
+                    _ = d.shutdown.cancelled() => { let _ = child.kill().await; break false; }
+                    _ = &mut deadline => { let _ = child.kill().await; break false; }
+                }
+            };
+            if let Some(map) = signins().as_mut() {
+                map.remove(&card.id);
+            }
+            let heard = if worked { "signed_in" } else { "failed" };
+            if let Ok(c) = d.db.card(&card.id) {
+                let _ = d.set_card_block(&c, heard);
+            }
+            if let Some(tx) = crate::lock(&d.turns.waiters).remove(&card.id) {
+                let _ = tx.send(heard.to_string());
+            }
+        });
+        Ok(())
+    }
+
+    /// The code Claude Code's sign-in page showed, pasted on the card of a sign-in in a VM.
+    pub fn vm_signin_code(&self, card_id: &str, code: &str) -> RpcResult<()> {
+        let code = code.trim();
+        if code.is_empty() || code.len() > 500 || code.chars().any(char::is_whitespace) {
+            return Err(RpcErr::invalid("paste the code the sign-in page showed"));
+        }
+        let tx = signins()
+            .as_ref()
+            .and_then(|m| m.get(card_id).cloned())
+            .ok_or_else(|| RpcErr::refused("this sign-in is no longer waiting for a code"))?;
+        tx.try_send(code.to_string()).map_err(|_| RpcErr::refused("this sign-in is no longer waiting"))
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -426,5 +604,12 @@ mod tests {
         assert!(j.ends_with("--net-rule allow@dns,allow@host:tcp:4100,allow@public"), "{j}");
         let a = create_args("bosun-b", &[], &[], Path::new("/r"), 1, &["github.com".into()]);
         assert!(a.last().unwrap().ends_with("allow@github.com:tcp,allow@*.github.com:tcp"), "{a:?}");
+    }
+
+    #[test]
+    fn sign_in_output_is_read() {
+        assert_eq!(plain("\u{1b}[94m130B-UGT3Z\u{1b}[0m"), "130B-UGT3Z");
+        assert_eq!(device_code("130B-UGT3Z").as_deref(), Some("130B-UGT3Z"));
+        assert!(device_code("well-known").is_none() && device_code("https://x-y").is_none());
     }
 }

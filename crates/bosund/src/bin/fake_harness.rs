@@ -705,7 +705,7 @@ fn mcp_server() {
 
 /// `claude auth login | status --json | logout`, played in `$CLAUDE_CONFIG_DIR`. Login gives
 /// `$BROWSER` a page, then waits for the "browser" (a test) to drop `.fake-approve` in the folder,
-/// or `FAKE_SIGNIN_WAIT_MS` to pass. The approve file says who signs in: an email line, then a
+/// for a pasted `fake-code-ok` on its input, or for `FAKE_SIGNIN_WAIT_MS` to pass. The approve file says who signs in: an email line, then a
 /// plan line; "fail" makes it fail. Logout notes the folder in `<home>/accounts/.fake-logouts`.
 fn fake_auth(args: &[String]) -> i32 {
     let dir = std::env::var_os("CLAUDE_CONFIG_DIR").map(std::path::PathBuf::from);
@@ -720,6 +720,19 @@ fn fake_auth(args: &[String]) -> i32 {
             }
             println!("Opening browser to sign in…");
             println!("If the browser didn't open, visit: https://claude.test/oauth/manual?fake=1");
+            // As Claude Code does: the manual page ends with a code to paste here.
+            // `fake-code-ok` signs in; anything else fails.
+            println!("Paste code here if prompted > ");
+            {
+                let dir = dir.clone();
+                std::thread::spawn(move || {
+                    let mut line = String::new();
+                    if std::io::stdin().read_line(&mut line).is_ok() && !line.trim().is_empty() {
+                        let said = if line.trim() == "fake-code-ok" { "" } else { "fail" };
+                        let _ = std::fs::write(dir.join(".fake-approve"), said);
+                    }
+                });
+            }
             let wait = std::env::var("FAKE_SIGNIN_WAIT_MS").ok().and_then(|v| v.parse::<u128>().ok());
             let start = std::time::Instant::now();
             while !dir.join(".fake-approve").exists() && wait.is_none_or(|w| start.elapsed().as_millis() < w)

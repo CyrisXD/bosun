@@ -2,7 +2,8 @@
 # A stand-in for microsandbox's `msb`, linked into a test's folder as `msb`. It keeps each
 # sandbox's state next to the link, logs every call to `calls`, and runs `exec`'s program from
 # the same folder on the host, with only the `-e` variables, the VM's address of this machine
-# turned back into 127.0.0.1. A program not linked there (the agents' install) does nothing.
+# turned back into 127.0.0.1 and its /bosun-state into the folder next to the link. A program not
+# linked there (the agents' install) does nothing.
 dir=$(dirname "$0")
 echo "$*" >> "$dir/calls"
 cmd=$1; shift
@@ -21,7 +22,7 @@ case "$cmd" in
     n=$#; i=0; mode=env; next_is_env=0
     for a in "$@"; do
       i=$((i+1))
-      a=$(printf '%s' "$a" | sed 's#host.microsandbox.internal#127.0.0.1#g')
+      a=$(printf '%s' "$a" | sed -e 's#host.microsandbox.internal#127.0.0.1#g' -e "s#/bosun-state#$dir/bosun-state#g")
       if [ "$mode" = env ]; then
         if [ "$next_is_env" = 1 ]; then set -- "$@" "$a"; next_is_env=0
         elif [ "$a" = "-e" ]; then next_is_env=1

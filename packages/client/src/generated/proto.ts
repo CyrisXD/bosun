@@ -206,7 +206,20 @@ signin_id: string,
 /**
  * The sign-in's name; empty for the agent's own.
  */
-name: string, answer: string | null, } | { "type": "cleared", title: string, summary: string, path: string, count: number, } | { "type": "library_added", item_id: string, 
+name: string, answer: string | null, 
+/**
+ * A bot in its own VM signs in there: the sign-in page to open, once the agent
+ * printed it (only an address on the agents' own sign-in sites).
+ */
+url: string, 
+/**
+ * Codex in a VM: the one-time code to type on that page.
+ */
+user_code: string, 
+/**
+ * Claude Code in a VM: the page ends with a code to paste back on the card.
+ */
+paste: boolean, } | { "type": "cleared", title: string, summary: string, path: string, count: number, } | { "type": "library_added", item_id: string, 
 /**
  * "skill", "mcp" or "tool".
  */

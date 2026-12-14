@@ -940,6 +940,9 @@ impl Daemon {
             signin_id: signin_id.clone(),
             name: route.name.clone(),
             answer: None,
+            url: String::new(),
+            user_code: String::new(),
+            paste: false,
         });
         let Ok(card_id) = card else {
             return After::Stop(format!("{} is not signed in.", agent_name(&bot.harness)));

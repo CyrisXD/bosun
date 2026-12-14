@@ -328,6 +328,13 @@ impl Daemon {
     /// The owner answered a card.
     pub fn answer_card(self: &Arc<Self>, card_id: &str, answer: &str) -> RpcResult<()> {
         let card = self.db.card(card_id)?;
+        // The code from Claude Code's sign-in page, for a sign-in running in a VM: the card was
+        // answered ("signin") when it started.
+        if card.kind == "signin"
+            && let Some(code) = answer.strip_prefix("code:")
+        {
+            return self.vm_signin_code(card_id, code);
+        }
         if card.status != "pending" {
             return Err(RpcErr::refused(format!("this card is already {}", card.status)));
         }
@@ -493,7 +500,12 @@ impl Daemon {
                 }
                 if answer == "signin" {
                     // The login starts first: a refused one leaves the card open to try again.
-                    self.signin_card_start(&card)?;
+                    // A bot in its own VM signs in there.
+                    if self.in_vm(&card.bot_id) {
+                        self.vm_signin_start(&card)?;
+                    } else {
+                        self.signin_card_start(&card)?;
+                    }
                 }
                 self.db.answer_card(card_id, answer)?;
                 self.set_card_block(&card, answer)?;

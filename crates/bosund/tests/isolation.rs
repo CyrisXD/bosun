@@ -253,7 +253,77 @@ async fn smoke_real_vm_runs_claude_code_inside() {
         .expect("the turn finishes");
     let said = p.to_string().to_lowercase();
     assert!(said.contains("sign_in") || said.contains("not logged in"), "{said}");
+    // "Sign in again" runs Claude Code's login inside the VM: the card gets its page on
+    // claude.ai and a box for the code. Nobody signs in, so the card is stopped there.
+    let chat = bot["chat_id"].as_str().unwrap().to_string();
+    let card = eventually(|| async {
+        let all = c.call("chat.messages", json!({ "chat_id": chat })).await.unwrap();
+        all.as_array().unwrap().iter().find_map(|m| block(m, "sign_in").cloned())
+    })
+    .await;
+    c.call("card.answer", json!({ "card_id": card["card_id"], "answer": "signin" })).await.unwrap();
+    let shown = eventually(|| async {
+        let all = c.call("chat.messages", json!({ "chat_id": chat })).await.unwrap();
+        let b = all.as_array().unwrap().iter().find_map(|m| block(m, "sign_in").cloned())?;
+        (b["paste"] == true).then_some(b)
+    })
+    .await;
+    assert!(shown["url"].as_str().unwrap().starts_with("https://claude"), "{shown}");
     let name = bosund::vm::vm_name(bot["id"].as_str().unwrap());
     let _ = std::process::Command::new(&msb).args(["rm", "-f", &name]).status();
     h.stop().await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_bot_in_a_vm_signs_in_inside_it_with_a_pasted_code() {
+    let (home, bin) = (tempfile::tempdir().unwrap(), tempfile::tempdir().unwrap());
+    let fixtures = concat!(env!("CARGO_MANIFEST_DIR"), "/tests/fixtures");
+    let fake = env!("CARGO_BIN_EXE_bosun-fake-harness");
+    std::os::unix::fs::symlink(format!("{fixtures}/fake-msb"), bin.path().join("msb")).unwrap();
+    std::os::unix::fs::symlink(fake, bin.path().join("bosun-fake-harness")).unwrap();
+    std::os::unix::fs::symlink(fake, bin.path().join("claude")).unwrap();
+    // The VM's own Claude Code config: signed out.
+    let state = bin.path().join("bosun-state/claude");
+    std::fs::create_dir_all(&state).unwrap();
+    std::fs::write(state.join("signed-out"), "").unwrap();
+    let msb = bin.path().join("msb");
+    let h = start_with(home.path(), |c| c.msb_bin = Some(msb.clone())).await;
+    let c = client(&h).await;
+    let bot = make_bot(&c, "Boxed").await;
+    let chat = bot["chat_id"].as_str().unwrap().to_string();
+    let mut settings = bot["settings"].clone();
+    settings["isolation"] = json!("vm");
+    c.call("bot.update", json!({ "id": bot["id"], "settings": settings })).await.unwrap();
+
+    c.call("chat.subscribe", json!({ "chat_id": chat })).await.unwrap();
+    c.call("chat.send", json!({ "chat_id": chat, "text": "hello" })).await.unwrap();
+    let card_block = |want: &'static str| {
+        let (c, chat) = (&c, chat.clone());
+        async move {
+            eventually(|| async {
+                let all = c.call("chat.messages", json!({ "chat_id": chat })).await.unwrap();
+                let b = all.as_array().unwrap().iter().find_map(|m| block(m, "sign_in").cloned())?;
+                (want.is_empty() || b.to_string().contains(want)).then_some(b)
+            })
+            .await
+        }
+    };
+    let card = card_block("").await;
+    let card_id = card["card_id"].as_str().unwrap().to_string();
+    c.call("card.answer", json!({ "card_id": card_id, "answer": "signin" })).await.unwrap();
+    // The login runs inside the VM: the card shows its page and asks for the code.
+    let shown = card_block("\"paste\":true").await;
+    assert_eq!(shown["url"], "https://claude.test/oauth/manual?fake=1", "{shown}");
+    assert!(calls(&bin).contains("-- claude auth login --claudeai"), "{}", calls(&bin));
+    c.call("card.answer", json!({ "card_id": card_id, "answer": "code:fake-code-ok" })).await.unwrap();
+    // Signed in there, and the turn goes on.
+    let done = wait_done(&c, &chat).await;
+    assert!(!text_of(&done).is_empty(), "{done}");
+    assert!(!state.join("signed-out").exists());
+    assert_eq!(card_block("signed_in").await["answer"], "signed_in");
+    h.stop().await;
+}
+
+fn calls(bin: &tempfile::TempDir) -> String {
+    std::fs::read_to_string(bin.path().join("calls")).unwrap_or_default()
 }

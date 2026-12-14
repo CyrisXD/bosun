@@ -93,7 +93,7 @@ fn signin_url(url: &str) -> bool {
 }
 
 /// The first sign-in page address in a line of CLI output.
-fn find_url(line: &str) -> Option<String> {
+pub(crate) fn find_url(line: &str) -> Option<String> {
     let start = line.find("https://")?;
     let url: String = line[start..].chars().take_while(|c| !c.is_whitespace()).collect();
     signin_url(&url).then_some(url)

@@ -1,11 +1,13 @@
 <script setup lang="ts">
 // The sign-in a turn runs on is signed out or expired. "Sign in again" runs the agent's own login
-// in the browser; the turn carries on once it worked.
-import { computed } from 'vue'
+// in the browser; the turn carries on once it worked. A bot in its own VM signs in inside it: the
+// card then shows the page to open, Codex's one-time code to type there, or a box for the code
+// Claude Code's page ends with.
+import { computed, ref } from 'vue'
 import { useCardSend } from '../lib/cardSend'
 import UiButton from '../UiButton.vue'
 
-const props = defineProps<{ cardId: string; agent: string; name: string; answer: string | null }>()
+const props = defineProps<{ cardId: string; agent: string; name: string; answer: string | null; url?: string; userCode?: string; paste?: boolean }>()
 const emit = defineEmits<{ answer: [cardId: string, answer: string] }>()
 const { sent, error, send } = useCardSend(() => props.cardId, () => props.answer !== null, (a) => emit('answer', props.cardId, a))
 const said = computed(
@@ -14,6 +16,16 @@ const said = computed(
       props.answer ?? ''
     ] ?? props.answer,
 )
+/** Signing in inside a VM, and the agent gave the page. */
+const inVm = computed(() => props.answer === 'signin' && !!props.url)
+const code = ref('')
+const pasted = ref(false)
+function sendCode(): void {
+  const c = code.value.trim()
+  if (!c) return
+  pasted.value = true
+  emit('answer', props.cardId, `code:${c}`)
+}
 </script>
 
 <template>
@@ -28,6 +40,23 @@ const said = computed(
       <UiButton size="sm" variant="ghost" data-testid="signin-stop" :disabled="sent !== null" @click="send('stop')">{{ sent === 'stop' ? 'Stopping…' : 'Stop' }}</UiButton>
     </div>
     <p v-if="answer === null && error" class="pt-1.5 text-[13px] leading-[18px] text-destructive" role="alert" data-testid="card-error">{{ error }}</p>
+    <div v-else-if="inVm" class="mt-3 grid gap-2.5 text-[13px] leading-[18px]" data-testid="signin-vm">
+      <p class="text-muted-foreground">This bot runs in its own computer, so it signs in there.</p>
+      <div>
+        <span class="text-muted-foreground">1.</span>
+        <a :href="url" target="_blank" rel="noreferrer" class="font-medium text-foreground underline underline-offset-2" data-testid="signin-vm-url">Open the sign-in page</a>
+      </div>
+      <div v-if="userCode">
+        <span class="text-muted-foreground">2.</span> Enter this code there:
+        <span class="selectable ml-1 rounded-md bg-secondary px-1.5 py-0.5 font-mono text-[13px]" data-testid="signin-vm-user-code">{{ userCode }}</span>
+      </div>
+      <form v-else-if="paste" class="flex items-center gap-1.5" @submit.prevent="sendCode">
+        <span class="text-muted-foreground">2.</span>
+        <input v-model="code" class="selectable h-8 min-w-0 flex-1 rounded-lg border border-input bg-transparent px-2.5 font-mono outline-none placeholder:text-faint-foreground focus:border-ring" placeholder="Paste the code it shows" aria-label="Sign-in code" data-testid="signin-vm-code" />
+        <UiButton size="sm" variant="primary" type="submit" :disabled="!code.trim() || pasted" data-testid="signin-vm-send">{{ pasted ? 'Sent' : 'Send' }}</UiButton>
+      </form>
+      <p class="text-muted-foreground">The bot carries on once you're signed in.</p>
+    </div>
     <div v-else-if="answer !== null" class="mt-1.5 text-[13px] text-muted-foreground" data-testid="signin-answer">{{ said }}</div>
   </div>
 </template>

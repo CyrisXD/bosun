@@ -1085,3 +1085,9 @@ Gaps: no confirmation email, so anyone can add someone else's address.
 - Gaps: no editing on the phone; a drag cannot move a row to another host; the phone's first e2e
   test fails at the attachment check (an image is now drawn as a picture, not an attachment
   block); this branch does not touch that.
+
+## Review fixes on `todo-batch` (2026-12-14)
+- **A paid key always asks**: `bot_create` / `bot_update` from the main bot post a card whenever the
+  source they settle on (named, or picked because only a key has the model) is an API key the bot
+  was not already on. Sign-in and servers on this Mac don't ask. The card says the key is paid per
+  use. Test: `m31_agents::the_main_bot_asks_before_a_bot_runs_on_a_paid_key`.

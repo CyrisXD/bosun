@@ -512,7 +512,7 @@ impl Daemon {
         let op = self.manage_op(name, args)?;
         self.check_op(&op)?;
         let op = self.settle_model(op).await?;
-        if op.always_asks() || !ctx.from_owner || self.steers_a_free_bot(&op) {
+        if op.always_asks() || self.moves_onto_a_key(&op) || !ctx.from_owner || self.steers_a_free_bot(&op) {
             let (intent, details) = self.describe_op(&op)?;
             let payload = json!({ "intent": intent, "op": op });
             self.post_card(ctx, "manage", payload, |id, expires_at| Block::Approval {
@@ -589,6 +589,30 @@ impl Daemon {
             }
             op => op,
         })
+    }
+
+    /// Is this source an API key the owner pays for per use? Not the sign-in (""), not a server on
+    /// this Mac. An id Bosun does not know counts as paid, so a doubt asks.
+    fn is_paid_source(&self, source: &str) -> bool {
+        if source.is_empty() || crate::localmodels::is_local(source) {
+            return false;
+        }
+        !self.db.accounts().unwrap_or_default().iter().any(|a| {
+            a.id == source && (crate::localmodels::is_local(&a.provider) || a.kind == "login")
+        })
+    }
+
+    /// Does this put a bot on a paid API key it was not on? Checked after [`Self::settle_model`],
+    /// so a key picked because only it has the model asks too, like a new account does.
+    fn moves_onto_a_key(&self, op: &Op) -> bool {
+        match op {
+            Op::BotCreate { source: Some(s), .. } => self.is_paid_source(s),
+            Op::BotUpdate { id, source: Some(s), .. } => {
+                let now = self.db.bot(id).ok().and_then(|b| b.source).unwrap_or_default();
+                *s != now && self.is_paid_source(s)
+            }
+            _ => false,
+        }
     }
 
     /// One line on what a bot runs and from where, so the place is never hidden.
@@ -910,6 +934,9 @@ impl Daemon {
                 if let Some(s) = source {
                     let h = harness.clone().unwrap_or_else(|| self.default_harness());
                     lines.push(format!("Runs from: {}", self.source_name(&h, Some(s))));
+                    if self.is_paid_source(s) {
+                        lines.push("This API key is paid per use.".into());
+                    }
                 }
                 lines.extend(line("Instructions", instructions));
                 let kind = if *kind == BotKind::Automation { "automation" } else { "bot" };
@@ -955,6 +982,9 @@ impl Daemon {
                 if let Some(s) = source {
                     let h = harness.clone().unwrap_or_else(|| b.harness.clone());
                     lines.push(format!("Runs from: {}", self.source_name(&h, Some(s))));
+                    if self.is_paid_source(s) {
+                        lines.push("This API key is paid per use.".into());
+                    }
                 }
                 lines.extend(match instructions.as_deref() {
                     Some("") => Some("New instructions: none (this clears them)".to_string()),

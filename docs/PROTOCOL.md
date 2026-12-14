@@ -371,6 +371,12 @@ the folder. A link is never written through.
   `command.start {project_id, name}` and `command.stop {project_id, name}` → that command's
   state. `command.log {project_id, name, lines?}` → its latest output as text.
   `changed {topic: "commands:<project_id>"}` is sent when a command starts or ends.
+- `shell.start {bot_id, cols?, rows?}` → `{id, bot_id, cwd, term_id, started_at}`: the owner's
+  login shell in a PTY in the bot's folder (its project's, or its own work folder), at most 8 per
+  host (more is refused). Attach at `/term/<term_id>` like a worker's terminal. `shell.list
+  {bot_id}` → the open shells, oldest first. `shell.close {id}` ends one. `shell.read {id,
+  lines?}` → the end of its screen as text. A shell whose program exits is forgotten. Signal:
+  `changed {topic: "shells"}` when one opens or ends. Not offered to bots.
 - `project.pulls {id, refresh?}` → `{pulls[{number, title, branch, author, url, draft,
   checks[{name, state: pass|fail|pending|skipped, url}], checks_state: passing|failing|pending|
   none, review: approved|changes_requested|review_required|"", mergeable: yes|conflicts|unknown,

@@ -46,7 +46,7 @@ test('the chat stays in the middle; the right panel has modes; both side columns
     const panel = page.getByTestId('panel')
     const chat = page.getByTestId('chat')
 
-    // A project: its modes are icons in the chat header, Overview first and open, and the chat is
+    // A project: its modes are icons in the panel's top row, Overview first and open, and the chat is
     // there beside every one of them.
     await page.locator('[data-testid="project-row"][data-project="Harbor"]').click()
     const modes = page.getByTestId('mode-bar').locator('button[data-testid^="mode-"]')
@@ -70,10 +70,12 @@ test('the chat stays in the middle; the right panel has modes; both side columns
     await expect(panel.getByTestId('project-overview')).toBeVisible()
     await shot(page, 'layout-overview-mode.png')
 
-    // The open mode's icon again hides the panel; any icon brings it back.
-    await page.getByTestId('mode-overview').click()
+    // The chat header's toggle hides the panel and brings it back on the mode it was left in.
+    await page.getByTestId('panel-toggle').click()
     await expect(panel).toHaveCount(0)
     await expect(chat).toBeVisible()
+    await page.getByTestId('panel-toggle').click()
+    await expect(panel).toHaveAttribute('data-mode', 'overview')
     await page.getByTestId('mode-source').click()
     await expect(panel).toHaveAttribute('data-mode', 'source')
 

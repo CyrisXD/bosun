@@ -2,13 +2,14 @@
 // The chat: header, a windowed message list, find bar and composer.
 import { limitLine } from '../lib/limit'
 import type { Message } from '@bosun/client'
-import { ChevronDown, ChevronUp, Ellipsis, Search, X } from 'lucide-vue-next'
+import { ChevronDown, ChevronUp, Ellipsis, PanelRight, Search, SquareTerminal, X } from 'lucide-vue-next'
 import { DropdownMenuContent, DropdownMenuItem, DropdownMenuPortal, DropdownMenuRoot, DropdownMenuTrigger } from 'reka-ui'
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { UiButton } from '@bosun/ui'
-import { RUNNING, app, canClear, chatKey, earlier, groupNeeds, isClearing, loadEarlier, requestClear, loadOlder, needsOf, needsYou, openWorker, selectChat, selectedBot, selectedChat, selectedChatId, selectedGroup, selectedHost, setView } from '../store'
+import { RUNNING, app, canClear, selKey, togglePanel, chatKey, earlier, groupNeeds, isClearing, loadEarlier, requestClear, loadOlder, needsOf, needsYou, openWorker, selectChat, selectedBot, selectedChat, selectedChatId, selectedGroup, selectedHost, setView } from '../store'
 import Composer from './Composer.vue'
 import { live } from '../lib/usage'
+import { openShell } from '../lib/shells'
 import MessageRow from './MessageRow.vue'
 import ViewHeader from './ViewHeader.vue'
 
@@ -23,6 +24,8 @@ let atBottom = true
 let lastTop = 0
 let revealing = false
 
+/** The panel is hidden and one of its modes has something new: a dot on the toggle says so. */
+const panelNews = computed(() => !app.panelOpen && (app.modeDots[selKey.value]?.length ?? 0) > 0)
 const MENU_ITEM = 'flex h-8 cursor-default items-center gap-2 rounded-lg px-2.5 outline-none data-[disabled]:text-faint-foreground data-[highlighted]:bg-accent'
 /** What was cleared from this chat and asked for again ("Show earlier messages"), oldest first. */
 const archived = computed(() => (app.sel ? earlier[chatKey(app.sel.host, selectedChatId.value)] : undefined))
@@ -247,11 +250,23 @@ watch(matches, (m) => m.length && void goTo(m.length - 1))
             <Ellipsis :size="16" :stroke-width="1.75" />
           </DropdownMenuTrigger>
           <DropdownMenuPortal>
-            <DropdownMenuContent align="end" :side-offset="4" class="no-drag z-50 w-44 rounded-xl border border-border bg-popover p-1 text-[13px] outline-none">
+            <DropdownMenuContent align="end" :side-offset="4" class="no-drag z-50 w-52 rounded-xl border border-border bg-popover p-1 text-[13px] outline-none">
+              <DropdownMenuItem v-if="bot" :class="MENU_ITEM" data-menu="open-terminal" @select="openShell">
+                <SquareTerminal :size="14" :stroke-width="1.75" class="shrink-0 text-muted-foreground" />
+                <span class="flex-1">Open terminal here</span>
+                <kbd class="font-sans text-xs text-faint-foreground">⌘`</kbd>
+              </DropdownMenuItem>
               <DropdownMenuItem :class="MENU_ITEM" :disabled="!canClear" data-menu="clear-chat" @select="requestClear">Clear chat</DropdownMenuItem>
             </DropdownMenuContent>
           </DropdownMenuPortal>
         </DropdownMenuRoot>
+        <button
+          type="button" class="relative grid size-8 place-items-center rounded-lg hover:bg-accent hover:text-foreground focus-visible:bg-accent focus-visible:outline-none"
+          :class="app.panelOpen ? 'text-foreground' : 'text-muted-foreground'" :aria-label="app.panelOpen ? 'Hide the panel' : 'Show the panel'"
+          :title="`${app.panelOpen ? 'Hide' : 'Show'} the panel (⌘.)`" :aria-pressed="app.panelOpen" data-testid="panel-toggle" :data-dot="panelNews || undefined" @click="togglePanel">
+          <PanelRight :size="16" :stroke-width="1.75" />
+          <i v-if="panelNews" class="absolute top-1.5 right-1.5 size-1.5 rounded-full bg-foreground ring-2 ring-background" data-testid="panel-toggle-dot" />
+        </button>
     </ViewHeader>
 
     <div v-if="app.findOpen" class="mx-auto flex w-full max-w-3xl items-center gap-1 px-6 pb-2" data-testid="find-bar">

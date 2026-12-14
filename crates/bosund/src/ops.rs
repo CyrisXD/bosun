@@ -222,6 +222,7 @@ impl Daemon {
             ));
         }
         self.db.delete_bot(&bot)?;
+        self.close_shells_of(&bot.id);
         self.hub.changed("bots");
         Ok(())
     }
@@ -464,6 +465,7 @@ impl Daemon {
                     term.kill();
                 }
             }
+            self.close_shells_of(&bot.id);
         }
         self.db.remove_project(id)?;
         self.unwatch_project(id);

@@ -107,6 +107,12 @@ export async function launch(extraEnv: Record<string, string> = {}, sameHome?: s
 export async function openMode(page: Page, mode: string): Promise<void> {
   const panel = page.getByTestId('panel')
   if ((await panel.count()) && (await panel.getAttribute('data-mode')) === mode) return
+  // The mode icons are in the panel: a hidden panel is shown first (the chat header's toggle).
+  if (!(await panel.count())) {
+    await page.getByTestId('panel-toggle').click()
+    await panel.waitFor()
+    if ((await panel.getAttribute('data-mode')) === mode) return
+  }
   await page.getByTestId(`mode-${mode}`).click()
   await panel.and(page.locator(`[data-mode="${mode}"]`)).waitFor()
 }
@@ -126,8 +132,8 @@ export async function openHeroEdit(page: Page): Promise<void> {
   const hero = page.getByTestId('panel-hero')
   await hero.waitFor()
   if (!(await page.getByTestId('hero-edit-panel').count())) {
-    await hero.hover()
-    await page.getByTestId('hero-edit').click()
+    await hero.getByTestId('hero-edit').hover()
+    await hero.getByTestId('hero-edit').click()
   }
   await page.getByTestId('hero-edit-panel').waitFor()
 }
@@ -140,4 +146,37 @@ export async function shot(page: Page, name: string): Promise<void> {
 export async function say(page: Page, text: string): Promise<void> {
   await page.getByTestId('composer').fill(text)
   await page.getByTestId('composer').press('Enter')
+}
+
+/** The text on a terminal's screen (ghostty-web's buffer, which the view hangs on its element). */
+export function screenOf(page: Page, testId = 'terminal'): Promise<string> {
+  return page.getByTestId(testId).evaluate((el) => {
+    const term = (el as unknown as { term: { rows: number; buffer: { active: { getLine: (y: number) => { translateToString: (trim: boolean) => string } | undefined } } } }).term
+    return Array.from({ length: term.rows }, (_, y) => term.buffer.active.getLine(y)?.translateToString(true) ?? '').join('\n')
+  })
+}
+
+/** Drag the panel's edge until it is `px` wide. */
+export async function panelTo(page: Page, px: number): Promise<void> {
+  const panel = page.getByTestId('panel')
+  const now = Math.round((await panel.boundingBox())?.width ?? 0)
+  const box = await page.getByTestId('panel-resize').boundingBox()
+  if (!box) throw new Error('no resize handle')
+  const [x, y] = [box.x + box.width / 2, box.y + 200]
+  await page.mouse.move(x, y)
+  await page.mouse.down()
+  await page.mouse.move(x + (now - px) / 2, y)
+  await page.mouse.move(x + (now - px), y)
+  await page.mouse.up()
+}
+
+/** The same screen in both themes, written as `<name>-dark.png` and `<name>-light.png`. */
+export async function themedShot(page: Page, name: string): Promise<void> {
+  for (const theme of ['dark', 'light']) {
+    await page.evaluate((t) => document.documentElement.setAttribute('data-theme', t), theme)
+    // Colours ease over 150 ms.
+    await page.waitForTimeout(300)
+    await shot(page, `${name}-${theme}.png`)
+  }
+  await page.evaluate(() => document.documentElement.setAttribute('data-theme', 'dark'))
 }

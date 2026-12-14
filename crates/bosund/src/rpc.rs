@@ -57,6 +57,10 @@ pub const METHODS: &[&str] = &[
     "command.stop",
     "command.log",
     "command.suggest",
+    "shell.list",
+    "shell.start",
+    "shell.close",
+    "shell.read",
     "pane.get",
     "pane.open",
     "pane.close",
@@ -611,6 +615,24 @@ pub async fn dispatch(
         "command.stop" => ok(d.stop_command(p(params)?)?),
         "command.log" => ok(d.command_log(p(params)?)?),
         "command.suggest" => ok(d.suggest_commands(&p::<ProjectP>(params)?.project_id)?),
+        // The owner's own shells. Like run commands, any signed-in client of the owner's may
+        // open one; bots have no way to (they never hold an RPC token).
+        "shell.list" => ok(d.list_shells(&p::<BotP>(params)?.bot_id)),
+        "shell.start" => ok(d.start_shell(p(params)?)?),
+        "shell.close" => {
+            d.close_shell(&p::<IdP>(params)?.id)?;
+            ok(json!({}))
+        }
+        "shell.read" => {
+            #[derive(Deserialize)]
+            struct P {
+                id: String,
+                #[serde(default)]
+                lines: Option<usize>,
+            }
+            let P { id, lines } = p(params)?;
+            ok(d.read_shell(&id, lines.unwrap_or(200))?)
+        }
         "pane.get" => ok(d.pane(&p::<BotP>(params)?.bot_id)?),
         "pane.open" => ok(d.pane_open(p(params)?)?),
         "pane.close" => ok(d.pane_close(&p::<BotP>(params)?.bot_id)?),

@@ -33,6 +33,42 @@ The computer work that was not committed when phase 2 started is on `main`: `8ae
   Both are gone. A turn's cost stays on the row (`data-cost`); `usage.spec.ts` now checks that no
   message has a title instead of the old text.
 
+## Panel modes in the panel, a calmer header, the owner's shells (2026-12-14)
+- **Mode icons moved into the panel's own top row** (Overview, Browser, Files, Source control,
+  Terminal, Computer); the open one sits on the accent fill. The chat header keeps find, the ⋯ menu
+  and a panel toggle (⌘.), which reopens the panel on the mode it was left in and carries a dot
+  while the panel is hidden and one of its modes has news. ⌘1–⌘6 and ⌘⇧. are unchanged; the
+  expanded panel shows its icons too. Under 560 px of panel a mode's tools (address bar, file tabs,
+  terminal tabs) take a second row under the icons; wider, they share the row. Overview's filter
+  sits beside the expand button.
+- **The Overview header, redone** (`panel/BotHero.vue`): no card around it; the live face (56 px)
+  with the name (17 px), the state as a dot and a line, and what runs it (agent · model · effort);
+  under a hairline, figures divided by hairlines: speed of the last reply (tok/s), context use of
+  the last reply when the model says its window size, and today's spend (with the daily budget
+  when one is set; amber at 80%). The kind label and the open-items figure are gone (Tracking says
+  both). Hovering the face shows a pencil; a click (or a double click on the name) turns the name
+  into a field (Enter saves, Esc puts it back) and shows the colour circles with Done. An
+  automation that is idle says when it runs next. A group's panel opens on the same kind of header:
+  its members' faces (the rename) with "3 bots · 2 open items".
+- **Shells for the owner**: `shell.start/list/close/read` run the owner's login shell (`$SHELL -l`,
+  `BOSUN_SHELL` in tests) in a PTY in the bot's folder (the project's, or the bot's own work
+  folder), streamed over `/term/<id>` like workers. At most 8 at once on a host; `exit` closes one,
+  so does deleting its bot or project; they end with the daemon. Terminal mode shows them as tabs
+  ("Shell", "Shell 2", + for another) before the picker of workers and run commands; empty, it
+  offers "Open a shell". ⌘` and "Open terminal here" in the chat's ⋯ menu open one from anywhere.
+- **Middle click closes a tab** in the Terminal (shells) and Files tab strips; a Files tab with
+  unsaved edits asks first (new: closing a dirty tab used to drop the edits silently). The Browser
+  has one page per bot, so it has no tab strip to close.
+- Tests: `crates/bosund/tests/m34_shells.rs`; `e2e/panel-head.spec.ts` (icons, toggle and its
+  dot, header and its edit, shells with `echo hi` in the project folder, ⌘`, ⋯ menu, middle
+  click, dirty confirm); `panel`, `layout`, `groups`, `bots` specs follow the moves.
+  Screenshots `docs/screenshots/panel-hero-*`, `panel-terminal-*` (dark and light, 300/420/600).
+- Gaps: ⌘` is checked with Playwright's key events, which skip macOS's own menu handling (macOS
+  binds ⌘` to "cycle windows"; Bosun's default menu does not claim it, but it was not tried by
+  hand); a terminal's colours are read when it opens, so switching theme with one open keeps the
+  old colours until it is reopened (as before); a Files dot from a bot's edit was not provable in
+  e2e (the browser's dot is used instead).
+
 ## The bot's header at the top of the panel (2026-12-14)
 - The Overview now opens on the bot itself instead of a Profile fold: an always-open header with
   the animated face (52 px), the name and kind, a state dot and line, what runs it (agent, model,

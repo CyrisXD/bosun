@@ -135,3 +135,43 @@ async fn a_bot_asked_by_another_shows_its_card_in_its_own_chat_and_the_asker_doe
     assert!(later.contains("Bash allowed"), "{later}");
     h.stop().await;
 }
+
+/// Send now in a group: the message running stops, and its other responders do not run before
+/// the steered message; they answer after it, and that message can no longer be taken back.
+#[tokio::test(flavor = "multi_thread")]
+async fn send_now_in_a_group_goes_before_the_other_responders() {
+    let home = tempfile::tempdir().unwrap();
+    let h = start(home.path()).await;
+    let c = client(&h).await;
+    let alpha = make_bot(&c, "Alpha").await;
+    let beta = make_bot(&c, "Beta").await;
+    let g = c.call("group.create", json!({ "name": "Pair", "bot_ids": [alpha["id"], beta["id"]] })).await.unwrap();
+    let chat = g["id"].as_str().unwrap();
+
+    let long = send(&c, chat, "@Alpha @Beta [[sleep:4000]] long job").await;
+    // (Beta sleeps too, after the quick one.)
+    eventually(|| async {
+        messages(&c, chat).await.iter().any(|m| m["status"] == "streaming").then_some(())
+    })
+    .await;
+    let now = send(&c, chat, "@Alpha quick one [[sleep:1500]]").await;
+    assert_eq!(queued(&c, chat).await, [now.clone()]);
+    c.call("chat.steer", json!({ "chat_id": chat, "message_id": now })).await.unwrap();
+
+    // Beta still owes the older message an answer: it waits behind, and cannot be taken back.
+    eventually(|| async { (queued(&c, chat).await == [long.clone()]).then_some(()) }).await;
+    assert!(c.call("chat.unqueue", json!({ "chat_id": chat, "message_id": long })).await.is_err());
+
+    reply_with(&c, chat, "quick one").await;
+    reply_with(&c, chat, "long job").await;
+    let all = messages(&c, chat).await;
+    let seq = |who: &Value, needle: &str| {
+        all.iter()
+            .find(|m| m["bot_id"] == who["id"] && text_of(m).contains(needle))
+            .map(|m| m["seq"].as_i64().unwrap())
+            .unwrap()
+    };
+    assert!(seq(&beta, "long job") > seq(&alpha, "quick one"), "Beta answered the older message after: {all:?}");
+    assert!(queued(&c, chat).await.is_empty());
+    h.stop().await;
+}

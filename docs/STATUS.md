@@ -1091,3 +1091,6 @@ Gaps: no confirmation email, so anyone can add someone else's address.
   source they settle on (named, or picked because only a key has the model) is an API key the bot
   was not already on. Sign-in and servers on this Mac don't ask. The card says the key is paid per
   use. Test: `m31_agents::the_main_bot_asks_before_a_bot_runs_on_a_paid_key`.
+- **Send now in a group** stops the older message's other responders from running first; they
+  answer after the steered message. Send now cancels only the turn running when it was pressed.
+  Test: `steer::send_now_in_a_group_goes_before_the_other_responders`.

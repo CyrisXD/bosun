@@ -1805,3 +1805,16 @@ that fails to load as "Picture no longer available", so they read the same.
   the chat lock is free, runs the queue's front, so reordering (Send now) needs no lock games.
   Send now cancels the running turn rather than denying its card and letting it go on: the owner
   asked for this message next, not for the old turn to finish.
+
+## Review fixes on `todo-batch` (2026-12-14)
+- **A paid API key always asks.** `bot_create`/`bot_update` from the main bot post a card when the
+  source settled on is an API key the bot is not on yet, checked after the model is placed, so a
+  model only a key serves cannot switch spending on silently. An unknown source id counts as paid.
+  The sign-in and servers on this Mac do not ask (they cost nothing extra).
+- **Send now in a group supersedes the running message.** Each runner marks the message it runs
+  with a flag; Send now sets it, and the runner starts none of that message's turns after the one
+  it cancels. The responders that had not run are put back right behind the steered message
+  (not dropped: they still owe the owner an answer), and such a message can no longer be taken
+  back (its text already has answers). Send now cancels the token of the turn that ran when it was
+  pressed, never "whatever runs in the chat now", so a turn of the steered message that started
+  meanwhile is not stopped.

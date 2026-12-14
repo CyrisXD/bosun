@@ -143,6 +143,9 @@ pub struct Turns {
     /// The owner's messages that wait for the turn before them, per chat, in the order they run.
     /// The owner can send one now (steer) or take one back.
     pub queue: Mutex<HashMap<String, std::collections::VecDeque<Queued>>>,
+    /// The owner's message whose turns a runner is running, per chat, with its "superseded"
+    /// flag: Send now sets it, and the runner starts none of that message's turns after.
+    running: Mutex<HashMap<String, (String, Arc<std::sync::atomic::AtomicBool>)>>,
     /// Woken whenever a card is posted (a bot waiting on another bot watches for it).
     pub card_posted: tokio::sync::Notify,
 }
@@ -151,6 +154,9 @@ pub struct Turns {
 pub struct Queued {
     pub message_id: String,
     pub specs: Vec<TurnSpec>,
+    /// Some of its turns ran before a Send now put another message first: the rest wait, and
+    /// it can no longer be taken back.
+    pub started: bool,
 }
 
 pub fn message_text(blocks: &[Block]) -> String {
@@ -1193,26 +1199,54 @@ impl Daemon {
         lock(&self.turns.queue)
             .entry(chat_id.to_string())
             .or_default()
-            .push_back(Queued { message_id: message_id.to_string(), specs });
+            .push_back(Queued { message_id: message_id.to_string(), specs, started: false });
         self.hub.changed("queue");
+        self.spawn_runner(chat_id);
+    }
+
+    /// One runner per queued message: once the chat is free it runs the queue's front.
+    fn spawn_runner(self: &Arc<Self>, chat_id: &str) {
         let d = self.clone();
         let chat_id = chat_id.to_string();
         tokio::spawn(async move {
             let chat_lock = d.chat_lock(&chat_id);
             let _guard = chat_lock.lock().await;
+            let superseded = Arc::new(std::sync::atomic::AtomicBool::new(false));
             let next = {
                 let mut all = lock(&d.turns.queue);
                 let next = all.get_mut(&chat_id).and_then(|q| q.pop_front());
                 if all.get(&chat_id).is_some_and(|q| q.is_empty()) {
                     all.remove(&chat_id);
                 }
+                // Marked running under the queue's lock, so a Send now sees either the message
+                // still queued or this runner's flag, never neither.
+                if let Some(n) = &next {
+                    lock(&d.turns.running).insert(chat_id.clone(), (n.message_id.clone(), superseded.clone()));
+                }
                 next
             };
             // Taken back by the owner: the runner has nothing left to do.
             let Some(next) = next else { return };
             d.hub.changed("queue");
-            for spec in next.specs {
+            let mut specs = std::collections::VecDeque::from(next.specs);
+            let mut started = next.started;
+            while !superseded.load(std::sync::atomic::Ordering::SeqCst) {
+                let Some(spec) = specs.pop_front() else { break };
+                started = true;
                 d.run_turn_locked(spec).await;
+            }
+            lock(&d.turns.running).remove(&chat_id);
+            // Send now on another message: this one's other responders wait behind it rather
+            // than run first.
+            if !specs.is_empty() {
+                {
+                    let mut all = lock(&d.turns.queue);
+                    let q = all.entry(chat_id.clone()).or_default();
+                    let at = q.len().min(1);
+                    q.insert(at, Queued { message_id: next.message_id, specs: specs.into(), started });
+                }
+                d.hub.changed("queue");
+                d.spawn_runner(&chat_id);
             }
         });
     }
@@ -1228,6 +1262,9 @@ impl Daemon {
     /// Send a waiting message now: it goes to the front, and the turn running in the chat stops
     /// (a card it waits on closes with it), so this message runs next.
     pub fn steer(&self, chat_id: &str, message_id: &str) -> RpcResult<()> {
+        // The turn running now, taken before the queue changes: if it ends meanwhile, the steered
+        // message's own turn may start, and that one must not be cancelled.
+        let running_turn = lock(&self.turns.cancels).get(chat_id).cloned();
         {
             let mut all = lock(&self.turns.queue);
             let q = all
@@ -1238,9 +1275,16 @@ impl Daemon {
             })?;
             let item = q.remove(at).expect("found above");
             q.push_front(item);
+            // Still under the queue's lock, so the runner of the steered message cannot have
+            // registered yet: the flag set is the older message's.
+            if let Some((_, superseded)) = lock(&self.turns.running).get(chat_id) {
+                superseded.store(true, std::sync::atomic::Ordering::SeqCst);
+            }
         }
         self.hub.changed("queue");
-        self.cancel_turn(chat_id);
+        if let Some(turn) = running_turn {
+            turn.cancel();
+        }
         Ok(())
     }
 
@@ -1255,6 +1299,11 @@ impl Daemon {
             let at = q.iter().position(|x| x.message_id == message_id).ok_or_else(|| {
                 crate::error::RpcErr::invalid("that message is not waiting: it may have started")
             })?;
+            if q[at].started {
+                return Err(crate::error::RpcErr::invalid(
+                    "some bots have answered that message already; the rest answer in turn",
+                ));
+            }
             q.remove(at);
             if q.is_empty() {
                 all.remove(chat_id);

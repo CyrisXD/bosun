@@ -24,4 +24,6 @@ talks to it. The plan is `docs/PLAN.md`. Status is `docs/STATUS.md`. Choices are
 - Never print, log or commit secrets. Tests use fake credentials.
 - UI: Vue 3 + TypeScript + Tailwind with shadcn token names. No React. Start by asking what can be removed.
 - Keep `docs/STATUS.md` current before every commit. Record non-obvious choices in `docs/DECISIONS.md`.
-- Local commits only. Never push.
+- Work happens in local commits. After a merge into `main`, push `main` to `origin` (the private
+  repo github.com/CyrisXD/bosun) as a backup. Never force-push, and push no other branch unless
+  the owner asks.

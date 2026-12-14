@@ -15,6 +15,9 @@
 # $FAKE_SSH_ROOT/<host>/users, when there: the only users whose key it accepts (one a line).
 # `-F <file>` is read like an ssh config: `Host` patterns with HostName, User and Port; the first
 # value wins. `ssh -G <target>` prints the user (default "me"), host name and port it resolves to.
+# Linked to (tests make `ssh` a symlink to this file), the state lives next to the link: its
+# remote/ folder, unless $FAKE_SSH_ROOT says otherwise. A link, not a new script per test: macOS
+# scans each new executable on its first run, and those scans queue machine-wide.
 # Every call is written to $FAKE_SSH_ROOT/calls.log (the arguments one per line, newlines in them
 # as \n, then "--end").
 set -u
@@ -22,8 +25,13 @@ set -u
 # (macOS sets close-on-exec after the pipe exists) would otherwise live on in the stand-in daemons
 # started below, and that test would wait for its end of the pipe until they exit.
 for fd in $(ls /dev/fd); do [ "$fd" -gt 2 ] && eval "exec $fd>&-" 2>/dev/null; done
-here=$(cd "$(dirname "$0")" && pwd)
-root=${FAKE_SSH_ROOT:?FAKE_SSH_ROOT is not set}
+self=$0
+[ -L "$self" ] && self=$(readlink "$self")
+here=$(cd "$(dirname "$self")" && pwd)
+if [ -n "${FAKE_SSH_ROOT:-}" ]; then root=$FAKE_SSH_ROOT
+elif [ -L "$0" ]; then root="$(cd "$(dirname "$0")" && pwd)/remote"
+else echo "FAKE_SSH_ROOT is not set" >&2; exit 2
+fi
 mkdir -p "$root"
 # One write per call: the daemon runs several `ssh -G` at once.
 rec=""
@@ -97,13 +105,28 @@ case "$host" in
   hostkey*) path="$path:$here/stubs/docker"; kind=linux ;;
   *) kind=linux ;;
 esac
-exec env -i \
-  HOME="$home" USER="$user" LOGNAME="$user" TMPDIR="${TMPDIR:-/tmp}" SHELL="$here/login-shell" \
-  PATH="$path:/usr/bin:/bin:/usr/sbin:/sbin" BOSUN_MAC_PATH="" \
-  FAKE_HOST="$host" FAKE_KIND="$kind" FAKE_STUBS="$here/stubs" FAKE_USER="$user" \
-  BOSUN_NET_BIN="$here/stubs/net" BOSUN_CLAUDE=/nonexistent/claude BOSUN_CODEX=/nonexistent/codex \
-  BOSUN_PI=/nonexistent/pi BOSUN_AGENT_INSTALLER=/nonexistent/installer BOSUN_NPM_REGISTRY=off \
-  BOSUN_PRICE_URL=off BOSUN_OPEN=off BOSUN_LOCAL_MODELS=off BOSUN_OPENROUTER_URL=http://127.0.0.1:9 \
-  BOSUN_SUGGEST_HOME="$home/.fake/no-home" BOSUN_GH=false \
-  CLAUDE_CONFIG_DIR="$home/.fake/claude" CODEX_HOME="$home/.fake/codex" \
-  sh -c "$cmd"
+envs=(
+  HOME="$home" USER="$user" LOGNAME="$user" TMPDIR="${TMPDIR:-/tmp}" SHELL="$here/login-shell"
+  PATH="$path:/usr/bin:/bin:/usr/sbin:/sbin" BOSUN_MAC_PATH=""
+  FAKE_HOST="$host" FAKE_KIND="$kind" FAKE_STUBS="$here/stubs" FAKE_USER="$user"
+  BOSUN_NET_BIN="$here/stubs/net" BOSUN_CLAUDE=/nonexistent/claude BOSUN_CODEX=/nonexistent/codex
+  BOSUN_PI=/nonexistent/pi BOSUN_AGENT_INSTALLER=/nonexistent/installer BOSUN_NPM_REGISTRY=off
+  BOSUN_PRICE_URL=off BOSUN_OPEN=off BOSUN_LOCAL_MODELS=off BOSUN_OPENROUTER_URL=http://127.0.0.1:9
+  BOSUN_SUGGEST_HOME="$home/.fake/no-home" BOSUN_GH=false
+  CLAUDE_CONFIG_DIR="$home/.fake/claude" CODEX_HOME="$home/.fake/codex"
+)
+case "$cmd" in
+  *'# bosun:put'*) ;;
+  *) exec env -i "${envs[@]}" sh -c "$cmd" ;;
+esac
+# A copied binary is a new file, and a new executable is scanned on its first run (see above). The
+# copy really happened; once its bytes match a fixture, it becomes a link to that fixture.
+env -i "${envs[@]}" sh -c "$cmd"
+rc=$?
+for f in "$home/.bosun-server/bin/bosund" "$home/.bosun-server/bin/bosun"; do
+  [ -f "$f" ] && [ ! -L "$f" ] || continue
+  for src in "$here/bins/${f##*/}" "$here"/bins/linux-*/"${f##*/}"; do
+    if [ -f "$src" ] && cmp -s "$f" "$src"; then ln -sf "$src" "$f"; break; fi
+  done
+done
+exit $rc

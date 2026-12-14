@@ -584,7 +584,12 @@ cat > "$P.part" <<EOF
 EOF
 mv "$P.part" "$P"
 uid=$(id -u)
-if launchctl bootout "gui/$uid/org.bosun.server" >/dev/null 2>&1 || launchctl bootout "user/$uid/org.bosun.server" >/dev/null 2>&1; then sleep 1; fi
+if launchctl bootout "gui/$uid/org.bosun.server" >/dev/null 2>&1 || launchctl bootout "user/$uid/org.bosun.server" >/dev/null 2>&1; then
+  i=0
+  while [ $i -lt 10 ] && { launchctl print "gui/$uid/org.bosun.server" >/dev/null 2>&1 || launchctl print "user/$uid/org.bosun.server" >/dev/null 2>&1; }; do
+    sleep 0.1; i=$((i + 1))
+  done
+fi
 if launchctl bootstrap "gui/$uid" "$P" 2>/dev/null; then
   echo "Started in $(id -un)'s login session."
 else
@@ -642,7 +647,13 @@ set -e
 mkdir -p "$B/data" "$B/logs"
 if [ -f "$B/bosund.pid" ]; then
   old=$(cat "$B/bosund.pid")
-  case "$(ps -p "$old" -o args= 2>/dev/null)" in *bosund*) kill "$old" 2>/dev/null || true; sleep 1 ;; esac
+  case "$(ps -p "$old" -o args= 2>/dev/null)" in
+    *bosund*)
+      kill "$old" 2>/dev/null || true
+      i=0
+      while [ $i -lt 10 ] && kill -0 "$old" 2>/dev/null; do sleep 0.1; i=$((i + 1)); done
+      ;;
+  esac
 fi
 S=""
 command -v setsid >/dev/null 2>&1 && S=setsid
@@ -685,14 +696,14 @@ echo "Started the bosund container."
 /// `$1` "docker" or "bin". Prints `bosun status` once the daemon answers.
 const WAIT: &str = r#"# bosun:wait
 i=0
-while [ $i -lt 30 ]; do
+while [ $i -lt 150 ]; do
   if [ "$1" = docker ]; then
     docker exec bosund bosun status 2>/dev/null && exit 0
   else
     "$B/bin/bosun" --home "$B/data" status 2>/dev/null && exit 0
   fi
   i=$((i + 1))
-  sleep 1
+  sleep 0.2
 done
 echo "bosund did not start. The end of its log:" >&2
 if [ "$1" = docker ]; then docker logs --tail 20 bosund >&2; else tail -n 20 "$B/logs/bosund.log" >&2; fi

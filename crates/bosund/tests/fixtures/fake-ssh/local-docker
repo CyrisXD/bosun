@@ -1,6 +1,10 @@
 #!/bin/sh
-# Docker on this Mac, for tests. State in $LOCAL_DOCKER_STATE.
-s=${LOCAL_DOCKER_STATE:?}
+# Docker on this Mac, for tests. State in $LOCAL_DOCKER_STATE, else (run through a symlink to
+# this file) in local-docker/ next to the link.
+if [ -n "${LOCAL_DOCKER_STATE:-}" ]; then s=$LOCAL_DOCKER_STATE
+elif [ -L "$0" ]; then s="$(cd "$(dirname "$0")" && pwd)/local-docker"
+else echo "LOCAL_DOCKER_STATE is not set" >&2; exit 2
+fi
 mkdir -p "$s"
 echo "docker $*" >> "$s/calls.log"
 case "$1" in

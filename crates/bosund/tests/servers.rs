@@ -23,35 +23,15 @@ fn fixture() -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/fake-ssh")
 }
 
-/// An executable script. Copied into place by `install`, so no thread of this test process holds
-/// it open for writing while another forks: exec would then fail with "Text file busy".
-fn script(path: &Path, body: &str) {
-    let src = path.with_extension("src");
-    std::fs::write(&src, body).unwrap();
-    let ok = std::process::Command::new("install").arg("-m").arg("755").arg(&src).arg(path).status().unwrap();
-    assert!(ok.success());
-}
-
 impl Fake {
+    /// `ssh` and `docker` are links to the checked-in stand-ins, which keep their state next to
+    /// the link. Not new scripts: macOS scans each new executable on its first run, one at a time
+    /// across the machine, which made these tests wait seconds under load.
     fn new() -> Self {
         let dir = tempfile::tempdir().unwrap();
         let d = dir.path();
-        script(
-            &d.join("ssh"),
-            &format!(
-                "#!/bin/sh\nFAKE_SSH_ROOT='{}' exec '{}' \"$@\"\n",
-                d.join("remote").display(),
-                fixture().join("ssh").display()
-            ),
-        );
-        script(
-            &d.join("docker"),
-            &format!(
-                "#!/bin/sh\nLOCAL_DOCKER_STATE='{}' exec '{}' \"$@\"\n",
-                d.join("local-docker").display(),
-                fixture().join("local-docker").display()
-            ),
-        );
+        std::os::unix::fs::symlink(fixture().join("ssh"), d.join("ssh")).unwrap();
+        std::os::unix::fs::symlink(fixture().join("local-docker"), d.join("docker")).unwrap();
         std::fs::write(d.join("ssh_config"), SSH_CONFIG).unwrap();
         Self { dir }
     }

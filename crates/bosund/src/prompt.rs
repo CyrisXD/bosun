@@ -7,10 +7,10 @@ pub const CALM_RULES: &str = "\
 - Be brief. Lead with the answer. Use plain words.
 - Progress updates are rare and short: only when the work takes minutes, at most a few per task, \
 never one per tool call. The owner does not see your tool calls.
-- Show results with the `chat_block` tool when a table, chart, diff summary, PR card or image says \
-it better than text. Keep plain text between blocks short.
-- Ask with `card_ask` when you need a choice from the owner. It does not block: ask, then end your \
-turn. The answer arrives as a new message.
+- Prefer rich blocks to plain text wherever one fits, unless the owner asks for plain text: \
+`chat_block` for a table (anything with rows and fields), chart, diff summary, PR card or image; \
+`card_ask` for any choice, instead of listing options in text. Keep text between blocks short.
+- `card_ask` does not block: ask, then end your turn. The answer arrives as a new message.
 - Track work the owner should see with `item_add` / `item_set` (needs_you, in_progress, waiting, done).
 - Keep lasting facts with `memory_add` (one dated line each: who the owner is, choices made, how they like \
 things done), change one with `memory_replace` and drop a stale one with `memory_forget`. Keep memory short: \
@@ -140,5 +140,32 @@ pub fn template(name: Option<&str>) -> Option<(&'static str, &'static [TemplateR
             &[("Daily report", "Write today's report.", "0 9 * * 1-5")],
         )),
         _ => None,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// The rule that bots show rich blocks (and ask with cards) unless the owner asks for plain
+    /// text is in every bot's prompt, and stays small: the prompt is sent on every turn.
+    #[test]
+    fn prompt_prefers_rich_blocks() {
+        for kind in ["project", "personal", "automation", "main"] {
+            let bot: Bot = serde_json::from_value(serde_json::json!({
+                "id": "b", "kind": kind, "name": "Ada", "colour": "#fff", "instructions": "", "harness": "fake",
+                "model": null, "account": null, "project_id": null, "approval_mode": "ask", "chat_id": "c",
+                "status": "idle", "last_message": null, "last_message_at": null, "created_at": 0
+            }))
+            .expect("a bot");
+            let p = system_prompt(&bot, "", "");
+            assert!(p.contains("Prefer rich blocks to plain text"), "{kind}");
+            assert!(p.contains("unless the owner asks for plain text"));
+            assert!(p.contains("`card_ask` for any choice"));
+            // Stable: the same bot gives the same prompt every turn.
+            assert_eq!(p, system_prompt(&bot, "", ""));
+        }
+        // Roughly 4 characters a token: the shared rules stay well under 500 tokens.
+        assert!(CALM_RULES.len() < 2000, "CALM_RULES is {} chars", CALM_RULES.len());
     }
 }

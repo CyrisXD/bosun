@@ -35,6 +35,15 @@ The computer work that was not committed when phase 2 started is on `main`: `8ae
 - Known flaky test: `composer.spec.ts` "a waiting message can be sent now…" (about 1 run in 8, the approval
   card shows as closed late). The retry covers it.
 
+## Faster Rust tests (2026-12-14)
+- `cargo nextest run --workspace --exclude bosun-proto`: about 15 s, all passing, 3 runs in a row (was 40 s,
+  with 8 `servers` tests timing out under parallel load). The `servers` binary alone: 17 s to 4 s.
+- Cause: macOS scans each new executable on its first run, one at a time machine-wide. The fake `ssh` and
+  `docker` are now links to the fixtures, and copied binaries on the fake remote become links once their
+  bytes match. Shorter fixed sleeps in other tests, each still above what it waits for.
+- Real installs: the start check polls every 0.2 s (was 1 s); a restart waits for the old process to go
+  instead of a fixed second.
+
 ## Add a server over SSH (2026-12-14, branch `add-server`)
 Settings › Hosts › **Add a server**: pick a machine (Host aliases from `~/.ssh/config` without
 wildcards, Tailscale Linux/macOS peers, or a typed `user@host`), Bosun checks it over SSH (system,

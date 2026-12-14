@@ -320,7 +320,7 @@ pub async fn start(config: Config) -> anyhow::Result<Handle> {
             daemon.spawn_agent_check();
         }
     }
-    let app = rpc::router(daemon.clone());
+    let app = rpc::router(daemon.clone()).layer(axum::middleware::from_fn(network::refuse_local_only_remote));
     let shutdown = daemon.shutdown.clone();
     let task = tokio::spawn(async move {
         let serve = axum::serve(listener, app.into_make_service_with_connect_info::<SocketAddr>())

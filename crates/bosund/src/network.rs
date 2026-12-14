@@ -43,6 +43,20 @@ fn local_only(path: &str) -> bool {
     ["/mcp/", "/mcp-ext/", "/worker-hook/", "/proxy/", "/openrouter/"].iter().any(|p| path.starts_with(p))
 }
 
+/// On the main listener: the same paths answer only to this machine. It listens on loopback
+/// unless started with `BOSUN_BIND` (the Docker image: `0.0.0.0` inside the container, published
+/// on one address), and then another machine must not reach them either.
+pub async fn refuse_local_only_remote(
+    axum::extract::ConnectInfo(peer): axum::extract::ConnectInfo<std::net::SocketAddr>,
+    req: Request,
+    next: Next,
+) -> Response {
+    if !peer.ip().is_loopback() && local_only(req.uri().path()) {
+        return Response::builder().status(StatusCode::NOT_FOUND).body(Default::default()).unwrap();
+    }
+    next.run(req).await
+}
+
 async fn refuse_local_only(req: Request, next: Next) -> Response {
     if local_only(req.uri().path()) {
         return Response::builder().status(StatusCode::NOT_FOUND).body(Default::default()).unwrap();

@@ -1890,6 +1890,15 @@ that fails to load as "Picture no longer available", so they read the same.
   `bosun pair`.
 - **Vault key on servers:** `BOSUN_VAULT_KEY=file` (0600 under the remote home): a headless login
   over SSH cannot unlock the Keychain.
+- **After the security review:** `StrictHostKeyChecking=yes` and `ControlPath=none` are forced (a
+  man in the middle cannot become "the server"; a shared connection with agent forwarding is never
+  reused); remote text loses control characters before a log or the terminal; only `arm64` and
+  `amd64` are installed; `umask 077` on the server; the plist and unit carry a `bosun:server`
+  marker and a file without it is neither overwritten nor removed; the data volume is created with
+  Bosun's label and only a labelled one is deleted; the link must name the address the check
+  found. The main listener now also refuses `/mcp/`, `/proxy/`, `/worker-hook/`, `/mcp-ext/` and
+  `/openrouter/` to non-loopback peers, which matters for the Docker image (bound to `0.0.0.0` in
+  the container and published on one address).
 - **Remove:** stops the agent/service/container Bosun made (a `bosund` container without Bosun's
   label is never touched), removes its binaries and service file, keeps the data unless asked,
   then drops the host from the app without `device.leave` (the daemon is already stopped).

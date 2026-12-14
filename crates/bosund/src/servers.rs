@@ -107,6 +107,8 @@ pub fn ssh_args(target: &str, remote: &str) -> Vec<String> {
         "PermitLocalCommand=no",
         "RemoteCommand=none",
         "RequestTTY=no",
+        "StrictHostKeyChecking=yes",
+        "ControlPath=none",
         "ServerAliveInterval=15",
         "ServerAliveCountMax=4",
     ] {
@@ -139,7 +141,8 @@ pub fn local_arch() -> String {
 
 /// What `ssh` said when it could not get in, as something the owner can act on.
 pub fn ssh_failure(target: &str, stderr: &str) -> String {
-    let last = stderr.lines().rev().find(|l| !l.trim().is_empty()).unwrap_or("").trim();
+    let last = scrub(&clean(stderr.lines().rev().find(|l| !l.trim().is_empty()).unwrap_or("").trim()));
+    let last = last.as_str();
     let low = stderr.to_lowercase();
     if low.contains("permission denied") || low.contains("too many authentication failures") {
         format!(
@@ -165,6 +168,11 @@ pub fn ssh_failure(target: &str, stderr: &str) -> String {
     } else {
         format!("Could not reach {target} over SSH: {last}")
     }
+}
+
+/// Drop control characters (terminal escapes from a remote) except tabs.
+fn clean(s: &str) -> String {
+    s.chars().filter(|c| !c.is_control() || *c == '\t').collect()
 }
 
 /// Take pairing links out of a line before it reaches a log.
@@ -267,7 +275,8 @@ fn tailscale_ip(ip: IpAddr) -> bool {
 // ---- remote scripts: fixed text, values only as "$1", "$2"… ----
 
 /// Common to every script: macOS ssh sessions have a short `PATH`.
-const PREFIX: &str = r#"[ "$(uname -s)" = Darwin ] && PATH="$PATH:/opt/homebrew/bin:/usr/local/bin:/Applications/Tailscale.app/Contents/MacOS"
+const PREFIX: &str = r#"umask 077
+[ "$(uname -s)" = Darwin ] && PATH="$PATH:/opt/homebrew/bin:/usr/local/bin:/Applications/Tailscale.app/Contents/MacOS"
 B="$HOME/.bosun-server"
 "#;
 
@@ -316,10 +325,15 @@ const LAUNCHD_START: &str = r#"# bosun:launchd-start
 set -e
 mkdir -p "$B/data" "$B/logs" "$HOME/Library/LaunchAgents"
 P="$HOME/Library/LaunchAgents/org.bosun.server.plist"
+if [ -f "$P" ] && ! grep -q 'bosun:server' "$P"; then
+  echo "$P is already there and Bosun did not write it. Move it away, then try again." >&2
+  exit 3
+fi
 cat > "$P.part" <<EOF
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0">
+<!-- bosun:server -->
 <dict>
 <key>Label</key><string>org.bosun.server</string>
 <key>ProgramArguments</key><array><string>$B/bin/bosund</string></array>
@@ -354,7 +368,13 @@ printf 'method=launchd\nport=%s\nversion=%s\n' "$1" "$3" > "$B/install"
 const SYSTEMD_START: &str = r#"# bosun:systemd-start
 set -e
 mkdir -p "$B/data" "$B/logs" "$HOME/.config/systemd/user"
-cat > "$HOME/.config/systemd/user/bosund.service" <<EOF
+U="$HOME/.config/systemd/user/bosund.service"
+if [ -f "$U" ] && ! grep -q 'bosun:server' "$U"; then
+  echo "$U is already there and Bosun did not write it. Move it away, then try again." >&2
+  exit 3
+fi
+cat > "$U" <<EOF
+# bosun:server
 [Unit]
 Description=Bosun daemon
 After=network-online.target
@@ -401,6 +421,7 @@ if docker inspect bosund >/dev/null 2>&1; then
   fi
   docker rm -f bosund >/dev/null
 fi
+docker volume inspect bosund-data >/dev/null 2>&1 || docker volume create --label org.bosun.server=1 bosund-data >/dev/null
 docker run -d --restart unless-stopped --name bosund --label org.bosun.server=1 -p "$2" -v bosund-data:/data -e BOSUN_HOST_NAME="$3" "$1"
 mkdir -p "$B"
 printf 'method=docker\nport=%s\nversion=%s\n' "$5" "$4" > "$B/install"
@@ -443,17 +464,23 @@ const REMOVE: &str = r#"# bosun:remove
 case "$1" in
   launchd)
     uid=$(id -u)
+    P="$HOME/Library/LaunchAgents/org.bosun.server.plist"
+    if [ -f "$P" ] && ! grep -q 'bosun:server' "$P"; then echo "$P was not written by Bosun; left alone." >&2; exit 3; fi
     launchctl bootout "gui/$uid/org.bosun.server" >/dev/null 2>&1 || launchctl bootout "user/$uid/org.bosun.server" >/dev/null 2>&1 || true
-    rm -f "$HOME/Library/LaunchAgents/org.bosun.server.plist"
+    rm -f "$P"
     ;;
   systemd)
+    U="$HOME/.config/systemd/user/bosund.service"
+    if [ -f "$U" ] && ! grep -q 'bosun:server' "$U"; then echo "$U was not written by Bosun; left alone." >&2; exit 3; fi
     systemctl --user disable --now bosund >/dev/null 2>&1 || true
-    rm -f "$HOME/.config/systemd/user/bosund.service"
+    rm -f "$U"
     systemctl --user daemon-reload >/dev/null 2>&1 || true
     ;;
   docker)
     if [ "$(docker inspect -f '{{index .Config.Labels "org.bosun.server"}}' bosund 2>/dev/null)" = 1 ]; then docker rm -f bosund >/dev/null; fi
-    if [ "$2" = yes ]; then docker volume rm bosund-data >/dev/null 2>&1 || true; fi
+    if [ "$2" = yes ] && [ "$(docker volume inspect -f '{{index .Labels "org.bosun.server"}}' bosund-data 2>/dev/null)" = 1 ]; then
+      docker volume rm bosund-data >/dev/null 2>&1 || true
+    fi
     ;;
 esac
 rm -rf "$B/bin" "$B/logs" "$B/install"
@@ -477,7 +504,7 @@ impl Facts {
         Self(
             out.lines()
                 .filter_map(|l| l.split_once('='))
-                .map(|(k, v)| (k.trim().to_string(), v.trim().to_string()))
+                .map(|(k, v)| (k.trim().to_string(), clean(v.trim())))
                 .collect(),
         )
     }
@@ -566,6 +593,11 @@ pub fn plan(target: &str, facts: &Facts, local: &Local, port: u16, bind_all: boo
     };
     let disk_mb = facts.get("disk_kb").parse::<u64>().unwrap_or(0) / 1024;
 
+    if !["arm64", "amd64"].contains(&arch.as_str()) && !os.is_empty() {
+        blockers.push(format!(
+            "{host} has a {arch} chip; Bosun installs on Arm (arm64) and Intel/AMD (amd64) only."
+        ));
+    }
     let mut plan = match os.as_str() {
         "Darwin" => "macos",
         "Linux" if facts.get("docker") == "ok" => "docker",
@@ -882,7 +914,7 @@ impl Daemon {
     }
 
     fn server_log(&self, id: &str, line: &str) {
-        let line = scrub(line.trim_end());
+        let line = scrub(&clean(line.trim_end()));
         if line.trim().is_empty() {
             return;
         }
@@ -1148,8 +1180,10 @@ impl Daemon {
             .await?;
         let link =
             out.lines().map(str::trim).find(|l| l.starts_with("bosun://pair/")).unwrap_or("").to_string();
-        if bosun_proto::parse_pair_link(&link).is_none() {
-            return Err(format!("{host} did not give a pairing link."));
+        // The link must point where the check said: a bad host cannot send the app elsewhere.
+        match bosun_proto::parse_pair_link(&link) {
+            Some((url, _)) if url == format!("ws://{address}/rpc") => {}
+            _ => return Err(format!("{host} did not give a pairing link for {address}.")),
         }
         let server = Server {
             id: crate::db::new_id("srv"),

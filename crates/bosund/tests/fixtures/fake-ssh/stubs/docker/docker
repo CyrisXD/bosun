@@ -14,7 +14,13 @@ case "$1" in
   load) wc -c > "$s/loaded-bytes"; echo "sha256:fakeimage" > "$s/image"; echo "Loaded image: bosund" ;;
   run) shift; printf '%s\n' "$@" > "$s/run.args"; touch "$s/container"; echo "c0ffee" ;;
   rm) rm -f "$s/container" ;;
-  volume) touch "$s/volume-removed" ;;
+  volume)
+    case "$2" in
+      inspect) [ -f "$s/volume" ] || exit 1; echo 1 ;;
+      create) touch "$s/volume" ;;
+      rm) touch "$s/volume-removed" ;;
+    esac
+    ;;
   exec)
     case "$4" in
       status) [ -f "$s/container" ] && echo "{\"id\":\"host_docker1\",\"name\":\"$FAKE_HOST\",\"tag\":\"\",\"version\":\"0.1.0\",\"protocol\":1}" ;;

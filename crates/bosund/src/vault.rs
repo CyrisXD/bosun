@@ -313,7 +313,7 @@ pub fn redact_with(text: &str, secrets: &[String]) -> String {
 }
 
 impl Daemon {
-    fn vault_key(&self) -> RpcResult<[u8; 32]> {
+    pub(crate) fn vault_key(&self) -> RpcResult<[u8; 32]> {
         if let Some(key) = *lock(&self.vault.key) {
             return Ok(key);
         }

@@ -66,6 +66,8 @@ pub struct VmRun {
     pub mounts: Vec<PathBuf>,
     /// The owner's git name and email, for commits made inside.
     pub git_user: Option<(String, String)>,
+    /// The Claude Code token every VM uses (`vm_token.rs`), passed through `msb`'s environment.
+    pub claude_token: Option<String>,
 }
 
 impl VmRun {
@@ -87,16 +89,24 @@ impl VmRun {
         for (k, v) in self.guest_env(set, tty) {
             out.extend(["-e".into(), format!("{k}={v}")]);
         }
+        // By name only: `msb` takes the value from its own environment, so it is never in its
+        // arguments (which any process on this machine can read).
+        if self.claude_token.is_some() {
+            out.extend(["-e".into(), "CLAUDE_CODE_OAUTH_TOKEN".into()]);
+        }
         out.push("--".into());
         out.push(
             Path::new(program).file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default(),
         );
         out.extend(args.iter().map(|a| to_guest(a)));
-        let host_env = std::env::vars()
+        let mut host_env: Vec<(String, String)> = std::env::vars()
             .filter(|(k, _)| {
                 ["PATH", "HOME", "USER", "LOGNAME", "TMPDIR", "MSB_HOME", "LANG"].contains(&k.as_str())
             })
             .collect();
+        if let Some(t) = &self.claude_token {
+            host_env.push(("CLAUDE_CODE_OAUTH_TOKEN".into(), t.clone()));
+        }
         (self.msb.to_string_lossy().into_owned(), out, host_env)
     }
 
@@ -378,6 +388,7 @@ impl Daemon {
                         cwd: GUEST_HOME.into(),
                         mounts: vec![],
                         git_user: None,
+                        claude_token: None,
                     };
                     let (p, a, e) = run.command("sh", &["-c".into(), INSTALL.into()], &[], false);
                     let out = Command::new(p).args(a).env_clear().envs(e).output().await?;
@@ -409,6 +420,7 @@ impl Daemon {
             cwd: place.cwd.to_path_buf(),
             mounts,
             git_user: git_user().await,
+            claude_token: self.vm_claude_token(),
         }))
     }
 }
@@ -515,7 +527,21 @@ impl Daemon {
             cwd: GUEST_HOME.into(),
             mounts: vec![],
             git_user: None,
+            claude_token: None,
         };
+        // Claude Code: one long-lived token for every VM on this host (`vm_token.rs`).
+        if program == "claude" {
+            let exec =
+                run.command("claude", &["setup-token".into()], &[("BROWSER".into(), "false".into())], true);
+            let (tx, codes) = tokio::sync::mpsc::channel::<String>(4);
+            signins().get_or_insert_with(Default::default).insert(card.id.clone(), tx);
+            let (d, card) = (self.clone(), card.clone());
+            tokio::spawn(async move {
+                let worked = d.vm_setup_token(&card, exec, codes, SIGNIN_TIMEOUT).await;
+                d.vm_signin_done(&card, worked);
+            });
+            return Ok(());
+        }
         // No browser inside: the CLI prints the page instead.
         let (p, a, e) = run.command(program, &args, &[("BROWSER".into(), "false".into())], false);
         let mut child = Command::new(p)
@@ -598,18 +624,23 @@ impl Daemon {
                     _ = &mut deadline => { let _ = child.kill().await; break false; }
                 }
             };
-            if let Some(map) = signins().as_mut() {
-                map.remove(&card.id);
-            }
-            let heard = if worked { "signed_in" } else { "failed" };
-            if let Ok(c) = d.db.card(&card.id) {
-                let _ = d.set_card_block(&c, heard);
-            }
-            if let Some(tx) = crate::lock(&d.turns.waiters).remove(&card.id) {
-                let _ = tx.send(heard.to_string());
-            }
+            d.vm_signin_done(&card, worked);
         });
         Ok(())
+    }
+
+    /// A sign-in in a VM ended: the card says how, and the turn that waits on it goes on.
+    fn vm_signin_done(&self, card: &crate::db::Card, worked: bool) {
+        if let Some(map) = signins().as_mut() {
+            map.remove(&card.id);
+        }
+        let heard = if worked { "signed_in" } else { "failed" };
+        if let Ok(c) = self.db.card(&card.id) {
+            let _ = self.set_card_block(&c, heard);
+        }
+        if let Some(tx) = crate::lock(&self.turns.waiters).remove(&card.id) {
+            let _ = tx.send(heard.to_string());
+        }
     }
 
     /// The code Claude Code's sign-in page showed, pasted on the card of a sign-in in a VM.
@@ -645,6 +676,7 @@ mod tests {
             cwd: "/p/repo".into(),
             mounts: vec!["/p/repo".into(), "/h/bots/b1".into()],
             git_user: Some(("Owner".into(), "o@example.invalid".into())),
+            claude_token: Some("sk-ant-oat01-secret".into()),
         };
         let set = vec![
             ("CLAUDE_CONFIG_DIR".into(), "/Users/o/.claude".into()),
@@ -652,13 +684,17 @@ mod tests {
             ("BOSUN_PI_CONFIG".into(), "/h/bots/b1/pi.json".into()),
             ("PATH".into(), "/opt/homebrew/bin".into()),
         ];
-        let (p, a, _) = run.command(
+        let (p, a, e) = run.command(
             "/opt/homebrew/bin/claude",
             &["--mcp-config".into(), "http://localhost:4100/mcp".into()],
             &set,
             false,
         );
         assert_eq!(p, "/x/msb");
+        // The shared token goes by name, its value only in msb's own environment.
+        assert!(a.windows(2).any(|w| w == ["-e", "CLAUDE_CODE_OAUTH_TOKEN"]), "{a:?}");
+        assert!(!a.join(" ").contains("sk-ant-oat01-secret"));
+        assert!(e.contains(&("CLAUDE_CODE_OAUTH_TOKEN".into(), "sk-ant-oat01-secret".into())));
         assert_eq!(&a[..6], &["exec", "bosun-bot-1", "--stream", "-w", "/p/repo", "-e"]);
         let joined = a.join(" ");
         assert!(

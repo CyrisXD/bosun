@@ -316,7 +316,7 @@ async fn smoke_real_vm_runs_claude_code_inside() {
 }
 
 #[tokio::test(flavor = "multi_thread")]
-async fn a_bot_in_a_vm_signs_in_inside_it_with_a_pasted_code() {
+async fn vm_bots_share_one_long_lived_claude_token_made_from_a_pasted_code() {
     let (home, bin) = (tempfile::tempdir().unwrap(), tempfile::tempdir().unwrap());
     let fixtures = concat!(env!("CARGO_MANIFEST_DIR"), "/tests/fixtures");
     let fake = env!("CARGO_BIN_EXE_bosun-fake-harness");
@@ -352,16 +352,31 @@ async fn a_bot_in_a_vm_signs_in_inside_it_with_a_pasted_code() {
     let card = card_block("").await;
     let card_id = card["card_id"].as_str().unwrap().to_string();
     c.call("card.answer", json!({ "card_id": card_id, "answer": "signin" })).await.unwrap();
-    // The login runs inside the VM: the card shows its page and asks for the code.
+    // `claude setup-token` runs in a terminal inside the VM: the card shows its page and asks for
+    // the code.
     let shown = card_block("\"paste\":true").await;
-    assert_eq!(shown["url"], "https://claude.test/oauth/manual?fake=1", "{shown}");
-    assert!(calls(&bin).contains("-- claude auth login --claudeai"), "{}", calls(&bin));
+    assert_eq!(shown["url"], "https://claude.ai/oauth/authorize?fake=1", "{shown}");
+    assert!(calls(&bin).contains(" -t ") && calls(&bin).contains("-- claude setup-token"), "{}", calls(&bin));
     c.call("card.answer", json!({ "card_id": card_id, "answer": "code:fake-code-ok" })).await.unwrap();
-    // Signed in there, and the turn goes on.
+    // The token is kept, and the turn goes on with it.
     let done = wait_done(&c, &chat).await;
     assert!(!text_of(&done).is_empty(), "{done}");
-    assert!(!state.join("signed-out").exists());
     assert_eq!(card_block("signed_in").await["answer"], "signed_in");
+    // It goes to the VM by name only: never in msb's arguments, never in the chat.
+    assert!(calls(&bin).contains("-e CLAUDE_CODE_OAUTH_TOKEN --"), "{}", calls(&bin));
+    assert!(!calls(&bin).contains("sk-ant-oat01"), "{}", calls(&bin));
+
+    // Another VM bot needs no sign-in of its own.
+    let other = make_bot(&c, "Boxed too").await;
+    let mut settings = other["settings"].clone();
+    settings["isolation"] = json!("vm");
+    c.call("bot.update", json!({ "id": other["id"], "settings": settings })).await.unwrap();
+    let other_chat = other["chat_id"].as_str().unwrap().to_string();
+    let reply = say(&c, &other_chat, "hello").await;
+    assert!(
+        !reply.to_string().contains("sign_in") && !reply.to_string().contains("Not logged in"),
+        "{reply}"
+    );
     // The try that found it signed out leaves no "Not logged in" in the reply.
     let all = c.call("chat.messages", json!({ "chat_id": chat })).await.unwrap();
     assert!(!all.to_string().contains("Not logged in"), "{all}");

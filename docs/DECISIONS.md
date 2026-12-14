@@ -2019,3 +2019,12 @@ that fails to load as "Picture no longer available", so they read the same.
   bot) instead of being copied. Daemon-to-daemon calls reuse the CLI's RPC client.
 - Trade-off: this Mac's daemon can act on every linked server; a server stays as safe as the Mac
   that manages it. Linking is automatic once the owner adds a server to the app.
+
+## 2026-12-15 VM bots share one Claude Code setup token
+- Choice: every VM on a host uses one token from `claude setup-token` (valid a year), passed per
+  turn as `CLAUDE_CODE_OAUTH_TOKEN`; not a sign-in per VM, and not a copy of the Mac's sign-in.
+- Why: Claude Code rotates its refresh token on each refresh, so a sign-in copied into several
+  places logs the others out about every 8 hours (anthropics/claude-code #91009, #88947, #56339).
+  A setup token is never refreshed. The Mac's Keychain item also holds every MCP server's
+  sign-in, so it must not be copied.
+- Change: none planned; a year on, "Sign in again" makes a new one.

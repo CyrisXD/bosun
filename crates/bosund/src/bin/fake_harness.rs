@@ -255,7 +255,14 @@ fn stream_text(sid: &str, index: usize, text: &str) {
 
 async fn turn(args: &Args, sid: &str, prompt: &str, context: &str) {
     let config = std::env::var_os("CLAUDE_CONFIG_DIR").map(std::path::PathBuf::from);
-    if config.as_ref().is_some_and(|d| d.join("signed-out").exists()) {
+    // A setup token (`CLAUDE_CODE_OAUTH_TOKEN`) signs it in whatever the folder says; one with
+    // "expired" in it no longer works.
+    let token = std::env::var("CLAUDE_CODE_OAUTH_TOKEN").ok().filter(|t| t.starts_with("sk-ant-oat01-"));
+    let signed_out = match &token {
+        Some(t) => t.contains("expired"),
+        None => config.as_ref().is_some_and(|d| d.join("signed-out").exists()),
+    };
+    if signed_out {
         // Claude Code says it as a reply first, then as the result.
         emit(json!({ "type": "assistant", "session_id": sid,
             "message": { "role": "assistant", "content": [{ "type": "text", "text": "Not logged in · Please run /login" }] } }));
@@ -801,11 +808,37 @@ fn fake_auth(args: &[String]) -> i32 {
     }
 }
 
+/// `claude setup-token`, played: the page, a prompt for its code, then (for `fake-code-ok`) a
+/// token. `FAKE_SETUP_TOKEN` picks the token (to play one that has expired).
+fn fake_setup_token() -> i32 {
+    print!("\u{1b}[2J\u{1b}[1;1HWelcome\u{1b}[1Cto\u{1b}[1CClaude\u{1b}[1CCode\r\n");
+    print!("Browser didn't open? Use the url below to sign in\r\n");
+    print!("https://claude.ai/oauth/authorize?fake=1\r\n");
+    print!("Paste code here if prompted > ");
+    let _ = std::io::stdout().flush();
+    let mut line = String::new();
+    let _ = std::io::stdin().read_line(&mut line);
+    if line.trim() != "fake-code-ok" {
+        print!("\r\nOAuth error: Invalid code\r\n");
+        return 1;
+    }
+    let token = std::env::var("FAKE_SETUP_TOKEN")
+        .unwrap_or_else(|_| format!("sk-ant-oat01-{}", "fakeTOKEN0123456789_-".repeat(3)));
+    print!(
+        "\r\n✓ Long-lived authentication token created successfully!\r\n\r\nYour OAuth token (valid for 1 year):\r\n\r\n{token}\r\n\r\nStore this token securely.\r\n"
+    );
+    let _ = std::io::stdout().flush();
+    0
+}
+
 #[tokio::main(flavor = "current_thread")]
 async fn main() {
     let argv: Vec<String> = std::env::args().skip(1).collect();
     if argv.first().map(String::as_str) == Some("auth") {
         std::process::exit(fake_auth(&argv[1..]));
+    }
+    if argv.first().map(String::as_str) == Some("setup-token") {
+        std::process::exit(fake_setup_token());
     }
     if argv.first().map(String::as_str) == Some("--mcp-server") {
         return mcp_server();

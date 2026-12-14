@@ -41,7 +41,7 @@ function sendCode(): void {
     </div>
     <p v-if="answer === null && error" class="pt-1.5 text-[13px] leading-[18px] text-destructive" role="alert" data-testid="card-error">{{ error }}</p>
     <div v-else-if="inVm" class="mt-3 grid gap-2.5 text-[13px] leading-[18px]" data-testid="signin-vm">
-      <p class="text-muted-foreground">This bot runs in its own computer, so it signs in there.</p>
+      <p class="text-muted-foreground" data-testid="signin-vm-note">{{ paste && !userCode ? 'One sign-in for every bot that runs in its own computer, good for a year.' : 'This bot runs in its own computer, so it signs in there.' }}</p>
       <div>
         <span class="text-muted-foreground">1.</span>
         <a :href="url" target="_blank" rel="noreferrer" class="font-medium text-foreground underline underline-offset-2" data-testid="signin-vm-url">Open the sign-in page</a>

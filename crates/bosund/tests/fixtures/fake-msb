@@ -24,7 +24,10 @@ case "$cmd" in
       i=$((i+1))
       a=$(printf '%s' "$a" | sed -e 's#host.microsandbox.internal#127.0.0.1#g' -e "s#/bosun-state#$dir/bosun-state#g")
       if [ "$mode" = env ]; then
-        if [ "$next_is_env" = 1 ]; then set -- "$@" "$a"; next_is_env=0
+        if [ "$next_is_env" = 1 ]; then
+          # `-e KEY` alone: the value comes from msb's own environment.
+          case "$a" in *=*) ;; *) a="$a=$(printenv "$a")" ;; esac
+          set -- "$@" "$a"; next_is_env=0
         elif [ "$a" = "-e" ]; then next_is_env=1
         elif [ "$a" = "--" ]; then mode=prog
         fi

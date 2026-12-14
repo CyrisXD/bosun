@@ -59,6 +59,7 @@ pub mod uploads;
 pub mod usage;
 pub mod vault;
 pub mod vm;
+pub mod vm_token;
 pub mod workers;
 
 use std::collections::HashMap;

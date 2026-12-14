@@ -1244,8 +1244,17 @@ Gaps: no confirmation email, so anyone can add someone else's address.
   a box for the code its page ends with, which goes to the login's input (`card.answer` with
   `code:`). The sign-in is kept in the VM's `/bosun-state`. Tested with the stand-ins end to end
   (paste, signed in, the turn goes on); with the real microsandbox the card got Claude Code's
-  claude.ai page and the code box. A real sign-in to the end was not done (it needs the owner's
-  account), and Codex's device login was only seen printing its page and code by hand.
+  claude.ai page and the code box. The owner has since signed in a real VM bot this way. Codex's
+  device login was only seen printing its page and code by hand.
+- **One Claude Code token for every VM** (`vm_token.rs`): Claude Code's sign-in rotates its
+  refresh token, so copies of one sign-in log each other out (the Mac's included). A VM bot's
+  "Sign in again" now runs `claude setup-token` in a terminal inside its VM (it shows nothing
+  without one), shows the page, takes the pasted code and keeps the one-year token it prints,
+  sealed with the vault key outside the vault's entries (no bot can be given it). Every VM turn
+  gets it as `CLAUDE_CODE_OAUTH_TOKEN`, passed to `msb` by name only so it is never in a process
+  list. A VM's own older sign-in is overridden by it. A token that stops working signs the bot out
+  again and the next sign-in replaces it. Tests: `isolation`, `vm_token` unit tests. A real
+  setup-token run to the end: not yet (needs the owner).
 - While a VM is made or its agents installed, the turn shows "Setting up this bot's own
   computer…"; the reply takes its place. Workers show nothing yet.
 - A saved session the agent can't find (a bot that ran on this computer, then moved into its VM)

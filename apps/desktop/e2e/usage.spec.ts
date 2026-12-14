@@ -101,7 +101,8 @@ test('usage and cost: the Usage page, a budget bar and the over-budget card', as
     await say(page, 'hello [[usage:{"total_cost_usd":0.42,"usage":{"input_tokens":1200,"output_tokens":300}}]]')
     const reply = page.locator('[data-role="bot"][data-status="done"]').last()
     await expect(reply).toHaveAttribute('data-cost', '0.42')
-    await expect(reply).toHaveAttribute('title', /\$0\.42, included in a subscription · 1\.2k in, 300 out/)
+    // No native title popup over messages; the cost stays as data on the row.
+    await expect(page.locator('[data-role="bot"][title], [data-role="user"][title]')).toHaveCount(0)
     const panel = page.getByTestId('panel')
     // The Usage fold's row says what was charged; a subscription's turn costs nothing here.
     await expect(panel.locator('[data-testid="panel-section"][data-section="usage"]').getByTestId('fold-summary')).toHaveText('$0.00 this month')

@@ -5,8 +5,6 @@ import { Clock } from 'lucide-vue-next'
 import { computed, onBeforeUnmount, ref, watch } from 'vue'
 import { type MenuEntry, copyText } from '../lib/menu'
 import { reviewWorker } from '../lib/source'
-import { fullTime } from '@bosun/ui/lib/time'
-import { costLine } from '../lib/usage'
 import { answerCard, app, imageUrl, selectedHost } from '../store'
 import RowMenu from './RowMenu.vue'
 
@@ -48,8 +46,6 @@ const step = computed(() => {
   const last = tools?.type === 'tools' ? tools.steps.at(-1) : undefined
   return last ? { name: last.name.replace(/^mcp__bosun__/, ''), summary: last.summary } : null
 })
-// Hovering a reply shows when it was sent and what the turn used and cost.
-const hover = computed(() => [fullTime(props.message.created_at), props.usage && costLine(props.usage)].filter(Boolean).join(' · '))
 /** A tag's chip wears the bot's or project's colour. */
 const tagColour = (m: MentionBlock): string | undefined =>
   (m.kind === 'project' ? selectedHost.value?.projects : selectedHost.value?.bots)?.find((x) => x.id === m.id)?.colour
@@ -68,7 +64,7 @@ const readSelection = (): void => void (selection.value = window.getSelection()?
 <template>
   <!-- The owner: a bubble on the right. -->
   <RowMenu v-if="message.role === 'user'" :items="menu">
-  <div :data-mid="message.id" data-role="user" class="flex justify-end py-1.5" :title="fullTime(message.created_at)" @contextmenu.capture="readSelection">
+  <div :data-mid="message.id" data-role="user" class="flex justify-end py-1.5" @contextmenu.capture="readSelection">
     <div class="flex max-w-[78%] flex-col items-end gap-1.5">
       <template v-for="(b, i) in message.blocks" :key="i">
         <div
@@ -95,7 +91,7 @@ const readSelection = (): void => void (selection.value = window.getSelection()?
   </div>
   <!-- A bot: face on the left, plain text and blocks. No bubble. -->
   <RowMenu v-else :items="menu">
-  <div :data-mid="message.id" data-role="bot" :data-status="message.status" :data-cost="usage?.cost_usd ?? undefined" class="flex gap-3 py-2.5" :title="hover" @contextmenu.capture="readSelection">
+  <div :data-mid="message.id" data-role="bot" :data-status="message.status" :data-cost="usage?.cost_usd ?? undefined" class="flex gap-3 py-2.5" @contextmenu.capture="readSelection">
     <BotFace :state="face" :color="bot?.colour" :size="28" :still="!streaming" class="mt-0.5" />
     <div class="flex min-w-0 flex-1 flex-col items-start gap-2" :class="current && 'rounded-lg ring-2 ring-warning/60 ring-offset-4 ring-offset-background'">
       <div v-if="showName" class="text-[13px] leading-[18px] font-medium" :style="{ color: bot?.colour }">{{ bot?.name }}</div>

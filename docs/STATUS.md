@@ -1248,6 +1248,8 @@ Gaps: no confirmation email, so anyone can add someone else's address.
   each try of a turn writes its MCP config under a new name (the retry above failed with "MCP
   config file not found"). Deleting a bot removes its VM. A failed clear shows its error in its
   own chat only (it used to show in every chat).
+- A failed try's own error line ("Not logged in · Please run /login") no longer stays in the reply
+  when the turn goes on after a sign-in card, a usage-limit wait or a new session.
 - VM gaps: no "Set up" button for microsandbox (the card says it isn't set up);
   Pi can't run in a VM; Codex with an API-key account and Claude Code with a local model don't
   work inside yet; a daemon bound only to a non-loopback address isn't reachable from the VM;

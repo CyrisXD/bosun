@@ -256,6 +256,9 @@ fn stream_text(sid: &str, index: usize, text: &str) {
 async fn turn(args: &Args, sid: &str, prompt: &str, context: &str) {
     let config = std::env::var_os("CLAUDE_CONFIG_DIR").map(std::path::PathBuf::from);
     if config.as_ref().is_some_and(|d| d.join("signed-out").exists()) {
+        // Claude Code says it as a reply first, then as the result.
+        emit(json!({ "type": "assistant", "session_id": sid,
+            "message": { "role": "assistant", "content": [{ "type": "text", "text": "Not logged in · Please run /login" }] } }));
         emit(
             json!({ "type": "result", "subtype": "error_during_execution", "is_error": true, "session_id": sid,
             "result": "Not logged in · Please run /login" }),

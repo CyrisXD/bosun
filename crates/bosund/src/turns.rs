@@ -841,6 +841,20 @@ impl Daemon {
                             break;
                         }
                         Ok(Err(e)) => {
+                            // The agent's own error line ("Not logged in · Please run /login")
+                            // came as reply text: a card or the next try says it better.
+                            let said = e.message.trim().to_string();
+                            if !said.is_empty() {
+                                let _ = self.edit_blocks(&spec.chat_id, &msg.id, |b| {
+                                    if let Block::Text { text } = b {
+                                        if text.trim() == said {
+                                            text.clear();
+                                        } else if let Some(rest) = text.trim_end().strip_suffix(&said) {
+                                            *text = rest.trim_end().to_string();
+                                        }
+                                    }
+                                });
+                            }
                             // A sign-in's usage limit: wait for the reset, then go again. An API
                             // key's rate limit is not a sign-in's and ends the turn as it says.
                             if e.kind == FailKind::UsageLimit && !route.is_api() {

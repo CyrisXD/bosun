@@ -351,6 +351,9 @@ async fn a_bot_in_a_vm_signs_in_inside_it_with_a_pasted_code() {
     assert!(!text_of(&done).is_empty(), "{done}");
     assert!(!state.join("signed-out").exists());
     assert_eq!(card_block("signed_in").await["answer"], "signed_in");
+    // The try that found it signed out leaves no "Not logged in" in the reply.
+    let all = c.call("chat.messages", json!({ "chat_id": chat })).await.unwrap();
+    assert!(!all.to_string().contains("Not logged in"), "{all}");
     h.stop().await;
 }
 

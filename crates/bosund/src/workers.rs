@@ -51,6 +51,34 @@ const GITIGNORE_ADDED: &[&str] = &["memory/**/journal/"];
 const ASK_TIMEOUT_SECS: u64 = 24 * 60 * 60;
 
 /// Hooks that tell the daemon what an interactive Claude Code worker is doing.
+/// Inside Bosun's sandbox an agent's own sandbox would be a sandbox in a sandbox, which macOS
+/// refuses: turn it off in the worker's arguments.
+fn no_inner_sandbox(harness: &str, args: &mut Vec<String>) {
+    match harness {
+        "codex" => {
+            // `--full-auto` is on-request approvals in Codex's workspace sandbox.
+            if let Some(i) = args.iter().position(|a| a == "--full-auto") {
+                args.splice(i..=i, ["-a".to_string(), "on-request".to_string()]);
+            }
+            let at = usize::from(args.first().is_some_and(|a| a == "exec"));
+            args.splice(at..at, ["-s".to_string(), "danger-full-access".to_string()]);
+        }
+        "claude" => match args.iter().position(|a| a == "--settings") {
+            Some(i) if i + 1 < args.len() => {
+                let mut v: serde_json::Value =
+                    serde_json::from_str(&args[i + 1]).unwrap_or_else(|_| json!({}));
+                v["sandbox"] = json!({ "enabled": false });
+                args[i + 1] = v.to_string();
+            }
+            // Flags may go first: the prompt is the one argument after `-p`, or the last one.
+            _ => {
+                args.splice(0..0, ["--settings".to_string(), r#"{"sandbox":{"enabled":false}}"#.to_string()]);
+            }
+        },
+        _ => {}
+    }
+}
+
 fn claude_hook_settings() -> String {
     let hook = |event: &str| {
         json!([{ "hooks": [{ "type": "command", "command": format!(
@@ -339,9 +367,13 @@ impl Daemon {
         let s = |v: &[&str]| v.iter().map(|x| x.to_string()).collect::<Vec<_>>();
         let (program, mut args) = self.worker_command_plain(harness, oneshot, task, isolated, perms)?;
         if !model.is_empty() {
-            // The task stays the last argument.
-            let flag = if harness == "codex" { "-m" } else { "--model" };
-            let at = args.len().saturating_sub(1);
+            // Claude Code: first, since a one-shot's task follows `-p` and is not last. The
+            // others: just before the task, their last argument.
+            let (flag, at) = match if self.config.demo { "fake" } else { harness } {
+                "claude" => ("--model", 0),
+                "codex" => ("-m", args.len().saturating_sub(1)),
+                _ => ("--model", args.len().saturating_sub(1)),
+            };
             args.splice(at..at, s(&[flag, model]));
         }
         Ok((program, args))
@@ -545,8 +577,29 @@ impl Daemon {
                 ..Default::default()
             },
         );
+        // Sandboxed: the same wall as its manager's chat turns, around the worker's terminal.
+        let fence = match self
+            .fence_for(
+                &bot,
+                crate::isolation::RunPlace {
+                    cwd: &worktree,
+                    scratch: &self.config.home.join("run").join(&id),
+                    read_dirs: &[self.memory_dir(&bot)],
+                    account_dir: self.config.claude_config_dir.as_deref(),
+                },
+            )
+            .await
+        {
+            Ok(f) => f,
+            Err(e) => {
+                lock(&self.worker_asks).remove(&id);
+                let _ = git(&repo, &["worktree", "remove", "--force", &worktree.to_string_lossy()]).await;
+                let _ = git(&repo, &["branch", "-D", &branch]).await;
+                return Err(e);
+            }
+        };
         let spawned = self.worker_command(&harness, &model, oneshot, &task, true, &perms).and_then(
-            |(program, args)| {
+            |(program, mut args)| {
                 let mut env = vec![
                     (
                         "BOSUN_WORKER_HOOK".to_string(),
@@ -557,6 +610,24 @@ impl Daemon {
                 if let Some(dir) = &self.config.claude_config_dir {
                     env.push(("CLAUDE_CONFIG_DIR".to_string(), dir.to_string_lossy().into()));
                 }
+                let mut program = program;
+                let mut remove: Vec<String> =
+                    ["CLAUDECODE", "CLAUDE_CODE_ENTRYPOINT", "CLAUDE_CODE_SSE_PORT"]
+                        .map(String::from)
+                        .to_vec();
+                if let Some(f) = &fence {
+                    no_inner_sandbox(&harness, &mut args);
+                    let (p, a) = f.wrap(&program, &args).map_err(RpcErr::refused)?;
+                    (program, args) = (p, a);
+                    env = f.env(&env);
+                    // A clean start: everything of the daemon's not kept is taken away.
+                    remove.extend(
+                        std::env::vars_os()
+                            .filter_map(|(k, _)| k.into_string().ok())
+                            .filter(|k| !env.iter().any(|(e, _)| e == k)),
+                    );
+                }
+                let remove: Vec<&str> = remove.iter().map(String::as_str).collect();
                 Terminal::spawn(
                     &id,
                     Spawn {
@@ -564,7 +635,7 @@ impl Daemon {
                         args: &args,
                         cwd: &worktree,
                         env: &env,
-                        env_remove: &["CLAUDECODE", "CLAUDE_CODE_ENTRYPOINT", "CLAUDE_CODE_SSE_PORT"],
+                        env_remove: &remove,
                         cols: 110,
                         rows: 32,
                     },
@@ -582,6 +653,14 @@ impl Daemon {
             }
         };
         lock(&self.terms).insert(id.clone(), term.clone());
+        // The network gate lives as long as the worker's program.
+        if let Some(f) = fence {
+            let t = term.clone();
+            tokio::spawn(async move {
+                t.wait().await;
+                drop(f);
+            });
+        }
 
         let row = WorkerRow {
             w: Worker {

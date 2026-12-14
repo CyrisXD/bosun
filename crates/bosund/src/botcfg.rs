@@ -132,6 +132,49 @@ impl Daemon {
         }
         s.skills_off.retain(|n| md_name(n).is_ok());
         s.skills_off.dedup();
+        s.isolation = s.isolation.trim().to_lowercase();
+        if !crate::isolation::LEVELS.contains(&s.isolation.as_str()) {
+            return Err(RpcErr::invalid("isolation is \"\" (host), \"sandboxed\" or \"vm\""));
+        }
+        // A level this machine cannot run is refused when chosen, not found out at the next turn.
+        if stored.is_none_or(|st| st.isolation != s.isolation) {
+            let support = self.isolation_support();
+            let why = match s.isolation.as_str() {
+                crate::isolation::SANDBOXED => support.sandboxed,
+                crate::isolation::VM => support.vm,
+                _ => None,
+            };
+            if let Some(why) = why {
+                let level = if s.isolation == crate::isolation::VM { "Isolated VM" } else { "Sandboxed" };
+                return Err(RpcErr::refused(format!("{level} can't run here: {why}")));
+            }
+        }
+        let home = std::env::var("HOME").unwrap_or_default();
+        let mut dirs = vec![];
+        for d in s.allow_dirs.iter().map(|d| d.trim()).filter(|d| !d.is_empty()) {
+            let full = match d.strip_prefix("~/") {
+                Some(rest) => format!("{home}/{rest}"),
+                None if d == "~" => home.clone(),
+                None => d.to_string(),
+            };
+            if !full.starts_with('/') {
+                return Err(RpcErr::invalid(format!("{d}: give the whole path, like ~/Documents/notes")));
+            }
+            let full = full.trim_end_matches('/');
+            if full.is_empty() || full == home {
+                return Err(RpcErr::invalid(format!(
+                    "{d} would let it change everything: pick a folder inside it"
+                )));
+            }
+            if !dirs.iter().any(|x: &String| x == d) {
+                dirs.push(d.to_string());
+            }
+        }
+        s.allow_dirs = dirs;
+        let mut sites: Vec<String> =
+            s.allow_sites.iter().map(|x| crate::egress::clean_site(x)).filter(|x| !x.is_empty()).collect();
+        sites.dedup();
+        s.allow_sites = sites;
         Ok(s)
     }
 }

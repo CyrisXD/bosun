@@ -1985,3 +1985,16 @@ that fails to load as "Picture no longer available", so they read the same.
   machine (about 0.13 s each, one at a time). With every test binary running at once, the `servers` tests
   waited 11 to 19 s each and some timed out. A link to a file that already ran is not scanned again.
 - Change: nothing to change on Linux; if a test must run a fresh executable, expect that cost on macOS.
+
+## 2026-12-14 Isolation levels: OS sandbox first, microVM next
+- Choice: a per-bot setting with three levels: Host (default), Sandboxed (Seatbelt on macOS,
+  bubblewrap on Linux, plus a per-run egress proxy and a clean environment), Isolated VM
+  (microsandbox, libkrun; not built yet). Where a bot runs (this Mac or a server) and how it is
+  isolated are separate choices.
+- Why: local users keep working on local code with no copying; people who want security get a
+  real wall without a Docker account or root daemon. microsandbox over Docker Sandboxes (`sbx`)
+  because sbx needs a Docker login and is closed.
+- Rules in the fence: hidden folders beat broad writable areas (the temp parent would otherwise
+  re-open Bosun's home); only the bot's own folders and read-only memory/skills re-open inside a
+  hidden one. Seatbelt is last-match-wins and cannot nest, so the agents' own sandboxes are off
+  inside it. A level the host can't run is refused, never run without the wall.

@@ -7,11 +7,11 @@
 // (lib/sheet.ts); the summaries are lib/summaries.ts.
 import type { BotLibrary } from '@bosun/client'
 import { untilTime } from '@bosun/ui/lib/time'
-import { ArrowDown, ArrowUp, ChartColumn, Cpu, Database, FileText, GitBranch, KeyRound, ListChecks, FolderGit2, Repeat, Search, ShieldCheck, TriangleAlert, Wrench, X } from 'lucide-vue-next'
+import { ArrowDown, Box, ArrowUp, ChartColumn, Cpu, Database, FileText, GitBranch, KeyRound, ListChecks, FolderGit2, Repeat, Search, ShieldCheck, TriangleAlert, Wrench, X } from 'lucide-vue-next'
 import { computed, nextTick, onBeforeUnmount, ref, watch } from 'vue'
 import { limitLine } from '../../lib/limit'
 import { choicesOf, effortLabel, resolveRun, sourceName } from '../../lib/models'
-import { approvalsSummary, instructionsSummary, memorySummary as memoryLine, projectSummary, routinesSummary, skillsSummary as skillsLine, vaultSummary as vaultLine } from '../../lib/summaries'
+import { approvalsSummary, instructionsSummary, isolationSummary, memorySummary as memoryLine, projectSummary, routinesSummary, skillsSummary as skillsLine, vaultSummary as vaultLine } from '../../lib/summaries'
 import { budgetBars, live, usd } from '../../lib/usage'
 import { RUNNING, app, needsLine, needsOf, needsYou, selectedBot, selectedGit, selectedHost, selectedProject } from '../../store'
 import ProjectOverview from '../ProjectOverview.vue'
@@ -20,6 +20,7 @@ import SectionAgent from '../settings/SectionAgent.vue'
 import SectionApprovals from '../settings/SectionApprovals.vue'
 import SectionBudget from '../settings/SectionBudget.vue'
 import SectionDanger from '../settings/SectionDanger.vue'
+import SectionIsolation from '../settings/SectionIsolation.vue'
 import SectionInstructions from '../settings/SectionInstructions.vue'
 import SectionMemory from '../settings/SectionMemory.vue'
 import SectionProject from '../settings/SectionProject.vue'
@@ -203,6 +204,9 @@ const memorySummary = computed(() => (memoryText.value === null ? '' : memoryLin
       </PanelGroup>
 
       <PanelGroup id="running" title="Running">
+        <PanelSection id="isolation" title="Where it runs" :icon="Box" :summary="isolationSummary(bot.settings)">
+          <div class="px-2"><SectionIsolation :host="host" :bot="bot" /></div>
+        </PanelSection>
         <PanelSection id="approvals" title="Approvals" :icon="ShieldCheck" :summary="approvalsSummary(bot.approval_mode)" :warn="bot.approval_mode === 'never'">
           <div class="px-2"><SectionApprovals :host="host" :bot="bot" /></div>
         </PanelSection>

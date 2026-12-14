@@ -301,6 +301,7 @@ impl Harness for CodexHarness {
             cmd.env("CODEX_HOME", dir);
         }
         cmd.envs(req.env.iter().map(|(k, v)| (k.as_str(), v.as_str())));
+        req.fence_in(&mut cmd)?;
         cmd.current_dir(&req.cwd)
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
@@ -361,7 +362,9 @@ impl CodexHarness {
         let mut thread = json!({
             "cwd": req.cwd,
             "approvalPolicy": "on-request",
-            "sandbox": "workspace-write",
+            // Inside Bosun's sandbox, Codex's own would be a sandbox in a sandbox, which macOS
+            // refuses: Bosun's wall is the one that holds.
+            "sandbox": if req.fence.is_some() { "danger-full-access" } else { "workspace-write" },
         });
         if let Some(model) = &req.model {
             thread["model"] = json!(model);

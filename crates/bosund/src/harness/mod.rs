@@ -62,6 +62,19 @@ pub struct TurnRequest {
     pub approver: Option<Approver>,
     /// Pi on an API or local account: the provider its extension adds, through Bosun's proxy.
     pub pi_api: Option<pi::PiApi>,
+    /// Sandboxed: the wall the CLI runs inside. `None`: it runs on the host as the owner.
+    pub fence: Option<Arc<crate::isolation::Fence>>,
+}
+
+impl TurnRequest {
+    /// Put the command inside the run's fence, if it has one. Call it after the program,
+    /// arguments and environment are set, before the folder and pipes.
+    pub fn fence_in(&self, cmd: &mut tokio::process::Command) -> Result<(), HarnessError> {
+        match &self.fence {
+            Some(f) => f.apply(cmd).map_err(|e| HarnessError::new(FailKind::Other, e)),
+            None => Ok(()),
+        }
+    }
 }
 
 pub type ApprovalFuture = std::pin::Pin<Box<dyn std::future::Future<Output = (bool, String)> + Send>>;

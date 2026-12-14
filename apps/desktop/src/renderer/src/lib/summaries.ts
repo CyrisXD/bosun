@@ -1,6 +1,6 @@
 // One line per settings section, for a folded row: what it is set to, in muted ink, so most of the
 // time nobody needs to open it. Pure functions: the caller passes what it already has.
-import type { AgentStatus, ApprovalMode, Bot, BotLibrary, BudgetState, Project, Routine, ServedModel, VaultEntry } from '@bosun/client'
+import type { AgentStatus, ApprovalMode, Bot, BotLibrary, BotSettings, BudgetState, Project, Routine, ServedModel, VaultEntry } from '@bosun/client'
 import { usd } from '@bosun/ui/lib/cost'
 import { tokenCount } from './library'
 import { effortLabel } from './models'
@@ -83,4 +83,11 @@ export function profileSummary(bot: Pick<Bot, 'kind'>): string {
 /** "main · 2 run commands". */
 export function projectSummary(p: Pick<Project, 'default_branch' | 'run_commands'>): string {
   return [p.default_branch, p.run_commands.length && plural(p.run_commands.length, 'run command')].filter(Boolean).join(' · ')
+}
+
+/** "On this computer", "Sandbox · 2 sites" or "Own computer". */
+export function isolationSummary(s: Pick<BotSettings, 'isolation' | 'allow_sites'>): string {
+  if (s.isolation === 'vm') return 'Own computer'
+  if (s.isolation !== 'sandboxed') return 'On this computer'
+  return ['Sandbox', s.allow_sites.length ? plural(s.allow_sites.length, 'site') : 'any website'].join(' · ')
 }

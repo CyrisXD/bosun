@@ -1215,3 +1215,30 @@ Gaps: no confirmation email, so anyone can add someone else's address.
   Send again"; a list's preview skips messages not yet sent; the Terminal menu sits before Window;
   a shell gets `LANG=en_US.UTF-8` when the daemon has none. Tests in `unread.rs`, `steer.rs`,
   `m34_shells.rs`, `panel-head.spec.ts`.
+
+## Isolation: where a bot runs (2026-12-14, in progress)
+- Each bot has a "Where it runs" choice in its Overview (Running group), written for people who
+  have never heard of a sandbox, with a "Learn more" that explains it as a helper in your house:
+  **On this computer** (default, as before), **In a sandbox**, **In its own computer** (shown as
+  "Coming soon", refused if chosen). The research and plan are in `docs/SANDBOXING.md`.
+- **In a sandbox** works for chat turns and workers on macOS (Seatbelt, `sandbox-exec`) and Linux
+  (bubblewrap). The agent can write its project, its own bot folder, temp, its agent's config dir,
+  package caches, the repo's git dir and any folder the owner adds. It cannot read Bosun's home,
+  SSH/GPG/cloud keys, keychains or browser profiles, cannot write the repo's git hooks and config or
+  the agents' settings, hooks and instructions, and gets a clean environment (no daemon secrets).
+  Its network goes through a per-run gate (`egress.rs`) that refuses this machine and its network
+  (loopback, private ranges, link-local and cloud metadata, CGNAT) and, if the owner lists sites,
+  anything off the list. Claude Code's and Codex's own sandboxes are turned off inside it (they
+  can't nest under Seatbelt).
+- `host.isolation` says what a host can run and why not. A level the host can't run is refused
+  when chosen.
+- Tests: `tests/isolation.rs` (a sandboxed bot loses Bosun's data, env secrets and private
+  network and keeps its folder; a sandboxed worker still commits on its branch and can't plant a
+  hook), unit tests in `egress.rs` and `isolation.rs` (a real Seatbelt run), `settings.spec.ts`.
+- Fixed on the way: a worker's `--model` went before the last argument, which split a one-shot
+  Claude Code worker's `-p task`.
+- Gaps: Linux network is only the proxy variables (no namespace or Landlock yet, so a tool that
+  ignores the proxy can reach the network); the subscription key swap (agent holds a placeholder,
+  the gate swaps the real token) is not built; Isolated VM (microsandbox) and moving computers to
+  microsandbox are next; never run with a real agent; blockers for running bots elsewhere are listed
+  in `docs/SANDBOXING.md`.

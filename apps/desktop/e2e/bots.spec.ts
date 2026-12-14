@@ -102,7 +102,7 @@ test('every settings section saves', async () => {
     await page.locator('[data-testid="bot-row"][data-bot="Atlas"]').click()
     await openMode(page, 'overview')
     expect(await page.getByTestId('panel').locator('[data-testid="panel-section"]').evaluateAll((els) => els.map((e) => e.getAttribute('data-section')))).toEqual([
-      'agent', 'instructions', 'memory', 'skills', 'approvals', 'vault', 'routines', 'usage', 'danger',
+      'agent', 'instructions', 'memory', 'skills', 'isolation', 'approvals', 'vault', 'routines', 'usage', 'danger',
     ])
 
     // The header: name and colour are edited in place, under the face.

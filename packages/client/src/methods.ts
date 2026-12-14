@@ -1,4 +1,5 @@
 import type {
+  IsolationSupport,
   Server,
   ServerAlternatives,
   ServerCheck,
@@ -139,6 +140,7 @@ export interface Methods {
   'host.info': [void, HostInfo]
   'host.rename': [{ name: string; tag: string }, HostInfo]
   'host.network': [void, NetworkStatus]
+  'host.isolation': [void, IsolationSupport]
   'host.listen': [{ ip: string | null }, NetworkStatus]
   'host.pair_link': [{ address?: string } | void, { link: string; loopback_only: boolean; expires_at: number }]
   'server.targets': [void, ServerTargets]

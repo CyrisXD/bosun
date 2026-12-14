@@ -14,6 +14,8 @@
 //! - `[[api:MODEL]]`         make one model call to `$ANTHROPIC_BASE_URL/v1/messages` with
 //!   `$ANTHROPIC_AUTH_TOKEN`, the way Claude Code does on an API-key account, and reply with the answer's text
 //! - `[[env:NAME]]`          reply with that environment variable, or "(unset)"
+//! - `[[read:PATH]]`, `[[write-file:PATH TEXT]]`, `[[connect:IP:PORT]]` (a plain TCP connect),
+//!   `[[fetch:URL]]` (a GET through the proxy variables): what happened, for sandbox tests
 //! - `[[tools]]`             reply with the names of the tools Bosun lists for this turn
 //! - A prompt that clears a chat runs `.fake-clear` in the turn's folder as its script (or writes
 //!   a plain summary); a memory tidy-up replies with `.fake-tidy` word for word (or `[]`).
@@ -382,6 +384,27 @@ async fn turn(args: &Args, sid: &str, prompt: &str, context: &str) {
             }
             "args" => Some(args.all.join(" ")),
             "env" => Some(std::env::var(body).unwrap_or_else(|_| "(unset)".into())),
+            "read" => Some(match std::fs::read_to_string(body.trim()) {
+                Ok(t) => format!("read: {}", t.trim()),
+                Err(e) => format!("cannot read: {e}"),
+            }),
+            "write-file" => Some({
+                let (path, text) = body.split_once(' ').unwrap_or((body, ""));
+                match std::fs::write(path, text) {
+                    Ok(()) => "wrote".to_string(),
+                    Err(e) => format!("cannot write: {e}"),
+                }
+            }),
+            "connect" => Some(
+                match std::net::TcpStream::connect_timeout(
+                    &body.trim().parse().unwrap_or_else(|_| "0.0.0.0:0".parse().unwrap()),
+                    std::time::Duration::from_secs(3),
+                ) {
+                    Ok(_) => "connected".to_string(),
+                    Err(e) => format!("cannot connect: {e}"),
+                },
+            ),
+            "fetch" => Some(fetch(body.trim()).await),
             "api" => Some(api_call(body).await),
             "usage" => None,
             // `[[call-context:N]]`: one model call whose prompt was N tokens (an assistant event
@@ -426,6 +449,17 @@ async fn turn(args: &Args, sid: &str, prompt: &str, context: &str) {
 }
 
 /// One model call, the way Claude Code makes it on an API-key account.
+/// `[[fetch:URL]]`: a GET the way a CLI makes one, through `HTTP(S)_PROXY` when set.
+async fn fetch(url: &str) -> String {
+    match reqwest::get(url).await {
+        Ok(r) => {
+            let status = r.status().as_u16();
+            format!("fetched {status}: {}", r.text().await.unwrap_or_default().trim())
+        }
+        Err(e) => format!("cannot fetch: {e}"),
+    }
+}
+
 async fn api_call(model: &str) -> String {
     let base = std::env::var("ANTHROPIC_BASE_URL").unwrap_or_default();
     let token = std::env::var("ANTHROPIC_AUTH_TOKEN").unwrap_or_default();

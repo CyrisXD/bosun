@@ -314,7 +314,22 @@ builtin_off: Array<string>,
 /**
  * Tidy this bot's memory at night (3 to 6 AM) when it changed since the last tidy.
  */
-nightly_tidy: boolean, };
+nightly_tidy: boolean, 
+/**
+ * How its agent is walled in: "" (host: runs as the owner), "sandboxed" (an OS sandbox
+ * on this machine) or "vm" (its own small virtual machine). A project's workers follow
+ * its manager.
+ */
+isolation: string, 
+/**
+ * Sandboxed: more folders it may change, besides its own and its project's.
+ */
+allow_dirs: Array<string>, 
+/**
+ * Sandboxed: the only sites it may reach (and their subdomains). Empty: the public
+ * internet, never this network or this machine's other services.
+ */
+allow_sites: Array<string>, };
 
 /**
  * A skill a bot has, by the name its agent knows it by (`bot.skills`, the `/` picker).
@@ -577,6 +592,11 @@ export type HostInfo = { id: string, name: string,
  * Short label shown next to bots, like "M5" or "Unraid".
  */
 tag: string, version: string, protocol: number, };
+
+/**
+ * Which isolation levels this host can run, each `None` when it can, or why not.
+ */
+export type IsolationSupport = { sandboxed: string | null, vm: string | null, };
 
 export type Item = { id: string, bot_id: string, title: string, body: string, status: ItemStatus, comments: Array<ItemComment>, created_at: number, updated_at: number, };
 

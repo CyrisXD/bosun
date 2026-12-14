@@ -69,7 +69,7 @@ test('the right panel: one mode at a time, folds that say what is set, widths an
     await expect(page.getByTestId('hero-edit-panel').locator('[data-colour]')).toHaveCount(9)
     await page.getByTestId('hero-edit-done').click()
     await expect(page.getByTestId('hero-edit-panel')).toHaveCount(0)
-    expect(await folds()).toEqual(['overview', 'agent', 'instructions', 'memory', 'skills', 'approvals', 'vault', 'routines', 'usage', 'danger'])
+    expect(await folds()).toEqual(['overview', 'agent', 'instructions', 'memory', 'skills', 'isolation', 'approvals', 'vault', 'routines', 'usage', 'danger'])
     // Cards in groups: Setup, Running, then Danger on its own. A lone Tracking card has no heading.
     await expect(panel.getByTestId('panel-group-title')).toHaveText(['Setup', 'Running'])
     // Only Tracking is open; each folded card says what is set.
@@ -131,7 +131,7 @@ test('the right panel: one mode at a time, folds that say what is set, widths an
     await expect(fold('approvals')).toBeVisible()
     await page.keyboard.press('Escape')
     await expect(page.getByTestId('panel-filter')).toHaveCount(0)
-    await expect(panel.locator('[data-testid="panel-section"]:visible')).toHaveCount(10)
+    await expect(panel.locator('[data-testid="panel-section"]:visible')).toHaveCount(11)
 
     // ---- an automation adds Computer; its routines are a fold ----
     await page.locator('[data-testid="bot-row"][data-bot="Nightwatch"]').click()
@@ -148,7 +148,7 @@ test('the right panel: one mode at a time, folds that say what is set, widths an
     await page.locator('[data-testid="project-row"][data-project="Harbor"]').click()
     expect(await modes(page)).toEqual(['overview', 'browser', 'files', 'source', 'terminal'])
     await expect(panel).toHaveAttribute('data-mode', 'overview')
-    expect(await folds()).toEqual(['overview', 'workers', 'pulls', 'commands', 'agent', 'instructions', 'memory', 'skills', 'project', 'approvals', 'vault', 'routines', 'usage', 'danger'])
+    expect(await folds()).toEqual(['overview', 'workers', 'pulls', 'commands', 'agent', 'instructions', 'memory', 'skills', 'project', 'isolation', 'approvals', 'vault', 'routines', 'usage', 'danger'])
     await expect(panel.getByTestId('panel-group-title')).toHaveText(['Work', 'Setup', 'Running'])
     await expect(summary('overview')).toHaveText('1 open item')
     await fold('overview').getByTestId('panel-section-toggle').click()

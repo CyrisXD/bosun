@@ -558,6 +558,24 @@ proto! {
         /// Tidy this bot's memory at night (3 to 6 AM) when it changed since the last tidy.
         #[serde(default = "yes")]
         pub nightly_tidy: bool,
+        /// How its agent is walled in: "" (host: runs as the owner), "sandboxed" (an OS sandbox
+        /// on this machine) or "vm" (its own small virtual machine). A project's workers follow
+        /// its manager.
+        #[serde(default)]
+        pub isolation: String,
+        /// Sandboxed: more folders it may change, besides its own and its project's.
+        #[serde(default)]
+        pub allow_dirs: Vec<String>,
+        /// Sandboxed: the only sites it may reach (and their subdomains). Empty: the public
+        /// internet, never this network or this machine's other services.
+        #[serde(default)]
+        pub allow_sites: Vec<String>,
+    }
+
+    /// Which isolation levels this host can run, each `None` when it can, or why not.
+    pub struct IsolationSupport {
+        pub sandboxed: Option<String>,
+        pub vm: Option<String>,
     }
 
     /// One of a bot's memory files.

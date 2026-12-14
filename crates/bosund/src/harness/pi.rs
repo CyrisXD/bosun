@@ -294,6 +294,7 @@ impl Harness for PiHarness {
         }
         cmd.env("BOSUN_PI_CONFIG", &config_file);
         cmd.envs(req.env.iter().map(|(k, v)| (k.as_str(), v.as_str())));
+        req.fence_in(&mut cmd)?;
         cmd.current_dir(&req.cwd)
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())

@@ -33,6 +33,7 @@ pub const METHODS: &[&str] = &[
     "host.rename",
     "host.pair_link",
     "host.network",
+    "host.isolation",
     "host.listen",
     "server.targets",
     "server.check",
@@ -548,6 +549,7 @@ pub async fn dispatch(
             ok(d.pair_link(address.as_deref())?)
         }
         "host.network" => ok(d.network_status().await),
+        "host.isolation" => ok(d.isolation_support()),
         // Where this Mac listens is the owner's call on the Mac itself, not a paired device's.
         "host.listen" => {
             if conn.is_some_and(|c| c.device_id().is_some()) {

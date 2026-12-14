@@ -215,7 +215,15 @@ impl Harness for ClaudeHarness {
             .args(["--append-system-prompt", &req.system_prompt])
             // The owner's own output style (like "Concise") is for their sessions, not a bot's:
             // its reminder each turn was echoed back as a whole reply.
-            .args(["--settings", r#"{"outputStyle":"default"}"#]);
+            // Inside Bosun's sandbox its own would be a sandbox in a sandbox, which macOS refuses.
+            .args([
+                "--settings",
+                if req.fence.is_some() {
+                    r#"{"outputStyle":"default","sandbox":{"enabled":false}}"#
+                } else {
+                    r#"{"outputStyle":"default"}"#
+                },
+            ]);
         if let Some(sid) = &req.session_id {
             cmd.args(["--resume", sid]);
         }
@@ -250,6 +258,7 @@ impl Harness for ClaudeHarness {
         }
         // A card may wait for the owner overnight.
         cmd.env("MCP_TOOL_TIMEOUT", "86400000");
+        req.fence_in(&mut cmd)?;
         cmd.current_dir(&req.cwd)
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())

@@ -734,6 +734,26 @@ impl Daemon {
                         }
                         None => (None, vec![]),
                     };
+                    // Sandboxed: the wall goes up before the agent starts, or the turn does not run.
+                    let cwd = self.bot_cwd(&bot);
+                    let fence = match self
+                        .fence_for(
+                            &bot,
+                            crate::isolation::RunPlace {
+                                cwd: &cwd,
+                                scratch: &scratch,
+                                read_dirs: &read_dirs,
+                                account_dir: account_dir.as_deref(),
+                            },
+                        )
+                        .await
+                    {
+                        Ok(f) => f.map(std::sync::Arc::new),
+                        Err(e) => {
+                            error = Some(e.message);
+                            break;
+                        }
+                    };
                     let req = TurnRequest {
                         prompt: prompt.clone(),
                         system_prompt: system_prompt.clone(),
@@ -741,7 +761,7 @@ impl Daemon {
                         model: model.clone(),
                         effort: effort.clone(),
                         extra_mcp: self.mcp_for_turn(&self.bot_mcp(&bot.id), &token),
-                        cwd: self.bot_cwd(&bot),
+                        cwd,
                         account_dir: account_dir.clone(),
                         env,
                         mcp_url: self.mcp_url(&token),
@@ -767,6 +787,7 @@ impl Daemon {
                         cancel: cancel.clone(),
                         approver: Some(self.approver(&ctx)),
                         pi_api,
+                        fence,
                     };
                     let (tx, mut rx) = mpsc::channel(256);
                     let h = harness.clone();

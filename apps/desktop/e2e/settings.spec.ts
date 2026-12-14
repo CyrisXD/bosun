@@ -29,7 +29,7 @@ test('settings: the folds of the Overview, the memory sheet, and the app pages',
     // One column of fold cards under Setup and Running, in the agreed order.
     await expect(panel.getByTestId('panel-group-title')).toHaveText(['Setup', 'Running'])
     expect(await panel.locator('[data-testid="panel-section"]').evaluateAll((els) => els.map((e) => e.getAttribute('data-section')))).toEqual([
-      'agent', 'instructions', 'memory', 'skills', 'approvals', 'vault', 'routines', 'usage', 'danger',
+      'agent', 'instructions', 'memory', 'skills', 'isolation', 'approvals', 'vault', 'routines', 'usage', 'danger',
     ])
     // A folded row says what is inside it, so it rarely needs opening.
     await expect(fold('skills').getByTestId('fold-summary')).toContainText('1')
@@ -46,6 +46,29 @@ test('settings: the folds of the Overview, the memory sheet, and the app pages',
     await page.getByTestId('hero-edit-done').click()
     await openSection(page, 'approvals')
     await themedShot(page, 'settings-narrow-approvals')
+
+    // Where it runs: three choices in plain words. Sandbox opens its folders and sites; a level
+    // this machine can't run is shown with why, and can't be picked.
+    await openSection(page, 'isolation')
+    const level = (l: string) => page.locator(`[data-testid="isolation-level"][data-level="${l}"]`)
+    await expect(level('host')).toHaveAttribute('aria-checked', 'true')
+    await expect(level('vm')).toHaveAttribute('aria-disabled', 'true')
+    if (process.platform === 'darwin') {
+      await level('sandboxed').click()
+      await expect(level('sandboxed')).toHaveAttribute('aria-checked', 'true')
+      await page.getByTestId('isolation-site-input').fill('https://GitHub.com/x')
+      await page.getByTestId('isolation-site-input').press('Enter')
+      await expect(page.getByTestId('isolation-site')).toHaveText('github.com')
+      await page.getByTestId('isolation-dir-input').fill('~')
+      await page.getByTestId('isolation-dir-input').press('Enter')
+      await expect(page.getByTestId('isolation-error')).toContainText('change everything')
+      await themedShot(page, 'settings-narrow-isolation')
+      await openSection(page, 'approvals')
+      await expect(fold('isolation').getByTestId('fold-summary')).toHaveText('Sandbox · 1 site')
+      await openSection(page, 'isolation')
+      await level('host').click()
+      await expect(level('host')).toHaveAttribute('aria-checked', 'true')
+    }
 
     // Memory and instructions are long edits: they open in a sheet over the chat.
     await openSection(page, 'memory')

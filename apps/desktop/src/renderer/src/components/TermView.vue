@@ -5,7 +5,7 @@ import { FitAddon, Terminal, init } from 'ghostty-web'
 import { onBeforeUnmount, onMounted, ref } from 'vue'
 import type { HostConn } from '../store'
 
-const props = defineProps<{ host: HostConn; termId: string }>()
+const props = defineProps<{ host: HostConn; termId: string; autofocus?: boolean }>()
 const el = ref<HTMLElement>()
 const state = ref<'connecting' | 'live' | 'ended'>('connecting')
 const bytes = ref(0)
@@ -43,6 +43,8 @@ onMounted(async () => {
   // Tests read the screen through this.
   Object.assign(el.value, { term })
   fit.fit()
+  // A shell the owner just opened takes the keyboard.
+  if (props.autofocus) term.focus()
 
   ws = new WebSocket(`${props.host.url.replace(/\/rpc$/, '')}/term/${props.termId}`)
   ws.binaryType = 'arraybuffer'

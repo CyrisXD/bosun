@@ -128,6 +128,18 @@ proto! {
         pub arg: String,
     }
 
+    /// A shell the owner opened in a bot's folder (a project's folder, or the bot's own work
+    /// folder): their login shell in a terminal, for what a bot asks them to run by hand.
+    pub struct Shell {
+        pub id: String,
+        pub bot_id: String,
+        /// The folder it started in.
+        pub cwd: String,
+        /// Its terminal (attach at `/term/{term_id}`).
+        pub term_id: String,
+        pub started_at: i64,
+    }
+
     /// A run command of a project and how its latest run stands.
     pub struct CommandState {
         /// Its name, or the command itself when it has none.

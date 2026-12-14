@@ -22,6 +22,7 @@ import type {
   Chat,
   CronPreview,
   CommandState,
+  Shell,
   Pane,
   PaneRequest,
   RunCommand,
@@ -143,6 +144,10 @@ export interface Methods {
   'command.stop': [{ project_id: string; name: string }, CommandState]
   'command.log': [{ project_id: string; name: string; lines?: number }, string]
   'command.suggest': [{ project_id: string }, RunCommand[]]
+  'shell.list': [{ bot_id: string }, Shell[]]
+  'shell.start': [{ bot_id: string; cols?: number; rows?: number }, Shell]
+  'shell.close': [{ id: string }, Record<string, never>]
+  'shell.read': [{ id: string; lines?: number }, string]
   'pane.get': [{ bot_id: string }, Pane]
   'pane.open': [{ bot_id: string; url: string }, Pane]
   'pane.close': [{ bot_id: string }, Pane]

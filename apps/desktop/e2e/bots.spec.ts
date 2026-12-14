@@ -106,7 +106,6 @@ test('every settings section saves and survives a restart', async () => {
 
     // The header: name and colour are edited in place, under the face.
     await openHeroEdit(page)
-    await expect(page.getByTestId('bot-kind')).toHaveText('Personal')
     await page.getByTestId('bot-settings-name').fill('Atlas Prime')
     await page.getByTestId('bot-settings-name').blur()
     await page.locator('[data-colour="Violet"]').click()

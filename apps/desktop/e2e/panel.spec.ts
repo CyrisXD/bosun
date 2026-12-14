@@ -5,9 +5,9 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { type Launched, launch, say, shot } from './helpers'
 
-/** The modes whose icons the chat header shows, in order. */
-const modes = (page: Page): Promise<string[]> =>
-  page.getByTestId('mode-bar').locator('button').evaluateAll((els) => els.map((e) => (e.getAttribute('data-testid') ?? '').replace('mode-', '')))
+/** The modes whose icons the panel's top row shows, in order (a group's one mode has none). */
+const modes = async (page: Page): Promise<string[]> =>
+  (await page.getByTestId('mode-bar').count()) === 0 ? ['overview'] : page.getByTestId('mode-bar').locator('button').evaluateAll((els) => els.map((e) => (e.getAttribute('data-testid') ?? '').replace('mode-', '')))
 
 test('the right panel: one mode at a time, folds that say what is set, widths and modes remembered', async () => {
   // A temp repo with a bare "remote" next to it: one commit not pushed, one file not committed.
@@ -58,13 +58,12 @@ test('the right panel: one mode at a time, folds that say what is set, widths an
     // The header is always open: who this is, what runs it, and where it stands.
     const hero = page.getByTestId('panel-hero')
     await expect(hero).toBeVisible()
-    await expect(hero.getByTestId('bot-kind')).toHaveText('Personal')
+    await expect(hero.getByTestId('hero-name')).toHaveText('Atlas')
     await expect(hero.getByTestId('hero-model')).toContainText('Fake')
-    await expect(hero.getByTestId('hero-items')).toHaveText('1 open')
     await expect(hero.getByTestId('hero-speed')).toHaveText('—')
     await expect(hero.getByTestId('hero-today')).toHaveText('$0.00')
     // The pencil on the face edits the name and the colour in place.
-    await hero.hover()
+    await hero.getByTestId('hero-edit').hover()
     await page.getByTestId('hero-edit').click()
     await expect(page.getByTestId('bot-settings-name')).toHaveValue('Atlas')
     await expect(page.getByTestId('hero-edit-panel').locator('[data-colour]')).toHaveCount(9)
@@ -198,14 +197,14 @@ test('the right panel: one mode at a time, folds that say what is set, widths an
     await expect(page.getByTestId('composer')).toBeVisible()
     await shot(page, 'panel-mode-source-dark.png')
 
-    // ⌘1 to ⌘5 pick the modes in icon order; the open icon again hides the panel, ⌘. too.
+    // ⌘1 to ⌘5 pick the modes in icon order; the chat header's toggle hides the panel, ⌘. too.
     await page.keyboard.press('ControlOrMeta+1')
     await expect(panel).toHaveAttribute('data-mode', 'overview')
     await page.keyboard.press('ControlOrMeta+3')
     await expect(panel).toHaveAttribute('data-mode', 'files')
-    await page.getByTestId('mode-files').click()
+    await page.getByTestId('panel-toggle').click()
     await expect(panel).toHaveCount(0)
-    await page.getByTestId('mode-files').click()
+    await page.getByTestId('panel-toggle').click()
     await expect(panel).toHaveAttribute('data-mode', 'files')
     await page.keyboard.press('ControlOrMeta+.')
     await expect(panel).toHaveCount(0)

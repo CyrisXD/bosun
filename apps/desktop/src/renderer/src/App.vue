@@ -16,6 +16,7 @@ import SettingsDialog from './components/SettingsDialog.vue'
 import SettingsSheet from './components/settings/SettingsSheet.vue'
 import Sidebar from './components/Sidebar.vue'
 import UsageView from './components/UsageView.vue'
+import { openShell } from './lib/shells'
 import { MAIN_BOT, allBots, app, modes, selectedBot, selectedGroup, setDemo, setView, startMain, toggleExpanded, togglePanel, toggleRail } from './store'
 import ChatStrip from './components/panel/ChatStrip.vue'
 import { sheet } from './lib/sheet'
@@ -68,6 +69,8 @@ function onKey(e: KeyboardEvent): void {
   // ⌘⇧. (the key reads ">" with Shift held): the panel takes the whole window, or gives it back.
   else if (key === '>' || (key === '.' && e.shiftKey)) toggleExpanded()
   else if (key === '.') togglePanel()
+  // ⌘`: a shell in the folder the bot on screen works in.
+  else if (e.key === '`' && !covered && selectedBot.value) void openShell()
   // ⌘1 to ⌘6: the panel's modes, in the order their icons sit.
   else if (/^[1-6]$/.test(e.key) && !e.shiftKey && !e.altKey && modes.value[Number(e.key) - 1]) setView(modes.value[Number(e.key) - 1]!)
   else return

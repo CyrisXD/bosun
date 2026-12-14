@@ -1761,3 +1761,32 @@ that fails to load as "Picture no longer available", so they read the same.
 - **Cyan, a status colour**: amber stays "needs you". `--unread` is a new token (dark `#4cc9f0`,
   light `#0a84c6`). A dot plus a heavier name, never a count, to stay quiet.
 - **Dock badge** = chats that need the owner or have unread replies, across hosts.
+
+## Panel modes live in the panel; shells for the owner (2026-12-14)
+- **The mode icons are the panel's, not the chat's.** The chat header keeps what acts on the chat
+  (find, ⋯) and one toggle for the panel. Clicking the open mode's icon no longer hides the panel
+  (the icon sits in the panel; the toggle and ⌘. do that). The toggle wears the dot of a hidden
+  mode's news, so nothing is lost while the panel is shut.
+- **Two rows under 560 px, one row above.** The icons and a mode's tools (address bar, tabs) can't
+  share 300–420 px without crushing the tools, so a CSS container query on the head puts the tools
+  on a row of their own when narrow. The second row is not drawn when a mode puts nothing there.
+  A small extra like Overview's filter goes in `#panel-head-end`, beside expand.
+- **A group has no icon row** (it has one mode).
+- **The header is not a card.** It read as one more fold card of the same weight as Tracking.
+  Flat on the panel, with the face larger and a hairline above its figures, it reads as the
+  panel's title. Figures are only ones the app can stand behind: speed and context of the last
+  reply it watched, and today's spend. Open items and the kind label went: Tracking and the state
+  line already say them. Context is shown only when the model reports its window size.
+- **The face is the edit button** (pencil on hover, a click opens name and colour in place). The
+  owner asked for an edit icon on hovering the face; making the whole face the target is bigger
+  and keeps the pencil from covering the corner of the face.
+- **Shells are owner-only by transport**: they are RPC methods like `command.start`, reachable by
+  this Mac's app and CLI and by paired devices (the owner's own), never by bots, which hold no RPC
+  token and get no MCP tool for them. A paired device can already run commands and write files, so
+  refusing it shells would protect nothing. The daemon's `BOSUN_TOKEN`/`BOSUN_URL` are removed from
+  the shell's environment. At most 8 shells per host, because each is a process that is easy to
+  forget; `exit` closes the tab (as in any terminal app) rather than leaving a dead one.
+- **Shells are listed on `changed {shells}`** and kept in memory only: after a daemon restart
+  they are gone with their processes, like run commands.
+- Change: to let devices not open shells, refuse `shell.start` when `conn.device_id()` is set (as
+  `host.listen` does).

@@ -87,7 +87,9 @@ accent bar: the app's only colour stays the bot glow and the amber of needs-you.
   again." A card whose asker stopped waiting closes as "No longer waiting".
 
 **Middle.** The chat of the selected bot, project manager or group, whatever the panel shows. The
-header's right side holds search, the chat's menu, a hairline and the panel's mode icons.
+header's right side holds search, the chat's menu (Open terminal here ⌘`, Clear chat) and the
+panel toggle (⌘.). The toggle is in ink while the panel shows; hidden, it carries a dot when one of
+the panel's modes has news.
 
 **Message box.** The text on top; under it one row: attach, the bot's quick controls, send. The
 controls are four quiet buttons, each an icon and what is set now: approvals (Ask, Auto, Never
@@ -100,18 +102,20 @@ Settings, puts the model back to that agent's default. When the row has under 38
 only their icons. A group's message box has no controls: its bots each have their own.
 
 **Right panel: modes** (2026-12-14). The panel shows one mode at a time, picked from icons at the
-right of the chat header, after a hairline: Overview, Browser, Files and Source control (projects),
-Terminal, Computer (automations). A chat only shows the icons that mean something for it; a group
-has only Overview. The open mode's icon is in ink; a click on it again hides the panel, any icon
-brings it back. ⌘1 to ⌘6 are the icons in order, ⌘. hides and shows the panel. Each chat opens
+start of the panel's own top row (28 px, the open one on the accent fill): Overview, Browser, Files
+and Source control (projects), Terminal, Computer (automations). A chat only shows the icons that
+mean something for it; a group has only Overview and so no icons. The chat header's toggle (⌘.)
+hides the panel and brings it back on the mode it was left in. ⌘1 to ⌘6 are the icons in order. Each chat opens
 on the mode it was left in. Each mode keeps its own width (drag the edge): 420 px to start, from
 300 px up to what leaves the chat 380 px. The expand button at the panel's top right (⌘⇧.) gives
 the panel the whole window but the sidebar; the chat becomes a 48 px strip with the bot's face,
 and a click on it gives the chat its room back.
 
-The panel's top row is the mode's own: the folds' filter for Overview; the address and
-tools for Browser; open file tabs for Files; the branch scope for Source control; the terminal
-picker for Terminal; Take control and Start/Stop for Computer. Nothing else repeats a heading.
+After the icons the top row holds the mode's own tools: the address and tools for Browser; open
+file tabs for Files; the branch scope for Source control; shell tabs and the worker picker for
+Terminal; Take control and Start/Stop for Computer. Under 560 px of panel those tools take a second
+row under the icons. Overview's filter is a small button beside expand. Nothing else repeats a
+heading. A middle click closes a tab in any tab strip (a Files tab with unsaved edits asks first).
 
 When a bot opens a page and the panel is hidden or on Overview, the panel switches to Browser and
 says "Opened by <bot>" in the top row for a few seconds. In any other mode it does not move; the
@@ -120,13 +124,17 @@ Browser icon gets a dot until the owner looks. A bot or worker changing files pu
 **Overview** (2026-12-14, from the "After — accordion" design) is one scrolling column that
 opens on the bot's header, then fold cards in groups, each under a small uppercase heading in
 faint ink (11 px, tracked):
-- **Header** (always open, no heading): the animated face (52 px) with the name (15 px semibold)
-  and kind under it, then its state as a dot and a line; under a hairline, what runs it (agent,
-  model, effort), then three figures in a row — last turn's speed in output tokens a second (a
-  dash until this app has watched a turn), open items, and today's spend. A pencil on the face,
-  shown on hover, opens the name field and the colour circles in place (a manager's colour is its
-  project's, so it points to Project instead). The header is a card like the folds but never folds
-  and is not filtered.
+- **Header** (always open, no heading, no card): the animated face (56 px) beside the name (17 px
+  semibold), its state as a dot and a line (amber when it needs the owner; an idle automation says
+  when it runs next) and what runs it (12 px muted: agent · model · effort). Under a hairline,
+  figures split by hairlines, each a value (15 px medium, tabular, unit small and muted) over a
+  12 px label: Speed of the last reply in tok/s, Context (how much of the model's window the last
+  reply read, only when the model says its window), Today's spend (with "of $N" when a daily budget
+  is set; amber from 80%). A figure with nothing behind it yet is a faint dash. Hovering the face
+  darkens it under a pencil; a click (or a double click on the name) makes the name a field
+  (Enter saves, Esc puts it back) and swaps the figures for the colour circles and an ink Done (a
+  manager's colour is its project's, so it points to Project instead). A group's header is its
+  members' faces in one tile (the rename), the name, and "N bots · open items".
 - **Work**: Tracking (what needs the owner, a project's branch line, items), then for a project
   Workers, Pull requests and Run. A bot with nothing tracked has no Tracking card; the header's
   state line says "Idle · Nothing tracked" instead. A lone Tracking card has no heading.
@@ -163,8 +171,10 @@ when it has no edits; with edits, one line says who changed it and offers Reload
 **Source control**: Changes and History stacked, side by side from 900 px; a diff is unified under
 560 px. Worktrees are a fold at its foot (Prune stale asks first).
 
-**Terminal**: one terminal at a time (workers and run commands), picked from the top row; a
-worker's Stop and Remove sit beside the picker.
+**Terminal**: one terminal at a time. The owner's shells are tabs ("Shell", "Shell 2"; the open
+one shows its X, the others on hover; + opens another in the bot's folder), then a hairline and the
+picker of workers and run commands; a worker's Stop and Remove sit at the end. Empty, it says where
+a shell opens and offers "Open a shell". ⌘` opens a shell from anywhere.
 
 **Computer** (automations): the screen, Take control / Give back, Start or Stop and the state in
 the top row; the computer's settings at the foot.

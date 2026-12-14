@@ -1222,6 +1222,20 @@ default_effort: string,
 default: boolean, };
 
 /**
+ * A shell the owner opened in a bot's folder (a project's folder, or the bot's own work
+ * folder): their login shell in a terminal, for what a bot asks them to run by hand.
+ */
+export type Shell = { id: string, bot_id: string, 
+/**
+ * The folder it started in.
+ */
+cwd: string, 
+/**
+ * Its terminal (attach at `/term/{term_id}`).
+ */
+term_id: string, started_at: number, };
+
+/**
  * A folder inside a section.
  */
 export type SideFolder = { id: string, name: string, section: string, };

@@ -23,8 +23,8 @@ test('a group chat routes by mention and shares a memory', async () => {
     await expect(page.getByTestId('chat-title')).toHaveText('Launch')
     await expect(page.getByTestId('group-panel-member')).toHaveCount(2)
 
-    // Edit the group: rename it (in Tracking), add a member, remove one. Two is the least a group can have.
-    await openSection(page, 'overview')
+    // Edit the group: rename it (the faces at the top), add a member, remove one. Two is the least a group can have.
+    await page.getByTestId('panel-hero').getByTestId('hero-edit').click()
     await page.getByTestId('group-rename').fill('Launch crew')
     await page.getByTestId('group-rename').press('Enter')
     await expect(page.getByTestId('chat-title')).toHaveText('Launch crew')

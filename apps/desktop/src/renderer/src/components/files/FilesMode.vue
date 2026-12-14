@@ -16,6 +16,18 @@ const name = (path: string): string => path.split('/').pop() ?? path
 /** Two open files with the same name show their folder too. */
 const label = (path: string): string => (files.tabs.filter((t) => name(t.path) === name(path)).length > 1 ? path.split('/').slice(-2).join('/') : name(path))
 
+/** Close a tab (its X or a middle click). Unsaved edits are asked about first. */
+function closeTab(path: string): void {
+  const tab = files.tabs.find((t) => t.path === path)
+  if (tab && dirty(tab) && !window.confirm(`${name(path)} has changes that are not saved. Close it and lose them?`)) return
+  closeFile(path)
+}
+function aux(e: MouseEvent, path: string): void {
+  if (e.button !== 1) return
+  e.preventDefault()
+  closeTab(path)
+}
+
 watch(
   () => selectedProject.value?.id,
   () => {
@@ -80,12 +92,13 @@ onBeforeUnmount(() => window.removeEventListener('keydown', key))
         <div
           v-for="t in files.tabs" :key="t.path" role="tab" :aria-selected="t.path === files.active" :title="t.path"
           class="group flex h-7 max-w-[180px] shrink-0 items-center rounded-lg text-[13px]" :class="t.path === files.active ? 'bg-accent text-foreground' : 'text-muted-foreground hover:bg-secondary hover:text-foreground'"
-          data-testid="file-tab" :data-path="t.path" :data-dirty="dirty(t)" :data-outside="!!t.outside">
+          data-testid="file-tab" :data-path="t.path" :data-dirty="dirty(t)" :data-outside="!!t.outside"
+          @mousedown="$event.button === 1 && $event.preventDefault()" @auxclick="aux($event, t.path)">
           <button type="button" class="flex h-full min-w-0 items-center gap-1.5 pl-2.5" @click="files.active = t.path">
             <span class="truncate">{{ label(t.path) }}</span>
             <span v-if="t.changedBy && !dirty(t)" class="shrink-0 text-[11px] text-faint-foreground" data-testid="tab-changed-by">· {{ t.changedBy }}</span>
           </button>
-          <button type="button" class="relative grid size-6 shrink-0 place-items-center rounded-md" :aria-label="`Close ${t.path}`" data-testid="file-tab-close" @click="closeFile(t.path)">
+          <button type="button" class="relative grid size-6 shrink-0 place-items-center rounded-md" :aria-label="`Close ${t.path}`" data-testid="file-tab-close" @click="closeTab(t.path)">
             <i v-if="dirty(t)" class="size-1.5 rounded-full bg-foreground group-hover:hidden" data-testid="dirty-dot" />
             <X :size="12" :class="dirty(t) ? 'hidden group-hover:block' : 'opacity-0 group-hover:opacity-100'" />
           </button>

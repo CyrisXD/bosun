@@ -73,9 +73,9 @@ test('the main bot sits at the top, is made on first open, and manages the rest 
     await expect(page.getByTestId('group-row')).toHaveCount(0)
     await expect(row).toHaveAttribute('data-needs', 'false')
 
-    // Its settings say what it is. Deleting it brings the empty place back.
+    // Its Overview opens on it. Deleting it brings the empty place back.
     await openMode(page, 'overview')
-    await expect(page.getByTestId('bot-kind')).toContainText('Main bot')
+    await expect(page.getByTestId('hero-name')).toHaveText('Bosun')
     const id = rpc<BotRow[]>('bot.list').find((b) => b.kind === 'main')!.id
     rpc('bot.delete', { id })
     await expect(row).toHaveAttribute('data-started', 'false')

@@ -1,5 +1,5 @@
 import { expect, test } from '@playwright/test'
-import { launch, say, shot } from './helpers'
+import { launch, say, shot, settle } from './helpers'
 
 test('a bot that needs you says what for and takes you to it', async () => {
   const t = await launch()
@@ -79,7 +79,7 @@ test('a bot that needs you says what for and takes you to it', async () => {
     await expect(bar).toContainText('Tea or coffee?')
     await expect(page.getByTestId('needs-more')).toHaveText('+1 more')
     await page.evaluate(() => document.documentElement.setAttribute('data-theme', 'light'))
-    await page.waitForTimeout(250)
+    await settle(page, 250)
     await shot(page, 'needs-bar-light.png')
     await page.evaluate(() => document.documentElement.setAttribute('data-theme', 'dark'))
     // The two questions sit close together: showing the first brings the second into view as well.

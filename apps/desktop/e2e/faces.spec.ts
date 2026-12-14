@@ -41,6 +41,8 @@ test('bot faces switch between classic and glass, and stay switched', async () =
     for (const look of ['classic', 'glass'] as const) {
       await appearance(page, `[data-face-look="${look}"]`)
       expect(await looks(page)).toEqual([look])
+      // The walk through screens and themes is only for the pictures.
+      if (!DIR) continue
       for (const theme of ['dark', 'light'] as const) {
         await appearance(page, `[data-theme-choice="${theme}"]`)
         await tile(page, 'Personal').click()

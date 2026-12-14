@@ -3,7 +3,7 @@ import { execFileSync } from 'node:child_process'
 import { mkdtempSync, realpathSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { launch, openSection, say, shot, type Launched, openMode } from './helpers'
+import { launch, openSection, say, shot, type Launched, openMode, reopen } from './helpers'
 
 function makeRepo(): string {
   const repo = realpathSync(mkdtempSync(join(tmpdir(), 'bosun-layout-')))
@@ -38,9 +38,9 @@ const menu = (page: Page, id: string): Locator => page.locator(`[data-menu="${id
 
 test('the chat stays in the middle; the right panel has modes; both side columns resize', async () => {
   const repo = makeRepo()
-  let t: Launched = await launch()
+  const t: Launched = await launch()
   try {
-    let { page, rpc } = t
+    const { page, rpc } = t
     rpc('bot.create', { name: 'Atlas', colour: '#44e3ff', kind: 'personal' })
     rpc('project.add', { path: repo, name: 'Harbor', colour: '#3d8bff', hello: false })
     const panel = page.getByTestId('panel')
@@ -190,10 +190,9 @@ test('the chat stays in the middle; the right panel has modes; both side columns
     // The chat never gets squeezed out.
     expect(await width(chat)).toBeGreaterThanOrEqual(380)
 
-    // Quit and start again: the widths are as they were left.
+    // Loaded again: the widths are as they were left.
     expect(await width(panel)).toBe(460)
-    t = await t.restart()
-    ;({ page, rpc } = t)
+    await reopen(page)
     expect(await width(side)).toBe(300)
     await page.locator('[data-testid="project-row"][data-project="Harbor"]').click()
     expect(await width(page.getByTestId('panel'))).toBe(460)
@@ -207,9 +206,9 @@ test('the chat stays in the middle; the right panel has modes; both side columns
 
 test('sections in a rail, folders, sorts and right-click menus in the sidebar; a row that needs the owner says so', async () => {
   const repo = makeRepo()
-  let t: Launched = await launch({ BOSUN_E2E_SECTIONS: 'default' })
+  const t: Launched = await launch({ BOSUN_E2E_SECTIONS: 'default' })
   try {
-    let { page, rpc } = t
+    const { page, rpc } = t
     // Made in this order, so "Recent" lists the newest first: Zed, Juno, Atlas.
     const atlas = rpc<{ id: string }>('bot.create', { name: 'Atlas', colour: '#44e3ff', kind: 'personal' })
     const juno = rpc<{ id: string }>('bot.create', { name: 'Juno', colour: '#ff7ab6', kind: 'personal' })
@@ -384,12 +383,11 @@ test('sections in a rail, folders, sorts and right-click menus in the sidebar; a
     await submit.click()
     await expect(tile(page, 'Automations')).toHaveCount(0)
 
-    // Quit with the rail hidden and start again: sections, folders, what is in them, the sort, the
+    // Loaded again with the rail hidden: sections, folders, what is in them, the sort, the
     // section on screen and the hidden rail are as they were left.
     await page.getByTestId('rail-toggle').click()
     const before = await listing(page)
-    t = await t.restart()
-    ;({ page, rpc } = t)
+    await reopen(page)
     await expect(botRow(page, 'Atlas')).toBeVisible()
     await expect(page.getByTestId('section-rail')).toHaveCount(0)
     expect(await listing(page)).toEqual(before)

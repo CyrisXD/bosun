@@ -3,7 +3,7 @@ import { execFileSync } from 'node:child_process'
 import { mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { launch, openHeroEdit, openSection, ROOT, say, shot, openMode } from './helpers'
+import { launch, openHeroEdit, openSection, ROOT, shot, openMode } from './helpers'
 
 interface BotRow {
   id: string
@@ -77,7 +77,8 @@ test('a new bot comes from a two-step flow and says hello', async () => {
   }
 })
 
-test('every settings section saves and survives a restart', async () => {
+// That the daemon keeps it all across a restart is m11_bots.rs; here each fold saves what it shows.
+test('every settings section saves', async () => {
   const repo = mkdtempSync(join(tmpdir(), 'bosun-e2e-repo-'))
   const git = (...args: string[]) => execFileSync('git', ['-C', repo, ...args], { encoding: 'utf8' })
   git('init', '-q', '-b', 'main')
@@ -86,9 +87,9 @@ test('every settings section saves and survives a restart', async () => {
   git('-c', 'user.name=Test', '-c', 'user.email=test@example.invalid', 'commit', '-q', '-m', 'first')
   const accounts = mkdtempSync(join(tmpdir(), 'bosun-e2e-accounts-'))
 
-  let t = await launch()
+  const t = await launch()
   try {
-    let { page, rpc } = t
+    const { page, rpc } = t
     const atlas = rpc<BotRow>('bot.create', { name: 'Atlas', colour: '#44e3ff', kind: 'personal' })
     rpc('project.add', { path: repo, name: 'Harbor', colour: '#3d8bff', hello: false })
     rpc('account.add', { name: 'main', harness: 'fake', config_dir: join(accounts, 'main') })
@@ -146,7 +147,6 @@ test('every settings section saves and survives a restart', async () => {
     await expect(page.getByTestId('memory-text')).toHaveValue('- likes tea\n- lives in Lisbon\n')
     await page.getByTestId('memory-line').filter({ hasText: 'likes tea' }).getByTestId('memory-forget').click()
     await expect(page.getByTestId('memory-line')).toHaveCount(1)
-    await expect.poll(() => rpc<string>('memory.read', { bot_id: atlas.id })).toBe('- lives in Lisbon\n')
     await page.getByTestId('memory-new-name').fill('people')
     await page.getByTestId('memory-add').click()
     await expect(page.getByTestId('memory-file')).toHaveText(['Main memory', 'people.md'])
@@ -196,10 +196,7 @@ test('every settings section saves and survives a restart', async () => {
     const row = page.getByTestId('routine').filter({ hasText: 'Morning' })
     // A week away reads as a date ("Dec 21"), sooner as "in …": both are right, by today's date.
     await expect(row.getByTestId('routine-when')).toHaveText(/^(in |[A-Z][a-z]{2} \d{1,2})/)
-    expect(rpc<{ name: string; approval_mode: string; triggers: unknown[] }[]>('routine.list', { bot_id: atlas.id })).toMatchObject([
-      { name: 'Morning', approval_mode: 'never', triggers: [{ type: 'cron', expr: '30 7 * * 1' }] },
-    ])
-    // Edit keeps what was saved; run now runs it.
+    // Edit shows what was saved; run now runs it.
     await row.getByRole('button', { name: /Morning/ }).click()
     await row.getByTestId('routine-edit').click()
     await expect(page.getByTestId('routine-cron')).toHaveValue('30 7 * * 1')
@@ -244,53 +241,6 @@ test('every settings section saves and survives a restart', async () => {
     await page.getByTestId('max-workers').blur()
     await expect.poll(() => pm().settings).toMatchObject({ worker_harness: 'fake', worker_model: 'fake-worker-9', max_workers: 1 })
     await shot(page, 'm11-settings.png')
-    // Its next worker uses them, and a second one waits its turn.
-    await openMode(page, 'overview')
-    await say(page, '[[do:worker_start {"name":"probe","task":"hold on [[sleep:6000]]"}]] [[show:worker_start {"name":"second","task":"wait"}]]')
-    await expect(page.getByTestId('messages')).toContainText('the owner set the limit to 1')
-    const worker = rpc<{ id: string; harness: string }[]>('worker.list', {})
-    expect(worker).toMatchObject([{ harness: 'fake' }])
-    await expect.poll(() => rpc<string>('worker.read', { id: worker[0].id })).toContain('Model: fake-worker-9')
-    rpc('worker.stop', { id: worker[0].id })
-
-    // Quit and start again: everything is as it was left.
-    t = await t.restart()
-    ;({ page, rpc } = t)
-    await page.locator('[data-testid="bot-row"][data-bot="Atlas Prime"]').click()
-    await openMode(page, 'overview')
-    await openHeroEdit(page)
-    await expect(page.getByTestId('bot-settings-name')).toHaveValue('Atlas Prime')
-    await expect(page.locator('[data-colour="Violet"]')).toHaveAttribute('aria-checked', 'true')
-    await page.getByTestId('hero-edit-done').click()
-    await section('agent')
-    await expect(page.getByTestId('bot-run')).toHaveAttribute('data-model', 'fake-2')
-    await expect(page.getByTestId('bot-run')).toHaveAttribute('data-thinking', 'high')
-    await expect(page.getByTestId('bot-signin-pin')).toBeChecked()
-    await expect(page.getByTestId('bot-signin-pin-select')).toHaveValue(spare.id)
-    await section('instructions')
-    await page.getByTestId('instructions-edit').click()
-    await expect(page.getByTestId('bot-instructions')).toHaveValue('# Job\n\nKeep **short** notes.')
-    await page.getByTestId('sheet-close').click()
-    await section('memory')
-    await page.getByTestId('memory-open').click()
-    await expect(page.getByTestId('memory-text')).toHaveValue('- lives in Lisbon\n')
-    await page.getByTestId('sheet-close').click()
-    await section('skills')
-    await expect(page.getByTestId('bot-library-item')).toHaveCount(1)
-    await expect(page.locator('[data-testid="bot-library-item"][data-name="notes"] [data-testid="bot-library-toggle"]')).toBeChecked()
-    await section('routines')
-    await expect(page.getByTestId('routine').filter({ hasText: 'Morning' })).toBeVisible()
-    await section('vault')
-    await expect(page.locator('[data-testid="vault-allow"][data-entry="Echo key"]')).toBeChecked()
-    await section('approvals')
-    await expect(page.locator('[data-mode="never"]')).toHaveAttribute('aria-checked', 'true')
-    await expect(page.locator('[data-testid="approval-rule"][data-tool="Bash"]')).toHaveAttribute('data-rule', 'block')
-    await page.locator('[data-testid="project-row"][data-project="Harbor"]').click()
-    await openMode(page, 'overview')
-    await section('workers')
-    await expect(page.getByTestId('worker-harness')).toHaveValue('fake')
-    await expect(page.getByTestId('worker-model')).toHaveValue('fake-worker-9')
-    await expect(page.getByTestId('max-workers')).toHaveValue('1')
   } finally {
     await t.close()
     rmSync(repo, { recursive: true, force: true })

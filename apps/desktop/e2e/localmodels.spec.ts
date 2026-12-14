@@ -1,7 +1,7 @@
 import { expect, test } from '@playwright/test'
 import { createServer } from 'node:http'
 import type { AddressInfo } from 'node:net'
-import { launch, say, shot } from './helpers'
+import { launch, say, shot, themedShot } from './helpers'
 
 interface Row {
   id: string
@@ -64,11 +64,7 @@ test('a model served on this Mac is a model source by itself, picked in the run 
     await expect(menu.locator('[data-tab="signin"]')).toBeFocused()
     await expect(menu.getByTestId('quick-model-group')).toHaveText(['Claude subscription'])
     await menu.locator('[data-tab="signin"]').press('ArrowRight')
-    for (const theme of ['light', 'dark']) {
-      await page.evaluate((t) => document.documentElement.setAttribute('data-theme', t), theme)
-      await page.waitForTimeout(300)
-      await shot(page, `run-picker-tabs-${theme}.png`)
-    }
+    await themedShot(page, 'run-picker-tabs')
     await qwen.click()
     await expect.poll(() => rpc<Row & { source: string | null }>('bot.get', { id: bot.id })).toMatchObject({ source: 'ollama', model: 'qwen3-coder:30b' })
     await expect(page.getByTestId('quick-run')).toHaveAttribute('data-source', 'ollama')

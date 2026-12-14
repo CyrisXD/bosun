@@ -1,5 +1,5 @@
 import { expect, test } from '@playwright/test'
-import { launch, say, shot } from './helpers'
+import { launch, say, themedShot } from './helpers'
 
 interface Msg {
   role: string
@@ -8,13 +8,6 @@ interface Msg {
 }
 
 const SKILL = (name: string, desc: string) => `---\nname: ${name}\ndescription: ${desc}\n---\n# ${name}\n`
-
-async function themes(page: import('@playwright/test').Page, name: string): Promise<void> {
-  for (const theme of ['light', 'dark']) {
-    await page.evaluate((th) => document.documentElement.setAttribute('data-theme', th), theme)
-    await shot(page, `${name}-${theme}.png`)
-  }
-}
 
 test('/ offers the bot’s skills and Bosun’s commands; a picked skill is a chip the agent is asked to run', async () => {
   const t = await launch()
@@ -34,7 +27,7 @@ test('/ offers the bot’s skills and Bosun’s commands; a picked skill is a ch
     await expect(page.getByTestId('slash-group')).toHaveText(['Skills', 'Commands'])
     await expect(names).toHaveText(['/deploy', '/pdf-tools', '/clear', '/compact', '/model', '/thinking', '/approvals', '/remember fact', '/forget', '/usage', '/stop'])
     await expect(page.getByTestId('slash-detail').first()).toHaveText('Ship the app to the store.')
-    await themes(page, 'slash-picker')
+    await themedShot(page, 'slash-picker')
 
     // Typing narrows it, by name or by what it does; Esc closes it.
     await composer.pressSequentially('split')
@@ -62,7 +55,7 @@ test('/ offers the bot’s skills and Bosun’s commands; a picked skill is a ch
     await composer.press('Tab')
     await expect(chip).toHaveText('/deploy')
     await composer.pressSequentially('to staging')
-    await themes(page, 'slash-chip')
+    await themedShot(page, 'slash-chip')
     await composer.press('Enter')
 
     // The bubble shows the chip; the daemon has it as a field; the fake agent got the skill as its prompt.
@@ -73,7 +66,7 @@ test('/ offers the bot’s skills and Bosun’s commands; a picked skill is a ch
     const sent = rpc<Msg[]>('chat.messages', { chat_id: ada.chat_id }).find((m) => m.role === 'user')!
     expect(sent.blocks).toEqual([{ type: 'skill_use', name: 'deploy' }, { type: 'text', text: 'to staging' }])
     await expect(chip).toHaveCount(0)
-    await themes(page, 'slash-sent')
+    await themedShot(page, 'slash-sent')
 
     // An unknown /word is the owner's words; `//` sends a literal slash.
     await say(page, '/nope as it is')
@@ -105,7 +98,7 @@ test('/remember, /usage, /stop, /clear and /model run in Bosun with no model cal
     await expect(composer).toHaveValue('')
     expect(rpc<string>('memory.read', { bot_id: ada.id })).toContain('The owner likes tea. · from: owner')
     expect(rpc<Msg[]>('chat.messages', { chat_id: ada.chat_id })).toEqual([])
-    await themes(page, 'slash-remember')
+    await themedShot(page, 'slash-remember')
 
     // /usage: the bot's spend, inline.
     await say(page, '/usage')

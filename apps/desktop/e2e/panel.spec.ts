@@ -3,7 +3,7 @@ import { execFileSync } from 'node:child_process'
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { type Launched, launch, say, shot } from './helpers'
+import { type Launched, launch, say, shot, settle, reopen } from './helpers'
 
 /** The modes whose icons the panel's top row shows, in order (a group's one mode has none). */
 const modes = async (page: Page): Promise<string[]> =>
@@ -29,9 +29,9 @@ test('the right panel: one mode at a time, folds that say what is set, widths an
   git('commit', '-q', '-m', 'changelog')
   writeFileSync(join(repo, 'todo.txt'), 'later\n')
 
-  let t: Launched = await launch()
+  const t: Launched = await launch()
   try {
-    let { page, rpc } = t
+    const { page, rpc } = t
     const atlas = rpc<{ id: string }>('bot.create', { name: 'Atlas', colour: '#44e3ff', kind: 'personal', instructions: 'Keep the house in order.\nAsk before you buy.' })
     const juno = rpc<{ id: string }>('bot.create', { name: 'Juno', colour: '#ff7ab6', kind: 'personal' })
     const night = rpc<{ id: string }>('bot.create', { name: 'Nightwatch', colour: '#2fd9c4', kind: 'automation' })
@@ -87,10 +87,10 @@ test('the right panel: one mode at a time, folds that say what is set, widths an
     await expect(page.getByTestId('panel-status')).toHaveText('Idle · Nothing tracked')
     await expect(fold('overview')).toHaveCount(0)
     await expect(fold('agent')).toHaveAttribute('data-collapsed', 'false')
-    await page.waitForTimeout(300)
+    await settle(page, 300)
     await shot(page, 'panel-mode-overview-agent-dark.png')
     await page.evaluate(() => (document.documentElement.dataset.theme = 'light'))
-    await page.waitForTimeout(300)
+    await settle(page, 300)
     await shot(page, 'panel-mode-overview-agent-light.png')
     await page.evaluate(() => (document.documentElement.dataset.theme = 'dark'))
     await page.locator('[data-testid="bot-row"][data-bot="Atlas"]').click()
@@ -174,7 +174,7 @@ test('the right panel: one mode at a time, folds that say what is set, widths an
     await shot(page, 'panel-mode-overview-project-dark.png')
     await page.evaluate(() => (document.documentElement.dataset.theme = 'light'))
     // Colours ease over 150 ms: a shot taken at once shows buttons half drawn.
-    await page.waitForTimeout(300)
+    await settle(page, 300)
     await shot(page, 'panel-mode-overview-project-light.png')
     await page.evaluate(() => (document.documentElement.dataset.theme = 'dark'))
 
@@ -277,10 +277,9 @@ test('the right panel: one mode at a time, folds that say what is set, widths an
     await page.getByTestId('mode-overview').click()
     await expect(fold('instructions')).toHaveAttribute('data-collapsed', 'true')
 
-    // Quit and start again: modes, widths and open folds are as they were left.
+    // Loaded again: modes, widths and open folds are as they were left.
     rpc('worker.stop', { id: rpc<{ id: string }[]>('worker.list', {})[0].id })
-    t = await t.restart()
-    ;({ page, rpc } = t)
+    await reopen(page)
     const again = page.getByTestId('panel')
     await page.locator('[data-testid="bot-row"][data-bot="Atlas"]').click()
     await expect(again.locator('[data-testid="panel-section"][data-section="instructions"]')).toHaveAttribute('data-collapsed', 'false')

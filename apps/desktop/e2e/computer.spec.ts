@@ -1,6 +1,6 @@
 import { execFileSync } from 'node:child_process'
 import { type Locator, expect, test } from '@playwright/test'
-import { launch, openMode, say, shot } from './helpers'
+import { launch, openMode, say, shot, themedShot } from './helpers'
 
 // Starts a real container, so it only runs when asked for: BOSUN_DOCKER_E2E=1 pnpm e2e computer
 test.skip(!process.env.BOSUN_DOCKER_E2E, 'needs Docker: set BOSUN_DOCKER_E2E=1')
@@ -77,13 +77,12 @@ test('the owner watches a bot work on its desktop and takes control', async () =
     await expect.poll(() => tint(large), { timeout: 20_000 }).toBe(PAGE_BLUE)
     await shot(page, 'm8-computer-large.png')
 
-    // Control in the large view stays with the owner, across a few seconds and the bot trying
-    // to act, until they give it back.
+    // Control in the large view stays with the owner until they give it back (that it holds
+    // over time and against the bot is m8_computers.rs: control_stays_with_the_owner…).
     await page.getByTestId('computers-control').click()
     await expect(large).toHaveAttribute('data-control', '1')
     await expect(large).toHaveAttribute('data-state', 'live', { timeout: 30_000 })
     await expect.poll(() => rpc<{ controlled: boolean }[]>('computer.list')[0]!.controlled).toBe(true)
-    await page.waitForTimeout(4000)
     await expect(page.getByTestId('computers-release')).toBeVisible()
     await expect(large).toHaveAttribute('data-control', '1')
     await expect(large).toHaveAttribute('data-state', 'live')
@@ -105,12 +104,7 @@ test('the owner watches a bot work on its desktop and takes control', async () =
     // Asleep, the panel shows a dimmed desktop; clicking it wakes the computer.
     const wake = page.getByTestId('computer-wake')
     await expect(wake).toBeVisible()
-    for (const theme of ['dark', 'light']) {
-      await page.evaluate((t) => document.documentElement.setAttribute('data-theme', t), theme)
-      await page.waitForTimeout(500)
-      await shot(page, `m8-computer-sleeping-${theme}.png`)
-    }
-    await page.evaluate(() => document.documentElement.setAttribute('data-theme', 'dark'))
+    await themedShot(page, 'm8-computer-sleeping')
     await wake.click()
     await expect(page.getByTestId('computer-status')).toHaveText('Running', { timeout: 60_000 })
     await expect(page.getByTestId('computer').getByTestId('screen')).toHaveAttribute('data-state', 'live', { timeout: 30_000 })

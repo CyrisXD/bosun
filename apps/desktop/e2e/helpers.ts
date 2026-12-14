@@ -108,6 +108,13 @@ export async function launch(extraEnv: Record<string, string> = {}, sameHome?: s
   }
 }
 
+/** Load the window again and wait until it is ready: the app re-reads everything it keeps (its
+ *  local settings and the daemon's state) the way it does at start, without a second launch. */
+export async function reopen(page: Page): Promise<void> {
+  await page.reload()
+  await page.waitForSelector('[data-ready="1"]')
+}
+
 /** Show a mode of the right panel (Overview, Browser, Files, Source control, Terminal, Computer). */
 export async function openMode(page: Page, mode: string): Promise<void> {
   const panel = page.getByTestId('panel')
@@ -143,7 +150,14 @@ export async function openHeroEdit(page: Page): Promise<void> {
   await page.getByTestId('hero-edit-panel').waitFor()
 }
 
-/** Screenshots are only written on request, so a plain test run leaves the repo clean. */
+/** Screenshots are only written on request (BOSUN_SHOTS), so a plain test run leaves the repo clean. */
+export const SHOOTING = !!process.env.BOSUN_SHOTS
+
+/** A wait that only matters for a picture: colours and fades easing before a shot. Off without BOSUN_SHOTS. */
+export async function settle(page: Page, ms: number): Promise<void> {
+  if (SHOOTING) await page.waitForTimeout(ms)
+}
+
 export async function shot(page: Page, name: string): Promise<void> {
   if (process.env.BOSUN_SHOTS) await page.screenshot({ path: join(SHOTS, name) })
 }
@@ -177,6 +191,7 @@ export async function panelTo(page: Page, px: number): Promise<void> {
 
 /** The same screen in both themes, written as `<name>-dark.png` and `<name>-light.png`. */
 export async function themedShot(page: Page, name: string): Promise<void> {
+  if (!process.env.BOSUN_SHOTS) return
   for (const theme of ['dark', 'light']) {
     await page.evaluate((t) => document.documentElement.setAttribute('data-theme', t), theme)
     // Colours ease over 150 ms.

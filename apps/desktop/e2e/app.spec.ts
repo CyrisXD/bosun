@@ -3,6 +3,9 @@ import { mkdirSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { type Launched, launch, say, shot } from './helpers'
 
+// The tests here share one app (beforeAll) and build on each other: one worker, in order.
+test.describe.configure({ mode: 'serial' })
+
 let t: Launched
 const measured: Record<string, number> = {}
 

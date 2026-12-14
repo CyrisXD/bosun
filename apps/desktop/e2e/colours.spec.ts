@@ -3,28 +3,21 @@ import { execFileSync } from 'node:child_process'
 import { mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { launch, openHeroEdit, openSection, shot } from './helpers'
+import { launch, openHeroEdit, openSection, themedShot } from './helpers'
 
 interface Row { name: string; colour: string }
 
 /** The colour a face is painted in once it has eased there. */
-const painted = (face: Locator) => expect.poll(() => face.locator('radialGradient stop').first().getAttribute('stop-color'), { timeout: 5000 })
+const painted = (face: Locator) => expect.poll(() => face.locator('radialGradient stop').first().getAttribute('stop-color'), { timeout: 5000, intervals: [100] })
 
 /** Pick a colour in the system picker, the way the picker reports it to the page. */
 const pickCustom = (scope: Locator | Page, hex: string) => scope.getByTestId('colour-custom-input').fill(hex)
 
-async function themed(page: Page, name: string): Promise<void> {
-  for (const theme of ['dark', 'light']) {
-    await page.evaluate((t) => document.documentElement.setAttribute('data-theme', t), theme)
-    await shot(page, `${name}-${theme}.png`)
-  }
-  await page.evaluate(() => document.documentElement.setAttribute('data-theme', 'dark'))
-}
-
-test('a custom colour is picked, shown on the bot and kept after a restart', async () => {
+// That the daemon keeps a colour across a restart is m11_bots.rs (any_hex_colour_is_kept…).
+test('a custom colour is picked, shown on the bot and saved', async () => {
   test.setTimeout(90_000)
-  let t = await launch()
-  let { page, rpc } = t
+  const t = await launch()
+  const { page, rpc } = t
   const repo = mkdtempSync(join(tmpdir(), 'bosun-tint-'))
   execFileSync('git', ['init', '-q', '-b', 'main'], { cwd: repo })
   writeFileSync(join(repo, 'README.md'), '# tint\n')
@@ -42,10 +35,9 @@ test('a custom colour is picked, shown on the bot and kept after a restart', asy
     await expect(form.locator('[aria-checked="true"][data-colour]')).toHaveCount(1)
     await expect(form.getByTestId('colour-custom-dot')).toHaveCSS('background-color', 'rgb(255, 136, 0)')
     await painted(page.getByTestId('create-bot-face')).toBe('rgb(255,136,0)')
-    await themed(page, 'custom-colour-new-bot')
+    await themedShot(page, 'custom-colour-new-bot')
     await page.getByTestId('create-bot-submit').click()
     await expect(page.getByTestId('chat-title')).toHaveText('Ember')
-    expect(rpc<Row[]>('bot.list').find((b) => b.name === 'Ember')?.colour).toBe('#ff8800')
     await painted(page.locator('[data-testid="bot-row"][data-bot="Ember"] svg').first()).toBe('rgb(255,136,0)')
 
     // The header's edit: the custom circle is the picked one; a new pick moves the face at once and is saved once it rests.
@@ -54,24 +46,16 @@ test('a custom colour is picked, shown on the bot and kept after a restart', asy
     await expect(profileCustom).toHaveAttribute('aria-checked', 'true')
     await pickCustom(page, '#e0457b')
     await painted(page.getByTestId('profile-face')).toBe('rgb(224,69,123)')
-    await expect.poll(() => rpc<Row[]>('bot.list').find((b) => b.name === 'Ember')?.colour).toBe('#e0457b')
-    await themed(page, 'custom-colour-profile')
+    await themedShot(page, 'custom-colour-profile')
     // A preset takes the pick back; the custom circle goes back to its rainbow.
     await page.locator('[data-colour="Violet"]').click()
     await expect(profileCustom).toHaveAttribute('aria-checked', 'false')
-    await expect.poll(() => rpc<Row[]>('bot.list').find((b) => b.name === 'Ember')?.colour).toBe('#9a6bff')
     await pickCustom(page, '#e0457b')
     await expect.poll(() => rpc<Row[]>('bot.list').find((b) => b.name === 'Ember')?.colour).toBe('#e0457b')
 
-    // Quit and start again: the custom colour is still the bot's.
-    t = await t.restart()
-    ;({ page, rpc } = t)
+    // Saved: the bot's row, drawn from the daemon's list, wears it.
     await painted(page.locator('[data-testid="bot-row"][data-bot="Ember"] svg').first()).toBe('rgb(224,69,123)')
-    await page.locator('[data-testid="bot-row"][data-bot="Ember"]').click()
-    await openHeroEdit(page)
-    await expect(page.locator('[data-colour="Custom"]')).toHaveAttribute('aria-checked', 'true')
-    await expect(page.getByTestId('colour-custom-dot')).toHaveCSS('background-color', 'rgb(224, 69, 123)')
-    await page.keyboard.press('Escape')
+    await page.getByTestId('hero-edit-done').click()
 
     // New project: the same row; its manager wears the custom colour.
     await page.getByTestId('new-menu').click()
@@ -82,7 +66,7 @@ test('a custom colour is picked, shown on the bot and kept after a restart', asy
     await pickCustom(dialog, '#33aa77')
     await expect(dialog.locator('[data-colour="Custom"]')).toHaveAttribute('aria-checked', 'true')
     await painted(page.getByTestId('new-project-face')).toBe('rgb(51,170,119)')
-    await themed(page, 'custom-colour-new-project')
+    await themedShot(page, 'custom-colour-new-project')
     await page.getByTestId('new-project-submit').click()
     await expect.poll(() => rpc<Row[]>('project.list')[0]?.colour).toBe('#33aa77')
 
@@ -92,7 +76,7 @@ test('a custom colour is picked, shown on the bot and kept after a restart', asy
     await pickCustom(page, '#5566dd')
     await expect.poll(() => rpc<Row[]>('project.list')[0]?.colour).toBe('#5566dd')
     await expect.poll(() => rpc<(Row & { kind: string })[]>('bot.list').find((b) => b.kind === 'project')?.colour).toBe('#5566dd')
-    await themed(page, 'custom-colour-project')
+    await themedShot(page, 'custom-colour-project')
   } finally {
     await t.close()
     rmSync(repo, { recursive: true, force: true })

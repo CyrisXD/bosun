@@ -3,7 +3,7 @@ import { execFileSync } from 'node:child_process'
 import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
 import { hostname, tmpdir, userInfo } from 'node:os'
 import { join } from 'node:path'
-import { type Launched, launch, openMode, panelTo, say, screenOf, themedShot } from './helpers'
+import { type Launched, launch, openMode, panelTo, say, screenOf, themedShot, settle } from './helpers'
 
 /** The panel's own top row: its mode icons; the header above the Overview; the owner's shells. */
 test('the panel holds its modes, opens on the bot, and has shells in the project folder', async () => {
@@ -89,7 +89,7 @@ test('the panel holds its modes, opens on the bot, and has shells in the project
     await expect(page.locator('[data-role="bot"][data-status="done"]').last()).toBeVisible()
     // No profile fold repeats it.
     await expect(panel.locator('[data-testid="panel-section"][data-section="profile"]')).toHaveCount(0)
-    await page.waitForTimeout(300)
+    await settle(page, 300)
     await themedShot(page, 'panel-hero-420')
     await panelTo(page, 300)
     await themedShot(page, 'panel-hero-300')
@@ -99,7 +99,7 @@ test('the panel holds its modes, opens on the bot, and has shells in the project
 
     // A pencil on the face edits the name and the colour in place; Esc puts the name back.
     await hero.getByTestId('hero-edit').hover()
-    await page.waitForTimeout(200)
+    await settle(page, 200)
     await themedShot(page, 'panel-hero-hover')
     await hero.getByTestId('hero-edit').click()
     const name = hero.getByTestId('bot-settings-name')
@@ -158,6 +158,9 @@ test('the panel holds its modes, opens on the bot, and has shells in the project
     await themedShot(page, 'panel-terminal-shells-300')
     await panelTo(page, 420)
     // The app menu's Terminal › New Shell (⌘` as a menu accelerator, which macOS leaves to the app).
+    // ⌘` reaches the page as a key and the menu as an accelerator: a second within 400 ms is the
+    // same press and is dropped, so this one comes after that.
+    await page.waitForTimeout(450)
     await t.app.evaluate(({ BrowserWindow, Menu }) => {
       const item = Menu.getApplicationMenu()?.getMenuItemById('new-shell')
       if (item?.accelerator !== 'CmdOrCtrl+`') throw new Error('no New Shell item with ⌘`')

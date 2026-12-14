@@ -48,6 +48,10 @@ The computer work that was not committed when phase 2 started is on `main`: `8ae
   `colours.spec.ts` and `settings.spec.ts` use the new `openHeroEdit` helper; fold lists and the
   narrow-fit check dropped `profile`.
 
+## Glass bot faces (2026-12-14)
+- Settings > Appearance > Bot faces (and the phone's Settings) picks Classic or Glass for every face. Glass is the app icon's tile: near-black, a curved sheen over the top half, a lit rim about a pixel wide at any size, a softer glow, a small shadow. Eyes keep each bot's colour. Kept in `localStorage` (`bosun.faceLook`), default Glass; Classic is kept (tag `faces-classic`).
+- `faces.spec.ts` flips it and checks every face follows and the choice survives a reload; `FACE_SHOTS=<dir>` leaves screenshots of both looks in dark and light.
+
 ## Panel Overview as accordion cards (2026-12-14)
 - The right panel's Overview matches the owner's Claude Design board: fold cards (icon, title,
   what is set under it, chevron) in groups Work (projects and tracked items), Setup and Running,

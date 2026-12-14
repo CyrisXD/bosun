@@ -1,6 +1,6 @@
 <script setup lang="ts">
-// Settings: the hosts this phone knows, and the theme.
-import { UiButton } from '@bosun/ui'
+// Settings: the hosts this phone knows, the theme and how bot faces look.
+import { UiButton, faceLook, setFaceLook } from '@bosun/ui'
 import { Plus } from 'lucide-vue-next'
 import { ref } from 'vue'
 import { type Host, app, forgetHost, push, setTheme } from '../store'
@@ -44,6 +44,16 @@ async function remove(h: Host): Promise<void> {
           v-for="t in ['dark', 'light'] as const" :key="t" type="button" role="radio" :aria-checked="app.theme === t" class="h-10 flex-1 rounded-lg text-[15px] capitalize"
           :class="app.theme === t ? 'bg-background font-medium shadow-sm' : 'text-muted-foreground'" :data-testid="`theme-${t}`" @click="setTheme(t)">
           {{ t }}
+        </button>
+      </div>
+    </section>
+    <section class="pt-6">
+      <h2 class="px-4 pb-1 text-[13px] text-muted-foreground">Bot faces</h2>
+      <div class="mx-4 flex gap-1 rounded-xl bg-secondary p-1" role="radiogroup" aria-label="Bot faces">
+        <button
+          v-for="l in ['classic', 'glass'] as const" :key="l" type="button" role="radio" :aria-checked="faceLook === l" class="h-10 flex-1 rounded-lg text-[15px] capitalize"
+          :class="faceLook === l ? 'bg-background font-medium shadow-sm' : 'text-muted-foreground'" :data-testid="`face-${l}`" @click="setFaceLook(l)">
+          {{ l }}
         </button>
       </div>
     </section>

@@ -1736,3 +1736,11 @@ that fails to load as "Picture no longer available", so they read the same.
   is not an empty strip above the header.
 - Change: to make the speed survive restarts, store `started_at` and `ended_at` on `messages` and
   read it; to bring the fold back, restore `SectionProfile` and its `openSection('profile')` calls.
+
+## Glass bot faces (2026-12-14)
+- **Glass is the default face; Classic is kept.** Faces now match the app icon (near-black tile,
+  sheen, lit rim). The old slate tile stays as Settings > Appearance > Bot faces > Classic, so going
+  back is one click (or flip the default in `packages/ui/src/botface.ts`). The tag `faces-classic`
+  marks `main` just before glass landed; `docs/screenshots/bot-faces-classic-vs-glass.png` shows both.
+- **One setting for every face**, kept per device in `localStorage` (`bosun.faceLook`), not on the
+  host: it is how this screen draws, like the theme.

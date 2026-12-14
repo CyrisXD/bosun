@@ -1744,3 +1744,20 @@ that fails to load as "Picture no longer available", so they read the same.
   marks `main` just before glass landed; `docs/screenshots/bot-faces-classic-vs-glass.png` shows both.
 - **One setting for every face**, kept per device in `localStorage` (`bosun.faceLook`), not on the
   host: it is how this screen draws, like the theme.
+
+## Unread replies (2026-12-14)
+- **One read mark per chat, on the host**, not per device: opening a chat on the phone reads it
+  on the Mac. The mark is a `seq` that only moves forward (two devices racing cannot un-read),
+  except `chat.unread`, which puts it just before the last bot reply.
+- **What counts**: finished bot messages (replies, worker notes, routine results in the bot's chat,
+  cards). Not the owner's words, not system dividers, not a reply still streaming (so nothing flashes
+  mid-stream), not archived ones. Sending in a chat reads it.
+- **Chats from before start read**: the table is made with each chat's newest `seq`, so an upgrade
+  does not light up every old reply. Made outside the numbered migrations, like `bots.source`, so
+  parallel branches do not collide.
+- **Read means seen**: open, window focused, scrolled to the bottom. The open row hides its mark
+  while the owner looks, so a reply landing there does not blink. Under the desktop tests the window
+  is never focused, so the page counts as looked at (`bosunShell.e2e`) and a test blurs it.
+- **Cyan, a status colour**: amber stays "needs you". `--unread` is a new token (dark `#4cc9f0`,
+  light `#0a84c6`). A dot plus a heavier name, never a count, to stay quiet.
+- **Dock badge** = chats that need the owner or have unread replies, across hosts.

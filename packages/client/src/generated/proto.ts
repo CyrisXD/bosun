@@ -221,7 +221,11 @@ source: string | null, project_id: string | null, approval_mode: ApprovalMode, s
 /**
  * The bot's own continuous chat.
  */
-chat_id: string, status: BotStatus, last_message: string | null, last_message_at: number | null, created_at: number, 
+chat_id: string, status: BotStatus, last_message: string | null, last_message_at: number | null, 
+/**
+ * Finished replies in its chat the owner has not seen (see `chat.read`).
+ */
+unread: number, created_at: number, 
 /**
  * A turn waits for its sign-in's usage limit to reset, then carries on by itself.
  */
@@ -557,7 +561,11 @@ export type Group = {
 /**
  * The chat's id.
  */
-id: string, name: string, bot_ids: Array<string>, last_message: string | null, last_message_at: number | null, created_at: number, };
+id: string, name: string, bot_ids: Array<string>, last_message: string | null, last_message_at: number | null, 
+/**
+ * Finished replies the owner has not seen (see `chat.read`).
+ */
+unread: number, created_at: number, };
 
 export type HostInfo = { id: string, name: string, 
 /**

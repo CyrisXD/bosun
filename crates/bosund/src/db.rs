@@ -154,6 +154,7 @@ fn bot_row(r: &Row) -> rusqlite::Result<Bot> {
         status: BotStatus::Idle,
         last_message: None,
         last_message_at: None,
+        unread: 0,
         created_at: r.get(11)?,
         limited: false,
         limit_resets_at: None,
@@ -310,6 +311,19 @@ impl Db {
         };
         if !has("bots", "source")? {
             conn.execute_batch("ALTER TABLE bots ADD COLUMN source TEXT;")?;
+        }
+        // What the owner has read, per chat. Chats from before it start read, so an upgrade does
+        // not light up every old reply.
+        let reads_existed: bool = conn
+            .prepare("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'chat_reads'")?
+            .exists([])?;
+        if !reads_existed {
+            conn.execute_batch(
+                "CREATE TABLE chat_reads (
+                   chat_id TEXT PRIMARY KEY REFERENCES chats(id) ON DELETE CASCADE, seq INTEGER NOT NULL
+                 );
+                 INSERT INTO chat_reads (chat_id, seq) SELECT chat_id, MAX(seq) FROM messages GROUP BY chat_id;",
+            )?;
         }
         Ok(Self { conn: Mutex::new(conn) })
     }
@@ -870,6 +884,58 @@ impl Db {
                 [],
                 msg_row,
             )
+        })
+    }
+    // ---- read state ----
+    /// Finished bot messages after the last one the owner has seen. The owner's own words and
+    /// Bosun's dividers never count; a reply still streaming counts once it is done.
+    pub fn unread(&self, chat_id: &str) -> RpcResult<u32> {
+        self.with(|c| {
+            c.query_row(
+                "SELECT COUNT(*) FROM messages WHERE chat_id = ?1 AND role = 'bot' AND status != 'streaming' \
+                 AND archived_at IS NULL \
+                 AND seq > COALESCE((SELECT seq FROM chat_reads WHERE chat_id = ?1), 0)",
+                [chat_id],
+                |r| r.get(0),
+            )
+        })
+    }
+    /// The owner has seen the chat up to `seq` (its last message when `None`). Never moves back.
+    /// True when something changed.
+    pub fn mark_read(&self, chat_id: &str, seq: Option<i64>) -> RpcResult<bool> {
+        self.with(|c| {
+            let seq: i64 = match seq {
+                Some(s) => s,
+                None => c.query_row(
+                    "SELECT COALESCE(MAX(seq), 0) FROM messages WHERE chat_id = ?1",
+                    [chat_id],
+                    |r| r.get(0),
+                )?,
+            };
+            c.execute(
+                "INSERT INTO chat_reads (chat_id, seq) VALUES (?1, ?2) \
+                 ON CONFLICT(chat_id) DO UPDATE SET seq = ?2 WHERE seq < ?2",
+                params![chat_id, seq],
+            )
+            .map(|n| n > 0)
+        })
+    }
+    /// Make the chat's last bot reply unread again. True when something changed.
+    pub fn mark_unread(&self, chat_id: &str) -> RpcResult<bool> {
+        self.with(|c| {
+            let last: Option<i64> = c.query_row(
+                "SELECT MAX(seq) FROM messages WHERE chat_id = ?1 AND role = 'bot' AND status != 'streaming' \
+                 AND archived_at IS NULL",
+                [chat_id],
+                |r| r.get(0),
+            )?;
+            let Some(last) = last else { return Ok(false) };
+            c.execute(
+                "INSERT INTO chat_reads (chat_id, seq) VALUES (?1, ?2) \
+                 ON CONFLICT(chat_id) DO UPDATE SET seq = ?2 WHERE seq > ?2",
+                params![chat_id, last - 1],
+            )
+            .map(|n| n > 0)
         })
     }
     pub fn last_message(&self, chat_id: &str) -> RpcResult<Option<Message>> {

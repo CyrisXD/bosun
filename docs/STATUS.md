@@ -26,6 +26,21 @@ Updated 2026-12-14.
 
 The computer work that was not committed when phase 2 started is on `main`: `8aebffa` (desktops with a live screen, seats and control leases) and `b1fd87d` (M8 follow-up: shell and desktop in separate containers). There is no `wip/computers` branch. Nothing was pushed; the repo has no remote.
 
+## Unread replies (2026-12-14)
+- Done: the host keeps what the owner has read per chat (`chat_reads`, shared by every app and
+  phone of the host); `Bot.unread` / `Group.unread`; `chat.read {chat_id, seq?}` and `chat.unread`
+  with `changed` signals; sending in a chat reads it. Desktop: an unread row has a heavier name,
+  lighter-to-ink time and preview, and a small cyan dot (amber needs-you wins the slot); a folded
+  folder, a tile of another section and the section menu get a dot; the tile's label says
+  "N unread"; right-click has Mark as read / Mark as unread (rows and the main bot). A chat is read
+  when it is open, the window is focused and the list is at its newest message; the open row never
+  flashes while you look at it. The Dock badge counts chats that need you or are unread
+  (`app.setBadgeCount`). Phone: Home rows and section chips show it; opening the chat reads it.
+- Tests: `crates/bosund/tests/unread.rs`, `apps/desktop/e2e/unread.spec.ts`,
+  `apps/mobile/e2e/unread.spec.ts`; screenshots `unread-*.png`.
+- Gaps: no system notifications; the phone app's own icon badge is unchanged (it counts cards);
+  `chat.read` is not limited to the owner (any paired device can mark).
+
 ## No popup over the chat (2026-12-14)
 - Messages carry no native `title` any more: hovering a reply used to show a tooltip with the time,
   cost and tokens ("Dec 14, 12:05 PM · $3.61, included in a subscription · 495k in, 73.2k out,

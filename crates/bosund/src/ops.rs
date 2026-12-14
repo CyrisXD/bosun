@@ -81,6 +81,7 @@ impl Daemon {
             bot.last_message = Some(preview(&m.blocks));
             bot.last_message_at = Some(m.created_at);
         }
+        bot.unread = self.db.unread(&bot.chat_id)?;
         Ok(bot)
     }
 
@@ -139,6 +140,7 @@ impl Daemon {
             status: BotStatus::Idle,
             last_message: None,
             last_message_at: None,
+            unread: 0,
             created_at: self.now(),
             limited: false,
             limit_resets_at: None,
@@ -375,6 +377,7 @@ impl Daemon {
             status: BotStatus::Idle,
             last_message: None,
             last_message_at: None,
+            unread: 0,
             created_at: self.now(),
             limited: false,
             limit_resets_at: None,
@@ -535,7 +538,19 @@ impl Daemon {
         self.db.insert_message(&mut m)?;
         self.hub.changed(format!("chat:{chat_id}"));
         self.hub.changed("bots");
+        self.hub.changed("groups");
         Ok(m)
+    }
+
+    /// The owner has seen a chat up to `seq` (all of it when `None`), or wants its last reply
+    /// unread again. Shared by every client of this host; they re-read on the signal.
+    pub fn mark_read(&self, chat_id: &str, seq: Option<i64>, unread: bool) -> RpcResult<()> {
+        let chat = self.db.chat(chat_id)?;
+        let changed = if unread { self.db.mark_unread(chat_id)? } else { self.db.mark_read(chat_id, seq)? };
+        if changed {
+            self.hub.changed(if chat.kind == ChatKind::Group { "groups" } else { "bots" });
+        }
+        Ok(())
     }
 
     // ---- items ----

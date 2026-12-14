@@ -12,7 +12,11 @@ everything else stays out of its way.
   is a card in its manager's chat, and the manager's face says "needs you" until it is answered.
 - In a reply, cards come after the words: first what the bot says, then the thing to press.
 - Colour is for two things only: a bot's identity (its glow) and status (green pass, amber needs
-  you, red failed). Everything else is ink on alpha.
+  you, cyan unread, red failed). Everything else is ink on alpha.
+- Unread replies are a quiet cyan dot (`--unread`) with a heavier name and ink preview; never a
+  count, and never on the chat you are looking at. Amber needs-you wins where both apply. A folded
+  folder, another section's tile and the section menu get the dot too; the Dock badge counts chats
+  that need you or are unread.
 - Borders are ink on alpha. No shadows.
 - Body text 14/20. Controls 32px high. Radius 12px; chat bubbles 18px; composer 22px.
 - One primary (ink) button per surface at most.

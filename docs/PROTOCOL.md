@@ -502,6 +502,17 @@ it should show; an app with a real browser draws it.
 - `chat.clear {chat_id}` → the divider `Message`. Refused while a turn runs or a clear is on.
   `chat.archive {chat_id, before_seq?, limit?}` → archived messages, newest page first (50, at
   most 500). `chat.compact {chat_id}` → how many bots compacted (Claude Code sessions only).
+
+## Unread replies
+- The host keeps, per chat, the last `seq` the owner has seen. It is one mark for all of the
+  owner's apps and phones on that host. `Bot.unread` and `Group.unread` count the finished bot
+  messages after it (not the owner's own, not system dividers, not one still streaming, not archived).
+- `chat.read {chat_id, seq?}` → `null`: seen up to `seq` (the newest message when left out); the
+  mark never moves back. Sending a message also reads the chat. `chat.unread {chat_id}` → `null`:
+  the last bot reply is unread again ("Mark as unread"). Either one, when it changes something,
+  sends `changed {topic: "bots"}` (a bot's chat) or `changed {topic: "groups"}` (a group's).
+- Clients mark a chat read when it is on screen, the window or app is in front, and the list is
+  scrolled to its newest message. Chats from before this existed start read.
 - `memory.history {bot_id? | chat_id?}` → `[MemoryVersion {id, at, source, text}]` (a group by its
   `chat_id`); `memory.restore {bot_id? | chat_id?, id}`; `memory.tidy {bot_id}` →
   `TidyResult {merged, retired, note}`. `BotSettings.nightly_tidy` (default on).
@@ -585,9 +596,9 @@ in `type`, in snake_case. Colours are `#rrggbb`.
 
 | Call | Signal | Fields a list needs |
 |---|---|---|
-| `bot.list` | `bots` | `id`, `name`, `colour`, `kind` (`project`, `personal`, `automation`), `project_id`, `chat_id`, `status` (`idle`, `thinking`, `working`, `coding`, `waiting`, `error`), `last_message`, `last_message_at` |
+| `bot.list` | `bots` | `id`, `name`, `colour`, `kind` (`project`, `personal`, `automation`), `project_id`, `chat_id`, `status` (`idle`, `thinking`, `working`, `coding`, `waiting`, `error`), `last_message`, `last_message_at`, `unread` |
 | `project.list` | `projects` | `id`, `name`, `path`, `colour`. The project's manager is the bot whose `project_id` is its id |
-| `group.list` | `groups` | `id` (also the chat id), `name`, `bot_ids`, `last_message`, `last_message_at` |
+| `group.list` | `groups` | `id` (also the chat id), `name`, `bot_ids`, `last_message`, `last_message_at`, `unread` |
 | `item.list {}` | `items` | `id`, `bot_id`, `title`, `status` (`needs_you`, `in_progress`, `waiting`, `done`), `updated_at` |
 | `card.pending` | `cards` | see above |
 | `worker.list {}` | `workers` | `id`, `project_id`, `name`, `branch`, `status` (`working`, `waiting`, `done`, `failed`, `stopped`) |

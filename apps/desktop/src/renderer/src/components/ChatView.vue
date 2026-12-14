@@ -10,6 +10,7 @@ import { RUNNING, app, canClear, chatKey, earlier, groupNeeds, isClearing, loadE
 import Composer from './Composer.vue'
 import { live } from '../lib/usage'
 import MessageRow from './MessageRow.vue'
+import { useReadMark } from '../lib/unread'
 import ViewHeader from './ViewHeader.vue'
 
 // Only the tail of a long chat is in the DOM. Scrolling up reveals more, a page at a time.
@@ -22,6 +23,7 @@ const composer = ref<InstanceType<typeof Composer>>()
 let atBottom = true
 let lastTop = 0
 let revealing = false
+const readMark = useReadMark(() => atBottom)
 
 const MENU_ITEM = 'flex h-8 cursor-default items-center gap-2 rounded-lg px-2.5 outline-none data-[disabled]:text-faint-foreground data-[highlighted]:bg-accent'
 /** What was cleared from this chat and asked for again ("Show earlier messages"), oldest first. */
@@ -130,6 +132,7 @@ async function onScroll(): Promise<void> {
   atBottom = el.scrollHeight - el.scrollTop - el.clientHeight < 80 || (atBottom && el.scrollTop >= lastTop)
   lastTop = el.scrollTop
   checkNeed()
+  readMark.check()
   if (el.scrollTop > 240 || revealing) return
   revealing = true
   const before = el.scrollHeight

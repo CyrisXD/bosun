@@ -142,6 +142,8 @@ export const METHODS = [
   'chat.archive',
   'chat.compact',
   'chat.seed',
+  'chat.read',
+  'chat.unread',
   'card.answer',
   'card.pending',
   'file.upload',

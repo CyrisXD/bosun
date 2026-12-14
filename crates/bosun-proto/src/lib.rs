@@ -757,6 +757,9 @@ proto! {
         pub status: BotStatus,
         pub last_message: Option<String>,
         pub last_message_at: Option<i64>,
+        /// Finished replies in its chat the owner has not seen (see `chat.read`).
+        #[serde(default)]
+        pub unread: u32,
         pub created_at: i64,
         /// A turn waits for its sign-in's usage limit to reset, then carries on by itself.
         #[serde(default)]
@@ -881,6 +884,9 @@ proto! {
         pub bot_ids: Vec<String>,
         pub last_message: Option<String>,
         pub last_message_at: Option<i64>,
+        /// Finished replies the owner has not seen (see `chat.read`).
+        #[serde(default)]
+        pub unread: u32,
         pub created_at: i64,
     }
 

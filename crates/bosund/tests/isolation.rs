@@ -234,6 +234,17 @@ async fn a_bot_in_a_vm_runs_through_msb_with_its_folders_and_the_daemons_port() 
     say(&c, &chat, "once more").await;
     let last = calls().lines().rfind(|l| l.starts_with("create")).unwrap().to_string();
     assert!(last.ends_with("allow@github.com:tcp,allow@*.github.com:tcp"), "{last}");
+    // A new size changes the VM in place: no new VM, its disk kept.
+    let creates = calls().lines().filter(|l| l.starts_with("create")).count();
+    settings["vm_memory_mb"] = json!(4096);
+    settings["vm_cpus"] = json!(3);
+    c.call("bot.update", json!({ "id": id, "settings": settings })).await.unwrap();
+    say(&c, &chat, "bigger").await;
+    assert_eq!(calls().lines().filter(|l| l.starts_with("create")).count(), creates, "{}", calls());
+    let name = format!("bosun-{}", id.replace('_', "-"));
+    assert!(calls().contains(&format!("modify {name} -c 3 -m 4096M --restart")), "{}", calls());
+    say(&c, &chat, "same size").await;
+    assert_eq!(calls().matches("modify ").count(), 1, "{}", calls());
 
     // Deleting the bot removes its VM.
     c.call("bot.delete", json!({ "id": id })).await.unwrap();

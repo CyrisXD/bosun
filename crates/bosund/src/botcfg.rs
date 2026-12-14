@@ -130,6 +130,12 @@ impl Daemon {
                 return Err(RpcErr::invalid(format!("two MCP servers are named {}", m.name)));
             }
         }
+        if s.vm_memory_mb != 0 {
+            s.vm_memory_mb = s.vm_memory_mb.clamp(512, 32768);
+        }
+        if s.vm_cpus != 0 {
+            s.vm_cpus = s.vm_cpus.clamp(1, 8);
+        }
         if let Some(allow) = &mut s.message_allow {
             allow.sort();
             allow.dedup();

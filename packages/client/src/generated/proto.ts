@@ -352,7 +352,15 @@ allow_dirs: Array<string>,
  * Sandboxed: the only sites it may reach (and their subdomains). Empty: the public
  * internet, never this network or this machine's other services.
  */
-allow_sites: Array<string>, };
+allow_sites: Array<string>, 
+/**
+ * Isolated VM: memory in MiB (0: 2048). Memory it doesn't use goes back to the host.
+ */
+vm_memory_mb: number, 
+/**
+ * Isolated VM: virtual CPUs (0: 2).
+ */
+vm_cpus: number, };
 
 /**
  * A skill a bot has, by the name its agent knows it by (`bot.skills`, the `/` picker).

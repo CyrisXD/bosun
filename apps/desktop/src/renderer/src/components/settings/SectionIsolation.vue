@@ -10,6 +10,7 @@ import { computed, ref, watch } from 'vue'
 import { ADD, FIELD, ICON, LIST, ROW, useBotEdit } from '../../lib/botEdit'
 import type { HostConn } from '../../store'
 import EmptyState from './EmptyState.vue'
+import Segmented from './Segmented.vue'
 import SettingsGroup from './SettingsGroup.vue'
 
 const props = defineProps<{ host: HostConn; bot: Bot }>()
@@ -52,6 +53,12 @@ const level = computed(() => (props.bot.settings.isolation || '') as Level)
 const pick = (l: Level): void => {
   if (l !== level.value && !why(l)) void set({ isolation: l })
 }
+
+// ---- the VM's size ----
+const MEMORY = [1024, 2048, 4096, 8192].map((mb) => ({ value: String(mb), label: `${mb / 1024} GB`, attrs: { 'data-vm-memory': String(mb) } }))
+const CPUS = [1, 2, 4].map((n) => ({ value: String(n), label: String(n), attrs: { 'data-vm-cpus': String(n) } }))
+const memory = computed(() => String(props.bot.settings.vm_memory_mb || 2048))
+const cpus = computed(() => String(props.bot.settings.vm_cpus || 2))
 
 const dir = ref('')
 const site = ref('')
@@ -98,6 +105,24 @@ async function addSite(): Promise<void> {
             <li v-for="c in l.cannot" :key="c" class="flex items-start gap-1.5 text-muted-foreground"><X :size="13" class="mt-[3px] shrink-0" />{{ c }}</li>
           </ul>
         </button>
+      </div>
+    </SettingsGroup>
+
+    <SettingsGroup
+      v-if="level === 'vm'" title="Its computer's size"
+      hint="The most it may use. Memory it isn't using goes back to this Mac. A change applies on its next message, with a quick restart.">
+      <template #more>
+        <p>About 1 GB is plenty for a bot that chats and runs small scripts. Give it 2 GB if it uses a browser, and 4 GB or more to build and run big projects.</p>
+      </template>
+      <div :class="LIST">
+        <div :class="ROW">
+          <span class="min-w-0 flex-1">Memory</span>
+          <Segmented :model-value="memory" label="Memory" :options="MEMORY" @update:model-value="(v) => set({ vm_memory_mb: Number(v) })" />
+        </div>
+        <div :class="ROW">
+          <span class="min-w-0 flex-1">Processors</span>
+          <Segmented :model-value="cpus" label="Processors" :options="CPUS" @update:model-value="(v) => set({ vm_cpus: Number(v) })" />
+        </div>
       </div>
     </SettingsGroup>
 

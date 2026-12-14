@@ -574,6 +574,12 @@ proto! {
         /// internet, never this network or this machine's other services.
         #[serde(default)]
         pub allow_sites: Vec<String>,
+        /// Isolated VM: memory in MiB (0: 2048). Memory it doesn't use goes back to the host.
+        #[serde(default)]
+        pub vm_memory_mb: u32,
+        /// Isolated VM: virtual CPUs (0: 2).
+        #[serde(default)]
+        pub vm_cpus: u32,
     }
 
     /// Which isolation levels this host can run, each `None` when it can, or why not.

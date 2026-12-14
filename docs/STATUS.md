@@ -1220,7 +1220,8 @@ Gaps: no confirmation email, so anyone can add someone else's address.
 - **In its own computer (Isolated VM)** now runs (`vm.rs`), on microsandbox (libkrun) through
   its `msb` CLI: one VM per bot (`debian:trixie-slim`, no Node), made on its first run, with
   Claude Code (its install script) and Codex (its musl release) installed on the VM's disk, about
-  a minute. VMs made earlier on `node:22-bookworm` keep working until rebuilt.
+  a minute. A VM made earlier on `node:22-bookworm` is remade on its next message (the image is
+  part of its stamp); its sign-ins are in `/bosun-state` and stay.
 - **Memory goes back to the Mac**: stock microsandbox never returns a VM's freed memory (issue
   #1938). Patched build (libkrun fork, balloon free-page reporting replaces freed 2 MiB blocks,
   port of libkrun PR #931) at `~/PROJECTS/microsandbox-patch`, installed as
@@ -1308,3 +1309,10 @@ Gaps: no confirmation email, so anyone can add someone else's address.
   `settings.message_allow` (`null`: any). The daemon refuses `bot_message` and `hand_off` to a
   bot off the list and names who it may reach. The main bot is never a target, and it can't
   change these lists (its `bot_update` sets only effort). Tests: `m6_groups`, `messaging.spec.ts`.
+- **VM size**: a bot set to Isolated VM shows "Its computer's size": memory 1, 2 (default), 4
+  or 8 GB, and 1, 2 (default) or 4 processors (`vm_memory_mb`, `vm_cpus`; 0 is the default).
+  A new size is applied on the next message with `msb modify NAME -c N -m XM --restart` (or
+  without `--restart`, then `start`, when stopped): the VM keeps its disk, checked by hand up
+  and down (2 GB to 6 GB and to 1 GB). The size is left out of the VM's stamp and kept in
+  `vm/<bot>/size`, so a VM made before sizes existed is not remade. Tests: `isolation`,
+  `vmsize.spec.ts`.

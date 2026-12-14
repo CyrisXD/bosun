@@ -201,6 +201,16 @@ pub fn vm_name(bot_id: &str) -> String {
     format!("bosun-{}", bot_id.replace('_', "-"))
 }
 
+/// A VM's size when the owner hasn't picked one: CPUs and memory in MiB.
+pub const DEFAULT_SIZE: (u32, u32) = (2, 2048);
+
+/// The size the owner picked for a bot's VM (0: the default), kept in range.
+pub fn vm_size(s: &bosun_proto::BotSettings) -> (u32, u32) {
+    let cpus = if s.vm_cpus == 0 { DEFAULT_SIZE.0 } else { s.vm_cpus.clamp(1, 8) };
+    let mb = if s.vm_memory_mb == 0 { DEFAULT_SIZE.1 } else { s.vm_memory_mb.clamp(512, 32768) };
+    (cpus, mb)
+}
+
 /// The `msb create` arguments for a bot's VM.
 pub fn create_args(
     name: &str,
@@ -209,6 +219,7 @@ pub fn create_args(
     state: &Path,
     port: u16,
     sites: &[String],
+    size: (u32, u32),
 ) -> Vec<String> {
     // Not strict: a site on the list is matched by the name the TLS handshake asks for (SNI),
     // without microsandbox reading the traffic.
@@ -219,10 +230,6 @@ pub fn create_args(
         name,
         "--replace",
         "-q",
-        "-c",
-        "2",
-        "-m",
-        "2048",
         "--net-strict=false",
         "--net-default-egress",
         "deny",
@@ -230,6 +237,8 @@ pub fn create_args(
     .iter()
     .map(|s| s.to_string())
     .collect();
+    // Where the size always was, so a VM made before sizes could be picked is not remade.
+    a.splice(6..6, ["-c".into(), size.0.to_string(), "-m".into(), size.1.to_string()]);
     // microsandbox wants the host side resolved; inside, the path is the one Bosun hands out.
     let host = |p: &Path| real(p).to_string_lossy().into_owned();
     for p in rw {
@@ -303,10 +312,17 @@ impl Daemon {
 
         let name = vm_name(&bot.id);
         let port = self.port();
-        let args = create_args(&name, &rw, &ro, &state, port, &bot.settings.allow_sites);
+        let size = vm_size(&bot.settings);
+        let args = create_args(&name, &rw, &ro, &state, port, &bot.settings.allow_sites, size);
         let stamp = self.config.home.join("vm").join(&bot.id).join("made-with");
         let installed = self.config.home.join("vm").join(&bot.id).join("agents-installed");
-        let want = args.join("\n");
+        // The stamp leaves the size out: a new size changes the VM in place, its disk kept.
+        let want =
+            create_args(&name, &rw, &ro, &state, port, &bot.settings.allow_sites, DEFAULT_SIZE).join("\n");
+        let size_file = self.config.home.join("vm").join(&bot.id).join("size");
+        let size_now = format!("{} {}", size.0, size.1);
+        let size_was = std::fs::read_to_string(&size_file)
+            .unwrap_or_else(|_| format!("{} {}", DEFAULT_SIZE.0, DEFAULT_SIZE.1));
         {
             let _one = ENSURE.lock().await;
             let status = msb(&bin, &["status".into(), name.clone(), "--format".into(), "json".into()]).await;
@@ -325,6 +341,30 @@ impl Daemon {
                         .await
                         .map_err(|e| RpcErr::internal(format!("could not make the VM: {e}")))?;
                     std::fs::write(&stamp, &want)?;
+                    std::fs::write(&size_file, &size_now)?;
+                } else if size_was.trim() != size_now {
+                    tracing::info!("resizing the VM of {} to {size_now}", bot.name);
+                    let running = status.as_deref().unwrap_or_default().contains("\"Running\"");
+                    let mut m = vec![
+                        "modify".into(),
+                        name.clone(),
+                        "-c".into(),
+                        size.0.to_string(),
+                        "-m".into(),
+                        format!("{}M", size.1),
+                    ];
+                    if running {
+                        m.push("--restart".into());
+                    }
+                    msb(&bin, &m)
+                        .await
+                        .map_err(|e| RpcErr::internal(format!("could not resize the VM: {e}")))?;
+                    std::fs::write(&size_file, &size_now)?;
+                    if !running {
+                        msb(&bin, &["start".into(), name.clone()])
+                            .await
+                            .map_err(|e| RpcErr::internal(format!("could not start the VM: {e}")))?;
+                    }
                 } else if !status.as_deref().unwrap_or_default().contains("\"Running\"") {
                     msb(&bin, &["start".into(), name.clone()])
                         .await
@@ -647,14 +687,17 @@ mod tests {
             Path::new("/h/vm/b/state"),
             4100,
             &[],
+            DEFAULT_SIZE,
         );
         let j = a.join(" ");
+        assert!(j.starts_with("create debian:trixie-slim --name bosun-b --replace -q -c 2 -m 2048 "), "{j}");
         assert!(j.contains("--mount-dir /p/repo:/p/repo "), "{j}");
         assert!(j.contains("--mount-dir /h/library:/h/library:ro"), "{j}");
         assert!(j.contains("--mount-dir /h/vm/b/state:/bosun-state:uid=0,gid=0"), "{j}");
         assert!(j.contains("--net-default-egress deny"), "{j}");
         assert!(j.ends_with("--net-rule allow@dns,allow@host:tcp:4100,allow@public"), "{j}");
-        let a = create_args("bosun-b", &[], &[], Path::new("/r"), 1, &["github.com".into()]);
+        let a = create_args("bosun-b", &[], &[], Path::new("/r"), 1, &["github.com".into()], (4, 4096));
+        assert!(a.join(" ").contains(" -c 4 -m 4096 "), "{a:?}");
         assert!(a.last().unwrap().ends_with("allow@github.com:tcp,allow@*.github.com:tcp"), "{a:?}");
     }
 

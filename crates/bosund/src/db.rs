@@ -83,7 +83,7 @@ pub struct Card {
 }
 
 const PROJECT_COLS: &str = "id, name, path, colour, icon, default_branch, worktree_root, setup_script, run_commands, env_files, fence, created_at";
-const BOT_COLS: &str = "id, kind, name, colour, instructions, harness, model, account, project_id, approval_mode, chat_id, created_at, settings, source";
+const BOT_COLS: &str = "id, kind, name, colour, instructions, harness, model, account, project_id, approval_mode, chat_id, created_at, settings, source, avatar";
 const MSG_COLS: &str = "id, chat_id, seq, role, bot_id, blocks, status, created_at";
 const ITEM_COLS: &str = "id, bot_id, title, body, status, comments, created_at, updated_at";
 const ROUTINE_COLS: &str = "id, bot_id, name, prompt, triggers, filters, active, timezone, in_chat, remember_items, next_run_at, last_run_at, created_at, approval_mode";
@@ -114,7 +114,7 @@ fn insert_bot_rows(c: &Connection, b: &Bot) -> rusqlite::Result<()> {
         params![b.chat_id, b.name, b.created_at],
     )?;
     c.execute(
-        &format!("INSERT INTO bots ({BOT_COLS}) VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12,?13,?14)"),
+        &format!("INSERT INTO bots ({BOT_COLS}) VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12,?13,?14,?15)"),
         params![
             b.id,
             es(&b.kind),
@@ -129,7 +129,8 @@ fn insert_bot_rows(c: &Connection, b: &Bot) -> rusqlite::Result<()> {
             b.chat_id,
             b.created_at,
             js(&b.settings),
-            b.source
+            b.source,
+            b.avatar
         ],
     )?;
     c.execute("INSERT INTO chat_members (chat_id, bot_id) VALUES (?1, ?2)", [&b.chat_id, &b.id])?;
@@ -158,6 +159,7 @@ fn bot_row(r: &Row) -> rusqlite::Result<Bot> {
         created_at: r.get(11)?,
         limited: false,
         limit_resets_at: None,
+        avatar: r.get(14)?,
     })
 }
 
@@ -311,6 +313,9 @@ impl Db {
         };
         if !has("bots", "source")? {
             conn.execute_batch("ALTER TABLE bots ADD COLUMN source TEXT;")?;
+        }
+        if !has("bots", "avatar")? {
+            conn.execute_batch("ALTER TABLE bots ADD COLUMN avatar TEXT;")?;
         }
         // What the owner has read, per chat. Chats from before it start read, so an upgrade does
         // not light up every old reply.
@@ -636,6 +641,9 @@ impl Db {
                 e
             }
         })
+    }
+    pub fn set_avatar(&self, bot_id: &str, avatar: Option<&str>) -> RpcResult<()> {
+        self.with(|c| c.execute("UPDATE bots SET avatar = ?2 WHERE id = ?1", params![bot_id, avatar]).map(|_| ()))
     }
     pub fn save_bot(&self, b: &Bot) -> RpcResult<()> {
         self.with(|c| {
@@ -1454,7 +1462,7 @@ impl Db {
     pub fn insert_routine(&self, r: &Routine) -> RpcResult<()> {
         self.with(|c| {
             c.execute(
-                &format!("INSERT INTO routines ({ROUTINE_COLS}) VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12,?13,?14)"),
+                &format!("INSERT INTO routines ({ROUTINE_COLS}) VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12,?13,?14,?15)"),
                 params![
                     r.id,
                     r.bot_id,

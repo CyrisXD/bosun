@@ -1,5 +1,6 @@
 <script setup lang="ts">
 // A group is a name and two to ten bots from one host.
+import { avatarOf } from '../lib/avatars'
 import { BotFace, UiButton } from '@bosun/ui'
 import { Check } from 'lucide-vue-next'
 import { computed, ref, watch } from 'vue'
@@ -54,7 +55,7 @@ async function create(): Promise<void> {
         <button
           v-for="b in (host?.bots ?? []).filter((x) => x.kind !== 'main')" :key="b.id" type="button" role="checkbox" :aria-checked="picked.includes(b.id)" data-testid="group-member" :data-bot="b.name"
           class="flex h-11 items-center gap-2.5 rounded-lg px-2 text-left hover:bg-secondary" @click="toggle(b.id)">
-          <BotFace state="idle" still :color="b.colour" :size="28" />
+          <BotFace state="idle" still :color="b.colour" :image="avatarOf(b)" :size="28" />
           <span class="min-w-0 flex-1 truncate">{{ b.name }}</span>
           <Check v-if="picked.includes(b.id)" :size="16" class="text-foreground" />
         </button>

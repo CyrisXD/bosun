@@ -7,9 +7,11 @@
 // field and the lines under it into the colour circles.
 import type { Bot } from '@bosun/client'
 import { BotFace, ColourSwatches, faceForStatus } from '@bosun/ui'
-import { Pencil } from 'lucide-vue-next'
+import { ImagePlus, Pencil, Trash2 } from 'lucide-vue-next'
 import { computed, nextTick, ref, watch } from 'vue'
+import { avatarOf } from '../../lib/avatars'
 import { useColourDraft } from '../../lib/colourDraft'
+import AvatarDialog from '../AvatarDialog.vue'
 import { choicesOf, effortLabel, resolveRun, sourceName } from '../../lib/models'
 import { speeds } from '../../lib/speed'
 import { budgetBars, live, usd } from '../../lib/usage'
@@ -107,6 +109,21 @@ function cancel(): void {
   editing.value = false
   editError.value = ''
 }
+// ---- its picture ----
+const picked = ref<File | null>(null)
+const fileEl = ref<HTMLInputElement | null>(null)
+function pick(e: Event): void {
+  const input = e.target as HTMLInputElement
+  picked.value = input.files?.[0] ?? null
+  input.value = ''
+}
+async function removePicture(): Promise<void> {
+  try {
+    await props.host.client.call('bot.set_avatar', { bot_id: props.bot.id, data_url: null })
+  } catch (e) {
+    editError.value = (e as Error).message
+  }
+}
 const colour = useColourDraft(() => ({ id: props.bot.id, colour: props.bot.colour, save: (c: string) => void save({ colour: c }) }))
 </script>
 
@@ -116,9 +133,9 @@ const colour = useColourDraft(() => ({ id: props.bot.id, colour: props.bot.colou
       <!-- The face: alive, and the way into editing. -->
       <button
         type="button" class="group/face relative shrink-0 rounded-[30%] outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:cursor-default"
-        :aria-label="editing ? undefined : `Edit ${bot.name}'s name and colour`" :title="editing ? undefined : 'Edit name and colour'" :disabled="editing"
+        :aria-label="editing ? undefined : `Edit ${bot.name}'s name, colour and picture`" :title="editing ? undefined : 'Edit name, colour and picture'" :disabled="editing"
         data-testid="hero-edit" @click="startEdit">
-        <BotFace data-testid="profile-face" :state="face" :color="colour.draft.value || bot.colour" :size="56" />
+        <BotFace data-testid="profile-face" :state="face" :color="colour.draft.value || bot.colour" :image="avatarOf(bot)" :size="56" />
         <span
           v-if="!editing" aria-hidden="true"
           class="absolute inset-0 grid place-items-center rounded-[30%] bg-black/45 text-white opacity-0 transition-opacity duration-150 group-hover/face:opacity-100 group-focus-visible/face:opacity-100">
@@ -153,6 +170,15 @@ const colour = useColourDraft(() => ({ id: props.bot.id, colour: props.bot.colou
         <p v-else class="min-w-0 flex-1 text-xs leading-4 text-muted-foreground">A manager wears its project's colour. Change it under Project.</p>
         <button type="button" data-testid="hero-edit-done" class="ml-auto h-7 shrink-0 rounded-lg bg-foreground px-3 text-xs font-medium text-background hover:opacity-90" @click="done">Done</button>
       </div>
+      <div class="mt-3 flex items-center gap-2 text-xs">
+        <input ref="fileEl" type="file" accept="image/png,image/jpeg,image/webp,image/gif,image/avif,image/heic" class="hidden" data-testid="avatar-file" @change="pick" />
+        <button type="button" data-testid="avatar-upload" class="inline-flex h-7 items-center gap-1.5 rounded-lg bg-secondary px-2.5 hover:bg-accent" @click="fileEl?.click()">
+          <ImagePlus :size="14" />{{ bot.avatar ? 'Change picture' : 'Upload a picture' }}
+        </button>
+        <button v-if="bot.avatar" type="button" data-testid="avatar-remove" class="inline-flex h-7 items-center gap-1.5 rounded-lg px-2.5 text-muted-foreground hover:bg-accent hover:text-foreground" @click="removePicture">
+          <Trash2 :size="14" />Use the face
+        </button>
+      </div>
       <p v-if="editError" class="mt-2 text-xs text-destructive" data-testid="hero-edit-error">{{ editError }}</p>
     </div>
 
@@ -181,5 +207,6 @@ const colour = useColourDraft(() => ({ id: props.bot.id, colour: props.bot.colou
         <dt class="mt-0.5 truncate text-xs leading-4 text-muted-foreground">Today</dt>
       </div>
     </dl>
+    <AvatarDialog :bot="picked ? bot : null" :host="host" :file="picked" @close="picked = null" />
   </section>
 </template>

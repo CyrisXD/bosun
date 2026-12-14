@@ -1,6 +1,7 @@
 <script setup lang="ts">
 // A group's panel: the same Overview of folds as a bot's, with what a group has: its members,
 // the memory they share, what they track, and what they spent. Deleting it is last.
+import { avatarOf } from '../lib/avatars'
 import { BotFace, UiButton, faceForStatus } from '@bosun/ui'
 import { Database, ListChecks, Pencil, TriangleAlert, Users, X } from 'lucide-vue-next'
 import { computed, nextTick, ref, watch } from 'vue'
@@ -92,7 +93,7 @@ async function remove(): Promise<void> {
             type="button" class="group/face relative grid size-14 shrink-0 place-items-center rounded-[30%] bg-secondary outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:cursor-default"
             :aria-label="editing ? undefined : `Rename ${group.name}`" :title="editing ? undefined : 'Rename'" :disabled="editing" data-testid="hero-edit" @click="startEdit">
             <span class="flex -space-x-2.5">
-              <BotFace v-for="b in members.slice(0, 3)" :key="b.id" :state="faceForStatus(b.status)" :color="b.colour" :size="22" class="rounded-[30%] ring-2 ring-secondary" />
+              <BotFace v-for="b in members.slice(0, 3)" :key="b.id" :state="faceForStatus(b.status)" :color="b.colour" :image="avatarOf(b)" :size="22" class="rounded-[30%] ring-2 ring-secondary" />
             </span>
             <span v-if="!editing" aria-hidden="true" class="absolute inset-0 grid place-items-center rounded-[30%] bg-black/45 text-white opacity-0 transition-opacity duration-150 group-hover/face:opacity-100 group-focus-visible/face:opacity-100">
               <Pencil :size="15" :stroke-width="2" />
@@ -118,7 +119,7 @@ async function remove(): Promise<void> {
       <PanelSection id="members" title="Members" :icon="Users" :summary="members.map((b) => b.name).join(', ')">
         <div v-for="b in members" :key="b.id" class="group/member flex h-10 items-center rounded-lg hover:bg-secondary" data-testid="group-panel-member" :data-bot="b.name">
           <button type="button" class="flex h-full min-w-0 flex-1 items-center gap-2.5 px-2 text-left" @click="selectBot(host.key, b.id)">
-            <BotFace :state="faceForStatus(b.status)" :color="b.colour" :size="24" />
+            <BotFace :state="faceForStatus(b.status)" :color="b.colour" :image="avatarOf(b)" :size="24" />
             <span class="min-w-0 flex-1 truncate">{{ b.name }}</span>
             <span class="text-xs text-faint-foreground group-hover/member:hidden">@{{ b.name.split(' ')[0] }}</span>
           </button>

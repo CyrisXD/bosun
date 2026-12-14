@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { avatarOf } from '../lib/avatars'
 import type { Bot, Message, UsageTotal } from '@bosun/client'
 import { BlockView, BotFace, MarkdownText, type MentionBlock, MentionText, ToolSteps, cardsLast, faceForStatus } from '@bosun/ui'
 import { CircleAlert } from 'lucide-vue-next'
@@ -103,7 +104,7 @@ const readSelection = (): void => void (selection.value = window.getSelection()?
   <!-- A bot: face on the left, plain text and blocks. No bubble. -->
   <RowMenu v-else :items="menu">
   <div :data-mid="message.id" data-role="bot" :data-status="message.status" :data-cost="usage?.cost_usd ?? undefined" class="flex gap-3 py-2.5" @contextmenu.capture="readSelection">
-    <BotFace :state="face" :color="bot?.colour" :size="28" :still="!streaming" class="mt-0.5" />
+    <BotFace :state="face" :color="bot?.colour" :image="avatarOf(bot)" :size="28" :still="!streaming" class="mt-0.5" />
     <div class="flex min-w-0 flex-1 flex-col items-start gap-2" :class="current && 'rounded-lg ring-2 ring-warning/60 ring-offset-4 ring-offset-background'">
       <div v-if="showName" class="text-[13px] leading-[18px] font-medium" :style="{ color: bot?.colour }">{{ bot?.name }}</div>
       <template v-for="{ block: b, index: i } in visible" :key="i">

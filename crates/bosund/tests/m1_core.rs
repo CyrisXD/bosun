@@ -64,6 +64,41 @@ async fn restart_keeps_data() {
 }
 
 #[tokio::test]
+async fn a_bot_picture_is_kept_fetched_by_hash_and_removed_with_the_bot() {
+    let home = tempfile::tempdir().unwrap();
+    let h = start(home.path()).await;
+    let c = client(&h).await;
+    let bot = make_bot(&c, "Pic").await;
+    let id = bot["id"].as_str().unwrap();
+    assert_eq!(bot["avatar"], Value::Null);
+    // A 1x1 PNG.
+    let png = "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==";
+    let set = c.call("bot.set_avatar", json!({ "bot_id": id, "data_url": png })).await.unwrap();
+    let hash = set["avatar"].as_str().unwrap().to_string();
+    assert_eq!(hash.len(), 16);
+    assert!(wait_changed(&c, "bots").await);
+    assert_eq!(c.call("bot.avatar", json!({ "bot_id": id })).await.unwrap()["data_url"], png);
+    // Anything that isn't a picture is refused, and the old one stays.
+    let svg = "data:image/svg+xml;base64,PHN2ZyBvbmxvYWQ9YWxlcnQoMSk+";
+    assert!(c.call("bot.set_avatar", json!({ "bot_id": id, "data_url": svg })).await.is_err());
+    assert_eq!(c.call("bot.get", json!({ "id": id })).await.unwrap()["avatar"], hash.as_str());
+    // Kept over a restart.
+    drop(c);
+    h.stop().await;
+    let h = start(home.path()).await;
+    let c = client(&h).await;
+    assert_eq!(c.call("bot.list", Value::Null).await.unwrap()[0]["avatar"], hash.as_str());
+    // Taken away: the bot draws its face again.
+    let cleared = c.call("bot.set_avatar", json!({ "bot_id": id })).await.unwrap();
+    assert_eq!(cleared["avatar"], Value::Null);
+    assert_eq!(c.call("bot.avatar", json!({ "bot_id": id })).await.unwrap()["data_url"], Value::Null);
+    c.call("bot.set_avatar", json!({ "bot_id": id, "data_url": png })).await.unwrap();
+    c.call("bot.delete", json!({ "id": id })).await.unwrap();
+    assert!(!home.path().join("avatars").join(id).exists());
+    h.stop().await;
+}
+
+#[tokio::test]
 async fn wrong_token_is_refused() {
     let home = tempfile::tempdir().unwrap();
     let h = start(home.path()).await;

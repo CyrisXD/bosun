@@ -12,7 +12,7 @@ import {
   AMBER, type BotFaceState, type FaceLook, GREEN, ORANGE, OVERLAY, OVERLAY_KEYS, clipPts, faceLook, faceStill, hex, mix, rgb, target, ticker,
 } from './botface'
 
-const props = withDefaults(defineProps<{ state?: BotFaceState; color?: string; size?: number; still?: boolean; look?: FaceLook }>(), {
+const props = withDefaults(defineProps<{ state?: BotFaceState; color?: string; size?: number; still?: boolean; look?: FaceLook; image?: string }>(), {
   state: 'idle',
   color: '#44e3ff',
   size: 64,
@@ -136,9 +136,18 @@ function frame(dt: number, t: number): void {
 frame(0, 0)
 // A still face is drawn once per prop change; a live one joins the shared loop.
 watch(() => [props.state, props.color, still.value], () => still.value && frame(0, now))
-watch(still, (s) => (s || REDUCED ? ticker.del(frame) : ticker.add(frame)))
+// A picture doesn't move: only a drawn face joins the loop.
+const animated = computed(() => !still.value && !REDUCED && !props.image)
+watch(animated, (a) => (a ? ticker.add(frame) : ticker.del(frame)))
 onMounted(() => {
-  if (!still.value && !REDUCED) ticker.add(frame)
+  if (animated.value) ticker.add(frame)
+})
+/** The ring round a picture: the colour a drawn face would glow in for this state. */
+const ring = computed(() => {
+  const st = props.state
+  if (st === 'error') return ORANGE
+  if (st === 'confused') return AMBER
+  return ['working', 'thinking', 'coding', 'listening'].includes(st) ? props.color : undefined
 })
 onBeforeUnmount(() => ticker.del(frame))
 
@@ -165,49 +174,59 @@ const SPARKS = [[20, 22, 1], [82, 20, 1.2], [14, 62, 0.8], [86, 64, 0.9]] as con
       <clipPath :id="id + 'cl'"><polygon :points="v.cl" /></clipPath>
       <clipPath :id="id + 'cr'"><polygon :points="v.cr" /></clipPath>
     </defs>
-    <rect x="4" y="4" width="92" height="92" rx="27" :fill="`url(#${id}t)`" :filter="glass ? `url(#${id}d)` : undefined" />
-    <template v-if="!glass">
-      <rect x="4" y="4" width="92" height="92" rx="27" :fill="`url(#${id}r)`" />
-      <path d="M30 9.5H70" fill="none" stroke="#fff" stroke-opacity=".07" stroke-width="1" stroke-linecap="round" />
-      <rect x="4.5" y="4.5" width="91" height="91" rx="26.5" fill="none" stroke="#fff" stroke-opacity=".06" />
+    <!-- The owner's picture in place of the face, on the same tile; a ring in the state's colour while it works or waits. -->
+    <template v-if="image">
+      <clipPath :id="id + 'p'"><rect x="4" y="4" width="92" height="92" rx="27" /></clipPath>
+      <rect x="4" y="4" width="92" height="92" rx="27" :fill="`url(#${id}t)`" />
+      <image :href="image" x="4" y="4" width="92" height="92" preserveAspectRatio="xMidYMid slice" :clip-path="`url(#${id}p)`" data-avatar />
+      <rect v-if="ring" x="5.5" y="5.5" width="89" height="89" rx="25.5" fill="none" :stroke="ring" stroke-width="3" data-ring />
+      <rect v-else x="4.5" y="4.5" width="91" height="91" rx="26.5" fill="none" stroke="#fff" stroke-opacity=".08" />
     </template>
-    <g :filter="`url(#${id}g)`" :transform="`translate(50 50) scale(${v.scale}) translate(-50 -50)`">
-      <g :clip-path="`url(#${id}cl)`"><ellipse :cx="v.L[0]" :cy="v.L[1]" :rx="v.lw" :ry="Math.max(0.4, v.lh)" :opacity="v.lsol" :fill="v.core" :transform="`rotate(${v.lrot} ${v.L[0]} ${v.L[1]})`" /></g>
-      <g :clip-path="`url(#${id}cr)`"><ellipse :cx="v.R[0]" :cy="v.R[1]" :rx="v.rw" :ry="Math.max(0.4, v.rh)" :opacity="v.rsol" :fill="v.core" :transform="`rotate(${v.rrot} ${v.R[0]} ${v.R[1]})`" /></g>
-      <g fill="none" :stroke="v.core" stroke-width="3.6" stroke-linecap="round">
-        <path :d="v.la" :opacity="v.larc" /><path :d="v.ra" :opacity="v.rarc" />
+    <template v-else>
+      <rect x="4" y="4" width="92" height="92" rx="27" :fill="`url(#${id}t)`" :filter="glass ? `url(#${id}d)` : undefined" />
+      <template v-if="!glass">
+        <rect x="4" y="4" width="92" height="92" rx="27" :fill="`url(#${id}r)`" />
+        <path d="M30 9.5H70" fill="none" stroke="#fff" stroke-opacity=".07" stroke-width="1" stroke-linecap="round" />
+        <rect x="4.5" y="4.5" width="91" height="91" rx="26.5" fill="none" stroke="#fff" stroke-opacity=".06" />
+      </template>
+      <g :filter="`url(#${id}g)`" :transform="`translate(50 50) scale(${v.scale}) translate(-50 -50)`">
+        <g :clip-path="`url(#${id}cl)`"><ellipse :cx="v.L[0]" :cy="v.L[1]" :rx="v.lw" :ry="Math.max(0.4, v.lh)" :opacity="v.lsol" :fill="v.core" :transform="`rotate(${v.lrot} ${v.L[0]} ${v.L[1]})`" /></g>
+        <g :clip-path="`url(#${id}cr)`"><ellipse :cx="v.R[0]" :cy="v.R[1]" :rx="v.rw" :ry="Math.max(0.4, v.rh)" :opacity="v.rsol" :fill="v.core" :transform="`rotate(${v.rrot} ${v.R[0]} ${v.R[1]})`" /></g>
+        <g fill="none" :stroke="v.core" stroke-width="3.6" stroke-linecap="round">
+          <path :d="v.la" :opacity="v.larc" /><path :d="v.ra" :opacity="v.rarc" />
+        </g>
+        <path :d="v.mouth" :stroke="v.core" stroke-width="3" stroke-linejoin="round" stroke-linecap="round" :fill="v.core" :fill-opacity="v.mfill" />
+        <g :stroke="v.core" fill="none" stroke-linecap="round" stroke-width="2.4">
+          <g :opacity="v.ov.waves! * v.wave"><path d="M16 39q-5 8 0 16" /><path d="M84 39q5 8 0 16" /></g>
+          <g :opacity="v.ov.waves! * (1.1 - v.wave)"><path d="M10 35q-7 12 0 24" /><path d="M90 35q7 12 0 24" /></g>
+          <g :opacity="v.ov.spin" :transform="`rotate(${v.spin} 79 21)`" stroke="none" :fill="v.core"><circle v-for="i in 8" :key="i" :cx="79 + 6 * Math.cos(i * 0.785)" :cy="21 + 6 * Math.sin(i * 0.785)" :r="0.6 + i * 0.16" :opacity="i / 8" /></g>
+          <g :opacity="v.ov.brackets" stroke-width="2"><path d="M22 38q-4 0-4 4v2q0 3-3 3q3 0 3 3v2q0 4 4 4" /><path d="M78 38q4 0 4 4v2q0 3 3 3q-3 0-3 3v2q0 4-4 4" /></g>
+          <g :opacity="v.ov.code" stroke-width="2">
+            <path d="M20 19l-4 4 4 4M28 19l4 4-4 4M25.5 18l-3 10" />
+            <path :d="`M14 76h${10 * v.typ[0]!}`" /><path :d="`M14 81h${14 * v.typ[1]!}`" /><path :d="`M86 76h-${12 * v.typ[2]!}`" /><path :d="`M86 81h-${8 * v.typ[0]!}`" />
+          </g>
+          <g :opacity="v.ov.mag" stroke-width="2.2">
+            <circle :cx="v.mag[0]" :cy="v.mag[1]" r="10" /><path :d="`M${v.mag[0]! + 7.2} ${v.mag[1]! + 7.2}l7 7`" stroke-width="3.4" />
+            <path :d="`M${v.mag[0]! - 14} ${v.mag[1]}h5M${v.mag[0]! + 9} ${v.mag[1]}h3M${v.mag[0]} ${v.mag[1]! - 14}v5`" stroke-width="1.6" />
+          </g>
+          <g :opacity="v.ov.scan"><path :d="`M8 ${v.scan}H92`" stroke-width="1.6" /><path :d="`M8 ${v.scan}H92`" stroke-width="7" stroke-opacity=".12" /></g>
+          <path :opacity="v.ov.tick" d="M73 20l5 5 10-11" stroke-width="3" pathLength="1" stroke-dasharray="1" :stroke-dashoffset="1 - v.tick" />
+          <g :opacity="v.ov.bang" stroke="none" :fill="v.core"><rect x="79" y="12" width="4" height="12" rx="2" /><circle cx="81" cy="28.5" r="2.2" /></g>
+          <text :opacity="v.ov.quest" x="76" :y="27 + v.q" font-size="17" font-weight="700" font-family="system-ui,sans-serif" stroke="none" :fill="v.core">?</text>
+          <g :opacity="v.ov.zz" stroke="none" :fill="v.core" font-family="system-ui,sans-serif" font-weight="700">
+            <text x="70" :y="32 - v.zz * 6" font-size="8" :opacity="1 - v.zz">z</text><text x="78" :y="24 - ((v.zz + 0.5) % 1) * 6" font-size="11" :opacity="1 - ((v.zz + 0.5) % 1)">Z</text>
+          </g>
+          <g :opacity="v.ov.spark" stroke="none" :fill="v.core">
+            <path v-for="(s, i) in SPARKS" :key="i" :opacity="v.tw[i]" :transform="`translate(${s[0]} ${s[1]}) scale(${s[2] * v.tw[i]!})`" d="M0-5Q1-1 5 0Q1 1 0 5Q-1 1-5 0Q-1-1 0-5Z" />
+          </g>
+        </g>
       </g>
-      <path :d="v.mouth" :stroke="v.core" stroke-width="3" stroke-linejoin="round" stroke-linecap="round" :fill="v.core" :fill-opacity="v.mfill" />
-      <g :stroke="v.core" fill="none" stroke-linecap="round" stroke-width="2.4">
-        <g :opacity="v.ov.waves! * v.wave"><path d="M16 39q-5 8 0 16" /><path d="M84 39q5 8 0 16" /></g>
-        <g :opacity="v.ov.waves! * (1.1 - v.wave)"><path d="M10 35q-7 12 0 24" /><path d="M90 35q7 12 0 24" /></g>
-        <g :opacity="v.ov.spin" :transform="`rotate(${v.spin} 79 21)`" stroke="none" :fill="v.core"><circle v-for="i in 8" :key="i" :cx="79 + 6 * Math.cos(i * 0.785)" :cy="21 + 6 * Math.sin(i * 0.785)" :r="0.6 + i * 0.16" :opacity="i / 8" /></g>
-        <g :opacity="v.ov.brackets" stroke-width="2"><path d="M22 38q-4 0-4 4v2q0 3-3 3q3 0 3 3v2q0 4 4 4" /><path d="M78 38q4 0 4 4v2q0 3 3 3q-3 0-3 3v2q0 4-4 4" /></g>
-        <g :opacity="v.ov.code" stroke-width="2">
-          <path d="M20 19l-4 4 4 4M28 19l4 4-4 4M25.5 18l-3 10" />
-          <path :d="`M14 76h${10 * v.typ[0]!}`" /><path :d="`M14 81h${14 * v.typ[1]!}`" /><path :d="`M86 76h-${12 * v.typ[2]!}`" /><path :d="`M86 81h-${8 * v.typ[0]!}`" />
-        </g>
-        <g :opacity="v.ov.mag" stroke-width="2.2">
-          <circle :cx="v.mag[0]" :cy="v.mag[1]" r="10" /><path :d="`M${v.mag[0]! + 7.2} ${v.mag[1]! + 7.2}l7 7`" stroke-width="3.4" />
-          <path :d="`M${v.mag[0]! - 14} ${v.mag[1]}h5M${v.mag[0]! + 9} ${v.mag[1]}h3M${v.mag[0]} ${v.mag[1]! - 14}v5`" stroke-width="1.6" />
-        </g>
-        <g :opacity="v.ov.scan"><path :d="`M8 ${v.scan}H92`" stroke-width="1.6" /><path :d="`M8 ${v.scan}H92`" stroke-width="7" stroke-opacity=".12" /></g>
-        <path :opacity="v.ov.tick" d="M73 20l5 5 10-11" stroke-width="3" pathLength="1" stroke-dasharray="1" :stroke-dashoffset="1 - v.tick" />
-        <g :opacity="v.ov.bang" stroke="none" :fill="v.core"><rect x="79" y="12" width="4" height="12" rx="2" /><circle cx="81" cy="28.5" r="2.2" /></g>
-        <text :opacity="v.ov.quest" x="76" :y="27 + v.q" font-size="17" font-weight="700" font-family="system-ui,sans-serif" stroke="none" :fill="v.core">?</text>
-        <g :opacity="v.ov.zz" stroke="none" :fill="v.core" font-family="system-ui,sans-serif" font-weight="700">
-          <text x="70" :y="32 - v.zz * 6" font-size="8" :opacity="1 - v.zz">z</text><text x="78" :y="24 - ((v.zz + 0.5) % 1) * 6" font-size="11" :opacity="1 - ((v.zz + 0.5) % 1)">Z</text>
-        </g>
-        <g :opacity="v.ov.spark" stroke="none" :fill="v.core">
-          <path v-for="(s, i) in SPARKS" :key="i" :opacity="v.tw[i]" :transform="`translate(${s[0]} ${s[1]}) scale(${s[2] * v.tw[i]!})`" d="M0-5Q1-1 5 0Q1 1 0 5Q-1 1-5 0Q-1-1 0-5Z" />
-        </g>
+      <!-- Glass, over the face as on the app icon: a curved sheen on the top half, faint light at the foot, a lit rim. -->
+      <g v-if="glass" :clip-path="`url(#${id}k)`" pointer-events="none">
+        <ellipse data-sheen cx="50" cy="-34.6" rx="96.6" ry="82.8" :fill="`url(#${id}s)`" />
+        <rect x="4" y="4" width="92" height="92" :fill="`url(#${id}f)`" />
+        <rect :x="4 + rim / 2" :y="4 + rim / 2" :width="92 - rim" :height="92 - rim" :rx="27 - rim / 2" fill="none" :stroke="`url(#${id}e)`" :stroke-width="rim" />
       </g>
-    </g>
-    <!-- Glass, over the face as on the app icon: a curved sheen on the top half, faint light at the foot, a lit rim. -->
-    <g v-if="glass" :clip-path="`url(#${id}k)`" pointer-events="none">
-      <ellipse data-sheen cx="50" cy="-34.6" rx="96.6" ry="82.8" :fill="`url(#${id}s)`" />
-      <rect x="4" y="4" width="92" height="92" :fill="`url(#${id}f)`" />
-      <rect :x="4 + rim / 2" :y="4 + rim / 2" :width="92 - rim" :height="92 - rim" :rx="27 - rim / 2" fill="none" :stroke="`url(#${id}e)`" :stroke-width="rim" />
-    </g>
+    </template>
   </svg>
 </template>

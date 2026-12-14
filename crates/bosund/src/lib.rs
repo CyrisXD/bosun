@@ -1,6 +1,7 @@
 //! The Bosun daemon library. `main.rs` is a thin wrapper so tests can run a daemon in-process.
 
 pub mod agents;
+pub mod avatars;
 pub mod botcfg;
 pub mod cards;
 pub mod cdp;

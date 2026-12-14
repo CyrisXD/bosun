@@ -279,6 +279,8 @@ export interface Methods {
   'bot.get': [{ id: string }, Bot]
   'bot.create': [Loose<BotCreate>, Bot]
   'bot.update': [Loose<BotUpdate>, Bot]
+  'bot.set_avatar': [{ bot_id: string; data_url?: string | null }, Bot]
+  'bot.avatar': [{ bot_id: string }, { data_url: string | null }]
   'bot.delete': [{ id: string }, null]
   'computer.list': [void, Sandbox[]]
   'computer.start': [{ bot_id: string }, null]

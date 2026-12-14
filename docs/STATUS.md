@@ -1294,3 +1294,12 @@ Gaps: no confirmation email, so anyone can add someone else's address.
   five tones (Chime, Ding, Pop, Bubble, Marimba) made with Web Audio, no files. It plays when a
   bot's status goes from busy to idle on any connected host; picking one plays it. Kept in local
   storage. Test in `sounds.spec.ts`.
+- **Bot pictures**: a bot's edit panel (click its face in Overview) has "Upload a picture". A
+  crop dialog frames it (drag, wheel or slider zoom up to 4x, arrow keys, turn a quarter, flip,
+  dark or bot-colour fill behind see-through parts) with live previews, and saves a 512 px WebP.
+  The daemon checks it is PNG, JPEG or WebP under 2 MB, keeps it in `<home>/avatars/<bot id>`
+  (outside the bot's folder, so its agent can't change it), and the bot carries a hash
+  (`avatar`); the app fetches each picture once per hash (`bot.avatar`) from the bot's own host.
+  Every face of that bot shows it, with a ring in the state's colour while it works or waits.
+  "Use the face" takes it away; deleting the bot deletes it. Tests: `m1_core` (daemon),
+  `avatars.spec.ts`.

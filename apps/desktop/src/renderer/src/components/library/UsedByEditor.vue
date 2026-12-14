@@ -1,5 +1,6 @@
 <script setup lang="ts">
 // Who has an item: All bots (new ones too), Some (a switch per bot) or None.
+import { avatarOf } from '../../lib/avatars'
 import type { Bot, LibraryItem } from '@bosun/client'
 import { BotFace } from '@bosun/ui'
 import { computed, ref, watch } from 'vue'
@@ -34,7 +35,7 @@ function pick(m: 'all' | 'some' | 'none'): void {
         <h4 class="pb-1 text-xs text-muted-foreground">{{ g.label }}</h4>
         <div class="divide-y divide-border rounded-xl border border-border">
           <label v-for="b in g.bots" :key="b.id" class="flex h-11 cursor-pointer items-center gap-2.5 px-3" data-testid="used-by-bot" :data-bot="b.name">
-            <BotFace :color="b.colour" :size="20" still />
+            <BotFace :color="b.colour" :image="avatarOf(b)" :size="20" still />
             <span class="min-w-0 flex-1 truncate">{{ b.name }}</span>
             <input type="checkbox" class="switch" :checked="has(item, b.id)" :disabled="locked(item, b)" :title="locked(item, b) ? `${b.name} always keeps it` : undefined" :aria-label="`${b.name} has it`" @change="emit('toggle', b.id, ($event.target as HTMLInputElement).checked)" />
           </label>

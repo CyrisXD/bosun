@@ -1,6 +1,7 @@
 <script setup lang="ts">
 // What `/` offers in the message field: the bot's skills, then Bosun's own commands. The same
 // list as `@`'s (look and keys); the composer owns the typing, this only draws the rows.
+import { avatarById } from '../lib/avatars'
 import { BotFace, type SlashOption } from '@bosun/ui'
 import { BookmarkMinus, BookmarkPlus, Bot, Eraser, Lightbulb, ShieldCheck, Shrink, Square, Wallet, Wrench } from 'lucide-vue-next'
 import { computed, nextTick, onMounted, ref, watch } from 'vue'
@@ -34,7 +35,7 @@ onMounted(measure)
       <li
         role="option" :aria-selected="r.i === picked" data-testid="slash-option" :data-name="r.o.name" :data-kind="r.o.kind"
         class="flex h-9 cursor-default items-center gap-2.5 rounded-lg px-2" :class="r.i === picked && 'bg-accent'" @mousedown.prevent="emit('pick', r.o)" @mousemove="emit('hover', r.i)">
-        <BotFace v-if="r.o.bot" :color="r.o.bot.colour" :size="20" still class="shrink-0" :title="r.o.bot.name" />
+        <BotFace v-if="r.o.bot" :color="r.o.bot.colour" :image="avatarById(r.o.bot.id)" :size="20" still class="shrink-0" :title="r.o.bot.name" />
         <span v-else class="grid size-5 shrink-0 place-items-center rounded-md bg-secondary text-muted-foreground">
           <component :is="r.o.kind === 'skill' ? Wrench : ICON[r.o.name as keyof typeof ICON]" :size="12" :stroke-width="2" />
         </span>

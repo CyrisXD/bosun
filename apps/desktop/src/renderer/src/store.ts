@@ -1,5 +1,6 @@
 // App state. The daemon owns the truth; this is a cache of what the app shows, refreshed when the
 // daemon signals a change. Several hosts can be connected at once.
+import { keepAvatars } from './lib/avatars'
 import { soundIfFinished } from './lib/sounds'
 import {
   type Account, type AgentStatus, type AppSettings, type SideLayout, type SideSection, type Attachment, type Bot, BosunClient, type Message, type ChatEvent, type ChatState, chatEvents, type ConnState, type Device, type Group, type HostInfo, isOldPairLink,
@@ -149,6 +150,7 @@ export const app = reactive({
   /** The "Clear chat?" dialog. */
   clearOpen: false,
 })
+keepAvatars(() => app.hosts)
 
 export const selectedHost = computed(() => app.hosts.find((h) => h.key === app.sel?.host) ?? null)
 export const selectedBot = computed(() => selectedHost.value?.bots.find((b) => b.id === app.sel?.botId) ?? null)

@@ -802,6 +802,10 @@ proto! {
         #[serde(default)]
         #[ts(type = "number | null")]
         pub limit_resets_at: Option<i64>,
+        /// The owner's picture for this bot, by a hash of its bytes (read it with `bot.avatar`).
+        /// `null`: the drawn face.
+        #[serde(default)]
+        pub avatar: Option<String>,
     }
 
     pub struct BotCreate {

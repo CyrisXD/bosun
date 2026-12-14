@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { avatarById } from '../lib/avatars'
 import type { Attachment, Bot, BotSkill } from '@bosun/client'
 import {
   BotFace, type SlashCommand, type SlashOption, commandIn, filterMentions, filterSlash, literalSlash, mentionAt, mentionOptions, mentionsIn, openPicture, slashAt, slashOptions, spendLine,
@@ -389,7 +390,7 @@ defineExpose({
       <li
         v-for="(o, i) in options" :key="o.kind + o.id" role="option" :aria-selected="i === picked" data-testid="mention-option" :data-label="o.label" :data-kind="o.kind"
         class="flex h-9 cursor-default items-center gap-2.5 rounded-lg px-2" :class="i === picked && 'bg-accent'" @mousedown.prevent="insert(o.label)" @mousemove="picked = i">
-        <BotFace v-if="o.kind === 'bot'" :color="o.colour" :size="20" still class="shrink-0" />
+        <BotFace v-if="o.kind === 'bot'" :color="o.colour" :image="avatarById(o.id)" :size="20" still class="shrink-0" />
         <span v-else-if="o.kind === 'project'" class="grid size-5 shrink-0 place-items-center rounded-md" :style="{ background: `color-mix(in srgb, ${o.colour} 22%, transparent)`, color: o.colour }">
           <component :is="projectIcon(o.icon)" :size="12" :stroke-width="2" />
         </span>

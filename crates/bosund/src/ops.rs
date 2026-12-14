@@ -144,6 +144,7 @@ impl Daemon {
             created_at: self.now(),
             limited: false,
             limit_resets_at: None,
+            avatar: None,
         };
         self.db.insert_bot(&bot)?;
         for (name, prompt, cron) in template.map(|(_, routines)| routines).unwrap_or_default() {
@@ -226,6 +227,7 @@ impl Daemon {
         self.db.delete_bot(&bot)?;
         self.close_shells_of(&bot.id);
         self.drop_vm(&bot.id);
+        self.drop_avatar(&bot.id);
         self.hub.changed("bots");
         Ok(())
     }
@@ -383,6 +385,7 @@ impl Daemon {
             created_at: self.now(),
             limited: false,
             limit_resets_at: None,
+            avatar: None,
         }
     }
 

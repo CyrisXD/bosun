@@ -128,6 +128,8 @@ export const METHODS = [
   'bot.create',
   'bot.update',
   'bot.delete',
+  'bot.set_avatar',
+  'bot.avatar',
   'computer.list',
   'computer.start',
   'computer.stop',

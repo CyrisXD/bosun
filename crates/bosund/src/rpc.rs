@@ -155,6 +155,8 @@ pub const METHODS: &[&str] = &[
     "bot.create",
     "bot.update",
     "bot.delete",
+    "bot.set_avatar",
+    "bot.avatar",
     "computer.list",
     "computer.start",
     "computer.stop",
@@ -500,6 +502,13 @@ struct HarnessP {
 struct ProjectP {
     project_id: String,
 }
+#[derive(Deserialize)]
+struct AvatarP {
+    bot_id: String,
+    #[serde(default)]
+    data_url: Option<String>,
+}
+
 #[derive(Deserialize)]
 struct BotP {
     bot_id: String,
@@ -1006,6 +1015,11 @@ pub async fn dispatch(
         "bot.get" => ok(d.get_bot(&p::<IdP>(params)?.id)?),
         "bot.create" => ok(d.create_bot(p(params)?)?),
         "bot.update" => ok(d.update_bot(p(params)?)?),
+        "bot.set_avatar" => {
+            let a: AvatarP = p(params)?;
+            ok(d.set_avatar(&a.bot_id, a.data_url.as_deref())?)
+        }
+        "bot.avatar" => ok(json!({ "data_url": d.avatar(&p::<BotP>(params)?.bot_id)? })),
         "bot.delete" => {
             let id = p::<IdP>(params)?.id;
             // The bot's computer and its disk go with it.

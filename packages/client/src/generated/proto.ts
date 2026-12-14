@@ -251,7 +251,12 @@ limited: boolean,
 /**
  * When that limit resets, when the agent said.
  */
-limit_resets_at: number | null, };
+limit_resets_at: number | null, 
+/**
+ * The owner's picture for this bot, by a hash of its bytes (read it with `bot.avatar`).
+ * `null`: the drawn face.
+ */
+avatar: string | null, };
 
 export type BotCreate = { name: string, colour: string, kind: BotKind, instructions: string | null, harness: string | null, model: string | null, account: string | null, source: string | null, project_id: string | null, 
 /**

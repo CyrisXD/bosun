@@ -4,6 +4,7 @@
 // hidden. Beside it the main bot pinned at the top, the search, and the section picked in the
 // rail: its folders and rows (projects with their manager, bots, automations, groups). A search
 // looks through every section. The sort, what is folded and the picked section belong to this desktop.
+import { avatarOf } from '../lib/avatars'
 import type { Bot, Group, Project, SideLayout, SideSection, Worker } from '@bosun/client'
 import { BotFace, faceForStatus } from '@bosun/ui'
 import { sectionIcon } from '@bosun/ui/lib/sectionIcons'
@@ -647,7 +648,7 @@ const ICON_BUTTON = 'grid size-8 shrink-0 place-items-center rounded-lg text-mut
             type="button" data-testid="main-row" class="w-full" :data-host="m.host.info?.tag" :data-started="!!m.bot" :data-needs="!!m.bot && needsYou(m.host, m.bot)" :data-unread="!!m.bot && showsUnread(m.host, m.bot)"
             :class="[ROW, m.bot && app.sel?.host === m.host.key && app.sel.botId === m.bot.id ? 'bg-accent' : 'hover:bg-secondary']" @contextmenu.stop @click="openMain(m)">
             <BotFace
-              :state="!m.bot ? 'idle' : needsYou(m.host, m.bot) ? 'confused' : faceForStatus(m.bot.status)" :still="!m.bot" :color="m.bot?.colour ?? MAIN_BOT.colour" :size="36"
+              :state="!m.bot ? 'idle' : needsYou(m.host, m.bot) ? 'confused' : faceForStatus(m.bot.status)" :still="!m.bot" :color="m.bot?.colour ?? MAIN_BOT.colour" :image="avatarOf(m.bot)" :size="36"
               :class="!m.bot && 'opacity-60'" />
             <span class="min-w-0 flex-1">
               <span class="flex items-center gap-2">
@@ -805,7 +806,7 @@ const ICON_BUTTON = 'grid size-8 shrink-0 place-items-center rounded-lg text-mut
                     <!-- Group chats: the faces of the first members, stacked. -->
                     <span class="relative size-9 shrink-0">
                       <BotFace
-                        v-for="(m, n) in line.h.host.bots.filter((x) => line.row.group!.bot_ids.includes(x.id)).slice(0, 2)" :key="m.id" state="idle" still :color="m.colour" :size="24"
+                        v-for="(m, n) in line.h.host.bots.filter((x) => line.row.group!.bot_ids.includes(x.id)).slice(0, 2)" :key="m.id" state="idle" still :color="m.colour" :image="avatarOf(m)" :size="24"
                         class="absolute" :class="n ? 'right-0 bottom-0' : 'top-0 left-0'" />
                     </span>
                     <span class="min-w-0 flex-1">
@@ -820,7 +821,7 @@ const ICON_BUTTON = 'grid size-8 shrink-0 place-items-center rounded-lg text-mut
                   <button
                     v-else type="button" :data-testid="line.row.project ? 'project-row' : 'bot-row'" :data-project="line.row.project?.name" :data-bot="line.row.bot!.name"
                     :class="[ROW, marked(line.h.host.key, line.id, 'fill') && 'bg-accent']" @click="openRow(line.row)" @keydown="nudgeLine($event, line)">
-                    <BotFace :state="line.row.needs ? 'confused' : faceForStatus(line.row.bot!.status)" :color="line.row.bot!.colour" :size="36" />
+                    <BotFace :state="line.row.needs ? 'confused' : faceForStatus(line.row.bot!.status)" :color="line.row.bot!.colour" :image="avatarOf(line.row.bot)" :size="36" />
                     <span class="min-w-0 flex-1">
                       <span class="flex items-center gap-2">
                         <span class="truncate" :class="line.row.unread ? 'font-semibold' : 'font-medium'">{{ line.row.name }}</span>

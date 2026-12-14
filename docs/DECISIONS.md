@@ -1719,3 +1719,11 @@ that fails to load as "Picture no longer available", so they read the same.
 - **Folds are stored under a new key** (`bosun.panel-folds`): the old key held several open folds,
   which an accordion can't show. Everyone starts on the default once.
 - **Worktrees** (Source control) uses the same card but stays out of the accordion.
+
+## Glass bot faces (2026-12-14)
+- **Glass is the default face; Classic is kept.** Faces now match the app icon (near-black tile,
+  sheen, lit rim). The old slate tile stays as Settings > Appearance > Bot faces > Classic, so going
+  back is one click (or flip the default in `packages/ui/src/botface.ts`). The tag `faces-classic`
+  marks `main` just before glass landed; `docs/screenshots/bot-faces-classic-vs-glass.png` shows both.
+- **One setting for every face**, kept per device in `localStorage` (`bosun.faceLook`), not on the
+  host: it is how this screen draws, like the theme.

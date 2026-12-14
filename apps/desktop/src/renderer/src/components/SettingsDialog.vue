@@ -3,7 +3,7 @@
 // headings and a search that finds any setting by name, and the open page right beside it (720 px
 // for forms, up to 1100 px for the Library). Below 900 px the nav folds into a menu button.
 // A bot's or a project's settings are not here; they are in the right panel.
-import { UiButton } from '@bosun/ui'
+import { UiButton, faceLook, setFaceLook } from '@bosun/ui'
 import { ArrowLeft, ArrowUpRight, Menu, Search, X } from 'lucide-vue-next'
 import { DialogContent, DialogPortal, DialogRoot, DialogTitle } from 'reka-ui'
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
@@ -203,6 +203,11 @@ const ITEM = 'flex h-8 w-full items-center gap-2.5 rounded-lg px-2 text-left'
                     <Segmented
                       :model-value="app.theme" label="Theme" :options="(['dark', 'light'] as const).map((t) => ({ value: t, label: t === 'dark' ? 'Dark' : 'Light', attrs: { 'data-theme-choice': t } }))"
                       @update:model-value="setTheme" />
+                  </SettingsRow>
+                  <SettingsRow label="Bot faces">
+                    <Segmented
+                      :model-value="faceLook" label="Bot faces" :options="(['classic', 'glass'] as const).map((l) => ({ value: l, label: l === 'classic' ? 'Classic' : 'Glass', attrs: { 'data-face-look': l } }))"
+                      @update:model-value="setFaceLook" />
                   </SettingsRow>
                 </div>
               </SettingsGroup>

@@ -239,7 +239,7 @@ strip at the top: Overview, Files (read only) and Terminal.
 default; `[data-theme='light']` flips the same names.
 
 ## The bot face
-`packages/ui/src/BotFace.vue`: a dark squircle with glowing eyes, drawn in SVG, twelve states.
+`packages/ui/src/BotFace.vue`: a dark squircle with glowing eyes, drawn in SVG, twelve states. A Glass look (Settings > Appearance > Bot faces) draws the app icon's tile instead: near-black, a sheen over the top half, a lit rim.
 All faces share one animation ticker; faces under 40px draw every other frame; reduced motion
 freezes them. Glow colours come from `BOT_COLORS` and are never amber or green.
 

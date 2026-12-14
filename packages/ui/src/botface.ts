@@ -1,5 +1,6 @@
 // BotFace model: each state is a set of numbers (eye size, lids, mouth curve). Switching state
 // eases between them. One shared animation loop drives every face on the page.
+import { ref } from 'vue'
 
 export const BOT_STATES = [
   'idle',
@@ -21,6 +22,16 @@ export const ORANGE = '#ffa13d'
 export const GREEN = '#5cf2a6'
 /** A bot that waits for its owner: amber, whatever its own colour. */
 export const AMBER = '#ffc53d'
+
+/** How every face's tile is drawn: 'classic' (slate tile) or 'glass' (the app icon's near-black tile under a sheen). */
+export type FaceLook = 'classic' | 'glass'
+const LOOK_KEY = 'bosun.faceLook'
+const stored = typeof localStorage === 'undefined' ? null : localStorage.getItem(LOOK_KEY)
+export const faceLook = ref<FaceLook>(stored === 'glass' ? 'glass' : 'classic')
+export function setFaceLook(look: FaceLook): void {
+  faceLook.value = look
+  if (typeof localStorage !== 'undefined') localStorage.setItem(LOOK_KEY, look)
+}
 
 type Frame = (dt: number, t: number) => void
 

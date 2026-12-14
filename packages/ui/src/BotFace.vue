@@ -5,13 +5,14 @@ const REDUCED = typeof matchMedia === 'function' && matchMedia('(prefers-reduced
 
 <script setup lang="ts">
 // The bot avatar: a dark squircle with glowing solid eyes, drawn in SVG. Twelve states ease into
-// each other; idle faces blink and glance on their own. One glow colour per bot.
-import { onBeforeUnmount, onMounted, shallowRef, watch } from 'vue'
+// each other; idle faces blink and glance on their own. One glow colour per bot. The 'glass' look
+// draws the app icon's tile instead: near-black, a curved sheen over the top, a lit rim.
+import { computed, onBeforeUnmount, onMounted, shallowRef, watch } from 'vue'
 import {
-  AMBER, type BotFaceState, GREEN, ORANGE, OVERLAY, OVERLAY_KEYS, clipPts, hex, mix, rgb, target, ticker,
+  AMBER, type BotFaceState, type FaceLook, GREEN, ORANGE, OVERLAY, OVERLAY_KEYS, clipPts, faceLook, hex, mix, rgb, target, ticker,
 } from './botface'
 
-const props = withDefaults(defineProps<{ state?: BotFaceState; color?: string; size?: number; still?: boolean }>(), {
+const props = withDefaults(defineProps<{ state?: BotFaceState; color?: string; size?: number; still?: boolean; look?: FaceLook }>(), {
   state: 'idle',
   color: '#44e3ff',
   size: 64,
@@ -19,6 +20,9 @@ const props = withDefaults(defineProps<{ state?: BotFaceState; color?: string; s
 })
 
 const id = `bf${++nextId}`
+const glass = computed(() => (props.look ?? faceLook.value) === 'glass')
+// The rim stays about a device pixel wide at any size.
+const rim = computed(() => Math.max(0.7, 60 / props.size))
 const cur = target(props.state)
 let col = hex(props.color)
 let tintUntil = 0
@@ -140,22 +144,31 @@ const SPARKS = [[20, 22, 1], [82, 20, 1.2], [14, 62, 0.8], [86, 64, 0.9]] as con
 </script>
 
 <template>
-  <svg :width="size" :height="size" viewBox="0 0 100 100" role="img" :aria-label="`Bot avatar, ${state}`" :data-state="state" class="shrink-0">
+  <svg :width="size" :height="size" viewBox="0 0 100 100" role="img" :aria-label="`Bot avatar, ${state}`" :data-state="state" :data-look="glass ? 'glass' : 'classic'" class="shrink-0">
     <defs>
-      <linearGradient :id="id + 't'" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#1d2732" /><stop offset="1" stop-color="#0c1117" /></linearGradient>
+      <linearGradient :id="id + 't'" x1="0" y1="0" x2="0" y2="1"><stop offset="0" :stop-color="glass ? '#16191e' : '#1d2732'" /><stop offset="1" :stop-color="glass ? '#040506' : '#0c1117'" /></linearGradient>
+      <template v-if="glass">
+        <clipPath :id="id + 'k'"><rect x="4" y="4" width="92" height="92" rx="27" /></clipPath>
+        <linearGradient :id="id + 's'" x1="0" y1="0" x2="0" y2="1"><stop offset=".45" stop-color="#fff" stop-opacity=".24" /><stop offset=".8" stop-color="#fff" stop-opacity=".07" /><stop offset="1" stop-color="#fff" stop-opacity=".04" /></linearGradient>
+        <linearGradient :id="id + 'e'" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#fff" stop-opacity=".5" /><stop offset=".3" stop-color="#fff" stop-opacity=".08" /><stop offset=".8" stop-color="#fff" stop-opacity=".04" /><stop offset="1" stop-color="#fff" stop-opacity=".16" /></linearGradient>
+        <linearGradient :id="id + 'f'" x1="0" y1="0" x2="0" y2="1"><stop offset=".6" stop-color="#fff" stop-opacity="0" /><stop offset="1" stop-color="#fff" stop-opacity=".06" /></linearGradient>
+        <filter :id="id + 'd'" x="-10%" y="-10%" width="120%" height="120%"><feDropShadow dx="0" dy="1.2" stdDeviation="1.2" flood-color="#000" flood-opacity=".3" /></filter>
+      </template>
       <radialGradient :id="id + 'r'" cx=".5" cy=".5" r=".55"><stop offset="0" :stop-color="v.cc" stop-opacity=".2" /><stop offset="1" :stop-color="v.cc" stop-opacity="0" /></radialGradient>
       <filter :id="id + 'g'" x="-40%" y="-40%" width="180%" height="180%" color-interpolation-filters="sRGB">
         <feGaussianBlur in="SourceAlpha" stdDeviation="2.4" result="b" /><feGaussianBlur in="SourceAlpha" stdDeviation="6" result="w" />
-        <feFlood :flood-color="v.cc" /><feComposite in2="b" operator="in" result="g" /><feFlood :flood-color="v.cc" flood-opacity=".55" /><feComposite in2="w" operator="in" result="h" />
+        <feFlood :flood-color="v.cc" /><feComposite in2="b" operator="in" result="g" /><feFlood :flood-color="v.cc" :flood-opacity="glass ? 0.32 : 0.55" /><feComposite in2="w" operator="in" result="h" />
         <feMerge><feMergeNode in="h" /><feMergeNode in="g" /><feMergeNode in="g" /><feMergeNode in="SourceGraphic" /></feMerge>
       </filter>
       <clipPath :id="id + 'cl'"><polygon :points="v.cl" /></clipPath>
       <clipPath :id="id + 'cr'"><polygon :points="v.cr" /></clipPath>
     </defs>
-    <rect x="4" y="4" width="92" height="92" rx="27" :fill="`url(#${id}t)`" />
-    <rect x="4" y="4" width="92" height="92" rx="27" :fill="`url(#${id}r)`" />
-    <path d="M30 9.5H70" fill="none" stroke="#fff" stroke-opacity=".07" stroke-width="1" stroke-linecap="round" />
-    <rect x="4.5" y="4.5" width="91" height="91" rx="26.5" fill="none" stroke="#fff" stroke-opacity=".06" />
+    <rect x="4" y="4" width="92" height="92" rx="27" :fill="`url(#${id}t)`" :filter="glass ? `url(#${id}d)` : undefined" />
+    <template v-if="!glass">
+      <rect x="4" y="4" width="92" height="92" rx="27" :fill="`url(#${id}r)`" />
+      <path d="M30 9.5H70" fill="none" stroke="#fff" stroke-opacity=".07" stroke-width="1" stroke-linecap="round" />
+      <rect x="4.5" y="4.5" width="91" height="91" rx="26.5" fill="none" stroke="#fff" stroke-opacity=".06" />
+    </template>
     <g :filter="`url(#${id}g)`" :transform="`translate(50 50) scale(${v.scale}) translate(-50 -50)`">
       <g :clip-path="`url(#${id}cl)`"><ellipse :cx="v.L[0]" :cy="v.L[1]" :rx="v.lw" :ry="Math.max(0.4, v.lh)" :opacity="v.lsol" :fill="v.core" :transform="`rotate(${v.lrot} ${v.L[0]} ${v.L[1]})`" /></g>
       <g :clip-path="`url(#${id}cr)`"><ellipse :cx="v.R[0]" :cy="v.R[1]" :rx="v.rw" :ry="Math.max(0.4, v.rh)" :opacity="v.rsol" :fill="v.core" :transform="`rotate(${v.rrot} ${v.R[0]} ${v.R[1]})`" /></g>
@@ -187,6 +200,12 @@ const SPARKS = [[20, 22, 1], [82, 20, 1.2], [14, 62, 0.8], [86, 64, 0.9]] as con
           <path v-for="(s, i) in SPARKS" :key="i" :opacity="v.tw[i]" :transform="`translate(${s[0]} ${s[1]}) scale(${s[2] * v.tw[i]!})`" d="M0-5Q1-1 5 0Q1 1 0 5Q-1 1-5 0Q-1-1 0-5Z" />
         </g>
       </g>
+    </g>
+    <!-- Glass, over the face as on the app icon: a curved sheen on the top half, faint light at the foot, a lit rim. -->
+    <g v-if="glass" :clip-path="`url(#${id}k)`" pointer-events="none">
+      <ellipse cx="50" cy="-34.6" rx="96.6" ry="82.8" :fill="`url(#${id}s)`" />
+      <rect x="4" y="4" width="92" height="92" :fill="`url(#${id}f)`" />
+      <rect :x="4 + rim / 2" :y="4 + rim / 2" :width="92 - rim" :height="92 - rim" :rx="27 - rim / 2" fill="none" :stroke="`url(#${id}e)`" :stroke-width="rim" />
     </g>
   </svg>
 </template>

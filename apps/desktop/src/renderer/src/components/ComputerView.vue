@@ -97,7 +97,10 @@ async function setMode(mode: 'private' | 'team'): Promise<void> {
         <SleepingScreen :busy="busy" @wake="call('computer.start')" />
         <p class="px-2 pt-2 text-[13px] leading-[18px] text-muted-foreground">It wakes when the bot needs it, or click the screen to look at it.</p>
       </template>
-      <p v-else class="px-2 pt-2 text-[13px] leading-[18px] text-muted-foreground">A Linux desktop with a browser. It starts when the bot needs it and sleeps when idle; its files stay.</p>
+      <template v-else>
+        <SleepingScreen fresh :busy="busy" @wake="call('computer.start')" />
+        <p class="px-2 pt-2 text-[13px] leading-[18px] text-muted-foreground">A Linux desktop with a browser. It starts when the bot needs it and sleeps when idle; its files stay.</p>
+      </template>
       <p v-if="error" class="selectable px-2 pt-2 text-[13px] text-destructive" data-testid="computer-error">{{ error }}</p>
     </div>
 

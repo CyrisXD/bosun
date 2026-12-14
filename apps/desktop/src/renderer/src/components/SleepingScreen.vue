@@ -1,15 +1,16 @@
 <script setup lang="ts">
-// A sleeping computer's screen: a dimmed sketch of its desktop. Clicking it wakes the computer.
-import { Moon } from 'lucide-vue-next'
+// A sleeping (or not yet started) computer's screen: a dimmed sketch of its desktop. Clicking it
+// wakes or starts the computer.
+import { Moon, Power } from 'lucide-vue-next'
 
-defineProps<{ busy?: boolean }>()
+defineProps<{ busy?: boolean; fresh?: boolean }>()
 defineEmits<{ wake: [] }>()
 </script>
 
 <template>
   <button
     type="button" class="group relative block aspect-[1280/800] w-full overflow-hidden rounded-lg border border-border bg-secondary/40 text-muted-foreground transition-colors hover:border-ring hover:text-foreground disabled:pointer-events-none"
-    :disabled="busy" aria-label="Wake the computer" data-testid="computer-wake" @click="$emit('wake')">
+    :disabled="busy" :aria-label="fresh ? 'Start the computer' : 'Wake the computer'" :data-testid="fresh ? 'computer-start' : 'computer-wake'" @click="$emit('wake')">
     <svg class="absolute inset-0 size-full opacity-40 transition-opacity group-hover:opacity-60" viewBox="0 0 320 200" fill="none" aria-hidden="true">
       <!-- A browser window on the desktop. -->
       <rect x="24" y="18" width="272" height="148" rx="6" fill="currentColor" fill-opacity=".06" stroke="currentColor" stroke-opacity=".35" />
@@ -35,7 +36,7 @@ defineEmits<{ wake: [] }>()
     </svg>
     <span class="absolute inset-0 grid place-items-center">
       <span class="flex items-center gap-2 rounded-full bg-popover/90 px-3 py-1.5 text-[13px] shadow-sm ring-1 ring-border">
-        <Moon :size="14" :stroke-width="1.75" />{{ busy ? 'Waking…' : 'Sleeping. Click to wake.' }}
+        <component :is="fresh ? Power : Moon" :size="14" :stroke-width="1.75" />{{ fresh ? (busy ? 'Starting…' : 'Not started. Click to start.') : busy ? 'Waking…' : 'Sleeping. Click to wake.' }}
       </span>
     </span>
   </button>

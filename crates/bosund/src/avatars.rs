@@ -41,18 +41,26 @@ impl Daemon {
                 self.db.set_avatar(&bot.id, None)?;
             }
             Some(d) => {
-                let b64 = d.split_once(";base64,").map(|(_, b)| b).ok_or_else(|| RpcErr::invalid("send the picture as a data URL"))?;
-                let bytes = STANDARD.decode(b64.trim()).map_err(|_| RpcErr::invalid("the picture is not valid base64"))?;
+                let b64 = d
+                    .split_once(";base64,")
+                    .map(|(_, b)| b)
+                    .ok_or_else(|| RpcErr::invalid("send the picture as a data URL"))?;
+                let bytes = STANDARD
+                    .decode(b64.trim())
+                    .map_err(|_| RpcErr::invalid("the picture is not valid base64"))?;
                 if bytes.len() > MAX_BYTES {
                     return Err(RpcErr::invalid("the picture is over 2 MB"));
                 }
                 if mime(&bytes).is_none() {
                     return Err(RpcErr::invalid("the picture must be PNG, JPEG or WebP"));
                 }
-                let hash = Sha256::digest(&bytes).iter().take(8).map(|b| format!("{b:02x}")).collect::<String>();
+                let hash =
+                    Sha256::digest(&bytes).iter().take(8).map(|b| format!("{b:02x}")).collect::<String>();
                 std::fs::create_dir_all(path.parent().expect("avatars folder")).map_err(RpcErr::internal)?;
                 let tmp = path.with_extension("tmp");
-                std::fs::write(&tmp, &bytes).and_then(|_| std::fs::rename(&tmp, &path)).map_err(RpcErr::internal)?;
+                std::fs::write(&tmp, &bytes)
+                    .and_then(|_| std::fs::rename(&tmp, &path))
+                    .map_err(RpcErr::internal)?;
                 self.db.set_avatar(&bot.id, Some(&hash))?;
             }
         }

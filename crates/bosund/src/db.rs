@@ -643,7 +643,9 @@ impl Db {
         })
     }
     pub fn set_avatar(&self, bot_id: &str, avatar: Option<&str>) -> RpcResult<()> {
-        self.with(|c| c.execute("UPDATE bots SET avatar = ?2 WHERE id = ?1", params![bot_id, avatar]).map(|_| ()))
+        self.with(|c| {
+            c.execute("UPDATE bots SET avatar = ?2 WHERE id = ?1", params![bot_id, avatar]).map(|_| ())
+        })
     }
     pub fn save_bot(&self, b: &Bot) -> RpcResult<()> {
         self.with(|c| {
@@ -1462,7 +1464,7 @@ impl Db {
     pub fn insert_routine(&self, r: &Routine) -> RpcResult<()> {
         self.with(|c| {
             c.execute(
-                &format!("INSERT INTO routines ({ROUTINE_COLS}) VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12,?13,?14,?15)"),
+                &format!("INSERT INTO routines ({ROUTINE_COLS}) VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12,?13,?14)"),
                 params![
                     r.id,
                     r.bot_id,

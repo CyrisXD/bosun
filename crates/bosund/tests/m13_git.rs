@@ -439,11 +439,11 @@ async fn push_goes_to_a_bare_repo_and_outside_edits_are_noticed() {
     assert_eq!(git(&remote, &["rev-parse", "main"]), git(&repo, &["rev-parse", "HEAD"]));
 
     // Live: a file edited outside the app, and a commit made outside it, each send a signal.
-    tokio::time::sleep(std::time::Duration::from_millis(900)).await;
+    tokio::time::sleep(std::time::Duration::from_millis(400)).await;
     let fresh = client(&h).await;
     std::fs::write(repo.join("outside.txt"), "typed in an editor\n").unwrap();
     assert!(wait_changed(&fresh, &topic).await, "an edited file is noticed");
-    tokio::time::sleep(std::time::Duration::from_millis(900)).await;
+    tokio::time::sleep(std::time::Duration::from_millis(400)).await;
     let fresh = client(&h).await;
     commit_at(&repo, "Made in a terminal", 60);
     assert!(wait_changed(&fresh, &topic).await, "a commit made outside is noticed");
@@ -451,7 +451,7 @@ async fn push_goes_to_a_bare_repo_and_outside_edits_are_noticed() {
     assert_eq!(log["commits"][0]["subject"], "Made in a terminal");
 
     // Build output and git's own objects do not: nothing arrives.
-    tokio::time::sleep(std::time::Duration::from_millis(900)).await;
+    tokio::time::sleep(std::time::Duration::from_millis(400)).await;
     let fresh = client(&h).await;
     std::fs::create_dir_all(repo.join("target/debug")).unwrap();
     std::fs::write(repo.join("target/debug/app"), "binary").unwrap();

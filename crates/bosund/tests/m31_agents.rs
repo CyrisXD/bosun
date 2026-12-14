@@ -388,11 +388,14 @@ async fn one_sign_in_is_in_use_per_agent_and_a_bot_can_be_pinned_to_another() {
 #[tokio::test(flavor = "multi_thread")]
 async fn a_usage_limit_waits_for_its_reset_and_the_turn_carries_on() {
     let home = tempfile::tempdir().unwrap();
-    let h = start(home.path()).await;
+    // Limited for two more seconds (as the agent sees it). The daemon's clock stands just before
+    // the reset, so its wait is the margin it adds past the reset, not the two seconds as well.
+    let reset = now_secs() + 2;
+    let clock = bosund::FakeClock::new(reset as i64 * 1000 - 100);
+    let h = start_with(home.path(), move |c| c.clock = clock).await;
     let c = client(&h).await;
     let main = signin_folder("main@example.com");
-    // Limited for three more seconds.
-    std::fs::write(main.path().join("usage-limited"), (now_secs() + 3).to_string()).unwrap();
+    std::fs::write(main.path().join("usage-limited"), reset.to_string()).unwrap();
     let acct = add_signin(&c, "Main", main.path()).await;
     c.call("agent.signin.use", json!({ "harness": "fake", "id": acct["id"] })).await.unwrap();
     let bot = make_bot(&c, "Deck").await;

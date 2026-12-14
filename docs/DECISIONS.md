@@ -1975,3 +1975,13 @@ that fails to load as "Picture no longer available", so they read the same.
 - Running in parallel exposed real races, now fixed: kept pull requests are linked to workers when read (a
   worker started after the last `gh` call showed no link for 5 minutes), and Overview re-reads pull requests
   when a worker starts.
+
+## 2026-12-14 Test fixtures that run executables: link, don't write new ones per test
+- Choice: a test that needs a stand-in program links to a checked-in fixture (symlink or hardlink, or runs
+  `sh file`) instead of writing a new script per test. State comes from the environment or from the link's
+  own folder (`$0`), and the fixture finds its own files through `readlink`. The fake `ssh` turns a copied
+  binary into a link to the fixture once `cmp` says the bytes match (the copy still happens and is checked).
+- Why: macOS XProtect scans every new executable on its first run, and those scans queue across the whole
+  machine (about 0.13 s each, one at a time). With every test binary running at once, the `servers` tests
+  waited 11 to 19 s each and some timed out. A link to a file that already ran is not scanned again.
+- Change: nothing to change on Linux; if a test must run a fresh executable, expect that cost on macOS.

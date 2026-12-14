@@ -2,7 +2,7 @@ import { expect, test } from '@playwright/test'
 import { mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { launch, shot } from './helpers'
+import { launch, themedShot } from './helpers'
 
 interface Msg {
   role: string
@@ -32,10 +32,7 @@ test('@ in a bot chat tags another bot or a project; the tag is a chip and reach
     // Typing narrows it; Enter picks.
     await composer.pressSequentially('Res')
     await expect(names).toHaveText(['Researcher'])
-    for (const theme of ['light', 'dark']) {
-      await page.evaluate((th) => document.documentElement.setAttribute('data-theme', th), theme)
-      await shot(page, `mention-picker-${theme}.png`)
-    }
+    await themedShot(page, 'mention-picker')
     await composer.press('Enter')
     await expect(composer).toHaveValue('Ask @Researcher ')
     await expect(page.getByTestId('mention-list')).toHaveCount(0)
@@ -58,10 +55,7 @@ test('@ in a bot chat tags another bot or a project; the tag is a chip and reach
       { type: 'mention', kind: 'bot', id: researcher.id, name: 'Researcher', label: 'Researcher' },
       { type: 'mention', kind: 'project', id: added.project.id, name: 'Harbor', label: 'Harbor' },
     ])
-    for (const theme of ['light', 'dark']) {
-      await page.evaluate((th) => document.documentElement.setAttribute('data-theme', th), theme)
-      await shot(page, `mention-chips-${theme}.png`)
-    }
+    await themedShot(page, 'mention-chips')
   } finally {
     await t.close()
     rmSync(repo, { recursive: true, force: true })

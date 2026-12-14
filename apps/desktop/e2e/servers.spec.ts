@@ -29,8 +29,7 @@ function wrapper(path: string, body: string): void {
 // key), and mac-pro is on the tailnet too (fixtures/fake-ssh/local-net). mac-pro only lets m1pro
 // in. It is a Mac with this Mac's chip: the install copies this build's real bosund and bosun
 // there, the fake launchctl starts that real daemon, and the app pairs with it.
-test('add a server: the whole wizard, a refused key recovered through the alias, going back, install, a bot on it, remove', async () => {
-  test.setTimeout(150_000)
+async function setup() {
   const dir = mkdtempSync(join(tmpdir(), 'bosun-e2e-ssh-'))
   const remote = join(dir, 'remote')
   wrapper(join(dir, 'ssh'), `#!/bin/sh\nFAKE_SSH_ROOT='${remote}' exec '${join(FAKE, 'ssh')}' "$@"\n`)
@@ -49,16 +48,44 @@ test('add a server: the whole wizard, a refused key recovered through the alias,
     BOSUN_SSH_KNOWN_HOSTS: join(dir, 'known_hosts'),
     BOSUN_NET_BIN: join(FAKE, 'local-net'),
   })
-  const { page, rpc } = t
+  const { page } = t
   const pidFile = join(remote, 'mac-pro/home/.fake/bosund.pid')
-  const box = page.getByTestId('add-server')
-  const choice = (target: string) => page.locator(`[data-testid="server-choice"][data-target="${target}"]`)
-  const method = (id: string) => page.locator(`[data-testid="server-method"][data-method="${id}"]`)
+  return {
+    dir,
+    remote,
+    port,
+    t,
+    page,
+    rpc: t.rpc,
+    pidFile,
+    box: page.getByTestId('add-server'),
+    choice: (target: string) => page.locator(`[data-testid="server-choice"][data-target="${target}"]`),
+    method: (id: string) => page.locator(`[data-testid="server-method"][data-method="${id}"]`),
+    /** Settings › Hosts, with a bot so the app is past its first run. */
+    open: async () => {
+      t.rpc('bot.create', { name: 'Ada', colour: '#44e3ff', kind: 'personal' })
+      await expect(page.locator('[data-testid="bot-row"][data-bot="Ada"]')).toBeVisible()
+      await page.getByTestId('open-settings').click()
+      await page.locator('[data-settings-tab="hosts"]').click()
+    },
+    cleanup: async () => {
+      if (existsSync(pidFile)) {
+        try {
+          process.kill(Number(readFileSync(pidFile, 'utf8').trim()))
+        } catch {}
+      }
+      await t.close()
+      rmSync(dir, { recursive: true, force: true })
+    },
+  }
+}
+
+test('add a server: the whole wizard, a refused key recovered through the alias, going back; a Linux box; an unknown host key', async () => {
+  test.setTimeout(120_000)
+  const s = await setup()
+  const { page, box, choice, method, port, dir } = s
   try {
-    rpc('bot.create', { name: 'Ada', colour: '#44e3ff', kind: 'personal' })
-    await expect(page.locator('[data-testid="bot-row"][data-bot="Ada"]')).toBeVisible()
-    await page.getByTestId('open-settings').click()
-    await page.locator('[data-settings-tab="hosts"]').click()
+    await s.open()
     await page.getByTestId('server-add').click()
 
     // 1. Machine: one row a machine. m1 and the Tailscale peer mac-pro are one row with the alias
@@ -130,6 +157,55 @@ test('add a server: the whole wizard, a refused key recovered through the alias,
     await page.getByTestId('server-next').click()
     await expect(page.getByTestId('server-install')).toBeEnabled()
 
+    await page.getByTestId('server-cancel-flow').click()
+
+    // A Linux machine with Docker: its cards, the ones not possible here saying why.
+    await page.getByTestId('server-add').click()
+    await choice('linux-box').click()
+    await page.getByTestId('server-connect').click()
+    await expect(page.getByTestId('server-found')).toContainText('Usable')
+    await expect(page.getByTestId('server-agents')).toContainText('None found')
+    await page.getByTestId('server-next').click()
+    await expect(method('docker')).toHaveAttribute('aria-checked', 'true')
+    await expect(method('systemd')).toHaveAttribute('data-available', 'false')
+    await expect(method('systemd')).toContainText('no systemd')
+    await expect(page.locator('[data-testid="server-network"][data-network="lan"] input')).toBeChecked()
+    await themedShot(page, 'server-wizard-method-linux')
+    await page.getByTestId('server-back').click()
+    await page.getByTestId('server-back').click()
+
+    // An unknown host key: its fingerprint on Connect; trusting it checks again.
+    await page.getByTestId('server-typed').fill('hostkey-box')
+    await page.getByTestId('server-connect').click()
+    await expect(page.getByTestId('server-fingerprint')).toHaveText('SHA256:+DiY3wvvV6TuJJhbpZisF/zLDA0zPMSvHdkr4UvCOqU')
+    await themedShot(page, 'server-wizard-hostkey')
+    await page.getByTestId('server-trust').click()
+    await expect(page.getByTestId('server-connected')).toBeVisible()
+    expect(readFileSync(join(dir, 'known_hosts'), 'utf8')).toMatch(/^hostkey-box ssh-ed25519 AAAA/)
+    await page.getByTestId('server-cancel-flow').click()
+  } finally {
+    await s.cleanup()
+  }
+})
+
+test('add a server: install (hidden, cancelled, again), paired, a bot on it, checked again, removed', async () => {
+  test.setTimeout(120_000)
+  const s = await setup()
+  const { page, box, choice, method, port, remote, pidFile } = s
+  try {
+    await s.open()
+    // Straight through to Review: m1, connect, launchd on the port.
+    await page.getByTestId('server-add').click()
+    // A script written just now can take seconds to start the first time on macOS.
+    await choice('m1').click({ timeout: 20_000 })
+    await page.getByTestId('server-connect').click()
+    await expect(page.getByTestId('server-connected')).toContainText('Connected as m1pro to mac-pro', { timeout: 20_000 })
+    await page.getByTestId('server-next').click()
+    await expect(method('launchd')).toHaveAttribute('aria-checked', 'true')
+    await page.getByTestId('server-port').fill(String(port))
+    await page.getByTestId('server-next').click()
+    await expect(page.getByTestId('server-install')).toBeEnabled()
+
     // 5. Install. A slow start there: hide it (it goes on), show it, cancel, check again.
     const fake = join(remote, 'mac-pro/home/.fake')
     writeFileSync(join(fake, 'slow'), '')
@@ -185,31 +261,6 @@ test('add a server: the whole wizard, a refused key recovered through the alias,
     await expect(page.getByTestId('server-method')).toHaveCount(3)
     await page.getByTestId('server-cancel-flow').click()
 
-    // A Linux machine with Docker: its cards, the ones not possible here saying why.
-    await page.getByTestId('server-add').click()
-    await choice('linux-box').click()
-    await page.getByTestId('server-connect').click()
-    await expect(page.getByTestId('server-found')).toContainText('Usable')
-    await expect(page.getByTestId('server-agents')).toContainText('None found')
-    await page.getByTestId('server-next').click()
-    await expect(method('docker')).toHaveAttribute('aria-checked', 'true')
-    await expect(method('systemd')).toHaveAttribute('data-available', 'false')
-    await expect(method('systemd')).toContainText('no systemd')
-    await expect(page.locator('[data-testid="server-network"][data-network="lan"] input')).toBeChecked()
-    await themedShot(page, 'server-wizard-method-linux')
-    await page.getByTestId('server-back').click()
-    await page.getByTestId('server-back').click()
-
-    // An unknown host key: its fingerprint on Connect; trusting it checks again.
-    await page.getByTestId('server-typed').fill('hostkey-box')
-    await page.getByTestId('server-connect').click()
-    await expect(page.getByTestId('server-fingerprint')).toHaveText('SHA256:+DiY3wvvV6TuJJhbpZisF/zLDA0zPMSvHdkr4UvCOqU')
-    await themedShot(page, 'server-wizard-hostkey')
-    await page.getByTestId('server-trust').click()
-    await expect(page.getByTestId('server-connected')).toBeVisible()
-    expect(readFileSync(join(dir, 'known_hosts'), 'utf8')).toMatch(/^hostkey-box ssh-ed25519 AAAA/)
-    await page.getByTestId('server-cancel-flow').click()
-
     // Stop and remove: asks first, keeps its data unless the box is ticked.
     await page.getByTestId('host-server-remove').click()
     await expect(page.getByTestId('host-server-confirm')).toContainText('Stop Bosun on m1')
@@ -220,12 +271,6 @@ test('add a server: the whole wizard, a refused key recovered through the alias,
     expect(existsSync(join(remote, 'mac-pro/home/.bosun-server/data'))).toBe(true)
     expect(existsSync(join(remote, 'mac-pro/home/Library/LaunchAgents/org.bosun.server.plist'))).toBe(false)
   } finally {
-    if (existsSync(pidFile)) {
-      try {
-        process.kill(Number(readFileSync(pidFile, 'utf8').trim()))
-      } catch {}
-    }
-    await t.close()
-    rmSync(dir, { recursive: true, force: true })
+    await s.cleanup()
   }
 })

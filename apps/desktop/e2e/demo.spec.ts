@@ -59,7 +59,8 @@ test('demo mode shows a full sample setup and leaves the owner’s data alone', 
     for (const name of ['Nightly QA', 'Price Watch', 'Release Notes']) await expect(botRow(page, name)).toBeVisible()
     await expect(botRow(page, 'Mine')).toHaveCount(0)
 
-    for (const theme of ['dark', 'light'] as const) {
+    // Both themes only for the pictures; one walk is enough to check the screens.
+    for (const theme of DIR ? (['dark', 'light'] as const) : (['light'] as const)) {
       await setTheme(page, theme)
 
       // A project: the chat with charts and a waiting decision, workers in the panel.

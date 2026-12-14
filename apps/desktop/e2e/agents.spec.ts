@@ -1,20 +1,10 @@
-import { type Page, expect, test } from '@playwright/test'
+import { expect, test } from '@playwright/test'
 import { chmodSync, mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { launch, shot } from './helpers'
+import { launch, shot, themedShot } from './helpers'
 
 const FAKE = join(import.meta.dirname, '../../../target/debug/bosun-fake-harness')
-
-/** The same screen in both themes. */
-async function themed(page: Page, name: string): Promise<void> {
-  for (const theme of ['dark', 'light']) {
-    await page.evaluate((t) => document.documentElement.setAttribute('data-theme', t), theme)
-    await page.waitForTimeout(200)
-    await shot(page, `${name}-${theme}.png`)
-  }
-  await page.evaluate(() => document.documentElement.setAttribute('data-theme', 'dark'))
-}
 
 test('agents: each agent says where it stands, and a sign-in is added and put in use in one click each', async () => {
   test.setTimeout(60_000)
@@ -56,7 +46,7 @@ test('agents: each agent says where it stands, and a sign-in is added and put in
     await expect(own0).toContainText('System default')
     await expect(own0).toContainText('owner@example.com')
     await expect(own0.getByTestId('agent-signin-in-use')).toBeVisible()
-    await themed(page, 'agents')
+    await themedShot(page, 'agents')
 
     // Another sign-in: the agent's own login, followed here.
     await card('claude').getByTestId('agent-signin-add').click()
@@ -64,7 +54,7 @@ test('agents: each agent says where it stands, and a sign-in is added and put in
     await expect(job).toHaveAttribute('data-state', 'waiting')
     await expect(job).toContainText('Finish signing in to Claude Code in your browser.')
     await expect(page.getByTestId('agent-signin-copy')).toBeVisible()
-    await themed(page, 'agents-signin-waiting')
+    await themedShot(page, 'agents-signin-waiting')
     await expect(job).toHaveAttribute('data-state', 'done', { timeout: 15_000 })
     await expect(page.getByTestId('agent-signin-result')).toContainText('Added second@example.com')
     const second = card('claude').locator('[data-testid="agent-signin"]', { hasText: 'second@example.com' })
@@ -77,7 +67,7 @@ test('agents: each agent says where it stands, and a sign-in is added and put in
     await expect(card('claude').getByTestId('agent-state')).toContainText('signed in as second@example.com')
     await page.getByTestId('agent-signin-dismiss').click()
     await expect(job).toHaveCount(0)
-    await themed(page, 'agents-two-signins')
+    await themedShot(page, 'agents-two-signins')
   } finally {
     await t.close()
     rmSync(own, { recursive: true, force: true })

@@ -1,19 +1,9 @@
-import { type Page, expect, test } from '@playwright/test'
+import { expect, test } from '@playwright/test'
 import { join } from 'node:path'
 import { INDEX, PAGES, settingKey } from '../src/renderer/src/lib/settingsIndex'
-import { launch, openMode, openSection, ROOT, shot } from './helpers'
+import { launch, openMode, openSection, ROOT, themedShot } from './helpers'
 
 const FAKE = join(ROOT, 'target/debug/bosun-fake-harness')
-
-/** The same screen in both themes. */
-async function themed(page: Page, name: string): Promise<void> {
-  for (const theme of ['dark', 'light']) {
-    await page.evaluate((t) => document.documentElement.setAttribute('data-theme', t), theme)
-    await page.waitForTimeout(250)
-    await shot(page, `${name}-${theme}.png`)
-  }
-  await page.evaluate(() => document.documentElement.setAttribute('data-theme', 'dark'))
-}
 
 test('the app Settings shell: grouped nav, the page beside it, search that jumps to a row, a menu button when narrow', async () => {
   test.setTimeout(120_000)
@@ -45,19 +35,19 @@ test('the app Settings shell: grouped nav, the page beside it, search that jumps
     const pageBox = async () => (await settings.getByTestId('settings-page').boundingBox())!
     expect((await pageBox()).x).toBeLessThanOrEqual(aside.x + aside.width + 1)
     expect((await pageBox()).width).toBeLessThanOrEqual(800)
-    await themed(page, 'settings-shell-1280')
+    await themedShot(page, 'settings-shell-1280')
     await settings.locator('[data-settings-tab="skills"]').click()
     expect((await pageBox()).width).toBeGreaterThan(900)
     // Beside the list there is room for an item, so the first one is open.
     await expect(settings.getByTestId('library-detail')).toHaveAttribute('data-name', 'deploy')
     await expect(settings.locator('[data-testid="library-row"][data-name="deploy"]')).toContainText('Atlas')
-    await themed(page, 'settings-shell-library-1280')
+    await themedShot(page, 'settings-shell-library-1280')
 
     // Search finds a setting by name, opens its page, scrolls to the row and rings it once.
     const search = settings.getByTestId('settings-search')
     await search.fill('demo')
     await expect(settings.getByTestId('settings-search-result')).toHaveText([/Demo mode/])
-    await themed(page, 'settings-shell-search')
+    await themedShot(page, 'settings-shell-search')
     await search.press('Enter')
     await expect(settings).toHaveAttribute('data-tab', 'general')
     await expect(settings.locator('[data-setting="demo-mode"]')).toHaveAttribute('data-ringed', '1')
@@ -94,10 +84,10 @@ test('the app Settings shell: grouped nav, the page beside it, search that jumps
     await size(1800, 1000)
     await settings.locator('[data-settings-tab="general"]').click()
     expect((await pageBox()).width).toBeLessThanOrEqual(800)
-    await themed(page, 'settings-shell-1800')
+    await themedShot(page, 'settings-shell-1800')
     await settings.locator('[data-settings-tab="mcp"]').click()
     expect((await pageBox()).width).toBeLessThanOrEqual(1180)
-    await themed(page, 'settings-shell-library-1800')
+    await themedShot(page, 'settings-shell-library-1800')
 
     // Narrow: the nav folds into a menu button at the top left and the page takes the width.
     // (The app window stops at 920 px today; a narrower one is allowed here to reach the fold.)
@@ -110,10 +100,10 @@ test('the app Settings shell: grouped nav, the page beside it, search that jumps
     const view = page.viewportSize() ?? (await page.evaluate(() => ({ width: window.innerWidth, height: window.innerHeight })))
     expect((await pageBox()).x).toBeLessThan(4)
     expect((await pageBox()).width).toBeGreaterThan(view.width - 20)
-    await themed(page, 'settings-shell-library-900')
+    await themedShot(page, 'settings-shell-library-900')
     await menu.click()
     await expect(settings.getByTestId('settings-aside')).toBeVisible()
-    await themed(page, 'settings-shell-menu-900')
+    await themedShot(page, 'settings-shell-menu-900')
     // Esc closes the menu, not Settings.
     await page.keyboard.press('Escape')
     await expect(settings.getByTestId('settings-aside')).toHaveCount(0)
@@ -122,7 +112,7 @@ test('the app Settings shell: grouped nav, the page beside it, search that jumps
     await settings.locator('[data-settings-tab="general"]').click()
     await expect(settings.getByTestId('settings-aside')).toHaveCount(0)
     await expect(settings.getByTestId('app-settings-title')).toHaveText('General')
-    await themed(page, 'settings-shell-900')
+    await themedShot(page, 'settings-shell-900')
     // Search works from the menu too.
     await menu.click()
     await settings.getByTestId('settings-search').fill('theme')
@@ -161,13 +151,13 @@ test('a bot\'s long editors open in a sheet over the chat, and folds have one-li
     await expect(sheet).toBeVisible()
     await expect(sheet).toContainText('Atlas')
     await expect(page.getByTestId('bot-instructions')).toHaveValue('# Job\n\nKeep **short** notes.')
-    await themed(page, 'settings-sheet-instructions')
+    await themedShot(page, 'settings-sheet-instructions')
     await page.keyboard.press('Escape')
     await expect(sheet).toHaveCount(0)
     await openSection(page, 'routines')
     await page.getByTestId('routine-new').click()
     await expect(sheet).toHaveAttribute('data-sheet', 'New routine')
-    await themed(page, 'settings-sheet-routine')
+    await themedShot(page, 'settings-sheet-routine')
     await page.getByTestId('routine-cancel').click()
     await expect(sheet).toHaveCount(0)
   } finally {

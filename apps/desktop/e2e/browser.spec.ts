@@ -4,7 +4,7 @@ import { mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { createServer } from 'node:net'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { launch, openMode, openSection, say, shot } from './helpers'
+import { launch, openMode, openSection, say, shot, settle } from './helpers'
 
 /** A port nothing listens on right now. */
 function freePort(): Promise<number> {
@@ -200,7 +200,7 @@ createServer((req, res) => {
     await page.getByTestId('browser-close').click()
     await expect(page.getByTestId('browser-open-port')).toContainText(`localhost:${port}`)
     await page.evaluate(() => document.documentElement.setAttribute('data-theme', 'light'))
-    await page.waitForTimeout(250)
+    await settle(page, 250)
     await shot(page, 'browser-empty-light.png')
     await page.getByTestId('browser-open-port').click()
     await expect(web).toHaveAttribute('data-loading', 'false')

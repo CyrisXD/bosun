@@ -1,5 +1,5 @@
 import { expect, test } from '@playwright/test'
-import { launch, openSection, say, shot, openMode } from './helpers'
+import { launch, openSection, say, shot, openMode, settle, themedShot } from './helpers'
 
 interface BotRow {
   id: string
@@ -75,7 +75,7 @@ test('the message box has quick controls for approvals, and one menu for agent, 
     await expect(menu.locator('[data-col="effort"] [data-effort]')).toHaveText(['Low', 'Medium', 'High', 'Max'])
     await shot(page, 'composer-run.png')
     await page.evaluate(() => document.documentElement.setAttribute('data-theme', 'light'))
-    await page.waitForTimeout(300)
+    await settle(page, 300)
     await shot(page, 'composer-run-light.png')
     await page.evaluate(() => document.documentElement.setAttribute('data-theme', 'dark'))
     await menu.locator('[data-effort="high"]').click()
@@ -238,11 +238,7 @@ test('a waiting message can be sent now, edited or removed, even behind a card',
     await say(page, 'never mind, check the logs instead')
     const tray = page.getByTestId('queued-tray')
     await expect(tray.getByTestId('queued-row')).toHaveCount(2)
-    for (const theme of ['light', 'dark']) {
-      await page.evaluate((th) => document.documentElement.setAttribute('data-theme', th), theme)
-      await page.waitForTimeout(300)
-      await shot(page, `queued-tray-${theme}.png`)
-    }
+    await themedShot(page, 'queued-tray')
     // Remove one; take the other back to edit, then send it now.
     await tray.getByTestId('queued-row').filter({ hasText: 'first thought' }).getByTestId('queued-remove').click()
     await expect(tray.getByTestId('queued-row')).toHaveCount(1)

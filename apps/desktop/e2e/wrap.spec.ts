@@ -3,7 +3,7 @@ import { execFileSync } from 'node:child_process'
 import { mkdtempSync, realpathSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { launch, say, shot } from './helpers'
+import { launch, say, themedShot } from './helpers'
 
 function makeRepo(): string {
   const repo = realpathSync(mkdtempSync(join(tmpdir(), 'bosun-wrap-')))
@@ -58,10 +58,7 @@ test('long hand-offs, URLs, code and tables wrap or scroll in their own box; the
     await expect.poll(() => sideways(page)).toBe(0)
 
     await handoff.scrollIntoViewIfNeeded()
-    for (const theme of ['dark', 'light']) {
-      await page.evaluate((th) => document.documentElement.setAttribute('data-theme', th), theme)
-      await shot(page, `chat-wrap-${theme}.png`)
-    }
+    await themedShot(page, 'chat-wrap')
   } finally {
     await t.close()
   }

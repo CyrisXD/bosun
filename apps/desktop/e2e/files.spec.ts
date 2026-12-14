@@ -3,7 +3,7 @@ import { execFileSync } from 'node:child_process'
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { launch, shot } from './helpers'
+import { launch, shot, settle } from './helpers'
 
 const APP_TS = `export function greet(name: string): string {
   // Say hello.
@@ -119,7 +119,7 @@ test('files: the tree with .gitignore held, open, edit, save, find by name, and 
     expect(tree && pane && tree.x + tree.width <= pane.x + 1).toBe(true)
     await shot(page, 'files-wide-dark.png')
     await page.evaluate(() => (document.documentElement.dataset.theme = 'light'))
-    await page.waitForTimeout(300)
+    await settle(page, 300)
     await shot(page, 'files-wide-light.png')
     await page.evaluate(() => (document.documentElement.dataset.theme = 'dark'))
 

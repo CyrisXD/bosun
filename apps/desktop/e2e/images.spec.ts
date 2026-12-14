@@ -4,7 +4,7 @@ import { createServer } from 'node:http'
 import type { AddressInfo } from 'node:net'
 import { join } from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
-import { ROOT, launch, say, shot } from './helpers'
+import { ROOT, launch, reopen, say, shot, settle } from './helpers'
 
 const PICTURE = join(ROOT, 'docs/screenshots/needs-bar.png')
 const JPEG = join(import.meta.dirname, 'fixtures/picture.jpg')
@@ -53,7 +53,7 @@ test("a bot's pictures from its own computer show in the chat, and stay", async 
     const big = page.getByTestId('image-big')
     await expect(big).toHaveAttribute('src', /^data:image\/png;base64,/)
     await expect(page.getByTestId('image-count')).toHaveText('1 of 3')
-    await page.waitForTimeout(200) // the 120 ms fade
+    await settle(page, 200) // the 120 ms fade
     await shot(page, 'chat-image-open.png')
     // ← and → step through them; Escape closes.
     await page.keyboard.press('ArrowRight')
@@ -94,63 +94,52 @@ test("a bot's pictures from its own computer show in the chat, and stay", async 
 
     // The preview server stops; the pictures are the daemon's own now.
     await new Promise<void>((ok) => server.close(() => ok()))
-    const again = await t.restart()
-    try {
-      // The app opens on the chat that was open when it closed, with no click.
-      const after = again.page.locator('img[data-block="image"]')
-      await expect(after).toHaveCount(3)
-      await expect
-        .poll(() => after.evaluateAll((els) => els.every((e) => (e as HTMLImageElement).naturalWidth > 100)))
-        .toBe(true)
-    } finally {
-      await again.close()
-    }
+    await reopen(page)
+    // The app opens on the chat that was open, with no click.
+    const after = page.locator('img[data-block="image"]')
+    await expect(after).toHaveCount(3)
+    await expect
+      .poll(() => after.evaluateAll((els) => els.every((e) => (e as HTMLImageElement).naturalWidth > 100)))
+      .toBe(true)
   } finally {
     server.close()
-    await t.close().catch(() => {})
+    await t.close()
   }
 })
 
-test("an old chat's pictures come back after the repair, and a gone one is a tidy placeholder", async () => {
+// Copying an old chat's pictures and blanking the gone ones is chat_images.rs; here a gone one
+// (an empty URL, as the repair leaves it) renders as a tidy placeholder.
+test("a picture that is gone is a tidy placeholder", async () => {
   const t = await launch()
-  const server = createServer((_, res) => {
-    res.writeHead(200, { 'Content-Type': 'image/png' })
-    res.end(readFileSync(PICTURE))
-  })
-  await new Promise<void>((ok) => server.listen(0, '127.0.0.1', ok))
-  const port = (server.address() as AddressInfo).port
-  let again: Awaited<ReturnType<typeof launch>> | undefined
+  const { page } = t
   try {
     t.rpc('bot.create', { name: 'Painter', colour: '#44e3ff', kind: 'personal' })
-    await t.page.locator('[data-testid="bot-row"][data-bot="Painter"]').click()
-    await say(t.page, 'hello')
-    await expect(t.page.locator('[data-role="bot"][data-status="done"]')).toHaveCount(1)
-    const id = await t.page.locator('[data-role="bot"]').getAttribute('data-mid')
+    await page.locator('[data-testid="bot-row"][data-bot="Painter"]').click()
+    await say(page, 'hello')
+    await expect(page.locator('[data-role="bot"][data-status="done"]')).toHaveCount(1)
+    const id = await page.locator('[data-role="bot"]').getAttribute('data-mid')
 
-    // The message as it was saved before pictures were copied: it names the bot's computer.
-    const old = [
+    const blocks = [
       { type: 'text', text: 'Before vs after' },
-      { type: 'image', url: `http://127.0.0.1:${port}/screenshot.png`, alt: 'Tuned scene: a bee on a sunflower' },
-      { type: 'image', url: 'out/deleted.png', alt: 'A picture whose file is gone' },
-      { type: 'image', url: 'http://example.com/remote.png', alt: 'A picture the app may not load' },
+      { type: 'image', url: `data:image/png;base64,${readFileSync(PICTURE).toString('base64')}`, alt: 'Tuned scene: a bee on a sunflower' },
+      { type: 'image', url: '', alt: 'A picture whose file is gone' },
+      { type: 'image', url: '', alt: 'A picture the app may not load' },
     ]
     const db = new DatabaseSync(join(t.home, 'home/bosun.db'))
-    db.prepare('UPDATE messages SET blocks = ? WHERE id = ?').run(JSON.stringify(old), id)
+    db.prepare('UPDATE messages SET blocks = ? WHERE id = ?').run(JSON.stringify(blocks), id)
     db.close()
-
-    again = await t.restart()
-    await again.page.locator('[data-testid="bot-row"][data-bot="Painter"]').click()
-    const pictures = again.page.locator('img[data-block="image"]')
+    // The app reads the chat again; it opens on the chat that was open.
+    await page.reload()
+    await page.waitForSelector('[data-ready="1"]')
+    const pictures = page.locator('img[data-block="image"]')
     await expect(pictures).toHaveCount(1)
-    await expect.poll(() => pictures.evaluate((e) => (e as HTMLImageElement).naturalWidth)).toBeGreaterThan(100)
-    const missing = again.page.locator('[data-block="image-missing"]')
+    const missing = page.locator('[data-block="image-missing"]')
     await expect(missing).toHaveCount(2)
     await expect(missing.first()).toContainText('Picture no longer available')
     await expect(missing.first()).toContainText('A picture whose file is gone')
-    await shot(again.page, 'chat-images-old.png')
+    await shot(page, 'chat-images-old.png')
   } finally {
-    server.close()
-    await (again ?? t).close().catch(() => {})
+    await t.close()
   }
 })
 

@@ -203,7 +203,7 @@ const SPARKS = [[20, 22, 1], [82, 20, 1.2], [14, 62, 0.8], [86, 64, 0.9]] as con
     </g>
     <!-- Glass, over the face as on the app icon: a curved sheen on the top half, faint light at the foot, a lit rim. -->
     <g v-if="glass" :clip-path="`url(#${id}k)`" pointer-events="none">
-      <ellipse cx="50" cy="-34.6" rx="96.6" ry="82.8" :fill="`url(#${id}s)`" />
+      <ellipse data-sheen cx="50" cy="-34.6" rx="96.6" ry="82.8" :fill="`url(#${id}s)`" />
       <rect x="4" y="4" width="92" height="92" :fill="`url(#${id}f)`" />
       <rect :x="4 + rim / 2" :y="4 + rim / 2" :width="92 - rim" :height="92 - rim" :rx="27 - rim / 2" fill="none" :stroke="`url(#${id}e)`" :stroke-width="rim" />
     </g>

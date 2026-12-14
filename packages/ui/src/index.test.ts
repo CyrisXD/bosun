@@ -12,10 +12,21 @@ test('BotFace draws every state and shares one animation loop', () => {
   expect(ticker.size).toBe(BOT_STATES.length)
   for (const [i, face] of faces.entries()) {
     expect(face.find('svg').attributes('aria-label')).toBe(`Bot avatar, ${BOT_STATES[i]}`)
-    expect(face.findAll('ellipse')).toHaveLength(2)
+    expect(face.findAll('ellipse:not([data-sheen])')).toHaveLength(2)
   }
   faces.forEach((f) => f.unmount())
   expect(ticker.size).toBe(0)
+})
+
+test('a face is glass by default and classic on request', () => {
+  const glass = mount(BotFace, { props: { still: true } })
+  const classic = mount(BotFace, { props: { still: true, look: 'classic' } })
+  expect(glass.find('svg').attributes('data-look')).toBe('glass')
+  expect(glass.find('[data-sheen]').exists()).toBe(true)
+  expect(classic.find('svg').attributes('data-look')).toBe('classic')
+  expect(classic.find('[data-sheen]').exists()).toBe(false)
+  glass.unmount()
+  classic.unmount()
 })
 
 test('a still face stays out of the animation loop', () => {

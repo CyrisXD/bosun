@@ -118,6 +118,11 @@ impl Daemon {
             self.harness(&s.worker_harness)?;
         }
         s.worker_model = s.worker_model.trim().to_string();
+        s.work_mode = match s.work_mode.trim().to_lowercase().as_str() {
+            "" | "auto" => String::new(),
+            m @ ("self" | "workers") => m.to_string(),
+            _ => return Err(RpcErr::invalid("work_mode is auto, self or workers")),
+        };
         // Old clients may still send servers: checked here, moved into the library once saved.
         let mut seen = std::collections::HashSet::new();
         for m in &mut s.mcp_servers {

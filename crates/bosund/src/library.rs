@@ -70,8 +70,20 @@ pub fn builtin_of(tool: &str) -> Option<&'static str> {
 
 /// Does this bot have this built-in group?
 pub fn has_builtin(bot: &Bot, group: &str) -> bool {
+    // "Who does the work: Model" means no workers.
+    if group == "workers" && bot.settings.work_mode == "self" {
+        return false;
+    }
     (bot.kind == BotKind::Main && MAIN_KEEPS.contains(&group))
         || !bot.settings.builtin_off.iter().any(|g| g == group)
+}
+
+/// Agent tools that change files, taken away from a bot set to always use workers.
+pub const EDIT_TOOLS: &[&str] = &["Edit", "Write", "MultiEdit", "NotebookEdit"];
+
+/// Does this bot hand every change to workers (and so edit nothing itself)?
+pub fn workers_only(bot: &Bot) -> bool {
+    bot.settings.work_mode == "workers" && has_builtin(bot, "workers")
 }
 
 /// A stored row of `library_items`.

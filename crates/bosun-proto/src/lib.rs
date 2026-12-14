@@ -540,6 +540,11 @@ proto! {
         /// Project managers: workers may push their branch and open a pull request.
         #[serde(default)]
         pub workers_open_prs: bool,
+        /// Who does the work, for a bot with workers: "" or "auto" (it decides: small changes
+        /// itself, larger ones to workers), "self" (always itself, no workers) or "workers"
+        /// (always workers; it doesn't edit files).
+        #[serde(default)]
+        pub work_mode: String,
         /// Vault entries (by id) this bot may ask for. `null`: any.
         #[serde(default)]
         pub vault_allow: Option<Vec<String>>,

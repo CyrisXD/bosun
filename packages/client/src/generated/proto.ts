@@ -311,6 +311,12 @@ max_workers: number,
  */
 workers_open_prs: boolean, 
 /**
+ * Who does the work, for a bot with workers: "" or "auto" (it decides: small changes
+ * itself, larger ones to workers), "self" (always itself, no workers) or "workers"
+ * (always workers; it doesn't edit files).
+ */
+work_mode: string, 
+/**
  * Vault entries (by id) this bot may ask for. `null`: any.
  */
 vault_allow: Array<string> | null, 

@@ -189,7 +189,7 @@ const EMPTY = 'px-2 text-[13px] leading-[18px] text-muted-foreground'
         </form>
       </div>
       <p v-if="workerError" class="selectable px-2 pt-2 text-[13px] text-destructive" data-testid="overview-error">{{ workerError }}</p>
-      <h4 class="px-2 pt-4 pb-2 text-[13px] text-muted-foreground">How new workers start</h4>
+      <h4 class="px-2 pt-4 pb-2 text-[13px] text-muted-foreground">How work gets done</h4>
       <div data-testid="workers-defaults"><SectionWorkers :host="host!" :bot="bot" /></div>
     </PanelSection>
 

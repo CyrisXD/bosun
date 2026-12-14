@@ -2028,3 +2028,15 @@ that fails to load as "Picture no longer available", so they read the same.
   A setup token is never refreshed. The Mac's Keychain item also holds every MCP server's
   sign-in, so it must not be copied.
 - Change: none planned; a year on, "Sign in again" makes a new one.
+
+## 2026-12-15 Who does a project's work: Auto, Model or Workers
+- Choice: a per-manager setting. Auto lets the manager make small changes in the owner's checkout
+  and start workers for the rest; Model removes the worker tools; Workers blocks the manager's edit
+  tools. The rules sit at the end of the project section of the prompt and say they win over the
+  instructions, so an owner's own instructions don't need rewriting.
+- Why: every worker costs a worktree, a setup and a fresh agent learning the code again; for a
+  one-line fix that is minutes instead of seconds.
+- The edit tools are blocked per turn, not in the bot's blocked list, because workers inherit that
+  list and must keep editing.
+- New worktrees clone the installed `node_modules` copy-on-write, only when the lock files are
+  byte-equal, so a worker never starts on packages from another lock file.

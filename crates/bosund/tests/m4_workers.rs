@@ -261,3 +261,54 @@ async fn workers_do_not_outlive_the_daemon() {
     assert!(Path::new(w["worktree"].as_str().unwrap()).exists(), "the work is kept");
     h.stop().await;
 }
+
+#[tokio::test]
+async fn a_new_worktree_gets_the_installed_packages_when_the_lock_files_match() {
+    let (home, repo) = (tempfile::tempdir().unwrap(), tempfile::tempdir().unwrap());
+    let repo = repo.path().canonicalize().unwrap();
+    make_repo(&repo);
+    std::fs::create_dir_all(repo.join("apps/web")).unwrap();
+    std::fs::write(repo.join("package.json"), "{}\n").unwrap();
+    std::fs::write(repo.join("apps/web/package.json"), "{}\n").unwrap();
+    std::fs::write(repo.join("pnpm-lock.yaml"), "lockfileVersion: 9\n").unwrap();
+    std::fs::write(repo.join(".gitignore"), ".env\nnode_modules\n").unwrap();
+    git(&repo, &["add", "-A"]);
+    git(
+        &repo,
+        &["-c", "user.name=Test", "-c", "user.email=test@example.invalid", "commit", "-q", "-m", "pkgs"],
+    );
+    // Installed packages, which git does not track: at the top, in a package, and one nested inside.
+    for dir in ["node_modules/left-pad", "apps/web/node_modules/vue", "node_modules/left-pad/node_modules/x"]
+    {
+        std::fs::create_dir_all(repo.join(dir)).unwrap();
+        std::fs::write(repo.join(dir).join("index.js"), "module.exports = 1\n").unwrap();
+    }
+    let h = start(home.path()).await;
+    let c = client(&h).await;
+    let bot = project_bot(&c, &repo, "Deck Hand").await;
+    let chat = bot["chat_id"].as_str().unwrap();
+
+    let start = json!({ "name": "same", "task": "[[sleep:300]]" });
+    say(&c, chat, &format!("[[do:worker_start {start}]]")).await;
+    let w = worker_with(&c, &bot, "done").await;
+    let tree = Path::new(w["worktree"].as_str().unwrap()).to_path_buf();
+    for file in [
+        "node_modules/left-pad/index.js",
+        "apps/web/node_modules/vue/index.js",
+        "node_modules/left-pad/node_modules/x/index.js",
+    ] {
+        assert!(tree.join(file).is_file(), "{file} cloned in");
+    }
+    assert!(!git(&repo, &["status", "--porcelain"]).contains("node_modules"));
+
+    // A lock file changed on the main checkout since: the packages may be wrong, so none are cloned.
+    std::fs::write(repo.join("pnpm-lock.yaml"), "lockfileVersion: 9\n# changed\n").unwrap();
+    let start = json!({ "name": "changed", "task": "[[sleep:300]]" });
+    say(&c, chat, &format!("[[do:worker_start {start}]]")).await;
+    let w = eventually(|| async {
+        workers(&c, &bot).await.into_iter().find(|w| w["name"] == "changed" && w["status"] == "done")
+    })
+    .await;
+    assert!(!Path::new(w["worktree"].as_str().unwrap()).join("node_modules").exists());
+    h.stop().await;
+}

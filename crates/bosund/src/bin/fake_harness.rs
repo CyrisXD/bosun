@@ -24,7 +24,7 @@
 //!   `[[context]]` (reply with what Bosun put before the owner's words)
 //!
 //! Started with `--worker [--oneshot] TASK` it plays a worker in a terminal instead: prints
-//! "Working on: TASK", runs `[[write:FILE TEXT]]`, `[[sleep:MS]]`, `[[notify:TEXT]]`,
+//! "Model: M" and "Blocked: TOOLS" when given, then "Working on: TASK", runs `[[write:FILE TEXT]]`, `[[sleep:MS]]`, `[[notify:TEXT]]`,
 //! `[[fail:TEXT]]` and `[[commit:MESSAGE]]`, prints "Done: TASK" and tells the daemon through
 //! `$BOSUN_WORKER_HOOK`. Unless `--oneshot`, it then answers each typed line with "Got: LINE"
 //! until it reads "exit". Started with `--mcp-server` it is a one-tool MCP server on stdin/stdout.
@@ -846,6 +846,9 @@ async fn main() {
     if argv.first().map(String::as_str) == Some("--worker") {
         if let Some(model) = argv.iter().position(|a| a == "--model").and_then(|i| argv.get(i + 1)) {
             println!("Model: {model}");
+        }
+        if let Some(b) = argv.iter().find_map(|a| a.strip_prefix("--disallowedTools=")) {
+            println!("Blocked: {b}");
         }
         let oneshot = argv.iter().any(|a| a == "--oneshot");
         let task = argv.last().cloned().unwrap_or_default();

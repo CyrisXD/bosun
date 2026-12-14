@@ -144,7 +144,7 @@ pub fn tool_defs() -> Vec<Value> {
             "worker_start",
             "Start a worker: a coding agent in its own git worktree and branch of your project. Does not block: \
              you get a report as a new message when it finishes.",
-            json!({ "name": s("Short name; becomes the branch bosun/<name>."), "task": s("What the worker should do, in full."),
+            json!({ "name": s("Short name; becomes the branch bosun/<name>."), "task": s("The whole brief: the goal, the files and functions involved, what you already found, and how to check the result. The worker starts knowing nothing."),
                 "harness": s("claude or codex. Defaults to yours."),
                 "mode": { "type": "string", "enum": ["interactive", "oneshot"], "description": "interactive (default) stays open for follow-ups; oneshot runs the task and exits." },
                 "repo": s("Another repo folder. Only if the owner allowed it.") }),
@@ -152,7 +152,7 @@ pub fn tool_defs() -> Vec<Value> {
         ),
         tool(
             "worker_send",
-            "Type a message to a running worker.",
+            "Type a message to a running worker. Use it for follow-ups to its task: it keeps its context and worktree.",
             json!({ "worker": s("Worker name or id."), "text": s("What to tell it.") }),
             &["worker", "text"],
         ),

@@ -296,6 +296,68 @@ pub fn plain_relative(p: &str) -> bool {
 }
 
 /// Run a project's setup script in a new worktree. Five minutes at most.
+/// Lock files that say which packages a `node_modules` holds.
+const NODE_LOCKS: &[&str] = &["pnpm-lock.yaml", "package-lock.json", "yarn.lock", "bun.lock", "bun.lockb"];
+
+/// The `node_modules` folders of a checkout: at its top and in packages up to three folders down,
+/// never one inside another.
+fn node_modules_dirs(root: &Path) -> Vec<PathBuf> {
+    fn walk(dir: &Path, rel: &Path, depth: u32, out: &mut Vec<PathBuf>) {
+        let Ok(entries) = std::fs::read_dir(dir) else { return };
+        for e in entries.flatten() {
+            let name = e.file_name();
+            let Some(n) = name.to_str() else { continue };
+            if !e.file_type().is_ok_and(|t| t.is_dir()) || n == ".git" || n == ".bosun" || n == "target" {
+                continue;
+            }
+            if n == "node_modules" {
+                out.push(rel.join(n));
+            } else if depth < 3 && !n.starts_with('.') {
+                walk(&e.path(), &rel.join(n), depth + 1, out);
+            }
+        }
+    }
+    let mut out = Vec::new();
+    walk(root, Path::new(""), 0, &mut out);
+    out
+}
+
+/// Give a new worktree the packages the main checkout has installed, as copy-on-write clones
+/// (APFS `clonefile`, a reflink on Linux): seconds and no extra disk, instead of a fresh install.
+/// Only when every lock file is the same in both, so the packages are the right ones; the setup
+/// script still runs after, and has little left to do. Returns how many folders it cloned.
+async fn clone_installed(repo: &Path, worktree: &Path) -> usize {
+    let locks: Vec<&&str> = NODE_LOCKS.iter().filter(|l| repo.join(l).is_file()).collect();
+    if locks.is_empty()
+        || locks.iter().any(|l| std::fs::read(repo.join(l)).ok() != std::fs::read(worktree.join(l)).ok())
+    {
+        return 0;
+    }
+    let mut cloned = 0;
+    for rel in node_modules_dirs(repo) {
+        let (from, to) = (repo.join(&rel), worktree.join(&rel));
+        // Only where the worktree has that package too, and has not installed it itself.
+        if to.exists() || !to.parent().is_some_and(|p| p.join("package.json").is_file()) {
+            continue;
+        }
+        let mut cp = tokio::process::Command::new("cp");
+        if cfg!(target_os = "macos") {
+            cp.arg("-cR");
+        } else {
+            cp.args(["-a", "--reflink=auto"]);
+        }
+        cp.arg(&from).arg(&to).stdin(std::process::Stdio::null()).kill_on_drop(true);
+        match tokio::time::timeout(std::time::Duration::from_secs(120), cp.output()).await {
+            Ok(Ok(out)) if out.status.success() => cloned += 1,
+            _ => {
+                // Half a copy is worse than none: the setup script installs it.
+                let _ = std::fs::remove_dir_all(&to);
+            }
+        }
+    }
+    cloned
+}
+
 async fn run_setup(worktree: &Path, script: &str) -> Result<(), String> {
     let run = tokio::process::Command::new("sh")
         .arg("-c")
@@ -528,6 +590,13 @@ impl Daemon {
                     let _ = std::fs::create_dir_all(parent);
                 }
                 let _ = std::fs::copy(from, to);
+            }
+        }
+        // Packages the main checkout already installed, cloned in, so setup has little to do.
+        if repo == home {
+            let n = clone_installed(&repo, &worktree).await;
+            if n > 0 {
+                tracing::info!("worker {name}: cloned {n} installed package folders into its worktree");
             }
         }
         // The project's setup script runs in the new worktree before the agent starts.
@@ -1317,13 +1386,20 @@ impl Daemon {
             return String::new();
         };
         let mut out = format!(
-            "## Your project\n{} at {}. Your memory is the file .bosun/memory/{}.md in the repo.\n\
-             Hand code changes to workers: `worker_start` gives an agent its own git worktree and branch \
-             (bosun/<name>). You get a report when it finishes; use `worker_read` and `worker_send` to follow up, \
-             and `worker_stop` with remove=true when the branch is merged or dropped. Workers only run inside this project.",
+            "## Your project\n{} at {}. Your memory is the file .bosun/memory/{}.md in the repo.",
             project.name,
             project.path,
             slug(&bot.name)
+        );
+        if !crate::library::has_builtin(bot, "workers") {
+            out.push_str("\n\n");
+            out.push_str(&crate::prompt::work_rules(bot));
+            return out;
+        }
+        out.push_str(
+            "\nWorkers: `worker_start` gives an agent its own git worktree and branch (bosun/<name>). You get a \
+             report when it finishes; use `worker_read` and `worker_send` to follow up, and `worker_stop` with \
+             remove=true when the branch is merged or dropped. Workers only run inside this project.",
         );
         out.push_str(&format!(
             "\nAt most {} workers run at once. {}",
@@ -1334,6 +1410,8 @@ impl Daemon {
                 "Workers do not open pull requests: you review their branches first."
             }
         ));
+        out.push_str("\n\n");
+        out.push_str(&crate::prompt::work_rules(bot));
         out
     }
 }

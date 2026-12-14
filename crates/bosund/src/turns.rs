@@ -785,6 +785,10 @@ impl Daemon {
                             if local_model {
                                 b.push("WebSearch".into());
                             }
+                            // Set to always use workers: it changes no file itself.
+                            if crate::library::workers_only(&bot) {
+                                b.extend(crate::library::EDIT_TOOLS.iter().map(|t| t.to_string()));
+                            }
                             if spec.opts.no_tools {
                                 b.extend(AGENT_TOOLS.iter().map(|t| t.to_string()));
                             }

@@ -104,7 +104,7 @@ async fn a_managers_worker_settings_shape_its_next_worker() {
         c.call("project.add", json!({ "path": repo.path(), "name": "Demo", "hello": false })).await.unwrap();
     let bot = &added["bot"];
     let chat = bot["chat_id"].as_str().unwrap();
-    assert!(bot["instructions"].as_str().unwrap().contains("never write code yourself"));
+    assert!(bot["instructions"].as_str().unwrap().contains("small changes yourself"));
 
     c.call(
         "bot.update",
@@ -402,5 +402,105 @@ async fn a_bot_reads_its_own_skills_without_asking() {
     assert!(!args.contains("--add-dir"), "read only: {args}");
     // The owner's own output style is not the bot's.
     assert!(args.contains(r#"--settings {"outputStyle":"default"}"#), "{args}");
+    h.stop().await;
+}
+
+/// The tools a `--disallowedTools=` argument blocks.
+fn blocked(args: &str) -> Vec<String> {
+    args.split_whitespace()
+        .find_map(|a| a.strip_prefix("--disallowedTools="))
+        .map(|l| l.split(',').map(String::from).collect())
+        .unwrap_or_default()
+}
+
+#[tokio::test]
+async fn who_does_the_work_shapes_the_managers_rules_and_tools() {
+    let home = tempfile::tempdir().unwrap();
+    let repo = tempfile::tempdir().unwrap();
+    make_repo(repo.path());
+    let h = start(home.path()).await;
+    let c = client(&h).await;
+    let added =
+        c.call("project.add", json!({ "path": repo.path(), "name": "Demo", "hello": false })).await.unwrap();
+    let bot = &added["bot"];
+    let chat = bot["chat_id"].as_str().unwrap();
+    let mode = |m: &str| json!({ "id": bot["id"], "settings": { "work_mode": m } });
+
+    // Auto (the default): small changes itself, workers for the rest, a full brief, follow-ups to the same worker.
+    assert_eq!(bot["settings"]["work_mode"], "");
+    let args = text_of(&say(&c, chat, "[[args]]").await);
+    assert!(args.contains("the owner's setting: you decide"), "{args}");
+    assert!(args.contains("Do small, clear changes yourself"), "{args}");
+    assert!(args.contains("worker_send"), "{args}");
+    assert!(text_of(&say(&c, chat, "[[tools]]").await).contains("worker_start"));
+    assert!(!blocked(&args).contains(&"Edit".to_string()), "{args}");
+
+    // Model: no worker tools at all.
+    let saved = c.call("bot.update", mode("self")).await.unwrap();
+    assert_eq!(saved["settings"]["work_mode"], "self");
+    let args = text_of(&say(&c, chat, "[[args]]").await);
+    assert!(args.contains("you do it yourself"), "{args}");
+    assert!(!args.contains("worker_start"), "{args}");
+    assert!(!text_of(&say(&c, chat, "[[tools]]").await).contains("worker_start"));
+    let reply = text_of(&say(&c, chat, "[[show:worker_start {\"name\":\"x\",\"task\":\"y\"}]]").await);
+    assert!(
+        c.call("worker.list", json!({ "bot_id": bot["id"] })).await.unwrap().as_array().unwrap().is_empty(),
+        "{reply}"
+    );
+
+    // Workers: the manager can't edit files; its workers can.
+    c.call("bot.update", mode("workers")).await.unwrap();
+    let args = text_of(&say(&c, chat, "[[args]]").await);
+    assert!(args.contains("always workers"), "{args}");
+    assert!(text_of(&say(&c, chat, "[[tools]]").await).contains("worker_start"));
+    for tool in ["Edit", "Write", "MultiEdit", "NotebookEdit"] {
+        assert!(blocked(&args).contains(&tool.to_string()), "{tool} blocked: {args}");
+    }
+    let start = json!({ "name": "w", "task": "[[sleep:3000]]" });
+    say(&c, chat, &format!("[[do:worker_start {start}]]")).await;
+    let id = c.call("worker.list", json!({ "bot_id": bot["id"] })).await.unwrap()[0]["id"].clone();
+    let screen = eventually(|| async {
+        let s = c.call("worker.read", json!({ "id": id })).await.unwrap();
+        let s = s.as_str().unwrap().to_string();
+        s.contains("Working on").then_some(s)
+    })
+    .await;
+    assert!(
+        !screen.lines().any(|l| l.starts_with("Blocked:") && l.contains("Edit")),
+        "the worker may edit: {screen}"
+    );
+    c.call("worker.stop", json!({ "id": id })).await.unwrap();
+
+    // Auto again clears the setting; anything else is refused.
+    assert_eq!(c.call("bot.update", mode("auto")).await.unwrap()["settings"]["work_mode"], "");
+    let e = c.call("bot.update", mode("sometimes")).await.unwrap_err();
+    assert!(e.message.contains("work"), "{}", e.message);
+    h.stop().await;
+}
+
+#[tokio::test]
+async fn a_manager_on_the_old_default_instructions_moves_to_the_new_ones() {
+    let home = tempfile::tempdir().unwrap();
+    let repo = tempfile::tempdir().unwrap();
+    make_repo(repo.path());
+    let h = start(home.path()).await;
+    let c = client(&h).await;
+    let added =
+        c.call("project.add", json!({ "path": repo.path(), "name": "Demo", "hello": false })).await.unwrap();
+    let id = added["bot"]["id"].clone();
+    let old = bosund::prompt::PROJECT_MANAGER_BEFORE_WORK_MODE;
+    c.call("bot.update", json!({ "id": id, "instructions": old })).await.unwrap();
+    let own = make_bot(&c, "Own words").await;
+    c.call("bot.update", json!({ "id": own["id"], "instructions": "never write code yourself, ever" }))
+        .await
+        .unwrap();
+    h.stop().await;
+
+    let h = start(home.path()).await;
+    let c = client(&h).await;
+    let bot = c.call("bot.get", json!({ "id": id })).await.unwrap();
+    assert_eq!(bot["instructions"], bosund::prompt::PROJECT_MANAGER);
+    let kept = c.call("bot.get", json!({ "id": own["id"] })).await.unwrap();
+    assert_eq!(kept["instructions"], "never write code yourself, ever", "the owner's own words stay");
     h.stop().await;
 }

@@ -240,6 +240,18 @@ test('every settings section saves', async () => {
     await page.getByTestId('max-workers').fill('1')
     await page.getByTestId('max-workers').blur()
     await expect.poll(() => pm().settings).toMatchObject({ worker_harness: 'fake', worker_model: 'fake-worker-9', max_workers: 1 })
+    // Who does the work: Auto by default; Model hides the worker rows, Workers brings them back.
+    await expect(page.locator('[data-work-mode="auto"]')).toHaveAttribute('aria-checked', 'true')
+    await page.locator('[data-work-mode="self"]').click()
+    await expect.poll(() => pm().settings.work_mode).toBe('self')
+    await expect(page.getByTestId('max-workers')).toHaveCount(0)
+    await page.locator('[data-work-mode="workers"]').click()
+    await expect.poll(() => pm().settings.work_mode).toBe('workers')
+    await expect(page.getByTestId('max-workers')).toBeVisible()
+    await page.locator('[data-work-mode="auto"]').click()
+    await expect.poll(() => pm().settings.work_mode).toBe('')
+    await page.getByTestId('workers-defaults').scrollIntoViewIfNeeded()
+    await shot(page, 'work-mode.png')
     await shot(page, 'm11-settings.png')
   } finally {
     await t.close()

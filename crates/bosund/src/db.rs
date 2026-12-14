@@ -317,6 +317,11 @@ impl Db {
         if !has("bots", "avatar")? {
             conn.execute_batch("ALTER TABLE bots ADD COLUMN avatar TEXT;")?;
         }
+        // Managers still on the old default instructions ("never write code") get the new ones.
+        conn.execute(
+            "UPDATE bots SET instructions = ?1 WHERE instructions = ?2",
+            [crate::prompt::PROJECT_MANAGER, crate::prompt::PROJECT_MANAGER_BEFORE_WORK_MODE],
+        )?;
         // What the owner has read, per chat. Chats from before it start read, so an upgrade does
         // not light up every old reply.
         let reads_existed: bool = conn

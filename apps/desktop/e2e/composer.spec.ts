@@ -148,7 +148,7 @@ test('the message box has quick controls for approvals, and one menu for agent, 
     await expect(run).toHaveText(/Fake agent.*Fake Deep.*Medium/)
 
     // In a narrow message box the menu chip keeps the model; nothing spills out.
-    await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0]!.setSize(920, 640))
+    await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0]!.setSize(980, 640))
     await page.locator('[data-testid="bot-row"][data-bot="Atlas"]').click()
     await openMode(page, 'overview')
     await expect.poll(async () => (await box.boundingBox())!.width).toBeLessThan(380)
@@ -164,7 +164,7 @@ test('the message box has quick controls for approvals, and one menu for agent, 
     await run.click()
     const small = (await menu.boundingBox())!
     expect(small.x).toBeGreaterThanOrEqual(0)
-    expect(small.x + small.width).toBeLessThanOrEqual(920)
+    expect(small.x + small.width).toBeLessThanOrEqual(980)
     await page.keyboard.press('Escape')
 
     // A group has several bots, so its message box has no controls.

@@ -63,7 +63,8 @@ test('add a server: the whole wizard, a refused key recovered through the alias,
 
     // 1. Machine: one row a machine. m1 and the Tailscale peer mac-pro are one row with the alias
     // as target; online first, the offline peer last and dimmed; the phone is not offered.
-    await expect(page.getByTestId('server-choice')).toHaveCount(4)
+    // A script written just now can take seconds to start the first time on macOS.
+    await expect(page.getByTestId('server-choice')).toHaveCount(4, { timeout: 20_000 })
     await expect(page.getByTestId('server-choice').first()).toHaveAttribute('data-target', 'm1')
     await expect(choice('m1')).toContainText('mac-pro · Tailscale · macOS · m1pro@')
     await expect(choice('nas.tail.ts.net')).toContainText('Offline · last seen')
@@ -88,6 +89,7 @@ test('add a server: the whole wizard, a refused key recovered through the alias,
     await expect(page.getByTestId('server-refused')).toContainText('for guest')
     await page.getByTestId('server-use-alias').click()
     await expect(page.getByTestId('server-connected')).toContainText('Connected as m1pro to mac-pro')
+    await expect(page.getByTestId('server-docker')).toHaveText(/not used on macOS$/i)
     await expect(page.getByTestId('server-found')).toContainText('macOS 26.1')
     await expect(page.getByTestId('server-already')).toHaveText('Not installed')
     // Its login shell finds Claude Code, signed in.

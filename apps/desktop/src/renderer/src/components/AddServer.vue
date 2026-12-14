@@ -52,6 +52,14 @@ const system = computed(() => {
   return [os, x.arch === 'arm64' ? 'Arm' : x.arch === 'amd64' ? 'Intel/AMD' : x.arch].join(' · ')
 })
 const DOCKER: Record<string, string> = { ok: 'Usable', denied: 'Installed, needs sudo for this user', missing: 'Not installed' }
+// One radio look for the method cards and the network rows: a ring, a dot when on.
+const RADIO = 'grid size-4 shrink-0 place-items-center rounded-full border border-input data-[on=true]:border-primary [&>i]:size-2 [&>i]:rounded-full [&>i]:bg-primary [&>i]:opacity-0 data-[on=true]:[&>i]:opacity-100'
+const docker = computed(() => {
+  const x = c.value
+  if (!x) return ''
+  if (x.os === 'Darwin') return x.docker === 'missing' ? 'Not used on macOS' : 'Installed · not used on macOS'
+  return DOCKER[x.docker] ?? x.docker
+})
 const disk = computed(() => {
   const mb = c.value?.disk_free_mb ?? 0
   return mb >= 1024 ? `${(mb / 1024).toFixed(mb >= 10240 ? 0 : 1)} GB free` : `${mb} MB free`
@@ -179,9 +187,7 @@ const H = 'pb-2 text-[13px] font-medium'
             v-for="m in flow.machines" :key="m.target" type="button" role="radio" :aria-checked="flow.target === m.target"
             class="w-full text-left transition-colors" :class="[ROW, flow.target === m.target ? 'bg-accent' : 'hover:bg-accent/50']"
             data-testid="server-choice" :data-target="m.target" :data-online="m.online" @click="pick(m.target)" @dblclick="connect(m.target)">
-            <span class="grid size-4 shrink-0 place-items-center rounded-full border" :class="flow.target === m.target ? 'border-primary bg-primary text-primary-foreground' : 'border-input'">
-              <Check v-if="flow.target === m.target" :size="11" :stroke-width="3" />
-            </span>
+            <span :class="RADIO" :data-on="flow.target === m.target"><i /></span>
             <span class="min-w-0 flex-1" :class="m.online === false ? 'opacity-55' : ''">
               <span class="block truncate">{{ name(m) }}</span>
               <span class="block truncate text-[13px] text-muted-foreground" data-testid="server-choice-line">{{ line(m) }}</span>
@@ -267,7 +273,7 @@ const H = 'pb-2 text-[13px] font-medium'
           <dl :class="LIST" class="text-[13px]" data-testid="server-found">
             <div :class="ROW" class="min-h-[40px]"><dt class="w-28 shrink-0 text-muted-foreground">System</dt><dd class="min-w-0 truncate">{{ system }}</dd></div>
             <div :class="ROW" class="min-h-[40px]"><dt class="w-28 shrink-0 text-muted-foreground">Disk</dt><dd class="min-w-0 truncate">{{ disk }}</dd></div>
-            <div v-if="c.os !== 'Darwin'" :class="ROW" class="min-h-[40px]"><dt class="w-28 shrink-0 text-muted-foreground">Docker</dt><dd class="min-w-0 truncate">{{ DOCKER[c.docker] ?? c.docker }}</dd></div>
+            <div :class="ROW" class="min-h-[40px]"><dt class="w-28 shrink-0 text-muted-foreground">Docker</dt><dd class="min-w-0 truncate" data-testid="server-docker">{{ docker }}</dd></div>
             <div :class="ROW" class="min-h-[40px]"><dt class="w-28 shrink-0 text-muted-foreground">Reached on</dt><dd class="selectable min-w-0 truncate" data-testid="server-address">{{ reached }}</dd></div>
             <div :class="ROW" class="min-h-[40px]"><dt class="w-28 shrink-0 text-muted-foreground">Bosun</dt><dd class="min-w-0 truncate" data-testid="server-already">{{ already }}</dd></div>
             <div :class="ROW" class="min-h-[40px] items-start py-2.5" data-testid="server-agents">
@@ -300,15 +306,13 @@ const H = 'pb-2 text-[13px] font-medium'
             data-testid="server-method" :data-method="m.id" :data-available="m.available"
             @click="choose(m.id, m.available)" @keydown.enter.prevent="choose(m.id, m.available)" @keydown.space.prevent="choose(m.id, m.available)">
             <div class="flex items-center gap-2.5" :class="m.available ? '' : 'opacity-55'">
-              <span class="grid size-4 shrink-0 place-items-center rounded-full border" :class="flow.method === m.id ? 'border-primary bg-primary text-primary-foreground' : 'border-input'">
-                <Check v-if="flow.method === m.id" :size="11" :stroke-width="3" />
-              </span>
+              <span :class="RADIO" :data-on="flow.method === m.id"><i /></span>
               <span class="text-sm font-medium">{{ m.label }}</span>
               <span v-if="m.recommended" class="rounded-md border border-border px-1.5 text-xs leading-[18px] text-muted-foreground">Recommended</span>
             </div>
-            <p class="mt-1 pl-[26px] text-muted-foreground" :class="m.available ? '' : 'opacity-70'">{{ m.detail }}</p>
+            <p class="mt-1 pl-[26px] text-muted-foreground" :class="m.available ? '' : 'opacity-55'">{{ m.detail }}</p>
             <div v-if="!m.available" class="mt-1.5 pl-[26px]" data-testid="server-method-reason">
-              <p><template v-for="(x, i) in parts(m.reason)" :key="i"><code v-if="x.code" :class="CODE" class="break-words">{{ x.text }}</code><template v-else>{{ x.text }}</template></template></p>
+              <p class="text-muted-foreground"><template v-for="(x, i) in parts(m.reason)" :key="i"><code v-if="x.code" :class="CODE" class="break-words">{{ x.text }}</code><template v-else>{{ x.text }}</template></template></p>
               <UiButton v-for="cmd in commands(m.reason)" :key="cmd" class="mt-1" size="xs" variant="ghost" @click.stop="copy(cmd)"><Copy :size="12" />{{ copied === cmd ? 'Copied' : 'Copy command' }}</UiButton>
             </div>
             <!-- systemd: keep running without a login. -->
@@ -331,11 +335,12 @@ const H = 'pb-2 text-[13px] font-medium'
           <h4 class="pb-2 pt-5" :class="H">Network</h4>
           <div :class="LIST" role="radiogroup" aria-label="Network" data-testid="server-networks">
             <label
-              v-for="n in c.networks" :key="n.id" :class="[ROW, n.available ? 'cursor-pointer hover:bg-accent/50' : 'opacity-55']" class="items-start py-2.5 text-[13px] leading-[18px]"
+              v-for="n in c.networks" :key="n.id" :class="[ROW, n.available ? 'cursor-pointer hover:bg-accent/50' : '']" class="items-start py-2.5 text-[13px] leading-[18px] has-[:focus-visible]:ring-2 has-[:focus-visible]:ring-inset has-[:focus-visible]:ring-ring"
               data-testid="server-network" :data-network="n.id">
-              <input v-model="flow.network" type="radio" name="server-network" class="mt-0.5" :value="n.id" :disabled="!n.available" />
+              <input v-model="flow.network" type="radio" name="server-network" class="sr-only" :value="n.id" :disabled="!n.available" />
+              <span :class="[RADIO, n.available ? '' : 'opacity-55']" class="mt-px" :data-on="flow.network === n.id"><i /></span>
               <span class="min-w-0 flex-1">
-                <span class="flex items-center gap-2 text-sm">{{ n.label }}<span v-if="n.recommended" class="rounded-md border border-border px-1.5 text-xs leading-[18px] text-muted-foreground">Recommended</span></span>
+                <span class="flex items-center gap-2 text-sm" :class="n.available ? '' : 'opacity-55'">{{ n.label }}<span v-if="n.recommended" class="rounded-md border border-border px-1.5 text-xs leading-[18px] text-muted-foreground">Recommended</span></span>
                 <span class="block text-muted-foreground">{{ n.available ? n.detail : n.reason }}</span>
               </span>
               <span v-if="n.available && n.address && n.id !== 'all'" class="selectable shrink-0 font-mono text-xs text-muted-foreground">{{ n.address }}</span>

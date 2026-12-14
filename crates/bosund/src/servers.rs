@@ -356,7 +356,10 @@ impl Resolved {
         };
         Self {
             user: get("user ").filter(|u| valid_target(u) && !u.contains('@')).unwrap_or_default(),
-            hostname: get("hostname ").unwrap_or_else(|| host_part(target).to_string()),
+            // Only a plain host name or IP: it is shown and matched, never sent to a shell.
+            hostname: get("hostname ")
+                .filter(|h| valid_address(h))
+                .unwrap_or_else(|| host_part(target).to_string()),
             port: get("port ").and_then(|p| p.parse().ok()).unwrap_or(22),
         }
     }
@@ -487,9 +490,14 @@ fi
 ls_=${SHELL:-}
 case "$(basename "${ls_:-none}")" in fish|csh|tcsh|nu|none) ls_=$(command -v bash 2>/dev/null || true) ;; esac
 lp=""
+T=""
+if command -v timeout >/dev/null 2>&1; then T="timeout 5"; elif command -v gtimeout >/dev/null 2>&1; then T="gtimeout 5"; fi
 if [ -n "$ls_" ] && [ -x "$ls_" ]; then
-  lp=$("$ls_" -lc 'printf "\nbosun_path=%s\n" "$PATH"' </dev/null 2>/dev/null | sed -n 's/^bosun_path=//p' | tail -n 1)
+  lp=$($T "$ls_" -lc 'printf "\nbosun_path=%s\n" "$PATH"' </dev/null 2>/dev/null | sed -n 's/^bosun_path=//p' | tail -n 1)
 fi
+# nvm adds itself only in an interactive shell: its newest node.
+nv=$(ls -d "$HOME"/.nvm/versions/node/*/bin 2>/dev/null | sort | tail -n 1)
+if [ -n "$nv" ]; then case ":$lp:" in *":$nv:"*) ;; *) lp="${lp:+$lp:}$nv" ;; esac; fi
 echo "login_path=$lp"
 AP="$lp:$PATH:$HOME/.local/bin:$HOME/.claude/local:$HOME/.npm-global/bin:$HOME/.bun/bin:$HOME/.volta/bin"
 for a in claude codex pi; do
@@ -541,7 +549,8 @@ mv "$1.part" "$1"
 echo "Copied $1 ($(wc -c < "$1" | tr -d ' ') bytes)."
 "#;
 
-/// `$1` port, `$2` bind address, `$3` version, `$4` the `PATH` it gets (the login shell's).
+/// `$1` port, `$2` bind address, `$3` version, `$4` the `PATH` it gets (the login shell's), `$5`
+/// the address it listens on for other devices (an IP or "all"), kept for pairing later.
 const LAUNCHD_START: &str = r#"# bosun:launchd-start
 set -e
 mkdir -p "$B/data" "$B/logs" "$HOME/Library/LaunchAgents"
@@ -582,10 +591,11 @@ else
   launchctl bootstrap "user/$uid" "$P"
   echo "Started in the background. It starts again each time $(id -un) logs in."
 fi
-printf 'method=launchd\nport=%s\nversion=%s\n' "$1" "$3" > "$B/install"
+printf 'method=launchd\nport=%s\nversion=%s\nlisten=%s\n' "$1" "$3" "$5" > "$B/install"
 "#;
 
-/// `$1` port, `$2` bind address, `$3` version, `$4` `PATH`, `$5` "yes" to turn on lingering.
+/// `$1` port, `$2` bind address, `$3` version, `$4` `PATH`, `$5` "yes" to turn on lingering, `$6`
+/// the address it listens on (an IP or "all").
 const SYSTEMD_START: &str = r#"# bosun:systemd-start
 set -e
 mkdir -p "$B/data" "$B/logs" "$HOME/.config/systemd/user"
@@ -616,7 +626,7 @@ EOF
 systemctl --user daemon-reload
 systemctl --user enable bosund >/dev/null 2>&1
 systemctl --user restart bosund
-printf 'method=systemd\nport=%s\nversion=%s\n' "$1" "$3" > "$B/install"
+printf 'method=systemd\nport=%s\nversion=%s\nlisten=%s\n' "$1" "$3" "$6" > "$B/install"
 if [ "$5" = yes ]; then
   if loginctl enable-linger "$(id -un)" 2>/dev/null; then echo "Lingering is on: it runs when nobody is logged in."; else echo linger=failed; fi
 fi
@@ -624,7 +634,8 @@ if [ "$(loginctl show-user "$(id -un)" -p Linger --value 2>/dev/null)" != yes ];
 echo "Started with systemd --user."
 "#;
 
-/// `$1` port, `$2` bind address, `$3` version, `$4` `PATH`. Started in the background, detached
+/// `$1` port, `$2` bind address, `$3` version, `$4` `PATH`, `$5` the address it listens on.
+/// Started in the background, detached
 /// from the SSH session; nothing starts it again after a restart.
 const NOHUP_START: &str = r#"# bosun:nohup-start
 set -e
@@ -638,7 +649,7 @@ command -v setsid >/dev/null 2>&1 && S=setsid
 BOSUN_HOME="$B/data" BOSUN_PORT="$1" BOSUN_BIND="$2" BOSUN_VAULT_KEY=file PATH="$HOME/.local/bin:$4" \
   $S nohup "$B/bin/bosund" >> "$B/logs/bosund.log" 2>&1 </dev/null &
 echo $! > "$B/bosund.pid"
-printf 'method=nohup\nport=%s\nversion=%s\n' "$1" "$3" > "$B/install"
+printf 'method=nohup\nport=%s\nversion=%s\nlisten=%s\n' "$1" "$3" "$5" > "$B/install"
 echo "Started in the background. It runs until $(hostname) restarts."
 "#;
 
@@ -653,7 +664,8 @@ set -e
 if [ "$1" = gz ]; then gunzip -c | docker load; else docker load; fi
 "#;
 
-/// `$1` tag, `$2` `-p` spec, `$3` host name, `$4` version, `$5` port.
+/// `$1` tag, `$2` `-p` spec, `$3` host name, `$4` version, `$5` port, `$6` the address it is
+/// published on (an IP or "all").
 const DOCKER_RUN: &str = r#"# bosun:docker-run
 set -e
 if docker inspect bosund >/dev/null 2>&1; then
@@ -666,7 +678,7 @@ fi
 docker volume inspect bosund-data >/dev/null 2>&1 || docker volume create --label org.bosun.server=1 bosund-data >/dev/null
 docker run -d --restart unless-stopped --name bosund --label org.bosun.server=1 -p "$2" -v bosund-data:/data -e BOSUN_HOST_NAME="$3" "$1"
 mkdir -p "$B"
-printf 'method=docker\nport=%s\nversion=%s\n' "$5" "$4" > "$B/install"
+printf 'method=docker\nport=%s\nversion=%s\nlisten=%s\n' "$5" "$4" "$6" > "$B/install"
 echo "Started the bosund container."
 "#;
 
@@ -703,40 +715,62 @@ fi
 
 /// `$1` method, `$2` "yes" (delete its data too), "no", or "stop" (stop it and drop its service
 /// file only: another way of running it comes next), `$3` the image Bosun sent (Docker).
+/// Also stops what `$B/install` names and, on a full remove, every other way Bosun runs it there
+/// (each only with Bosun's marker or label on it), so a switch cut short leaves nothing running.
 const REMOVE: &str = r#"# bosun:remove
-case "$1" in
-  launchd)
-    uid=$(id -u)
-    P="$HOME/Library/LaunchAgents/org.bosun.server.plist"
-    if [ -f "$P" ] && ! grep -q 'bosun:server' "$P"; then echo "$P was not written by Bosun; left alone." >&2; exit 3; fi
-    launchctl bootout "gui/$uid/org.bosun.server" >/dev/null 2>&1 || launchctl bootout "user/$uid/org.bosun.server" >/dev/null 2>&1 || true
-    rm -f "$P"
-    ;;
-  systemd)
-    U="$HOME/.config/systemd/user/bosund.service"
-    if [ -f "$U" ] && ! grep -q 'bosun:server' "$U"; then echo "$U was not written by Bosun; left alone." >&2; exit 3; fi
-    systemctl --user disable --now bosund >/dev/null 2>&1 || true
-    rm -f "$U"
-    systemctl --user daemon-reload >/dev/null 2>&1 || true
-    ;;
-  nohup)
-    if [ -f "$B/bosund.pid" ]; then
-      pid=$(cat "$B/bosund.pid")
-      case "$(ps -p "$pid" -o args= 2>/dev/null)" in *bosund*) kill "$pid" 2>/dev/null || true ;; esac
-      rm -f "$B/bosund.pid"
-    fi
-    ;;
-  docker)
-    if [ "$(docker inspect -f '{{index .Config.Labels "org.bosun.server"}}' bosund 2>/dev/null)" = 1 ]; then docker rm -f bosund >/dev/null; fi
-    if [ -n "$3" ]; then docker rmi "$3" >/dev/null 2>&1 || true; fi
-    if [ "$2" = yes ] && [ "$(docker volume inspect -f '{{index .Labels "org.bosun.server"}}' bosund-data 2>/dev/null)" = 1 ]; then
-      docker volume rm bosund-data >/dev/null 2>&1 || true
-    fi
-    ;;
-esac
+im=$(sed -n 's/^method=//p' "$B/install" 2>/dev/null | head -n 1)
+ms="$1 $im"
+[ "$2" = stop ] || ms="$ms launchd systemd nohup docker"
+seen=" "
+for m in $ms; do
+  case "$seen" in *" $m "*) continue ;; esac
+  seen="$seen$m "
+  main=no
+  if [ "$m" = "$1" ] || [ "$m" = "$im" ]; then main=yes; fi
+  case "$m" in
+    launchd)
+      P="$HOME/Library/LaunchAgents/org.bosun.server.plist"
+      [ -f "$P" ] || continue
+      if ! grep -q 'bosun:server' "$P"; then
+        if [ $main = yes ]; then echo "$P was not written by Bosun; left alone." >&2; exit 3; fi
+        continue
+      fi
+      uid=$(id -u)
+      launchctl bootout "gui/$uid/org.bosun.server" >/dev/null 2>&1 || launchctl bootout "user/$uid/org.bosun.server" >/dev/null 2>&1 || true
+      rm -f "$P"
+      ;;
+    systemd)
+      U="$HOME/.config/systemd/user/bosund.service"
+      [ -f "$U" ] || continue
+      if ! grep -q 'bosun:server' "$U"; then
+        if [ $main = yes ]; then echo "$U was not written by Bosun; left alone." >&2; exit 3; fi
+        continue
+      fi
+      systemctl --user disable --now bosund >/dev/null 2>&1 || true
+      rm -f "$U"
+      systemctl --user daemon-reload >/dev/null 2>&1 || true
+      ;;
+    nohup)
+      if [ -f "$B/bosund.pid" ]; then
+        pid=$(cat "$B/bosund.pid")
+        case "$(ps -p "$pid" -o args= 2>/dev/null)" in *bosund*) kill "$pid" 2>/dev/null || true ;; esac
+        rm -f "$B/bosund.pid"
+      fi
+      ;;
+    docker)
+      command -v docker >/dev/null 2>&1 || continue
+      if [ "$(docker inspect -f '{{index .Config.Labels "org.bosun.server"}}' bosund 2>/dev/null)" = 1 ]; then docker rm -f bosund >/dev/null; fi
+      [ $main = yes ] || continue
+      if [ -n "$3" ]; then docker rmi "$3" >/dev/null 2>&1 || true; fi
+      if [ "$2" = yes ] && [ "$(docker volume inspect -f '{{index .Labels "org.bosun.server"}}' bosund-data 2>/dev/null)" = 1 ]; then
+        docker volume rm bosund-data >/dev/null 2>&1 || true
+      fi
+      ;;
+  esac
+done
 if [ "$2" = stop ]; then echo "Stopped the $1 install."; exit 0; fi
-rm -rf "$B/bin" "$B/logs" "$B/install"
-if [ "$2" = yes ]; then rm -rf "$B"; fi
+rm -rf "${B:?}/bin" "${B:?}/logs" "${B:?}/install"
+if [ "$2" = yes ]; then rm -rf "${B:?}"; fi
 echo "Stopped and removed."
 "#;
 
@@ -873,6 +907,8 @@ pub fn plan(target: &str, facts: &Facts, local: &Local, choice: &Choice) -> Serv
     let arch = norm_arch(facts.get("arch"));
     let user = facts.get("user").to_string();
     let who = if user.is_empty() { "its user".to_string() } else { user.clone() };
+    // In a command to copy: only a plain user name, never text the remote made up.
+    let cmd_who = command_user(&user);
     let port = choice.port;
     let mut problems = vec![];
     let mut blockers = vec![];
@@ -947,8 +983,8 @@ pub fn plan(target: &str, facts: &Facts, local: &Local, choice: &Choice) -> Serv
         },
     ];
     let default_network = networks.iter().find(|n| n.recommended).map(|n| n.id.clone()).unwrap_or_default();
-    let network = choice.network.clone().filter(|n| !n.is_empty()).unwrap_or(default_network);
-    let (address, listen_ip) = match network.as_str() {
+    let mut network = choice.network.clone().filter(|n| !n.is_empty()).unwrap_or(default_network);
+    let (mut address, mut listen_ip) = match network.as_str() {
         "tailscale" if ts_ip.is_some() => {
             (ts_address.clone().unwrap_or_default(), ts_ip.unwrap().to_string())
         }
@@ -1054,7 +1090,7 @@ pub fn plan(target: &str, facts: &Facts, local: &Local, choice: &Choice) -> Serv
                         ),
                     },
                     state: state.into(),
-                    command: format!("sudo loginctl enable-linger {who}"),
+                    command: format!("sudo loginctl enable-linger {cmd_who}"),
                 }],
             };
             vec![
@@ -1075,10 +1111,10 @@ pub fn plan(target: &str, facts: &Facts, local: &Local, choice: &Choice) -> Serv
                     match facts.get("docker") {
                         "ok" => None,
                         "denied" => Some(format!(
-                            "Docker is on {host}, but {who} cannot use it without sudo. On {host} run `sudo usermod -aG docker {who}`, log out and in again, then check again."
+                            "Docker is on {host}, but {who} cannot use it without sudo. On {host} run `sudo usermod -aG docker {cmd_who}`, log out and in again, then check again."
                         )),
                         _ => Some(format!(
-                            "Docker is not installed on {host}. To use it, on {host} run `curl -fsSL https://get.docker.com | sh && sudo usermod -aG docker {who}`"
+                            "Docker is not installed on {host}. To use it, on {host} run `curl -fsSL https://get.docker.com | sh && sudo usermod -aG docker {cmd_who}`"
                         )),
                     }
                     .or_else(|| {
@@ -1135,6 +1171,28 @@ pub fn plan(target: &str, facts: &Facts, local: &Local, choice: &Choice) -> Serv
     let chosen = choice.method.clone().filter(|m| !m.is_empty()).unwrap_or(default_method);
     let picked = methods.iter().find(|m| m.id == chosen);
 
+    // Pairing uses the address the running one listens on, not today's choice. (Installs from
+    // before `listen=` was written keep the choice.)
+    let installed_listen = facts.get("installed_listen");
+    if chosen == "pair" && !installed_listen.is_empty() {
+        if installed_listen == "all" {
+            network = "all".into();
+            listen_ip = "all".into();
+        } else if let Ok(ip) = installed_listen.parse::<IpAddr>() {
+            listen_ip = ip.to_string();
+            if Some(ip) == ts_ip {
+                network = "tailscale".into();
+                address = ts_address.clone().unwrap_or_else(|| ip.to_string());
+            } else if Some(ip) == lan {
+                network = "lan".into();
+                address = ip.to_string();
+            } else {
+                network = String::new();
+                address = ip.to_string();
+            }
+        }
+    }
+
     // What stands in the way of this choice.
     blockers.extend(problems.iter().cloned());
     match picked {
@@ -1164,7 +1222,7 @@ pub fn plan(target: &str, facts: &Facts, local: &Local, choice: &Choice) -> Serv
         match linger.as_str() {
             "allowed" => {}
             "sudo" => blockers.push(format!(
-                "Keeping it running when nobody is logged in needs sudo once. On {host} run `sudo loginctl enable-linger {who}`, then check again."
+                "Keeping it running when nobody is logged in needs sudo once. On {host} run `sudo loginctl enable-linger {cmd_who}`, then check again."
             )),
             _ => blockers.push(format!("{host} has no loginctl, so it cannot keep running when nobody is logged in.")),
         }
@@ -1186,7 +1244,14 @@ pub fn plan(target: &str, facts: &Facts, local: &Local, choice: &Choice) -> Serv
             "launchd" => warnings.push(format!(
                 "After {host} restarts, Bosun starts again once {who} logs in (a launchd agent runs in a login session)."
             )),
-            "nohup" => warnings.push(format!("Nothing starts it again after {host} restarts: add the server again then.")),
+            "nohup" => {
+                warnings.push(format!("Nothing starts it again after {host} restarts: add the server again then."));
+                if os == "Linux" && linger != "on" {
+                    warnings.push(format!(
+                        "It may also stop when {who} logs out: some systems end a user's processes at logout unless lingering is on."
+                    ));
+                }
+            }
             "systemd" if linger != "on" && !choice.linger => {
                 warnings.push(format!("It runs only while {who} is logged in to {host}."))
             }
@@ -1329,6 +1394,15 @@ pub fn plan(target: &str, facts: &Facts, local: &Local, choice: &Choice) -> Serv
         blockers,
         warnings,
     }
+}
+
+/// A remote user name fit for a command to copy, or "your user".
+fn command_user(user: &str) -> String {
+    let mut c = user.chars();
+    let ok = matches!(c.next(), Some('a'..='z' | '_'))
+        && c.all(|ch| ch.is_ascii_lowercase() || ch.is_ascii_digit() || "._-".contains(ch))
+        && user.len() <= 32;
+    if ok { user.to_string() } else { "your user".to_string() }
 }
 
 fn installed_method_port(facts: &Facts) -> Option<u16> {
@@ -1860,7 +1934,7 @@ impl Daemon {
                             Some(id),
                             target,
                             LAUNCHD_START,
-                            &[&port_s, bind, VERSION, &path],
+                            &[&port_s, bind, VERSION, &path, &check.listen_ip],
                             None,
                             Duration::from_secs(60),
                             true,
@@ -1873,7 +1947,7 @@ impl Daemon {
                             Some(id),
                             target,
                             SYSTEMD_START,
-                            &[&port_s, bind, VERSION, &path, linger],
+                            &[&port_s, bind, VERSION, &path, linger, &check.listen_ip],
                             None,
                             Duration::from_secs(60),
                             true,
@@ -1885,7 +1959,7 @@ impl Daemon {
                             Some(id),
                             target,
                             NOHUP_START,
-                            &[&port_s, bind, VERSION, &path],
+                            &[&port_s, bind, VERSION, &path, &check.listen_ip],
                             None,
                             Duration::from_secs(60),
                             true,
@@ -1896,12 +1970,12 @@ impl Daemon {
                 if out.contains("linger=failed") {
                     self.server_log(
                         id,
-                        &format!("Lingering could not be turned on. To keep it running, run `sudo loginctl enable-linger {}` on {host}.", check.user),
+                        &format!("Lingering could not be turned on. To keep it running, run `sudo loginctl enable-linger {}` on {host}.", command_user(&check.user)),
                     );
                 } else if out.contains("linger=no") {
                     self.server_log(
                         id,
-                        &format!("Note: it stops when {} logs out of {host}. To keep it running, run `sudo loginctl enable-linger {}` there.", check.user, check.user),
+                        &format!("Note: it stops when {} logs out of {host}. To keep it running, run `sudo loginctl enable-linger {}` there.", check.user, command_user(&check.user)),
                     );
                 }
             }
@@ -1946,7 +2020,7 @@ impl Daemon {
                     Some(id),
                     target,
                     DOCKER_RUN,
-                    &[&tag, &publish, &name, VERSION, &port_s],
+                    &[&tag, &publish, &name, VERSION, &port_s, &check.listen_ip],
                     None,
                     Duration::from_secs(120),
                     true,
@@ -2730,6 +2804,23 @@ mod tests {
         let c = plan("pi@nas", &f, &zig, &Choice { linger: true, ..with("systemd", "") });
         assert!(c.blockers.is_empty() && !c.steps.iter().any(|s| s.contains("linger")), "{c:?}");
         assert!(!c.warnings.iter().any(|w| w.contains("logged in")));
+    }
+
+    #[test]
+    fn a_user_name_goes_into_a_command_only_when_it_is_plain() {
+        let zig = Local { zigbuild: true, ..local() };
+        let f = facts("os=Linux\narch=x86_64\nuser=Pi;rm -rf ~\nsystemd=yes\nlan=10.0.0.9\nlinger=sudo");
+        let c = plan("nas", &f, &zig, &at(7717));
+        assert_eq!(c.methods[0].options[0].command, "sudo loginctl enable-linger your user");
+        assert_eq!(command_user("_svc.bot-1"), "_svc.bot-1");
+        assert_eq!(command_user("Admin"), "your user");
+        // Run until restart on Linux without lingering may stop at logout.
+        let f = facts("os=Linux\narch=x86_64\nuser=pi\nlan=10.0.0.9\nlinger=allowed");
+        let c = plan("pi@nas", &f, &zig, &with("nohup", ""));
+        assert!(c.warnings.iter().any(|w| w.contains("logs out")), "{c:?}");
+        let f = facts("os=Linux\narch=x86_64\nuser=pi\nlan=10.0.0.9\nlinger=on");
+        let c = plan("pi@nas", &f, &zig, &with("nohup", ""));
+        assert!(!c.warnings.iter().any(|w| w.contains("logs out")), "{c:?}");
     }
 
     #[test]

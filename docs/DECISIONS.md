@@ -1950,3 +1950,12 @@ that fails to load as "Picture no longer available", so they read the same.
   daemons never fight over the data directory or port.
 - **Fake ssh** closes inherited fds and logs under a lock; the Tailscale stand-in is a checked-in
   fixture, because freshly written scripts started slowly under load on macOS and timed out.
+- **Review fixes:** every start script writes `listen=<ip|all>` into `~/.bosun-server/install`,
+  and "use the Bosun already running there" pairs on that address, not today's choice (an install
+  from before keeps the choice). Remove also stops what `install` names and, on a full remove,
+  every other way Bosun runs there that carries its marker or label, so a switch cut short leaves
+  nothing running. The login-shell probe runs under `timeout 5` when there is one, and nvm's
+  newest node `bin` is added. A remote user name goes into a command to copy only when it is a
+  plain name (`^[a-z_][a-z0-9._-]*$`), else "your user"; an `ssh -G` host name is used only when
+  it is a plain host name or IP. Linux "Run until restart" without lingering warns it may stop at
+  logout. The remove script's `rm -rf` paths use `${B:?}`.

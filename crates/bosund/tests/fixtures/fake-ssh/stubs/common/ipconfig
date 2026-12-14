@@ -1,0 +1,3 @@
+#!/bin/sh
+[ -f "$HOME/.fake/lan" ] || exit 1
+cat "$HOME/.fake/lan"

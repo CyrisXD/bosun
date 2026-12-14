@@ -783,3 +783,120 @@ async fn linux_methods_and_lingering_follow_what_the_machine_allows() {
     assert_eq!(ids, [("docker", true, true), ("nohup", true, false), ("systemd", false, false)]);
     h.stop().await;
 }
+
+#[tokio::test]
+async fn pairing_later_uses_the_address_it_listens_on() {
+    let fake = Fake::new();
+    let home = tempfile::tempdir().unwrap();
+    let h = fake.start(home.path()).await;
+    let c = client(&h).await;
+    let remote = fake.remote("mac-mini");
+    std::fs::create_dir_all(remote.join(".fake")).unwrap();
+    std::fs::write(remote.join(".fake/lan"), "192.168.1.50\n").unwrap();
+    let job = c
+        .call(
+            "server.install",
+            json!({ "target": "mac-mini", "method": "launchd", "network": "lan", "port": 7807 }),
+        )
+        .await
+        .unwrap();
+    let job = finished(&c, job["id"].as_str().unwrap()).await;
+    assert_eq!(job["state"], "done", "{job}");
+    let install = std::fs::read_to_string(remote.join(".bosun-server/install")).unwrap();
+    assert!(install.contains("listen=192.168.1.50"), "{install}");
+
+    // Checked again with no choice, Tailscale (recommended) is there: pairing still uses the LAN
+    // address it listens on.
+    let check = c.call("server.check", json!({ "target": "mac-mini" })).await.unwrap();
+    assert_eq!((check["method"].as_str(), check["network"].as_str()), (Some("pair"), Some("lan")), "{check}");
+    assert_eq!(check["address"], "192.168.1.50");
+    let job = c.call("server.install", json!({ "target": "mac-mini" })).await.unwrap();
+    let job = finished(&c, job["id"].as_str().unwrap()).await;
+    assert_eq!(job["state"], "done", "{job}");
+    let link = c.call("server.take_link", json!({ "id": job["id"] })).await.unwrap();
+    assert!(link["link"].as_str().unwrap().starts_with("bosun://pair/192.168.1.50:7807?"), "{link}");
+
+    // An install from before `listen=` was written keeps today's choice.
+    std::fs::write(remote.join(".bosun-server/install"), install.replace("listen=192.168.1.50\n", ""))
+        .unwrap();
+    let check = c.call("server.check", json!({ "target": "mac-mini" })).await.unwrap();
+    assert_eq!(
+        (check["method"].as_str(), check["network"].as_str()),
+        (Some("pair"), Some("tailscale")),
+        "{check}"
+    );
+    h.stop().await;
+}
+
+#[tokio::test]
+async fn install_checks_again_and_refuses_a_port_taken_since() {
+    let fake = Fake::new();
+    let home = tempfile::tempdir().unwrap();
+    let h = fake.start(home.path()).await;
+    let c = client(&h).await;
+    let remote = fake.remote("mac-mini");
+    let check = c.call("server.check", json!({ "target": "mac-mini", "port": 7806 })).await.unwrap();
+    assert!(check["blockers"].as_array().unwrap().is_empty(), "{check}");
+    std::fs::create_dir_all(remote.join(".fake")).unwrap();
+    std::fs::write(remote.join(".fake/busy-ports"), "7806\n").unwrap();
+    let job = c
+        .call("server.install", json!({ "target": "mac-mini", "port": 7806, "method": "launchd" }))
+        .await
+        .unwrap();
+    let job = finished(&c, job["id"].as_str().unwrap()).await;
+    assert_eq!(job["state"], "failed", "{job}");
+    assert!(job["error"].as_str().unwrap().contains("Port 7806 is already in use"), "{job}");
+    assert!(!remote.join(".bosun-server/bin").exists(), "nothing was copied");
+    h.stop().await;
+}
+
+#[tokio::test]
+async fn a_hostile_host_name_from_the_ssh_config_is_not_used() {
+    let fake = Fake::new();
+    let marker = fake.path().join("pwned");
+    std::fs::write(
+        fake.path().join("ssh_config"),
+        format!("Host evil\n  HostName $(touch {});x\nHost *\n  User me\n", marker.display()),
+    )
+    .unwrap();
+    let home = tempfile::tempdir().unwrap();
+    let h = fake.start(home.path()).await;
+    let c = client(&h).await;
+    let t = c.call("server.targets", Value::Null).await.unwrap();
+    let evil = t["machines"].as_array().unwrap().iter().find(|m| m["alias"] == "evil").cloned();
+    let evil = evil.expect("the alias is listed");
+    assert_eq!(evil["hostname"], "evil", "{evil}");
+    let alt = c.call("server.alternatives", json!({ "target": "evil" })).await.unwrap();
+    assert!(!alt.to_string().contains("touch"), "{alt}");
+    assert!(!marker.exists());
+    h.stop().await;
+}
+
+#[tokio::test]
+async fn remove_stops_whatever_runs_after_a_switch_cut_short() {
+    let fake = Fake::new();
+    let home = tempfile::tempdir().unwrap();
+    let h = fake.start(home.path()).await;
+    let c = client(&h).await;
+    let remote = fake.remote("mac-mini");
+    let job = c.call("server.install", json!({ "target": "mac-mini", "method": "launchd" })).await.unwrap();
+    assert_eq!(finished(&c, job["id"].as_str().unwrap()).await["state"], "done");
+    // A switch to "run until restart" that stopped before writing what it installed: a
+    // background bosund with its pid file, while the record still says launchd.
+    let mut bg = std::process::Command::new(fixture().join("bins/bosund")).spawn().unwrap();
+    std::fs::write(remote.join(".bosun-server/bosund.pid"), bg.id().to_string()).unwrap();
+    let list = c.call("server.list", Value::Null).await.unwrap();
+    assert_eq!(list[0]["method"], "launchd");
+    c.call("server.remove", json!({ "id": list[0]["id"] })).await.unwrap();
+    let mut gone = false;
+    for _ in 0..50 {
+        if bg.try_wait().unwrap().is_some() {
+            gone = true;
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(50)).await;
+    }
+    assert!(gone, "the background one is stopped too");
+    assert!(!remote.join("Library/LaunchAgents/org.bosun.server.plist").exists());
+    h.stop().await;
+}

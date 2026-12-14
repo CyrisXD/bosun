@@ -88,6 +88,10 @@ targets | check | add | list | remove`. The logic is in the local daemon (`serve
   OS, lingering, nohup install/remove, method switch); e2e walks the whole wizard with the fake
   ssh (refused key → alias, going back, install, Make a bot, pair card, Linux cards, host key).
   Pictures: `docs/screenshots/server-wizard-*-{light,dark}.png`.
+- Review fixes: pairing later uses the address it listens on (`listen=` in the install file);
+  remove stops every way Bosun runs there; a timeout on the login-shell probe; plain user names
+  only in copyable commands; one radio style; a Docker row on macOS. Tests: 18 unit, 20
+  integration.
 - Gaps: still never run against a real remote machine; the login shell, `loginctl`/`pkcheck`
   and agent sign-in checks ran only against stand-ins; in the Docker image Codex and Pi cannot be
   installed from the app (`npm -g` as the non-root `bosun` user), Claude Code comes preinstalled;

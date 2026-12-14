@@ -382,7 +382,8 @@ Only this Mac's own app and CLI may call these (a paired device or a non-loopbac
 - `server.install {target, port?, method?, network?, keep_running_without_login?}` → `ServerJob
   {id, state, steps, log, error, server, link_ready}`, validated against a fresh check;
   `server.job {id}` reads it again. `server.take_link {id}` → `{link}` once. Installing another
-  method stops the one there first.
+  method stops the one there first. Pairing with one already running uses the address it listens
+  on (`listen=` in `~/.bosun-server/install`).
 - `server.cancel {id}` stops a running install (it ends `failed`, error "Cancelled…").
 - `server.hostkey {target}` → `{host, port, key_type, fingerprint}` (SHA256, from `ssh-keyscan`)
   when the check failed on an unknown host key. `server.trust_key {target, fingerprint}` adds the

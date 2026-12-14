@@ -1434,7 +1434,12 @@ export type UsageTotal = { id: string, input_tokens: number, output_tokens: numb
 /**
  * One source, or "mixed".
  */
-source: string, };
+source: string, 
+/**
+ * For a message: the prompt size of the turn's last model call (how full the model's
+ * context was), when the agent reports it. Not a sum: a turn's tokens add up every call.
+ */
+context_tokens: number | null, };
 
 export type VaultAdd = { 
 /**

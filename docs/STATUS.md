@@ -1111,3 +1111,6 @@ Gaps: no confirmation email, so anyone can add someone else's address.
 - **Read marks stop at finished messages**: `chat.read` clamps `seq` to the newest finished message,
   and sending reads only up to it, so a reply that was streaming is unread when it ends. Test:
   `unread::a_streaming_reply_is_never_marked_read`.
+- **Hero figures**: context is the last model call's prompt size as the agent reported it
+  (`UsageTotal.context_tokens`), hidden when unknown; speed is marked "≈" with a tooltip on what it
+  measures. Test: `m16_usage::a_reply_keeps_how_full_the_context_was`.

@@ -325,7 +325,25 @@ impl Db {
                  INSERT INTO chat_reads (chat_id, seq) SELECT chat_id, MAX(seq) FROM messages GROUP BY chat_id;",
             )?;
         }
+        // How full the model's context was at a turn's last model call, as the agent reported it.
+        conn.execute_batch(
+            "CREATE TABLE IF NOT EXISTS turn_context (
+               message_id TEXT PRIMARY KEY REFERENCES messages(id) ON DELETE CASCADE, tokens INTEGER NOT NULL
+             );",
+        )?;
         Ok(Self { conn: Mutex::new(conn) })
+    }
+
+    /// Keep the prompt size of a turn's last model call (see `HarnessEvent::Context`).
+    pub fn set_turn_context(&self, message_id: &str, tokens: i64) -> RpcResult<()> {
+        self.with(|c| {
+            c.execute(
+                "INSERT INTO turn_context (message_id, tokens) VALUES (?1, ?2) \
+                 ON CONFLICT(message_id) DO UPDATE SET tokens = ?2",
+                params![message_id, tokens],
+            )
+        })?;
+        Ok(())
     }
 
     /// Run `f` with the connection. Calls are short; one connection is enough for one user.

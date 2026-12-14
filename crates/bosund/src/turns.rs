@@ -937,6 +937,9 @@ impl Daemon {
             t.model = usage.iter().find_map(|u| u.model.clone());
             t
         });
+        if let Some(n) = context.filter(|_| !spec.opts.hidden) {
+            let _ = self.db.set_turn_context(&done.id, n);
+        }
         if !spec.opts.hidden {
             self.hub.chat(&spec.chat_id, ChatEvent::Done { message: done.clone(), usage: total });
             // The fake agent stands in for Claude Code in tests.

@@ -404,7 +404,8 @@ the folder. A link is never written through.
   cache_read_tokens, cache_write_tokens, cost_usd|null, source: reported|estimated|included|
   reported_by_bot|unknown, request_id, what, quantity|null, unit}`.
 - `usage.by {key: message|worker|run, chat_id?}` → `[{id, input_tokens, output_tokens,
-  cache_tokens, cost_usd|null, source}]` (`source` is `mixed` when rows differ).
+  cache_tokens, cost_usd|null, source, context_tokens|null}]` (`source` is `mixed` when rows
+  differ; `context_tokens`, for messages only, is the prompt size of the turn's last model call).
 - `usage.bot {id}` → `{bot: BudgetState, project: BudgetState|null}`.
   `usage.limits` → `[{harness, account, limited, used_percent|null, resets_at|null, note, seen_at}]`.
 - `budget.get {scope: bot|project, scope_id}` and `budget.set {scope, scope_id, daily_usd?,

@@ -1,7 +1,8 @@
 <script setup lang="ts">
 // The top of a bot's Overview: who it is and how it is doing, always open. The live face with the
 // name, its state as a dot and a line, and what runs it; under a hairline, the figures that say
-// how its work goes: the last reply's speed, how full the model's context was, today's spend.
+// how its work goes: the last reply's speed (approximate), how full the model's context was (as
+// the agent reported it), today's spend.
 // The face is also the way to edit: on hover it shows a pencil, and a click turns the name into a
 // field and the lines under it into the colour circles.
 import type { Bot } from '@bosun/client'
@@ -51,12 +52,13 @@ const lastReply = computed(() => {
 })
 /** Output tokens a second, known only for replies this app watched stream. */
 const speed = computed(() => (lastReply.value ? (speeds[lastReply.value.id] ?? null) : null))
-/** How much of the model's context window the last reply read, when the model says how big it is. */
+/** How full the model's context was at the last reply's last model call: the figure the agent
+ * reported, over the window the model says it has. Hidden when either is not known. */
 const window_ = computed(() => run.value.known?.context ?? null)
+const contextTokens = computed(() => (lastReply.value ? (live.messages[lastReply.value.id]?.context_tokens ?? null) : null))
 const context = computed(() => {
-  const u = lastReply.value ? live.messages[lastReply.value.id] : undefined
-  if (!window_.value || !u) return null
-  return Math.min(100, Math.round(((u.input_tokens + u.cache_tokens) / window_.value) * 100))
+  if (!window_.value || contextTokens.value === null) return null
+  return Math.min(100, Math.round((contextTokens.value / window_.value) * 100))
 })
 const compact = (n: number): string => (n >= 1e6 ? `${+(n / 1e6).toFixed(1)}M` : `${Math.round(n / 1e3)}K`)
 const today = computed(() => (live.bot ? budgetBars(live.bot.bot).find((b) => b.label === 'Today') : undefined))
@@ -156,17 +158,18 @@ const colour = useColourDraft(() => ({ id: props.bot.id, colour: props.bot.colou
 
     <!-- How its work goes. A figure with nothing behind it yet is a quiet dash. -->
     <dl v-else class="mt-4 grid auto-cols-fr grid-flow-col border-t border-border pt-3" data-testid="hero-stats">
-      <div class="min-w-0 pr-3" :title="speed ? `${speed.tokens.toLocaleString()} tokens in the last reply` : 'Shown after a reply this app watched'">
+      <div
+        class="min-w-0 pr-3"
+        :title="speed ? `About ${speed.rate} tokens a second: ${speed.tokens.toLocaleString()} output tokens over the time from the first words to the end, tool calls included` : 'Shown after a reply this app watched'">
         <dd class="truncate text-[15px] leading-5 font-medium tabular-nums" data-testid="hero-speed">
-          <template v-if="speed">{{ speed.rate }}<span class="ml-0.5 text-xs font-normal text-muted-foreground">tok/s</span></template>
+          <template v-if="speed"><span class="mr-px text-muted-foreground" aria-label="about">≈</span>{{ speed.rate }}<span class="ml-0.5 text-xs font-normal text-muted-foreground">tok/s</span></template>
           <span v-else class="text-faint-foreground">—</span>
         </dd>
         <dt class="mt-0.5 truncate text-xs leading-4 text-muted-foreground">Speed</dt>
       </div>
-      <div v-if="window_" class="min-w-0 border-l border-border px-3" :title="`The last reply read ${context ?? 0}% of a ${compact(window_)} context window`">
-        <dd class="truncate text-[15px] leading-5 font-medium tabular-nums" :class="context !== null && context >= 80 && 'text-warning'" data-testid="hero-context">
-          <template v-if="context !== null">{{ context }}<span class="text-xs font-normal text-muted-foreground">%</span></template>
-          <span v-else class="text-faint-foreground">—</span>
+      <div v-if="window_ && context !== null" class="min-w-0 border-l border-border px-3" :title="`${contextTokens!.toLocaleString()} tokens of a ${compact(window_)} context window at the last reply's last model call`">
+        <dd class="truncate text-[15px] leading-5 font-medium tabular-nums" :class="context >= 80 && 'text-warning'" data-testid="hero-context">
+          {{ context }}<span class="text-xs font-normal text-muted-foreground">%</span>
         </dd>
         <dt class="mt-0.5 truncate text-xs leading-4 text-muted-foreground">Context of {{ compact(window_) }}</dt>
       </div>

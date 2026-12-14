@@ -1670,6 +1670,10 @@ proto! {
         pub cost_usd: Option<f64>,
         /// One source, or "mixed".
         pub source: String,
+        /// For a message: the prompt size of the turn's last model call (how full the model's
+        /// context was), when the agent reports it. Not a sum: a turn's tokens add up every call.
+        #[serde(default)]
+        pub context_tokens: Option<i64>,
     }
 
     pub struct Budget {

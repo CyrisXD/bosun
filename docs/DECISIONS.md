@@ -1848,3 +1848,12 @@ that fails to load as "Picture no longer available", so they read the same.
   never see it; an item in the app menu (Terminal › New Shell, `CmdOrCtrl+\``) gets it first and
   sends `bosun:open-shell` to the renderer. The page's own handler stays as a fallback, matching
   `e.code === 'Backquote'` too; a 400 ms guard keeps one press to one shell when both fire.
+- **Hero figures say only what is known.** Context is the prompt size of the last reply's last
+  model call, which the daemon already read from the agent (`HarnessEvent::Context`); it is kept per
+  message (`turn_context`) and served as `UsageTotal.context_tokens` by `usage.by {key: "message"}`.
+  The old figure summed the turn's input and cache tokens over every call, so a turn with tools
+  read as several times its real size. With no reported figure or no known window the cell is
+  hidden. Speed stays measured in the app (from the first words to the end) because the agents
+  report no per-call timing and tool time cannot be told apart from the stream; it shows "≈" and
+  its tooltip says what it covers. The run line names the source only when it is not the agent's
+  sign-in, like the run chip and the Agent fold (the agent's name already says the sign-in).

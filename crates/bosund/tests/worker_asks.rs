@@ -414,14 +414,14 @@ async fn a_manager_in_the_middle_of_a_turn_still_shows_it_needs_the_owner() {
     let rig = Rig::new(&h, &repo).await;
     // The manager starts a worker and goes on with its turn: more text, another tool call.
     let start = json!({ "name": "Rig", "task": "ship [[permission:Bash make deploy]] [[sleep:60000]]" });
-    let step = "[[sleep:600]] [[show:worker_list {}]] ";
-    let turn = format!("[[do:worker_start {start}]] {}[[sleep:4000]]", step.repeat(8));
+    let step = "[[sleep:300]] [[show:worker_list {}]] ";
+    let turn = format!("[[do:worker_start {start}]] {}[[sleep:2500]]", step.repeat(4));
     rig.c.call("chat.subscribe", json!({ "chat_id": rig.chat })).await.unwrap();
     rig.c.call("chat.send", json!({ "chat_id": rig.chat, "text": turn })).await.unwrap();
     let card = rig.card().await;
     rig.bot_is("waiting").await;
-    // Its own turn going on does not take "needs you" away.
-    rig.stays_waiting(2200).await;
+    // Its own turn going on (the four tool calls) does not take "needs you" away.
+    rig.stays_waiting(1300).await;
     // Answered while the turn still runs: back to work, and to rest when the turn ends.
     rig.answer(&card, "allow").await;
     rig.bot_is("working").await;

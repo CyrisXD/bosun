@@ -493,8 +493,8 @@ impl Daemon {
                 cmd.spawn().map_err(|e| format!("could not start the emulator: {e}"))?;
                 // Wait for it to finish booting (a minute or two the first time).
                 let started = std::time::Instant::now();
+                // Looked at first, then every 2 s.
                 loop {
-                    tokio::time::sleep(Duration::from_secs(2)).await;
                     if let Ok(serial) = self.android_serial(avd).await
                         && self
                             .sim_run("adb", &["-s", &serial, "shell", "getprop", "sys.boot_completed"])
@@ -506,6 +506,7 @@ impl Daemon {
                     if started.elapsed() > Duration::from_secs(240) {
                         return Err("the emulator did not finish starting in 4 minutes".into());
                     }
+                    tokio::time::sleep(Duration::from_secs(2)).await;
                 }
             }
         }

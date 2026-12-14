@@ -79,7 +79,7 @@ async fn files_are_listed_read_written_and_found() {
 
     // Writing: saved, the signal goes out, and a write from a stale version is refused.
     let topic = format!("files:{}", pid.as_str().unwrap());
-    tokio::time::sleep(std::time::Duration::from_millis(900)).await;
+    tokio::time::sleep(std::time::Duration::from_millis(400)).await;
     let fresh = client(&h).await;
     let saved = c
         .call(
@@ -100,7 +100,7 @@ async fn files_are_listed_read_written_and_found() {
     assert_eq!(std::fs::read_to_string(repo.join("src/new.ts")).unwrap(), "hi");
 
     // An edit made outside the app (a bot, a worker, another editor) is heard too.
-    tokio::time::sleep(std::time::Duration::from_millis(900)).await;
+    tokio::time::sleep(std::time::Duration::from_millis(400)).await;
     let fresh = client(&h).await;
     std::fs::write(repo.join("README.md"), "# changed by a bot\n").unwrap();
     assert!(wait_changed(&fresh, &topic).await, "files signal for an outside edit");

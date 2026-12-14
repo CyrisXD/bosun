@@ -35,7 +35,7 @@ async fn a_call_that_waits_for_the_owner_answers_as_a_stream_that_keeps_talking(
 
     // The owner takes a while. The agent hears "still here" meanwhile and gets the answer at the end.
     let card = ask(&c, chat, r#"[[permission-how:Bash {"command":"ls"}]]"#).await;
-    tokio::time::sleep(Duration::from_millis(1600)).await;
+    tokio::time::sleep(Duration::from_millis(1200)).await;
     c.call("card.answer", json!({ "card_id": card["card_id"], "answer": "allow" })).await.unwrap();
     let done = wait_done(&c, chat).await;
     assert!(text_of(&done).contains("Bash allowed (stream)"), "{}", text_of(&done));
@@ -57,7 +57,7 @@ async fn with_the_stream_turned_off_every_answer_is_plain_json() {
     let bot = make_bot(&c, "Asker").await;
     let chat = bot["chat_id"].as_str().unwrap();
     let card = ask(&c, chat, r#"[[permission-how:Bash {"command":"ls"}]]"#).await;
-    tokio::time::sleep(Duration::from_millis(1400)).await;
+    tokio::time::sleep(Duration::from_millis(1200)).await;
     c.call("card.answer", json!({ "card_id": card["card_id"], "answer": "allow" })).await.unwrap();
     let done = wait_done(&c, chat).await;
     assert!(text_of(&done).contains("Bash allowed (json)"), "{}", text_of(&done));

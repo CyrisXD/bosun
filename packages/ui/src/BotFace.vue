@@ -9,7 +9,7 @@ const REDUCED = typeof matchMedia === 'function' && matchMedia('(prefers-reduced
 // draws the app icon's tile instead: near-black, a curved sheen over the top, a lit rim.
 import { computed, onBeforeUnmount, onMounted, shallowRef, watch } from 'vue'
 import {
-  AMBER, type BotFaceState, type FaceLook, GREEN, ORANGE, OVERLAY, OVERLAY_KEYS, clipPts, faceLook, hex, mix, rgb, target, ticker,
+  AMBER, type BotFaceState, type FaceLook, GREEN, ORANGE, OVERLAY, OVERLAY_KEYS, clipPts, faceLook, faceStill, hex, mix, rgb, target, ticker,
 } from './botface'
 
 const props = withDefaults(defineProps<{ state?: BotFaceState; color?: string; size?: number; still?: boolean; look?: FaceLook }>(), {
@@ -20,6 +20,7 @@ const props = withDefaults(defineProps<{ state?: BotFaceState; color?: string; s
 })
 
 const id = `bf${++nextId}`
+const still = computed(() => props.still || faceStill.value)
 const glass = computed(() => (props.look ?? faceLook.value) === 'glass')
 // The rim stays about a device pixel wide at any size.
 const rim = computed(() => Math.max(0.7, 60 / props.size))
@@ -57,7 +58,7 @@ const CALM = ['idle', 'listening', 'coding']
 function frame(dt: number, t: number): void {
   now = t
   if (!enteredAt) enteredAt = t
-  const frozen = REDUCED || props.still
+  const frozen = REDUCED || still.value
   // Small faces draw every other frame: nobody sees 60fps at 28px.
   if (!frozen && props.size < 40 && v.value) {
     skip = !skip
@@ -134,9 +135,10 @@ function frame(dt: number, t: number): void {
 
 frame(0, 0)
 // A still face is drawn once per prop change; a live one joins the shared loop.
-watch(() => [props.state, props.color, props.still], () => props.still && frame(0, now))
+watch(() => [props.state, props.color, still.value], () => still.value && frame(0, now))
+watch(still, (s) => (s || REDUCED ? ticker.del(frame) : ticker.add(frame)))
 onMounted(() => {
-  if (!props.still && !REDUCED) ticker.add(frame)
+  if (!still.value && !REDUCED) ticker.add(frame)
 })
 onBeforeUnmount(() => ticker.del(frame))
 
@@ -144,7 +146,7 @@ const SPARKS = [[20, 22, 1], [82, 20, 1.2], [14, 62, 0.8], [86, 64, 0.9]] as con
 </script>
 
 <template>
-  <svg :width="size" :height="size" viewBox="0 0 100 100" role="img" :aria-label="`Bot avatar, ${state}`" :data-state="state" :data-look="glass ? 'glass' : 'classic'" class="shrink-0">
+  <svg :width="size" :height="size" viewBox="0 0 100 100" role="img" :aria-label="`Bot avatar, ${state}`" :data-state="state" :data-look="glass ? 'glass' : 'classic'" :data-still="still ? '1' : undefined" class="shrink-0">
     <defs>
       <linearGradient :id="id + 't'" x1="0" y1="0" x2="0" y2="1"><stop offset="0" :stop-color="glass ? '#16191e' : '#1d2732'" /><stop offset="1" :stop-color="glass ? '#040506' : '#0c1117'" /></linearGradient>
       <template v-if="glass">

@@ -66,3 +66,28 @@ test('bot faces switch between classic and glass, and stay switched', async () =
     await t.close()
   }
 })
+
+test('still faces stop moving, and stay still after a reload', async () => {
+  test.setTimeout(120_000)
+  const t = await launch()
+  const { page, rpc } = t
+  try {
+    rpc('bot.create', { name: 'Mine', colour: '#44e3ff', kind: 'personal' })
+    const face = page.locator('[data-testid="bot-row"][data-bot="Mine"] svg[data-look]').first()
+    await expect(face).toBeVisible()
+    await expect(face).not.toHaveAttribute('data-still', '1')
+    await page.getByTestId('open-settings').click()
+    await page.locator('[data-settings-tab="appearance"]').click()
+    await page.getByTestId('face-still').check()
+    await page.getByTestId('settings-close').click()
+    await expect(face).toHaveAttribute('data-still', '1')
+    const before = await face.innerHTML()
+    await page.waitForTimeout(1500)
+    expect(await face.innerHTML()).toBe(before)
+    await Promise.all([page.waitForEvent('load'), page.reload()])
+    await page.waitForSelector('[data-ready="1"]', { timeout: 30_000 })
+    await expect(page.locator('[data-testid="bot-row"][data-bot="Mine"] svg[data-look]').first()).toHaveAttribute('data-still', '1')
+  } finally {
+    await t.close()
+  }
+})

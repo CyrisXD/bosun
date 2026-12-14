@@ -1285,3 +1285,8 @@ Gaps: no confirmation email, so anyone can add someone else's address.
   ignores the proxy can reach the network); the subscription key swap (agent holds a placeholder,
   the gate swaps the real token) is not built; moving computers to microsandbox is next; never run with a real agent; blockers for running bots elsewhere are listed
   in `docs/SANDBOXING.md`.
+
+## Owner's next list (2026-12-15)
+- **Still faces**: Settings > Appearance > "Still faces" stops every bot face blinking, glancing
+  and moving (kept in local storage like the face look); a face still shows its state, and a
+  still face leaves the shared animation loop. Test in `faces.spec.ts`.

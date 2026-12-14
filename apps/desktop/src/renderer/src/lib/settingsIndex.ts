@@ -48,6 +48,7 @@ export const INDEX: SettingEntry[] = [
   { page: 'general', label: 'Start Bosun at login', words: 'login startup service launch' },
   { page: 'general', label: 'Demo mode', words: 'sample' },
   { page: 'appearance', label: 'Theme', words: 'dark light colour color' },
+  { page: 'appearance', label: 'Still faces', words: 'static animation motion blink bot faces' },
   { page: 'skills', label: 'Import skills', words: 'claude skills folder zip github', anchor: '' },
   { page: 'mcp', label: 'Add an MCP server', words: 'mcp server paste', anchor: '' },
   { page: 'tools', label: 'Image generation', words: 'flux images pictures mflux' },

@@ -33,6 +33,14 @@ export function setFaceLook(look: FaceLook): void {
   if (typeof localStorage !== 'undefined') localStorage.setItem(LOOK_KEY, look)
 }
 
+/** Faces hold still everywhere: no blinking, glancing or moving; a state still shows. */
+const STILL_KEY = 'bosun.faceStill'
+export const faceStill = ref(typeof localStorage !== 'undefined' && localStorage.getItem(STILL_KEY) === '1')
+export function setFaceStill(still: boolean): void {
+  faceStill.value = still
+  if (typeof localStorage !== 'undefined') localStorage.setItem(STILL_KEY, still ? '1' : '0')
+}
+
 type Frame = (dt: number, t: number) => void
 
 /** One requestAnimationFrame loop shared by every face. Stops when no face is mounted. */

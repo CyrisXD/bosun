@@ -77,7 +77,7 @@ impl Daemon {
         if let Some(at) = lock(&self.agents.limited).get(&bot.id) {
             (bot.limited, bot.limit_resets_at) = (true, *at);
         }
-        if let Some(m) = self.db.last_message(&bot.chat_id)? {
+        if let Some(m) = self.last_sent_message(&bot.chat_id)? {
             bot.last_message = Some(preview(&m.blocks));
             bot.last_message_at = Some(m.created_at);
         }

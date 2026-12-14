@@ -1114,3 +1114,10 @@ Gaps: no confirmation email, so anyone can add someone else's address.
 - **Hero figures**: context is the last model call's prompt size as the agent reported it
   (`UsageTotal.context_tokens`), hidden when unknown; speed is marked "≈" with a tooltip on what it
   measures. Test: `m16_usage::a_reply_keeps_how_full_the_context_was`.
+- Round 2: the device-shells hint says it gates interactive terminals only (run commands are not
+  affected); read marks stop below a streaming reply even when queued messages follow it; a group
+  message half answered at a stop gets its other bots after the restart (under an hour);
+  `chat.resend` is one conditional update (two at once send once); the phone shows "Not sent ·
+  Send again"; a list's preview skips messages not yet sent; the Terminal menu sits before Window;
+  a shell gets `LANG=en_US.UTF-8` when the daemon has none. Tests in `unread.rs`, `steer.rs`,
+  `m34_shells.rs`, `panel-head.spec.ts`.

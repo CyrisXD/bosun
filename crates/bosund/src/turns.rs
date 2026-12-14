@@ -1168,7 +1168,7 @@ impl Daemon {
         self.db.mark_read(chat_id, None)?;
         let msg = self.post_message(chat_id, Role::User, None, blocks)?;
         let specs = self.owner_specs(chat_id, responders, text, &paths, &tags, skill);
-        self.enqueue(chat_id, &msg.id, specs);
+        self.enqueue(chat_id, &msg.id, specs, false);
         if chat.kind == ChatKind::Group {
             self.hub.changed("groups");
         }
@@ -1214,7 +1214,8 @@ impl Daemon {
 
     /// Queue a stored owner's message again, read back from its blocks: its words, skill, tags
     /// and files (a picture as the copy the daemon kept).
-    fn queue_stored(self: &Arc<Self>, msg: &Message) -> RpcResult<()> {
+    /// `answered`: bots that replied to it already (left out); `started` when some did.
+    fn queue_stored(self: &Arc<Self>, msg: &Message, answered: &[String]) -> RpcResult<()> {
         let chat = self.db.chat(&msg.chat_id)?;
         let (mut text, mut skill, mut refs, mut paths) = (vec![], None, vec![], vec![]);
         for b in &msg.blocks {
@@ -1241,12 +1242,13 @@ impl Daemon {
             .filter_map(|r| self.resolve_mentions(std::slice::from_ref(r)).ok())
             .flatten()
             .collect();
-        let responders = self.responders(&chat, &text);
+        let responders: Vec<String> =
+            self.responders(&chat, &text).into_iter().filter(|b| !answered.contains(b)).collect();
         let specs = self.owner_specs(&msg.chat_id, responders, &text, &paths, &tags, skill.as_deref());
         if specs.is_empty() {
             return Err(crate::error::RpcErr::invalid("no bot answers in that chat"));
         }
-        self.enqueue(&msg.chat_id, &msg.id, specs);
+        self.enqueue(&msg.chat_id, &msg.id, specs, !answered.is_empty());
         Ok(())
     }
 
@@ -1259,15 +1261,29 @@ impl Daemon {
         let chats = self.db.chats().unwrap_or_default();
         for chat in chats.iter().filter(|c| matches!(c.kind, ChatKind::Bot | ChatKind::Group)) {
             let recent = self.db.messages(&chat.id, None, 50).unwrap_or_default();
-            let waiting: Vec<&Message> = recent
-                .iter()
-                .rev()
-                .take_while(|m| m.role == Role::User)
-                .filter(|m| m.status == MessageStatus::Done)
-                .collect();
+            let mut back = recent.iter().rev().peekable();
+            let mut waiting: Vec<&Message> = vec![];
+            while let Some(m) = back.next_if(|m| m.role == Role::User) {
+                if m.status == MessageStatus::Done {
+                    waiting.push(m);
+                }
+            }
+            // A group message some bots answered before the stop: the others answer it first,
+            // under the same hour (a stale one is left as it is: its answers so far stand).
+            let mut answered: Vec<String> = vec![];
+            while let Some(m) = back.next_if(|m| m.role == Role::Bot) {
+                answered.extend(m.bot_id.clone());
+            }
+            if let Some(m) = back.next_if(|m| m.role == Role::User)
+                && !answered.is_empty()
+                && m.status == MessageStatus::Done
+                && now - m.created_at < REQUEUE_WITHIN_MS
+            {
+                let _ = self.queue_stored(m, &answered);
+            }
             for m in waiting.into_iter().rev() {
                 let fresh = now - m.created_at < REQUEUE_WITHIN_MS;
-                if fresh && self.queue_stored(m).is_ok() {
+                if fresh && self.queue_stored(m, &[]).is_ok() {
                     continue;
                 }
                 let mut m = m.clone();
@@ -1282,13 +1298,12 @@ impl Daemon {
 
     /// The owner sends a message marked not sent (see [`Self::requeue_unsent`]) again.
     pub fn resend(self: &Arc<Self>, message_id: &str) -> RpcResult<()> {
-        let mut m = self.db.message(message_id)?;
-        if m.role != Role::User || m.status != MessageStatus::Error {
+        // One conditional update: of two Send agains at once, only one finds it not sent.
+        if !self.db.mark_resent(message_id)? {
             return Err(crate::error::RpcErr::invalid("that message was sent"));
         }
-        m.status = MessageStatus::Done;
-        self.db.save_message(&m)?;
-        self.queue_stored(&m)?;
+        let m = self.db.message(message_id)?;
+        self.queue_stored(&m, &[])?;
         self.hub.changed(format!("chat:{}", m.chat_id));
         Ok(())
     }
@@ -1296,14 +1311,14 @@ impl Daemon {
     /// Queue an owner's message's turns behind whatever runs in the chat. Each queued message
     /// gets one runner; a runner takes the front of the queue once the chat is free, so the
     /// queue's order (which the owner can change) is the order they run in.
-    fn enqueue(self: &Arc<Self>, chat_id: &str, message_id: &str, specs: Vec<TurnSpec>) {
+    fn enqueue(self: &Arc<Self>, chat_id: &str, message_id: &str, specs: Vec<TurnSpec>, started: bool) {
         if specs.is_empty() {
             return;
         }
         lock(&self.turns.queue).entry(chat_id.to_string()).or_default().push_back(Queued {
             message_id: message_id.to_string(),
             specs,
-            started: false,
+            started,
         });
         self.hub.changed("queue");
         self.spawn_runner(chat_id);
@@ -1355,6 +1370,17 @@ impl Daemon {
                 d.spawn_runner(&chat_id);
             }
         });
+    }
+
+    /// A chat's newest message for a list's preview: one still waiting to be sent is not in the
+    /// chat yet, so it is not the last line.
+    pub fn last_sent_message(&self, chat_id: &str) -> RpcResult<Option<Message>> {
+        let waiting: Vec<String> = self.queued().remove(chat_id).unwrap_or_default();
+        if waiting.is_empty() {
+            return self.db.last_message(chat_id);
+        }
+        let recent = self.db.messages(chat_id, None, waiting.len() as i64 + 1)?;
+        Ok(recent.into_iter().rev().find(|m| !waiting.contains(&m.id)))
     }
 
     /// The owner's messages that wait to be sent, per chat, in the order they will run.

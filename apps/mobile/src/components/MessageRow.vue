@@ -2,7 +2,8 @@
 // One message. The owner's is a bubble on the right; a bot's is its face, plain text and blocks.
 import type { Bot, Message } from '@bosun/client'
 import { BlockView, BotFace, MarkdownText, type MentionBlock, MentionText, ToolSteps, cardsLast, faceForStatus } from '@bosun/ui'
-import { computed } from 'vue'
+import { CircleAlert } from 'lucide-vue-next'
+import { computed, ref } from 'vue'
 import { type Host, answerCard, app, imageUrl, push } from '../store'
 
 const props = defineProps<{ message: Message; bot: Bot | null; host: Host; showName?: boolean }>()
@@ -19,6 +20,17 @@ const blocks = computed(() =>
 )
 /** A tag's chip wears the bot's or project's colour. */
 const tagColour = (m: MentionBlock): string | undefined => (m.kind === 'project' ? props.host.projects : props.host.bots).find((x) => x.id === m.id)?.colour
+const resending = ref(false)
+async function sendAgain(): Promise<void> {
+  resending.value = true
+  try {
+    await props.host.client.call('chat.resend', { message_id: props.message.id })
+  } catch {
+    // Sent already (from another device): the chat's re-read shows it.
+  } finally {
+    resending.value = false
+  }
+}
 const openUrl = (url: string): void => void window.open(url, '_blank')
 function openWorker(id: string, what: 'terminal' | 'diff'): void {
   const worker = props.host.workers.find((w) => w.id === id)
@@ -36,6 +48,11 @@ function openWorker(id: string, what: 'terminal' | 'diff'): void {
         <div v-else-if="b.type === 'skill_use' && !message.blocks.some((x) => x.type === 'text')" class="rounded-bubble bg-chat-user px-3.5 py-2 text-chat-user-foreground"><MentionText text="" :blocks="message.blocks" /></div>
         <BlockView v-else :block="b.type === 'image' ? { ...b, url: imageUrl(host, b.url) } : b" />
       </template>
+      <!-- Waited in the queue when the host stopped, and was too old to run by itself. -->
+      <span v-if="message.status === 'error'" data-testid="not-sent" class="flex items-center gap-1.5 text-xs text-muted-foreground">
+        <CircleAlert :size="12" :stroke-width="1.75" class="text-destructive" aria-hidden="true" />Not sent
+        <button type="button" class="min-h-8 px-1 font-medium text-foreground disabled:opacity-50" :disabled="resending" data-testid="send-again" @click="sendAgain">Send again</button>
+      </span>
     </div>
   </div>
   <div v-else-if="message.role === 'system'" :data-mid="message.id" class="flex flex-col items-center gap-1 py-2">

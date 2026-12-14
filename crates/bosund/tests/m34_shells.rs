@@ -30,6 +30,8 @@ async fn shells_open_in_the_bots_folder_run_commands_and_close() {
         std::env::set_var("BOSUN_LEAK_PROBE", "leak-one");
         std::env::set_var("ANTHROPIC_AUTH_TOKEN", "leak-two");
         std::env::set_var("HTTPS_PROXY", "http://leak-three");
+        // As under launchd: no LANG. The shell gets a UTF-8 one.
+        std::env::remove_var("LANG");
     }
     let home = tempfile::tempdir().unwrap();
     let tmp = tempfile::tempdir().unwrap();
@@ -59,11 +61,11 @@ async fn shells_open_in_the_bots_folder_run_commands_and_close() {
     type_into(
         &h,
         &id,
-        "echo \"env:[$BOSUN_LEAK_PROBE][$BOSUN_SHELL][$ANTHROPIC_AUTH_TOKEN][$HTTPS_PROXY] home:$HOME\"\n",
+        "echo \"env:[$BOSUN_LEAK_PROBE][$BOSUN_SHELL][$ANTHROPIC_AUTH_TOKEN][$HTTPS_PROXY] home:$HOME lang:$LANG\"\n",
     );
     let text = screen_has(&c, &id, "\nenv:[").await;
     let line = text.lines().find(|l| l.starts_with("env:[")).unwrap_or_default();
-    assert!(line.starts_with("env:[][][][] home:/"), "{text}");
+    assert!(line.starts_with("env:[][][][] home:/") && line.ends_with("lang:en_US.UTF-8"), "{text}");
     assert!(text.lines().any(|l| l.starts_with("$ echo hi-from-shell")), "{text}");
 
     // A bot without a project gets its own work folder.

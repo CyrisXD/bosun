@@ -117,7 +117,7 @@ impl Daemon {
     }
 
     fn group_view(&self, chat: Chat) -> RpcResult<Group> {
-        let last = self.db.last_message(&chat.id)?;
+        let last = self.last_sent_message(&chat.id)?;
         Ok(Group {
             last_message: last.as_ref().map(|m| preview(&m.blocks)),
             last_message_at: last.as_ref().map(|m| m.created_at),

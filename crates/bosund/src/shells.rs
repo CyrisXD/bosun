@@ -77,7 +77,12 @@ impl Daemon {
         }
         let cwd = self.bot_cwd(&bot);
         let id = crate::db::new_id("sh");
-        let (program, args, env) = shell_program(self.config.fake_harness.is_some());
+        let (program, args, mut env) = shell_program(self.config.fake_harness.is_some());
+        // A daemon started by launchd often has no LANG; without one, shells and tools fall back
+        // to ASCII and mangle anything else.
+        if std::env::var("LANG").ok().is_none_or(|l| l.trim().is_empty()) {
+            env.push(("LANG".into(), "en_US.UTF-8".into()));
+        }
         let dropped: Vec<String> = std::env::vars_os()
             .filter_map(|(k, _)| k.into_string().ok())
             .filter(|k| !kept_var(k) && !env.iter().any(|(e, _)| e == k))

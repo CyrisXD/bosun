@@ -55,6 +55,9 @@ async fn queued_messages_can_be_sent_now_or_taken_back() {
     let second = send(&c, chat, "second").await;
     let third = send(&c, chat, "third").await;
     assert_eq!(queued(&c, chat).await, [second.clone(), third.clone()]);
+    // Not sent yet, so not the chat's last line in the list.
+    let listed = c.call("bot.get", json!({ "id": bot["id"] })).await.unwrap();
+    assert!(!["second", "third"].contains(&listed["last_message"].as_str().unwrap()), "{listed}");
 
     // Taken back: it leaves the chat and the queue, and its words come back to edit.
     let back = c.call("chat.unqueue", json!({ "chat_id": chat, "message_id": third })).await.unwrap();
@@ -208,8 +211,12 @@ async fn waiting_messages_survive_a_restart_and_old_ones_wait_for_send_again() {
     assert!(queued(&c, chat).await.is_empty());
     tokio::time::sleep(std::time::Duration::from_millis(500)).await;
     assert!(!messages(&c, chat).await.iter().any(|m| text_of(m).contains("You said: old request")));
-    // Send again runs it.
-    c.call("chat.resend", json!({ "message_id": old })).await.unwrap();
+    // Send again runs it, once: of two at the same moment, one is told it was sent.
+    let (a, b) = tokio::join!(
+        c.call("chat.resend", json!({ "message_id": old })),
+        c.call("chat.resend", json!({ "message_id": old }))
+    );
+    assert!(a.is_ok() != b.is_ok(), "exactly one sends it: {a:?} {b:?}");
     reply_with(&c, chat, "You said: old request").await;
     assert!(c.call("chat.resend", json!({ "message_id": old })).await.is_err(), "sent already");
 
@@ -231,4 +238,39 @@ async fn busy(c: &Client, chat: &str) {
     send(c, chat, "[[sleep:20000]] long job").await;
     eventually(|| async { messages(c, chat).await.iter().any(|m| m["status"] == "streaming").then_some(()) })
         .await;
+}
+
+/// A group message some bots answered when the daemon stopped: after the restart the others
+/// answer it; the bot that was cut off is not asked again.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_group_message_half_answered_at_a_stop_is_finished_after_the_restart() {
+    let home = tempfile::tempdir().unwrap();
+    let h = start(home.path()).await;
+    let c = client(&h).await;
+    let alpha = make_bot(&c, "Alpha").await;
+    let beta = make_bot(&c, "Beta").await;
+    let g = c
+        .call("group.create", json!({ "name": "Pair", "bot_ids": [alpha["id"], beta["id"]] }))
+        .await
+        .unwrap();
+    let chat = g["id"].as_str().unwrap().to_string();
+    let chat = chat.as_str();
+    send(&c, chat, "@Alpha @Beta [[sleep:20000]] both of you").await;
+    eventually(|| async {
+        messages(&c, chat).await.iter().any(|m| m["status"] == "streaming").then_some(())
+    })
+    .await;
+    h.stop().await;
+
+    let h = start(home.path()).await;
+    let c = client(&h).await;
+    let all = eventually(|| async {
+        let all = messages(&c, chat).await;
+        all.iter().any(|m| m["bot_id"] == beta["id"] && m["status"] == "streaming").then_some(all)
+    })
+    .await;
+    let from = |b: &Value| all.iter().filter(|m| m["bot_id"] == b["id"]).count();
+    assert_eq!((from(&alpha), from(&beta)), (1, 1), "Alpha's cut-off reply stands; Beta answers: {all:?}");
+    assert!(queued(&c, chat).await.is_empty(), "not a message waiting to be sent");
+    h.stop().await;
 }

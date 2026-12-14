@@ -85,7 +85,7 @@ The first milestones' methods, which later sections build on. Shapes are in the 
 | `chat.queued` | none | `{[chat_id]: message_id[]}` | The owner's messages waiting behind a running turn, in the order they run. Signal: `queue`. A group message some bots already answered (see `chat.steer`) is not listed. The queue lives in memory: at start, a trailing owner's message with no answer is queued again when under an hour old, else its `status` becomes `error` (not sent). |
 | `chat.steer` | `{chat_id, message_id}` | `null` | Send a waiting message now: it goes to the front and the turn running when it was asked stops (a card it waits on closes as `gone`). In a group, the stopped message's bots that had not answered yet answer after this one. |
 | `chat.unqueue` | `{chat_id, message_id}` | `{text}` | Take a waiting message back: deleted from the chat and the queue; its text comes back to edit. Refused once some bots answered it. |
-| `chat.resend` | `{message_id}` | `null` | Send again an owner's message marked not sent (`status: error`) after a restart: it is queued and its `status` goes back to `done`. Signal: `chat:<id>`, `queue`. |
+| `chat.resend` | `{message_id}` | `null` | Send again an owner's message marked not sent (`status: error`) after a restart: it is queued and its `status` goes back to `done`. Refused when it is not (or no longer) marked, so two calls at once send it once. Signal: `chat:<id>`, `queue`. |
 | `item.add` | `{bot_id, title, body?, status?}` | `Item` | Status is `needs_you`, `in_progress`, `waiting` or `done`. Signal: `items`. |
 | `item.set` | `{id, status?, title?, body?}` | `Item` | Only the given fields change. |
 | `item.comment` | `{id, text}` | `Item` | Appends `{at, text}` to the item's `comments`. |

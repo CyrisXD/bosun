@@ -924,8 +924,10 @@ impl Db {
         self.with(|c| {
             // Never past what is finished: a reply still being written is not read yet, and a
             // client cannot mark messages that do not exist.
+            // The owner's messages queued behind a streaming reply come after it: stop below it.
             let done: i64 = c.query_row(
-                "SELECT COALESCE(MAX(seq), 0) FROM messages WHERE chat_id = ?1 AND status != 'streaming'",
+                "SELECT COALESCE((SELECT MIN(seq) - 1 FROM messages WHERE chat_id = ?1 AND status = 'streaming'), \
+                 (SELECT MAX(seq) FROM messages WHERE chat_id = ?1), 0)",
                 [chat_id],
                 |r| r.get(0),
             )?;
@@ -936,6 +938,16 @@ impl Db {
                 params![chat_id, seq],
             )
             .map(|n| n > 0)
+        })
+    }
+    /// An owner's message marked not sent goes back to sent. True only for the call that changed it.
+    pub fn mark_resent(&self, id: &str) -> RpcResult<bool> {
+        self.with(|c| {
+            c.execute(
+                "UPDATE messages SET status = 'done' WHERE id = ?1 AND role = 'user' AND status = 'error'",
+                [id],
+            )
+            .map(|n| n == 1)
         })
     }
     /// Make the chat's last bot reply unread again. True when something changed.

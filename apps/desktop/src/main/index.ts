@@ -231,7 +231,10 @@ void app.whenReady().then(() => {
   // not from the app's own menu. The renderer also listens for it, as a fallback.
   const menu = Menu.getApplicationMenu()
   if (menu) {
-    menu.append(
+    // Before Window and Help, where a Mac app's own menus go.
+    const at = menu.items.findIndex((i) => ['windowmenu', 'help'].includes(String(i.role).toLowerCase()) || ['Window', 'Help'].includes(i.label))
+    menu.insert(
+      at < 0 ? menu.items.length : at,
       new MenuItem({
         label: 'Terminal',
         submenu: [{ id: 'new-shell', label: 'New Shell', accelerator: 'CmdOrCtrl+`', click: (_item, win) => (win as BrowserWindow | undefined)?.webContents.send('bosun:open-shell') }],

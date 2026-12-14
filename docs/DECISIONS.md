@@ -1857,3 +1857,10 @@ that fails to load as "Picture no longer available", so they read the same.
   report no per-call timing and tool time cannot be told apart from the stream; it shows "≈" and
   its tooltip says what it covers. The run line names the source only when it is not the agent's
   sign-in, like the run chip and the Agent fold (the agent's name already says the sign-in).
+- **After a restart, a group message's missing answers are asked for** when the message is under
+  an hour old: the bots it named that have no reply below it run, the one cut off mid-reply is
+  not run again (its reply says "Interrupted", as in a bot chat). Older: left as it is; its
+  answers so far stand and the owner can ask again.
+- **"Allow shells from paired devices" gates interactive terminals only.** A device can still
+  change a project's run commands and start them; that is the owner's own configuration, edited
+  in settings, so it is left open and the setting's hint says so.

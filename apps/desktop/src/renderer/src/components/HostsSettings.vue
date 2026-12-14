@@ -146,7 +146,7 @@ async function revoke(d: Device): Promise<void> {
 
     <SettingsGroup v-if="part === 'devices' && local" title="What paired devices may do">
       <div :class="LIST">
-        <SettingsRow label="Allow shells from paired devices" hint="A paired phone or computer may open a terminal on this Mac and type anything in it. Off: only this Mac opens shells.">
+        <SettingsRow label="Allow shells from paired devices" hint="A paired phone or computer may open an interactive terminal on this Mac. Off: only this Mac opens one. Run commands from project settings are not affected.">
           <input
             type="checkbox" class="switch" :checked="local.settings?.device_shells === true" aria-label="Allow shells from paired devices" data-testid="device-shells"
             @change="setDeviceShells(($event.target as HTMLInputElement).checked)" />

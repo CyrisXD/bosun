@@ -161,6 +161,9 @@ test('the panel holds its modes, opens on the bot, and has shells in the project
     await t.app.evaluate(({ BrowserWindow, Menu }) => {
       const item = Menu.getApplicationMenu()?.getMenuItemById('new-shell')
       if (item?.accelerator !== 'CmdOrCtrl+`') throw new Error('no New Shell item with ⌘`')
+      const labels = Menu.getApplicationMenu()!.items.map((i) => i.label)
+      const window = labels.indexOf('Window')
+      if (window >= 0 && labels.indexOf('Terminal') > window) throw new Error(`Terminal after Window: ${labels.join(', ')}`)
       item.click(undefined, BrowserWindow.getAllWindows()[0])
     })
     await expect(panel.getByTestId('shell-tab')).toHaveCount(4)

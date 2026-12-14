@@ -101,10 +101,13 @@ async fn a_streaming_reply_is_never_marked_read() {
     .await;
     // A seq past the end, and the owner writing again, while it streams.
     c.call("chat.read", json!({ "chat_id": chat, "seq": 9999 })).await.unwrap();
+    // Two more while it streams: the second is sent with the first queued after the reply.
     c.call("chat.send", json!({ "chat_id": chat, "text": "and then" })).await.unwrap();
+    c.call("chat.send", json!({ "chat_id": chat, "text": "and also" })).await.unwrap();
     wait_done(&c, &chat).await;
     assert_eq!(unread(&c, &bot["id"]).await, 1, "the reply that streamed is unread");
     wait_done(&c, &chat).await;
-    assert_eq!(unread(&c, &bot["id"]).await, 2);
+    wait_done(&c, &chat).await;
+    assert_eq!(unread(&c, &bot["id"]).await, 3);
     h.stop().await;
 }

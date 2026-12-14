@@ -1,0 +1,3 @@
+#!/bin/sh
+# Allowed without a password only when ~/.fake/linger-allowed exists.
+[ -f "$HOME/.fake/linger-allowed" ]

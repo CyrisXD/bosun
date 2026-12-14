@@ -1,5 +1,6 @@
 import type {
   Server,
+  ServerAlternatives,
   ServerCheck,
   ServerJob,
   ServerTargets,
@@ -87,6 +88,17 @@ import type {
 import type { METHODS } from './generated/methods'
 
 /** Fields that may be `null` on the wire can be left out of params. */
+/** How to run Bosun on a server; unset fields are the recommended ones. */
+export interface ServerChoice {
+  target: string
+  port?: number
+  /** "launchd", "systemd", "docker", "nohup" or "pair". */
+  method?: string
+  /** "tailscale", "lan" or "all". */
+  network?: string
+  keep_running_without_login?: boolean
+}
+
 export type Loose<T> = { [K in keyof T as null extends T[K] ? never : K]: T[K] } & {
   [K in keyof T as null extends T[K] ? K : never]?: T[K]
 }
@@ -130,8 +142,9 @@ export interface Methods {
   'host.listen': [{ ip: string | null }, NetworkStatus]
   'host.pair_link': [{ address?: string } | void, { link: string; loopback_only: boolean; expires_at: number }]
   'server.targets': [void, ServerTargets]
-  'server.check': [{ target: string; port?: number; bind_all?: boolean }, ServerCheck]
-  'server.install': [{ target: string; port?: number; bind_all?: boolean }, ServerJob]
+  'server.check': [ServerChoice, ServerCheck]
+  'server.install': [ServerChoice, ServerJob]
+  'server.alternatives': [{ target: string }, ServerAlternatives]
   'server.job': [{ id: string }, ServerJob]
   'server.take_link': [{ id: string }, { link: string }]
   'server.cancel': [{ id: string }, Record<string, never>]

@@ -1,2 +1,7 @@
 #!/bin/sh
-echo no
+# show-user … -p Linger --value: "yes" once ~/.fake/linger exists. enable-linger: only when
+# ~/.fake/linger-allowed says this user may.
+case "$1" in
+  show-user) [ -f "$HOME/.fake/linger" ] && echo yes || echo no ;;
+  enable-linger) [ -f "$HOME/.fake/linger-allowed" ] || { echo "Access denied" >&2; exit 1; }; touch "$HOME/.fake/linger" ;;
+esac

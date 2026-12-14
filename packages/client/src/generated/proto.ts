@@ -1235,7 +1235,7 @@ export type Server = { id: string,
  */
 target: string, 
 /**
- * "launchd", "docker" or "systemd".
+ * "launchd", "docker", "systemd" or "nohup".
  */
 method: string, 
 /**
@@ -1250,6 +1250,40 @@ host_id: string, name: string, added_at: number,
  * The Docker image it runs (`docker` only), removed with it.
  */
 image: string, };
+
+/**
+ * An agent CLI found on a server.
+ */
+export type ServerAgent = { 
+/**
+ * "claude", "codex" or "pi".
+ */
+harness: string, name: string, path: string, version: string, 
+/**
+ * `None` when Bosun cannot tell (Pi).
+ */
+signed_in: boolean | null, };
+
+/**
+ * Other ways in, after a machine refused this Mac's key.
+ */
+export type ServerAlternatives = { 
+/**
+ * Who `ssh` tried to log in as.
+ */
+user: string, 
+/**
+ * Where it really went (`ssh -G`).
+ */
+hostname: string, 
+/**
+ * SSH config aliases that reach the same machine (another user or key).
+ */
+aliases: Array<ServerMachine>, 
+/**
+ * The command that adds this Mac's key there.
+ */
+copy_id: string, };
 
 /**
  * What Bosun found on a machine over SSH, and what installing there would do.
@@ -1289,15 +1323,44 @@ running: string,
  */
 installed_version: string | null, 
 /**
- * "macos", "docker", "systemd", "pair" (already installed: pair only) or "none".
+ * How that server runs: "launchd", "systemd", "docker", "nohup"; "" when none.
  */
-plan: string, 
+installed_method: string, 
+/**
+ * Agent CLIs there, found with its login shell's `PATH`.
+ */
+agents: Array<ServerAgent>, 
+/**
+ * Linux: "on" (lingering already), "allowed" (this user may turn it on), "sudo" (needs the
+ * owner to run a command) or "" (no logind).
+ */
+linger: string, 
+/**
+ * Ways to run it there, the recommended first; unavailable ones say why.
+ */
+methods: Array<ServerMethod>, 
+/**
+ * Where it can listen for other devices.
+ */
+networks: Array<ServerNetwork>, 
+/**
+ * The method and network these steps are for: the asked ones, else the recommended.
+ */
+method: string, network: string, 
+/**
+ * Problems with the machine itself, whatever the method (shown before any choice).
+ */
+problems: Array<string>, 
 /**
  * What installing will do, in order, in words.
  */
 steps: Array<string>, 
 /**
- * Why it cannot be installed now, each with what to do.
+ * Where its files go.
+ */
+files: Array<string>, 
+/**
+ * Why it cannot be installed this way now, each with what to do.
  */
 blockers: Array<string>, warnings: Array<string>, };
 
@@ -1322,6 +1385,86 @@ server: Server | null,
  */
 link_ready: boolean, started_at: number, finished_at: number | null, };
 
+/**
+ * One machine to pick in Add a server.
+ */
+export type ServerMachine = { 
+/**
+ * What to SSH to: the alias, else the peer's MagicDNS name (or its address).
+ */
+target: string, 
+/**
+ * The `Host` alias from `~/.ssh/config`; "" for a Tailscale peer no alias reaches.
+ */
+alias: string, 
+/**
+ * Where `ssh` really goes (`ssh -G`): its host name and port.
+ */
+hostname: string, port: number, 
+/**
+ * Who `ssh` logs in as there (`ssh -G`): the alias's `User`, else this Mac's user.
+ */
+user: string, 
+/**
+ * "macOS" or "linux" from Tailscale; "" when not known yet.
+ */
+os: string, 
+/**
+ * Its MagicDNS name on the tailnet; "" when it is not a Tailscale peer.
+ */
+tailscale: string, 
+/**
+ * Its name as Tailscale shows it.
+ */
+ts_name: string, ts_ips: Array<string>, 
+/**
+ * Online on the tailnet; `None` for a machine only in the SSH config.
+ */
+online: boolean | null, 
+/**
+ * When Tailscale last saw it (ms), for an offline peer.
+ */
+last_seen: number | null, };
+
+/**
+ * One way to run Bosun on a server.
+ */
+export type ServerMethod = { 
+/**
+ * "launchd", "systemd", "docker", "nohup" or "pair".
+ */
+id: string, label: string, 
+/**
+ * The trade-off in a sentence or two.
+ */
+detail: string, available: boolean, 
+/**
+ * Why not, with what to do, when it is not available.
+ */
+reason: string, recommended: boolean, options: Array<ServerOption>, };
+
+/**
+ * Where a server listens for other devices.
+ */
+export type ServerNetwork = { 
+/**
+ * "tailscale", "lan" or "all".
+ */
+id: string, label: string, detail: string, 
+/**
+ * What the pairing link names.
+ */
+address: string, available: boolean, reason: string, recommended: boolean, };
+
+/**
+ * A choice inside a method ("Keep running when nobody is logged in").
+ */
+export type ServerOption = { id: string, label: string, detail: string, 
+/**
+ * "on" (already so), "allowed" (Bosun can turn it on) or "sudo" (the owner runs `command`).
+ */
+state: string, command: string, };
+
 export type ServerStep = { key: string, label: string, 
 /**
  * "waiting", "running", "done", "skipped" or "failed".
@@ -1329,13 +1472,10 @@ export type ServerStep = { key: string, label: string,
 state: string, };
 
 /**
- * Machines the owner could add as a server: SSH config aliases and Tailscale peers.
+ * Machines the owner could add as a server: SSH config aliases and Tailscale peers, one row
+ * per machine (an alias that reaches a Tailscale peer is merged with it and is the target).
  */
-export type ServerTargets = { 
-/**
- * `Host` aliases from `~/.ssh/config` (no wildcards).
- */
-ssh_hosts: Array<string>, tailscale: Array<TailscalePeer>, };
+export type ServerTargets = { machines: Array<ServerMachine>, };
 
 /**
  * A shell the owner opened in a bot's folder (a project's folder, or the bot's own work
@@ -1468,23 +1608,6 @@ stream_url: string,
  * Taps, swipes, typing and buttons work.
  */
 input: boolean, };
-
-/**
- * A computer on the owner's tailnet.
- */
-export type TailscalePeer = { 
-/**
- * Its name as Tailscale shows it.
- */
-name: string, 
-/**
- * What to SSH to: its MagicDNS name, else its address.
- */
-host: string, 
-/**
- * "linux", "macOS"…
- */
-os: string, online: boolean, };
 
 /**
  * What a memory tidy-up did.

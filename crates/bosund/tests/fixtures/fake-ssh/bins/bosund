@@ -1,3 +1,5 @@
 #!/bin/sh
-# A stand-in daemon: it only stays up.
-exec sleep 120
+# A stand-in daemon: it only stays up (as a process whose arguments name bosund).
+trap 'kill $! 2>/dev/null; exit 0' TERM INT
+sleep 120 &
+wait

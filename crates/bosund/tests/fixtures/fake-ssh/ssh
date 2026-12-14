@@ -2,41 +2,79 @@
 # A stand-in for `ssh` in tests. It never connects anywhere: it runs the command it was given in a
 # fake "remote" home under $FAKE_SSH_ROOT/<host>, with stand-in programs first on PATH.
 # The host name picks what the remote is like:
-#   mac*      macOS, this Mac's chip, Tailscale (its address is ::1, named localhost)
+#   mac*      macOS, this Mac's chip, Tailscale (its address is ::1, named localhost); its login
+#             shell finds a Claude Code (signed in when ~/.fake/claude-signed-in exists)
 #   linux*    Linux x86_64 with Docker usable, on a private network (10.0.0.9)
 #   denied*   Linux with Docker that this user cannot use
-#   nodocker* Linux without Docker, with systemd
+#   nodocker* Linux without Docker, with systemd (lingering: ~/.fake/linger-allowed lets this user
+#             turn it on; ~/.fake/linger means it is on)
 #   locked*   refuses this Mac's key
 #   hostkey*  a host key this Mac does not know, until it is in the known_hosts file passed with
 #             -o UserKnownHostsFile=… (then Linux with Docker, as linux*)
-# `ssh -G <target>` prints the target's host name and port 22.
+# A MagicDNS name (<host>.<tailnet>.ts.net) is the same machine as <host>.
+# $FAKE_SSH_ROOT/<host>/users, when there: the only users whose key it accepts (one a line).
+# `-F <file>` is read like an ssh config: `Host` patterns with HostName, User and Port; the first
+# value wins. `ssh -G <target>` prints the user (default "me"), host name and port it resolves to.
 # Every call is written to $FAKE_SSH_ROOT/calls.log (the arguments one per line, newlines in them
 # as \n, then "--end").
 set -u
+# Close every descriptor but 0-2: a pipe another test thread was creating when this was forked
+# (macOS sets close-on-exec after the pipe exists) would otherwise live on in the stand-in daemons
+# started below, and that test would wait for its end of the pipe until they exit.
+for fd in $(ls /dev/fd); do [ "$fd" -gt 2 ] && eval "exec $fd>&-" 2>/dev/null; done
 here=$(cd "$(dirname "$0")" && pwd)
 root=${FAKE_SSH_ROOT:?FAKE_SSH_ROOT is not set}
 mkdir -p "$root"
-{ for a in "$@"; do printf '%s\n' "${a//$'\n'/\\n}"; done; echo "--end"; } >> "$root/calls.log"
-if [ "${1:-}" = -G ]; then
-  [ "${2:-}" = -- ] && shift
-  t=${2#*@}
-  printf 'user me\nhostname %s\nport 22\n' "$t"
-  exit 0
-fi
+# One write per call: the daemon runs several `ssh -G` at once.
+rec=""
+for a in "$@"; do rec+="${a//$'\n'/\\n}"$'\n'; done
+n=0
+until mkdir "$root/.calls-lock" 2>/dev/null || [ $n -gt 300 ]; do sleep 0.01; n=$((n + 1)); done
+printf '%s--end\n' "$rec" >> "$root/calls.log"
+rmdir "$root/.calls-lock"
+
+config=""
+resolve() { # $1 host part: sets r_host, r_user, r_port from the config
+  r_host=""; r_user=""; r_port=""
+  [ -n "$config" ] && [ -f "$config" ] || return 0
+  local on=0 key val pat
+  while read -r key val; do
+    key=$(printf '%s' "$key" | tr 'A-Z' 'a-z')
+    case "$key" in
+      host) on=0; for pat in $val; do [[ "$1" == $pat ]] && on=1; done ;;
+      hostname) [ $on = 1 ] && [ -z "$r_host" ] && r_host=$val ;;
+      user) [ $on = 1 ] && [ -z "$r_user" ] && r_user=$val ;;
+      port) [ $on = 1 ] && [ -z "$r_port" ] && r_port=$val ;;
+    esac
+  done < "$config"
+}
+
+g=0
 known=""
 while [ $# -gt 0 ]; do
   case "$1" in
     --) shift; break ;;
+    -G) g=1; shift ;;
+    -F) config=$2; shift 2 ;;
     -o) case "$2" in UserKnownHostsFile=*) known=${2#UserKnownHostsFile=} ;; esac; shift 2 ;;
     -*) shift ;;
     *) break ;;
   esac
 done
 target=$1
+asked=${target#*@}
+resolve "$asked"
+user=${r_user:-me}
+case "$target" in *@*) user=${target%%@*} ;; esac
+host=${r_host:-$asked}
+if [ $g = 1 ]; then
+  printf 'host %s\nuser %s\nhostname %s\nport %s\n' "$asked" "$user" "$host" "${r_port:-22}"
+  exit 0
+fi
 cmd=$2
-host=${target#*@}
+case "$host" in *.ts.net) host=${host%%.*} ;; esac
 case "$host" in
-  locked*) echo "$target: Permission denied (publickey)." >&2; exit 255 ;;
+  locked*) echo "$user@$host: Permission denied (publickey)." >&2; exit 255 ;;
   hostkey*)
     if [ -z "$known" ] || ! grep -q "^$host " "$known" 2>/dev/null; then
       echo "No ED25519 host key is known for $host and you have requested strict checking." >&2
@@ -44,6 +82,10 @@ case "$host" in
       exit 255
     fi ;;
 esac
+if [ -f "$root/$host/users" ] && ! grep -qx "$user" "$root/$host/users"; then
+  echo "$user@$host: Permission denied (publickey,password)." >&2
+  exit 255
+fi
 home="$root/$host/home"
 mkdir -p "$home/.fake"
 path="$here/stubs/common"
@@ -56,9 +98,9 @@ case "$host" in
   *) kind=linux ;;
 esac
 exec env -i \
-  HOME="$home" USER=me LOGNAME=me TMPDIR="${TMPDIR:-/tmp}" \
-  PATH="$path:/usr/bin:/bin:/usr/sbin:/sbin" \
-  FAKE_HOST="$host" FAKE_KIND="$kind" FAKE_STUBS="$here/stubs" \
+  HOME="$home" USER="$user" LOGNAME="$user" TMPDIR="${TMPDIR:-/tmp}" SHELL="$here/login-shell" \
+  PATH="$path:/usr/bin:/bin:/usr/sbin:/sbin" BOSUN_MAC_PATH="" \
+  FAKE_HOST="$host" FAKE_KIND="$kind" FAKE_STUBS="$here/stubs" FAKE_USER="$user" \
   BOSUN_NET_BIN="$here/stubs/net" BOSUN_CLAUDE=/nonexistent/claude BOSUN_CODEX=/nonexistent/codex \
   BOSUN_PI=/nonexistent/pi BOSUN_AGENT_INSTALLER=/nonexistent/installer BOSUN_NPM_REGISTRY=off \
   BOSUN_PRICE_URL=off BOSUN_OPEN=off BOSUN_LOCAL_MODELS=off BOSUN_OPENROUTER_URL=http://127.0.0.1:9 \

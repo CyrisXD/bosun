@@ -1277,22 +1277,46 @@ proto! {
         pub phone: bool,
     }
 
-    /// Machines the owner could add as a server: SSH config aliases and Tailscale peers.
+    /// Machines the owner could add as a server: SSH config aliases and Tailscale peers, one row
+    /// per machine (an alias that reaches a Tailscale peer is merged with it and is the target).
     pub struct ServerTargets {
-        /// `Host` aliases from `~/.ssh/config` (no wildcards).
-        pub ssh_hosts: Vec<String>,
-        pub tailscale: Vec<TailscalePeer>,
+        pub machines: Vec<ServerMachine>,
     }
 
-    /// A computer on the owner's tailnet.
-    pub struct TailscalePeer {
-        /// Its name as Tailscale shows it.
-        pub name: String,
-        /// What to SSH to: its MagicDNS name, else its address.
-        pub host: String,
-        /// "linux", "macOS"…
+    /// One machine to pick in Add a server.
+    pub struct ServerMachine {
+        /// What to SSH to: the alias, else the peer's MagicDNS name (or its address).
+        pub target: String,
+        /// The `Host` alias from `~/.ssh/config`; "" for a Tailscale peer no alias reaches.
+        pub alias: String,
+        /// Where `ssh` really goes (`ssh -G`): its host name and port.
+        pub hostname: String,
+        pub port: u16,
+        /// Who `ssh` logs in as there (`ssh -G`): the alias's `User`, else this Mac's user.
+        pub user: String,
+        /// "macOS" or "linux" from Tailscale; "" when not known yet.
         pub os: String,
-        pub online: bool,
+        /// Its MagicDNS name on the tailnet; "" when it is not a Tailscale peer.
+        pub tailscale: String,
+        /// Its name as Tailscale shows it.
+        pub ts_name: String,
+        pub ts_ips: Vec<String>,
+        /// Online on the tailnet; `None` for a machine only in the SSH config.
+        pub online: Option<bool>,
+        /// When Tailscale last saw it (ms), for an offline peer.
+        pub last_seen: Option<i64>,
+    }
+
+    /// Other ways in, after a machine refused this Mac's key.
+    pub struct ServerAlternatives {
+        /// Who `ssh` tried to log in as.
+        pub user: String,
+        /// Where it really went (`ssh -G`).
+        pub hostname: String,
+        /// SSH config aliases that reach the same machine (another user or key).
+        pub aliases: Vec<ServerMachine>,
+        /// The command that adds this Mac's key there.
+        pub copy_id: String,
     }
 
     /// What Bosun found on a machine over SSH, and what installing there would do.
@@ -1320,13 +1344,77 @@ proto! {
         pub running: String,
         /// The version of a server Bosun installed there earlier.
         pub installed_version: Option<String>,
-        /// "macos", "docker", "systemd", "pair" (already installed: pair only) or "none".
-        pub plan: String,
+        /// How that server runs: "launchd", "systemd", "docker", "nohup"; "" when none.
+        pub installed_method: String,
+        /// Agent CLIs there, found with its login shell's `PATH`.
+        pub agents: Vec<ServerAgent>,
+        /// Linux: "on" (lingering already), "allowed" (this user may turn it on), "sudo" (needs the
+        /// owner to run a command) or "" (no logind).
+        pub linger: String,
+        /// Ways to run it there, the recommended first; unavailable ones say why.
+        pub methods: Vec<ServerMethod>,
+        /// Where it can listen for other devices.
+        pub networks: Vec<ServerNetwork>,
+        /// The method and network these steps are for: the asked ones, else the recommended.
+        pub method: String,
+        pub network: String,
+        /// Problems with the machine itself, whatever the method (shown before any choice).
+        pub problems: Vec<String>,
         /// What installing will do, in order, in words.
         pub steps: Vec<String>,
-        /// Why it cannot be installed now, each with what to do.
+        /// Where its files go.
+        pub files: Vec<String>,
+        /// Why it cannot be installed this way now, each with what to do.
         pub blockers: Vec<String>,
         pub warnings: Vec<String>,
+    }
+
+    /// An agent CLI found on a server.
+    pub struct ServerAgent {
+        /// "claude", "codex" or "pi".
+        pub harness: String,
+        pub name: String,
+        pub path: String,
+        pub version: String,
+        /// `None` when Bosun cannot tell (Pi).
+        pub signed_in: Option<bool>,
+    }
+
+    /// One way to run Bosun on a server.
+    pub struct ServerMethod {
+        /// "launchd", "systemd", "docker", "nohup" or "pair".
+        pub id: String,
+        pub label: String,
+        /// The trade-off in a sentence or two.
+        pub detail: String,
+        pub available: bool,
+        /// Why not, with what to do, when it is not available.
+        pub reason: String,
+        pub recommended: bool,
+        pub options: Vec<ServerOption>,
+    }
+
+    /// A choice inside a method ("Keep running when nobody is logged in").
+    pub struct ServerOption {
+        pub id: String,
+        pub label: String,
+        pub detail: String,
+        /// "on" (already so), "allowed" (Bosun can turn it on) or "sudo" (the owner runs `command`).
+        pub state: String,
+        pub command: String,
+    }
+
+    /// Where a server listens for other devices.
+    pub struct ServerNetwork {
+        /// "tailscale", "lan" or "all".
+        pub id: String,
+        pub label: String,
+        pub detail: String,
+        /// What the pairing link names.
+        pub address: String,
+        pub available: bool,
+        pub reason: String,
+        pub recommended: bool,
     }
 
     /// An install or a removal running on the owner's Mac.
@@ -1359,7 +1447,7 @@ proto! {
         pub id: String,
         /// The SSH target it was installed through.
         pub target: String,
-        /// "launchd", "docker" or "systemd".
+        /// "launchd", "docker", "systemd" or "nohup".
         pub method: String,
         /// What the pairing link named.
         pub address: String,

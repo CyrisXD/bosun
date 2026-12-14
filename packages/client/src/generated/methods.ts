@@ -9,6 +9,7 @@ export const METHODS = [
   'host.listen',
   'server.targets',
   'server.check',
+  'server.alternatives',
   'server.install',
   'server.job',
   'server.take_link',

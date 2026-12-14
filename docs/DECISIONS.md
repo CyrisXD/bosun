@@ -1921,6 +1921,50 @@ that fails to load as "Picture no longer available", so they read the same.
   label is never touched), removes its binaries and service file, keeps the data unless asked,
   then drops the host from the app without `device.leave` (the daemon is already stopped).
 
+## Add a server: wizard and ways to run it (2026-12-14)
+- **Merge by `ssh -G`**, not by parsing `~/.ssh/config`: it applies `Include`, `Match` and
+  wildcards the way ssh will. Each alias and each peer is resolved concurrently; a peer matches
+  an alias when the resolved hostname is its short name, MagicDNS name or a Tailscale IP. The
+  alias wins as the target because it carries the user and key the owner set up. Tests pass the
+  fixture config with `-F` (`config.ssh_config`, tests only), so `~/.ssh/config` is never read.
+- **Refused key**: the daemon offers alternatives instead of a password prompt (Bosun never types
+  one): aliases that resolve to the same host, another user, `ssh-copy-id`.
+- **Methods are data from the check** (`methods`, `networks`), and `server.install` re-runs the
+  check with the choice and refuses anything not `available`, so the UI cannot ask for a way the
+  machine does not allow. Defaults: pair when ours runs; else launchd (macOS), Docker then systemd
+  (Linux); Tailscale when it has an IP.
+- **Lingering** without sudo: `loginctl show-user` says on; `pkcheck --action-id
+  org.freedesktop.login1.set-self-linger` says whether the user may turn it on (most desktop
+  distros allow it); otherwise the card shows `sudo loginctl enable-linger <user>` to run and the
+  option cannot be ticked.
+- **Run until restart** (`nohup`, `setsid` when present) is offered everywhere: it needs nothing
+  installed and is the fallback when there is no systemd or Docker. It writes
+  `~/.bosun-server/bosund.pid`; remove kills that pid only if it is a `bosund`.
+- **Login-shell PATH**: agents are found with `$SHELL -lc` (bash for fish/csh/nu), and that PATH,
+  with `~/.local/bin` first, is written into the launchd plist, systemd unit and nohup env, so a
+  server's bots see the same CLIs as the owner's terminal there and `agent.install` (curl to
+  `~/.local/bin`, `npm -g` on that PATH) works remotely. Not in Docker: the image runs as user
+  `bosun` without a writable global npm prefix, so Codex and Pi installs fail there (Claude Code is
+  in the image).
+- **Switching method** stops and drops the old service file first (`remove` in stop mode), so two
+  daemons never fight over the data directory or port.
+- **Fake ssh** closes inherited fds and logs under a lock; the Tailscale stand-in is a checked-in
+  fixture, because freshly written scripts started slowly under load on macOS and timed out.
+- **Review fixes:** every start script writes `listen=<ip|all>` into `~/.bosun-server/install`,
+  and "use the Bosun already running there" pairs on that address, not today's choice (an install
+  from before keeps the choice). Remove also stops what `install` names and, on a full remove,
+  every other way Bosun runs there that carries its marker or label, so a switch cut short leaves
+  nothing running. The login-shell probe runs under `timeout 5` when there is one, and nvm's
+  newest node `bin` is added. A remote user name goes into a command to copy only when it is a
+  plain name (`^[a-z_][a-z0-9._-]*$`), else "your user"; an `ssh -G` host name is used only when
+  it is a plain host name or IP. Linux "Run until restart" without lingering warns it may stop at
+  logout. The remove script's `rm -rf` paths use `${B:?}`.
+- **Sign-in on a Mac over SSH is not known** (real run on m1): Claude Code keeps its macOS
+  sign-in in the login keychain, which an SSH session cannot read, so the probe said "not signed
+  in" for a signed-in Claude. On macOS the check never reports signed out (only signed in, or
+  unknown); the Connect step says "sign-in is checked once Bosun runs there", and when the Bosun
+  there is already paired it shows that host's own `agent.list` (it runs in the login session).
+  The Done step shows the paired host's agents.
 ## Faster checks (2026-12-14)
 - Rust tests run with `cargo nextest` (every test binary at once): the test step went from 101 s to about 24 s.
   `bosun-proto` still runs under plain `cargo test`, because ts-rs writes the shared generated files and

@@ -17,11 +17,13 @@ Commands:
   watch                  print change signals and chat events as they arrive
   pair [address]         print a link that adds this host to the app on another machine
                          (address: the name or IP this machine is reached at, like its Tailscale name)
-  server targets         list SSH hosts and Tailscale machines that could be servers
-  server check <ssh-host> [--port N] [--all-networks]
-                         check a machine over SSH and say how Bosun would install there
-  server add <ssh-host> [--port N] [--all-networks]
+  server targets         list machines that could be servers (SSH config and Tailscale, merged)
+  server check <ssh-host> [--port N] [--method M] [--network tailscale|lan|all]
+                         check a machine over SSH: what it has, and the ways Bosun can run there
+  server add <ssh-host> [--port N] [--method M] [--network tailscale|lan|all] [--keep-running]
                          install bosund there over SSH and print a pairing link for the app
+                         (M: launchd, systemd, docker, nohup or pair; default: the recommended one;
+                         --all-networks is --network all; --keep-running: systemd lingering)
   server list            servers Bosun installed
   server remove <id|ssh-host> [--delete-data]
                          stop it and remove it from that machine (its data stays unless asked)
@@ -181,8 +183,18 @@ async fn server(client: &Client, args: &[String]) -> anyhow::Result<()> {
         ),
         None => None,
     };
+    let value = |name: &str| args.iter().position(|a| a == name).and_then(|i| args.get(i + 1)).cloned();
+    let network = if flag("--all-networks") { Some("all".to_string()) } else { value("--network") };
     let target = args.get(1).filter(|t| !t.starts_with("--")).cloned();
-    let params = |t: &str| json!({ "target": t, "port": port, "bind_all": flag("--all-networks") });
+    let params = |t: &str| {
+        json!({
+            "target": t,
+            "port": port,
+            "method": value("--method"),
+            "network": network,
+            "keep_running_without_login": flag("--keep-running"),
+        })
+    };
     match (sub, target) {
         ("targets", _) => print(&client.call("server.targets", Value::Null).await?),
         ("list", _) => print(&client.call("server.list", Value::Null).await?),
@@ -197,6 +209,40 @@ async fn server(client: &Client, args: &[String]) -> anyhow::Result<()> {
                 c["disk_free_mb"]
             );
             println!("Reached at {}:{}", c["address"].as_str().unwrap_or(""), c["port"]);
+            for a in c["agents"].as_array().into_iter().flatten() {
+                let signed = match a["signed_in"].as_bool() {
+                    Some(true) => ", signed in",
+                    Some(false) => ", not signed in",
+                    None => "",
+                };
+                println!(
+                    "Agent: {} {}{signed}",
+                    a["name"].as_str().unwrap_or(""),
+                    a["version"].as_str().unwrap_or("")
+                );
+            }
+            for p in c["problems"].as_array().into_iter().flatten() {
+                println!("Problem: {}", p.as_str().unwrap_or(""));
+            }
+            println!("Ways to run it:");
+            for m in c["methods"].as_array().into_iter().flatten() {
+                let mark = if m["id"] == c["method"] { "*" } else { " " };
+                let state = if m["available"] == true {
+                    if m["recommended"] == true { " (recommended)".to_string() } else { String::new() }
+                } else {
+                    format!(": {}", m["reason"].as_str().unwrap_or(""))
+                };
+                println!(
+                    " {mark} {} ({}){state}",
+                    m["id"].as_str().unwrap_or(""),
+                    m["label"].as_str().unwrap_or("")
+                );
+            }
+            println!(
+                "With {} on {}:",
+                c["method"].as_str().unwrap_or(""),
+                c["network"].as_str().unwrap_or("")
+            );
             for s in c["steps"].as_array().into_iter().flatten() {
                 println!("  - {}", s.as_str().unwrap_or(""));
             }

@@ -1,0 +1,9 @@
+#!/bin/sh
+# This Mac's tailnet, for tests: a Linux machine last seen days ago, a phone (not offered), and the
+# Mac "mac-pro" that the SSH alias m1 reaches.
+cat <<'JSON'
+{"BackendState":"Running","Self":{},"Peer":{
+"a":{"HostName":"nas","DNSName":"nas.tail.ts.net.","OS":"linux","Online":false,"TailscaleIPs":["100.64.0.5"],"LastSeen":"2026-12-10T08:00:00Z"},
+"b":{"HostName":"phone","DNSName":"phone.tail.ts.net.","OS":"iOS","Online":true,"TailscaleIPs":["100.64.0.6"]},
+"c":{"HostName":"mac-pro","DNSName":"mac-pro.tail.ts.net.","OS":"macOS","Online":true,"TailscaleIPs":["100.64.0.9"]}}}
+JSON

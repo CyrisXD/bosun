@@ -79,6 +79,35 @@ targets | check | add | list | remove`. The logic is in the local daemon (`serve
   Tailscale IP may fail to start if Docker comes up before Tailscale after a reboot (the check
   warns: `docker start bosund`); a cancelled install leaves what it did until installing again or
   removing; removal does not revoke this app's device on a server whose data is kept.
+- **Wizard and ways to run it** (branch `worktree-agent-a704a0a4d71cace32`): the dialog is a
+  stepper (Machine, Connect, How it runs, Review, Install, Done), Back keeps choices, Cancel any
+  time. `server.targets` merges an SSH alias with the Tailscale peer it reaches (`ssh -G`), so
+  the owner's `m1` (alias to a peer, user `m1pro`) is one row and connects as `m1pro`. A refused
+  key offers, in place, the alias that reaches the same host (`server.alternatives`), another
+  user, and `ssh-copy-id`. The check lists agent CLIs found with the login shell's PATH (and
+  signed in for Claude Code), and ways to run it: macOS Background service (launchd,
+  recommended) or Run until restart (nohup); Linux Service (systemd, with "Keep running when
+  nobody is logged in": lingering on, allowed without sudo through polkit, or the sudo command),
+  Docker container, Run until restart; with Bosun there, "Use the Bosun already running there"
+  (pair) with Reinstall. Networks: Tailscale only (recommended), Local network, Every network.
+  Installing another way stops the old one first; services get the login shell's PATH (plus
+  `~/.local/bin`) so `agent.install` on the server finds `npm`/`curl` installs. CLI: `bosun
+  server add <target> --method <m> --network <n> --keep-running`.
+- Tests: 17 unit tests in `servers.rs`, 16 in `tests/servers.rs` (merge, alternatives, methods per
+  OS, lingering, nohup install/remove, method switch); e2e walks the whole wizard with the fake
+  ssh (refused key → alias, going back, install, Make a bot, pair card, Linux cards, host key).
+  Pictures: `docs/screenshots/server-wizard-*-{light,dark}.png`.
+- Review fixes: pairing later uses the address it listens on (`listen=` in the install file);
+  remove stops every way Bosun runs there; a timeout on the login-shell probe; plain user names
+  only in copyable commands; one radio style; a Docker row on macOS. Tests: 18 unit, 20
+  integration.
+- Real run on m1: one row (alias `m1`, user `m1pro`), pair recommended, `bosun server add m1
+  --method pair` paired. Fixed after it: a Mac's agent sign-in over SSH is "checked once Bosun
+  runs there" (keychain), never "not signed in"; a paired host's own `agent.list` is shown.
+- Gaps: still never run against a real remote machine; the login shell, `loginctl`/`pkcheck`
+  and agent sign-in checks ran only against stand-ins; in the Docker image Codex and Pi cannot be
+  installed from the app (`npm -g` as the non-root `bosun` user), Claude Code comes preinstalled;
+  only Claude Code reports signed in (Codex/Pi show the version only).
 
 ## Unread replies (2026-12-14)
 - Done: the host keeps what the owner has read per chat (`chat_reads`, shared by every app and

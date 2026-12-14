@@ -376,15 +376,28 @@ The "Remove first" pass over the phase 2 screenshots (`m10-*` to `m17-*` in `doc
   icon, ink link).
 
 ## Add a server (2026-12-14)
-In place under the Hosts list, never a modal: one bordered box that moves through Pick (a radio
-list of SSH hosts and Tailscale machines, a typed field, "Port and network" folded), Found (a
-label/value list, then "Installing will" as a plain list), Installing (one line a step with its
-state icon, the last eight log lines in a muted mono box) and Done (that host's agent cards and
-"Create a bot on <host>"). Blockers are red with the command in mono and Copy command; warnings
-amber. One primary button per stage. "Add a server" is the primary under the list; "Add copied
-host" stays beside it. A server added this way gets "Stop and remove…" on its row, asked in place
-with an "Also delete" box. An unknown host key shows in the Pick stage as a small bordered box: the fingerprint in mono,
-the command that prints it on the server, "Trust this key" (primary) and "Not now". While
-installing: "Cancel install" and "Hide"; hidden, a spinner line "Installing on <host>… Show" sits
-above the Add buttons. "Forget without contacting" joins the remove question when the host is
-offline or stopping failed.
+In place under the Hosts list, never a modal: one bordered box with a compact stepper (Machine,
+Connect, How it runs, Review, Install; a thin bar and a label each, done steps get a check and go
+back on click, choices are kept). Footer: the primary first, Back beside it, Cancel as a ghost at
+the end; one primary per surface (Next hides while the connect step offers its own fix). "Add a
+server" is the primary under the list; "Add copied host" stays beside it.
+- **Machine**: a radio list, one row per machine (alias merged with its Tailscale peer: "m1 ·
+  m1-pro · Tailscale · macOS · m1pro@"); offline rows dimmed with "Offline · last seen 2 h ago";
+  a typed `user@host` field below.
+- **Connect**: runs the check at once with a live line. Found: a label/value list (system, disk,
+  Docker on Linux, reached on, Bosun, agent CLIs with version and signed-in dot; none: bots need
+  one, install later from Settings › Agents). An unknown host key: fingerprint in mono, the command
+  that prints it there, "Trust this key". A refused key: "Use SSH alias X" rows, "Connect as
+  another user", and the `ssh-copy-id` command with Copy and Check again.
+- **How it runs**: method cards (recommended first, tagged; unavailable ones dashed and dimmed with
+  the reason and a Copy command), a linger checkbox inside the systemd card, then Network radios
+  with the address in mono on the right, then Port. With Bosun already there: only "Use the Bosun
+  already running there" and a quiet "Reinstall instead…".
+- **Review**: numbered steps, "Where its files go" (paths in mono), "To remove it later",
+  blockers red, warnings amber; Install (or Pair it).
+- **Install**: one line a step with its state icon, the log wrapped in a muted mono box;
+  "Cancel install" and "Hide" (hidden, a spinner line "Installing on <host>… Show" sits above the
+  Add buttons). **Done**: that host's agent cards, "Make a bot on <host>" (opens New bot with the
+  host picked) and Done.
+- A server added this way gets "Stop and remove…" on its row, asked in place with an "Also
+  delete" box; "Forget without contacting" joins it when the host is offline or stopping failed.

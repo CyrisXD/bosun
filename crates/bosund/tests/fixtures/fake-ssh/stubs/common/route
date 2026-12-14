@@ -1,2 +1,4 @@
 #!/bin/sh
-exit 1
+# A Mac's default route: only when the test gave it a private address (~/.fake/lan).
+[ -f "$HOME/.fake/lan" ] || exit 1
+echo "  interface: en0"

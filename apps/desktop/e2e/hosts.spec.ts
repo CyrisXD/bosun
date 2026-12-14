@@ -187,7 +187,14 @@ test('a device pairs with this Mac from the QR code, and revoking it drops its c
     await expect(page.getByTestId('devices-empty')).toBeVisible()
 
     // Choices, not a text box: Tailscale is picked first since the phone app can use it.
-    await expect(page.getByTestId('hosts').locator('input')).toHaveCount(0)
+    await expect(page.getByTestId('hosts').locator('input:not([type="checkbox"])')).toHaveCount(0)
+    // Shells from paired devices are off until the owner turns them on here.
+    const shells = page.getByTestId('device-shells')
+    await expect(shells).not.toBeChecked()
+    await shells.click()
+    await expect.poll(() => rpc<{ device_shells: boolean }>('settings.get').device_shells).toBe(true)
+    await shells.click()
+    await expect.poll(() => rpc<{ device_shells: boolean }>('settings.get').device_shells).toBe(false)
     const options = page.getByTestId('pair-option')
     await expect(options).toHaveCount(2)
     await expect(options.nth(0)).toHaveAttribute('data-kind', 'tailscale')

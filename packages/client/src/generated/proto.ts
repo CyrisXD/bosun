@@ -149,7 +149,12 @@ export type AppSettings = {
 /**
  * Ask before clearing a chat.
  */
-confirm_clear_chat: boolean, };
+confirm_clear_chat: boolean, 
+/**
+ * Paired devices (a phone, another Mac) may open and use shells on this Mac. Off by
+ * default; only this Mac can change it.
+ */
+device_shells: boolean, };
 
 export type ApprovalMode = "ask" | "auto" | "never";
 
@@ -221,7 +226,11 @@ source: string | null, project_id: string | null, approval_mode: ApprovalMode, s
 /**
  * The bot's own continuous chat.
  */
-chat_id: string, status: BotStatus, last_message: string | null, last_message_at: number | null, created_at: number, 
+chat_id: string, status: BotStatus, last_message: string | null, last_message_at: number | null, 
+/**
+ * Finished replies in its chat the owner has not seen (see `chat.read`).
+ */
+unread: number, created_at: number, 
 /**
  * A turn waits for its sign-in's usage limit to reset, then carries on by itself.
  */
@@ -557,7 +566,11 @@ export type Group = {
 /**
  * The chat's id.
  */
-id: string, name: string, bot_ids: Array<string>, last_message: string | null, last_message_at: number | null, created_at: number, };
+id: string, name: string, bot_ids: Array<string>, last_message: string | null, last_message_at: number | null, 
+/**
+ * Finished replies the owner has not seen (see `chat.read`).
+ */
+unread: number, created_at: number, };
 
 export type HostInfo = { id: string, name: string, 
 /**
@@ -1214,6 +1227,20 @@ default_effort: string,
 default: boolean, };
 
 /**
+ * A shell the owner opened in a bot's folder (a project's folder, or the bot's own work
+ * folder): their login shell in a terminal, for what a bot asks them to run by hand.
+ */
+export type Shell = { id: string, bot_id: string, 
+/**
+ * The folder it started in.
+ */
+cwd: string, 
+/**
+ * Its terminal (attach at `/term/{term_id}`).
+ */
+term_id: string, started_at: number, };
+
+/**
  * A folder inside a section.
  */
 export type SideFolder = { id: string, name: string, section: string, };
@@ -1407,7 +1434,12 @@ export type UsageTotal = { id: string, input_tokens: number, output_tokens: numb
 /**
  * One source, or "mixed".
  */
-source: string, };
+source: string, 
+/**
+ * For a message: the prompt size of the turn's last model call (how full the model's
+ * context was), when the agent reports it. Not a sum: a turn's tokens add up every call.
+ */
+context_tokens: number | null, };
 
 export type VaultAdd = { 
 /**

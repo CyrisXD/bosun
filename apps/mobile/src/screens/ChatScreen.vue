@@ -72,6 +72,7 @@ async function onScroll(): Promise<void> {
   const el = scroller.value
   if (!el) return
   atBottom = el.scrollHeight - el.scrollTop - el.clientHeight < 80
+  checkRead()
   if (el.scrollTop > 240 || revealing || !host.value) return
   revealing = true
   const before = el.scrollHeight
@@ -82,6 +83,26 @@ async function onScroll(): Promise<void> {
   el.scrollTop += el.scrollHeight - before
   revealing = false
 }
+
+// ---- read: on top of the stack, the app in front, scrolled to the newest message ----
+const onTop = computed(() => app.stack[app.stack.length - 1] === props.screen)
+const looking = ref(document.visibilityState === 'visible')
+const seen = (): void => void (looking.value = document.visibilityState === 'visible')
+const unread = computed(() => (group.value ?? bot.value)?.unread ?? 0)
+/** What was sent last: a "Mark as unread" from the Mac stays until the owner comes back here. */
+let sent = ''
+function checkRead(): void {
+  if (!host.value || !unread.value || !onTop.value || !looking.value || !atBottom) return
+  const done = messages.value.filter((m) => m.status !== 'streaming')
+  const seq = done[done.length - 1]?.seq
+  if (seq === undefined || sent === `${seq}`) return
+  sent = `${seq}`
+  void host.value.client.call('chat.read', { chat_id: props.screen.chatId, seq }).catch(() => undefined)
+}
+watch(onTop, (top) => void (top || (sent = '')))
+watch([unread, onTop, looking, () => messages.value.length, () => messages.value.at(-1)?.status], checkRead, { flush: 'post', immediate: true })
+onMounted(() => document.addEventListener('visibilitychange', seen))
+onBeforeUnmount(() => document.removeEventListener('visibilitychange', seen))
 
 let observer: ResizeObserver | null = null
 onMounted(() => {

@@ -1,4 +1,4 @@
-import { app, BrowserWindow, clipboard, dialog, ipcMain, Menu, type MenuItemConstructorOptions, nativeTheme, session, shell, webContents } from 'electron'
+import { app, BrowserWindow, clipboard, dialog, ipcMain, Menu, MenuItem, type MenuItemConstructorOptions, nativeTheme, session, shell, webContents } from 'electron'
 import { existsSync, mkdirSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { basename, join } from 'node:path'
@@ -72,6 +72,10 @@ ipcMain.handle('bosun:local', async (_e, demo: unknown) => {
   } catch (e) {
     return { error: (e as Error).message }
   }
+})
+ipcMain.handle('bosun:set-badge', (_e, n: unknown) => {
+  const count = typeof n === 'number' && Number.isFinite(n) ? Math.max(0, Math.floor(n)) : 0
+  app.setBadgeCount(count)
 })
 ipcMain.handle('bosun:stop-demo', () => stopDemoDaemon())
 ipcMain.handle('bosun:started', () => started)
@@ -223,6 +227,21 @@ void app.whenReady().then(() => {
   if (process.platform === 'darwin') app.dock?.setIcon(icon)
   // An accessory app has no Dock icon and is not made active when its window opens.
   if (QUIET && process.platform === 'darwin') app.setActivationPolicy('accessory')
+  // ⌘` as a menu accelerator: macOS takes the key for "cycle windows" before a page sees it, but
+  // not from the app's own menu. The renderer also listens for it, as a fallback.
+  const menu = Menu.getApplicationMenu()
+  if (menu) {
+    // Before Window and Help, where a Mac app's own menus go.
+    const at = menu.items.findIndex((i) => ['windowmenu', 'help'].includes(String(i.role).toLowerCase()) || ['Window', 'Help'].includes(i.label))
+    menu.insert(
+      at < 0 ? menu.items.length : at,
+      new MenuItem({
+        label: 'Terminal',
+        submenu: [{ id: 'new-shell', label: 'New Shell', accelerator: 'CmdOrCtrl+`', click: (_item, win) => (win as BrowserWindow | undefined)?.webContents.send('bosun:open-shell') }],
+      }),
+    )
+    Menu.setApplicationMenu(menu)
+  }
   createWindow()
   app.on('activate', () => {
     if (BrowserWindow.getAllWindows().length === 0) createWindow()

@@ -22,6 +22,7 @@ import type {
   Chat,
   CronPreview,
   CommandState,
+  Shell,
   Pane,
   PaneRequest,
   RunCommand,
@@ -143,6 +144,10 @@ export interface Methods {
   'command.stop': [{ project_id: string; name: string }, CommandState]
   'command.log': [{ project_id: string; name: string; lines?: number }, string]
   'command.suggest': [{ project_id: string }, RunCommand[]]
+  'shell.list': [{ bot_id: string }, Shell[]]
+  'shell.start': [{ bot_id: string; cols?: number; rows?: number }, Shell]
+  'shell.close': [{ id: string }, Record<string, never>]
+  'shell.read': [{ id: string; lines?: number }, string]
   'pane.get': [{ bot_id: string }, Pane]
   'pane.open': [{ bot_id: string; url: string }, Pane]
   'pane.close': [{ bot_id: string }, Pane]
@@ -269,10 +274,19 @@ export interface Methods {
   'chat.subscribe': [{ chat_id: string }, null]
   'chat.unsubscribe': [{ chat_id: string }, null]
   'chat.cancel': [{ chat_id: string }, boolean]
+  /** The owner's messages that wait for the turn before them, per chat, in the order they run. */
+  'chat.queued': [void, Record<string, string[]>]
+  /** Send a waiting message now: the running turn stops (its waiting card closes) and this runs next. */
+  'chat.steer': [{ chat_id: string; message_id: string }, null]
+  /** Take a waiting message back before it runs; its text comes back to edit. */
+  'chat.unqueue': [{ chat_id: string; message_id: string }, { text: string }]
+  'chat.resend': [{ message_id: string }, null]
   'chat.clear': [{ chat_id: string }, Message]
   'chat.archive': [{ chat_id: string; before_seq?: number; limit?: number }, Message[]]
   'chat.compact': [{ chat_id: string }, number]
   'chat.seed': [{ chat_id: string; count: number; rich?: boolean }, number]
+  'chat.read': [{ chat_id: string; seq?: number }, null]
+  'chat.unread': [{ chat_id: string }, null]
   'card.answer': [{ card_id: string; answer: string }, null]
   'card.pending': [void, PendingCard[]]
   /** `data` is the file as base64, 8 MB at most. The result attaches to `chat.send`. */

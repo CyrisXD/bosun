@@ -92,6 +92,9 @@ pub enum Op {
         template: Option<String>,
         harness: Option<String>,
         model: Option<String>,
+        /// Where the model runs: "" the sign-in, a local server's kind or a source's id.
+        #[serde(default)]
+        source: Option<String>,
         colour: Option<String>,
     },
     BotUpdate {
@@ -101,6 +104,9 @@ pub enum Op {
         colour: Option<String>,
         harness: Option<String>,
         model: Option<String>,
+        /// Where the model runs, as for `BotCreate`.
+        #[serde(default)]
+        source: Option<String>,
         /// "", "low", "medium" or "high".
         #[serde(default)]
         effort: Option<String>,
@@ -243,6 +249,11 @@ fn s(desc: &str) -> Value {
     json!({ "type": "string", "description": desc })
 }
 
+/// How the main bot names where a model runs.
+const SOURCE_ARG: &str = "Where the model runs, as model_list names it: signin, openrouter, a server on this Mac \
+     (ollama, splash, lmstudio) or a key source's id. Give it whenever the owner named a place. A model that runs \
+     from several places needs it: ask the owner which, never guess.";
+
 /// The tools only the main bot is given.
 pub fn tool_defs() -> Vec<Value> {
     let colour =
@@ -284,7 +295,9 @@ pub fn tool_defs() -> Vec<Value> {
             json!({ "name": s("The bot's name."), "kind": { "type": "string", "enum": ["personal", "automation"] },
                 "instructions": s("What the bot is for and how it should work, in full."),
                 "template": s("Instead of instructions: researcher, assistant, watcher or daily-report."),
-                "harness": s("claude or codex. Defaults to the owner's default."), "model": s("Model name. Leave out for the default."),
+                "harness": s("claude, codex or pi. Defaults to the owner's default."),
+                "model": s("Model id as model_list shows it. Leave out for the default."),
+                "source": s(SOURCE_ARG),
                 "colour": colour }),
             &["name", "kind"],
         ),
@@ -294,7 +307,8 @@ pub fn tool_defs() -> Vec<Value> {
              project managers too. Not on yourself. Asks the owner first when it changes what a bot does and that bot acts \
              without asking; a new account or approval mode always asks with a card.",
             json!({ "bot": s("Bot name or id."), "name": s("New name."), "instructions": s("The whole new instructions."),
-                "colour": colour, "harness": s("claude or codex."), "model": s("Model name; empty for the default."),
+                "colour": colour, "harness": s("claude, codex or pi."), "model": s("Model id as model_list shows it; empty for the default."),
+                "source": s(SOURCE_ARG),
                 "effort": { "type": "string", "enum": ["", "low", "medium", "high"], "description": "Thinking effort; empty for the default." },
                 "account": s("Account name (see account_limits); empty for the default sign-in."),
                 "approval_mode": { "type": "string", "enum": ["ask", "auto", "never"],
@@ -497,7 +511,8 @@ impl Daemon {
         }
         let op = self.manage_op(name, args)?;
         self.check_op(&op)?;
-        if op.always_asks() || !ctx.from_owner || self.steers_a_free_bot(&op) {
+        let op = self.settle_model(op).await?;
+        if op.always_asks() || self.moves_onto_a_key(&op) || !ctx.from_owner || self.steers_a_free_bot(&op) {
             let (intent, details) = self.describe_op(&op)?;
             let payload = json!({ "intent": intent, "op": op });
             self.post_card(ctx, "manage", payload, |id, expires_at| Block::Approval {
@@ -515,6 +530,101 @@ impl Daemon {
             ));
         }
         self.run_op(&op).await
+    }
+
+    /// Find where a new or changed bot's model runs, from the place the owner named if any, so a
+    /// model several places serve is never put on one of them silently.
+    async fn settle_model(&self, op: Op) -> Result<Op, String> {
+        Ok(match op {
+            Op::BotCreate { name, kind, instructions, template, harness, model, source, colour }
+                if model.is_some() || source.is_some() =>
+            {
+                let h = harness.clone().unwrap_or_else(|| self.default_harness());
+                let p = self.pick_model(&h, model.as_deref(), source.as_deref()).await?;
+                Op::BotCreate {
+                    name,
+                    kind,
+                    instructions,
+                    template,
+                    harness,
+                    model: p.model,
+                    source: Some(p.source),
+                    colour,
+                }
+            }
+            Op::BotUpdate {
+                id,
+                name,
+                instructions,
+                colour,
+                harness,
+                model,
+                source,
+                effort,
+                account,
+                approval_mode,
+            } if account.as_deref().is_none_or(str::is_empty)
+                && (model.as_deref().is_some_and(|m| !m.is_empty()) || source.is_some()) =>
+            {
+                let b = self.db.bot(&id).map_err(msg)?;
+                let h = harness.clone().unwrap_or_else(|| b.harness.clone());
+                // A new place alone keeps the model when that place has it.
+                let wanted = match &model {
+                    Some(m) => Some(m.clone()),
+                    None => b.model.clone(),
+                };
+                let p = self.pick_model(&h, wanted.as_deref(), source.as_deref()).await?;
+                Op::BotUpdate {
+                    id,
+                    name,
+                    instructions,
+                    colour,
+                    harness,
+                    model: Some(p.model.unwrap_or_default()),
+                    source: Some(p.source),
+                    effort,
+                    account,
+                    approval_mode,
+                }
+            }
+            op => op,
+        })
+    }
+
+    /// Is this source an API key the owner pays for per use? Not the sign-in (""), not a server on
+    /// this Mac. An id Bosun does not know counts as paid, so a doubt asks.
+    fn is_paid_source(&self, source: &str) -> bool {
+        if source.is_empty() || crate::localmodels::is_local(source) {
+            return false;
+        }
+        !self
+            .db
+            .accounts()
+            .unwrap_or_default()
+            .iter()
+            .any(|a| a.id == source && (crate::localmodels::is_local(&a.provider) || a.kind == "login"))
+    }
+
+    /// Does this put a bot on a paid API key it was not on? Checked after [`Self::settle_model`],
+    /// so a key picked because only it has the model asks too, like a new account does.
+    fn moves_onto_a_key(&self, op: &Op) -> bool {
+        match op {
+            Op::BotCreate { source: Some(s), .. } => self.is_paid_source(s),
+            Op::BotUpdate { id, source: Some(s), .. } => {
+                let now = self.db.bot(id).ok().and_then(|b| b.source).unwrap_or_default();
+                *s != now && self.is_paid_source(s)
+            }
+            _ => false,
+        }
+    }
+
+    /// One line on what a bot runs and from where, so the place is never hidden.
+    fn runs_on(&self, bot: &Bot) -> String {
+        format!(
+            "It runs {} from {}.",
+            bot.model.as_deref().filter(|m| !m.is_empty()).unwrap_or("its agent's default model"),
+            self.source_name(&bot.harness, bot.source.as_deref())
+        )
     }
 
     /// Does this change what a bot does (its instructions, its agent or model, a new routine) for
@@ -592,6 +702,7 @@ impl Daemon {
                 template: text_opt(args, "template", false),
                 harness: text_opt(args, "harness", false),
                 model: text_opt(args, "model", false),
+                source: text_opt(args, "source", false),
                 colour: colour_of(args)?,
             },
             "bot_update" => Op::BotUpdate {
@@ -601,6 +712,7 @@ impl Daemon {
                 colour: colour_of(args)?,
                 harness: text_opt(args, "harness", false),
                 model: text_opt(args, "model", true),
+                source: text_opt(args, "source", false),
                 effort: text_opt(args, "effort", true),
                 account: text_opt(args, "account", true),
                 approval_mode: match text_opt(args, "approval_mode", false) {
@@ -818,10 +930,17 @@ impl Daemon {
                     ),
                 )
             }
-            Op::BotCreate { name, kind, instructions, template, harness, model, .. } => {
+            Op::BotCreate { name, kind, instructions, template, harness, model, source, .. } => {
                 lines.extend(line("Template", template));
                 lines.extend(line("Agent", harness));
                 lines.extend(line("Model", model));
+                if let Some(s) = source {
+                    let h = harness.clone().unwrap_or_else(|| self.default_harness());
+                    lines.push(format!("Runs from: {}", self.source_name(&h, Some(s))));
+                    if self.is_paid_source(s) {
+                        lines.push("This API key is paid per use.".into());
+                    }
+                }
                 lines.extend(line("Instructions", instructions));
                 let kind = if *kind == BotKind::Automation { "automation" } else { "bot" };
                 (format!("Create the {kind} {name}"), lines.join("\n"))
@@ -833,6 +952,7 @@ impl Daemon {
                 colour,
                 harness,
                 model,
+                source,
                 effort,
                 account,
                 approval_mode,
@@ -862,6 +982,13 @@ impl Daemon {
                     Some("") => Some("Model: the default".to_string()),
                     _ => line("Model", model),
                 });
+                if let Some(s) = source {
+                    let h = harness.clone().unwrap_or_else(|| b.harness.clone());
+                    lines.push(format!("Runs from: {}", self.source_name(&h, Some(s))));
+                    if self.is_paid_source(s) {
+                        lines.push("This API key is paid per use.".into());
+                    }
+                }
                 lines.extend(match instructions.as_deref() {
                     Some("") => Some("New instructions: none (this clears them)".to_string()),
                     _ => line("New instructions", instructions),
@@ -1005,7 +1132,7 @@ impl Daemon {
                 self.remove_project_whole(&id).await.map_err(msg)?;
                 Ok(format!("Removed the project {}. Its files in {} are untouched.", p.name, p.path))
             }
-            Op::BotCreate { name, kind, instructions, template, harness, model, colour } => {
+            Op::BotCreate { name, kind, instructions, template, harness, model, source, colour } => {
                 let bot = self
                     .create_bot(BotCreate {
                         name,
@@ -1015,14 +1142,14 @@ impl Daemon {
                         harness,
                         model,
                         account: None,
-                        source: None,
+                        source,
                         project_id: None,
                         template,
                         approval_mode: None,
                         hello: Some(false),
                     })
                     .map_err(msg)?;
-                Ok(format!("Created the bot {} ({}).", bot.name, bot.id))
+                Ok(format!("Created the bot {} ({}). {}", bot.name, bot.id, self.runs_on(&bot)))
             }
             Op::BotUpdate {
                 id,
@@ -1031,6 +1158,7 @@ impl Daemon {
                 colour,
                 harness,
                 model,
+                source,
                 effort,
                 account,
                 approval_mode,
@@ -1051,14 +1179,14 @@ impl Daemon {
                         instructions,
                         harness,
                         model,
-                        source: None,
+                        source,
                         account,
                         project_id: None,
                         approval_mode,
                         settings,
                     })
                     .map_err(msg)?;
-                Ok(format!("The bot {} is changed.", bot.name))
+                Ok(format!("The bot {} is changed. {}", bot.name, self.runs_on(&bot)))
             }
             Op::BotDelete { id } => {
                 let name = self.db.bot(&id).map_err(msg)?.name;

@@ -11,8 +11,9 @@ import { computed, onBeforeUnmount, ref, watch } from 'vue'
 import { qr } from '../lib/qr'
 import { shortTime } from '@bosun/ui/lib/time'
 import { EMPTY, ICON, LIST, ROW } from '../lib/botEdit'
-import { app, forgetHost, onChanged, pairHost } from '../store'
+import { app, forgetHost, onChanged, pairHost, setDeviceShells } from '../store'
 import SettingsGroup from './settings/SettingsGroup.vue'
+import SettingsRow from './SettingsRow.vue'
 
 const props = defineProps<{ part: 'hosts' | 'devices' }>()
 const error = ref('')
@@ -140,6 +141,16 @@ async function revoke(d: Device): Promise<void> {
           <span class="shrink-0 text-[13px] text-muted-foreground" data-testid="device-seen">{{ d.online ? 'Online' : shortTime(d.last_seen) === 'now' ? 'Seen just now' : `Seen ${shortTime(d.last_seen)} ago` }}</span>
           <UiButton size="xs" :variant="revoking === d.id ? 'destructive' : 'ghost'" data-testid="device-revoke" @click="revoke(d)" @blur="revoking = ''">{{ revoking === d.id ? 'Take its access away?' : 'Revoke' }}</UiButton>
         </div>
+      </div>
+    </SettingsGroup>
+
+    <SettingsGroup v-if="part === 'devices' && local" title="What paired devices may do">
+      <div :class="LIST">
+        <SettingsRow label="Allow shells from paired devices" hint="A paired phone or computer may open an interactive terminal on this Mac. Off: only this Mac opens one. Run commands from project settings are not affected.">
+          <input
+            type="checkbox" class="switch" :checked="local.settings?.device_shells === true" aria-label="Allow shells from paired devices" data-testid="device-shells"
+            @change="setDeviceShells(($event.target as HTMLInputElement).checked)" />
+        </SettingsRow>
       </div>
     </SettingsGroup>
 

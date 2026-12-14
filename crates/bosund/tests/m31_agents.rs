@@ -638,3 +638,118 @@ async fn a_restart_during_a_limit_wait_says_what_it_waited_for() {
     );
     h.stop().await;
 }
+
+/// The main bot makes a bot on the place the owner named. A model two places serve, with no place
+/// named, is a question for the owner, never a silent pick; the reply says where the bot runs.
+#[tokio::test(flavor = "multi_thread")]
+async fn the_main_bot_puts_a_bot_on_the_source_the_owner_named() {
+    let (ollama, splash) = (fake_ollama().await, fake_ollama().await);
+    let home = tempfile::tempdir().unwrap();
+    let places = vec![("ollama".to_string(), ollama), ("splash".to_string(), splash)];
+    let h = start_with(home.path(), move |c| c.local_models = Some(places)).await;
+    let c = client(&h).await;
+    let main =
+        c.call("bot.create", json!({ "name": "Bosun", "colour": "#44e3ff", "kind": "main" })).await.unwrap();
+    let chat = main["chat_id"].as_str().unwrap();
+    let bot_named = |name: &'static str| {
+        let c = &c;
+        async move {
+            let all = c.call("bot.list", json!({})).await.unwrap();
+            all.as_array().unwrap().iter().find(|b| b["name"] == name).cloned()
+        }
+    };
+
+    // It can see where each model runs.
+    let list = text_of(&say(&c, chat, r#"[[show:model_list {"harness":"fake","search":"qwen"}]]"#).await);
+    assert!(list.contains("On this Mac · Ollama (source: ollama): qwen-small"), "{list}");
+    assert!(list.contains("On this Mac · Splash (source: splash): qwen-small"), "{list}");
+
+    // Both servers have the model and no place is named: nothing is made, it is told to ask.
+    let text = text_of(
+        &say(
+            &c,
+            chat,
+            r#"[[show:bot_create {"name":"Qwen","kind":"personal","harness":"fake","model":"qwen-small"}]]"#,
+        )
+        .await,
+    );
+    assert!(text.contains("several places") && text.contains("card_ask"), "{text}");
+    assert!(bot_named("Qwen").await.is_none(), "no silent pick");
+
+    // The place named is the place it runs, and the reply says so.
+    let text = text_of(
+        &say(
+            &c,
+            chat,
+            r#"[[show:bot_create {"name":"Qwen","kind":"personal","harness":"fake","model":"qwen-small","source":"Ollama"}]]"#,
+        )
+        .await,
+    );
+    assert!(text.contains("It runs qwen-small from On this Mac · Ollama"), "{text}");
+    let b = bot_named("Qwen").await.unwrap();
+    assert_eq!((b["source"].as_str(), b["model"].as_str()), (Some("ollama"), Some("qwen-small")));
+
+    // Moving it names the new place; a place without the model is refused.
+    let text = text_of(&say(&c, chat, r#"[[show:bot_update {"bot":"Qwen","source":"splash"}]]"#).await);
+    assert!(text.contains("from On this Mac · Splash"), "{text}");
+    assert_eq!(bot_named("Qwen").await.unwrap()["source"], "splash");
+    let text = text_of(
+        &say(&c, chat, r#"[[show:bot_update {"bot":"Qwen","model":"qwen-small","source":"signin"}]]"#).await,
+    );
+    assert!(text.contains("has no model called"), "{text}");
+    assert_eq!(bot_named("Qwen").await.unwrap()["source"], "splash");
+    h.stop().await;
+}
+
+/// A paid API key is never switched on without the owner: naming it, or a model only it has, asks
+/// with a card, for a new bot and a changed one. A bot already on that key changes freely.
+#[tokio::test(flavor = "multi_thread")]
+async fn the_main_bot_asks_before_a_bot_runs_on_a_paid_key() {
+    let seen = Arc::new(Mutex::new(vec![]));
+    let url = fake_api(seen).await;
+    let home = tempfile::tempdir().unwrap();
+    let h = start(home.path()).await;
+    let c = client(&h).await;
+    let key = add_key(&c, &url).await;
+    let key_id = key["id"].as_str().unwrap();
+    let main =
+        c.call("bot.create", json!({ "name": "Bosun", "colour": "#44e3ff", "kind": "main" })).await.unwrap();
+    let chat = main["chat_id"].as_str().unwrap();
+    let plain = make_bot(&c, "Plain").await;
+    let source_of = |id: Value| {
+        let c = &c;
+        async move { c.call("bot.get", json!({ "id": id })).await.unwrap()["source"].clone() }
+    };
+
+    // The key named as the place.
+    let text = text_of(
+        &say(&c, chat, &format!(r#"[[show:bot_update {{"bot":"Plain","source":"{key_id}"}}]]"#)).await,
+    );
+    assert!(text.contains("Asked the owner to approve"), "{text}");
+    assert_eq!(source_of(plain["id"].clone()).await, Value::Null, "nothing changed yet");
+    // Only a model, which only the key has: the pick lands on the key, and that asks too.
+    let text = text_of(&say(&c, chat, r#"[[show:bot_update {"bot":"Plain","model":"sonnet"}]]"#).await);
+    assert!(text.contains("Asked the owner to approve"), "{text}");
+    assert_eq!(source_of(plain["id"].clone()).await, Value::Null);
+    let card = open_card(&c, chat, "approval").await;
+    assert!(card["preview"].as_str().unwrap().contains("paid per use"), "{card}");
+    // A new bot on the key.
+    let text = text_of(
+        &say(
+            &c,
+            chat,
+            &format!(r#"[[show:bot_create {{"name":"Keyed","kind":"personal","harness":"fake","model":"sonnet","source":"{key_id}"}}]]"#),
+        )
+        .await,
+    );
+    assert!(text.contains("Asked the owner to approve"), "{text}");
+    let all = c.call("bot.list", json!({})).await.unwrap();
+    assert!(!all.as_array().unwrap().iter().any(|b| b["name"] == "Keyed"), "{all}");
+
+    // Already on the key (the owner put it there): a new model there is not a new spend.
+    c.call("bot.update", json!({ "id": plain["id"], "source": key_id, "model": "sonnet" })).await.unwrap();
+    let text = text_of(&say(&c, chat, r#"[[show:bot_update {"bot":"Plain","model":"opus"}]]"#).await);
+    assert!(text.contains("is changed"), "{text}");
+    assert_eq!(source_of(plain["id"].clone()).await, json!(key_id));
+    h.stop().await;
+}

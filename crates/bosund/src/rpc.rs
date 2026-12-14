@@ -57,6 +57,10 @@ pub const METHODS: &[&str] = &[
     "command.stop",
     "command.log",
     "command.suggest",
+    "shell.list",
+    "shell.start",
+    "shell.close",
+    "shell.read",
     "pane.get",
     "pane.open",
     "pane.close",
@@ -165,10 +169,16 @@ pub const METHODS: &[&str] = &[
     "chat.subscribe",
     "chat.unsubscribe",
     "chat.cancel",
+    "chat.queued",
+    "chat.steer",
+    "chat.unqueue",
+    "chat.resend",
     "chat.clear",
     "chat.archive",
     "chat.compact",
     "chat.seed",
+    "chat.read",
+    "chat.unread",
     "card.answer",
     "card.pending",
     "file.upload",
@@ -611,6 +621,32 @@ pub async fn dispatch(
         "command.stop" => ok(d.stop_command(p(params)?)?),
         "command.log" => ok(d.command_log(p(params)?)?),
         "command.suggest" => ok(d.suggest_commands(&p::<ProjectP>(params)?.project_id)?),
+        // The owner's own shells. This Mac's app and CLI may open them; a paired device only when
+        // the owner turned on "Allow shells from paired devices" on this Mac.
+        m if m.starts_with("shell.")
+            && conn.is_some_and(|c| c.device_id().is_some())
+            && !d.app_settings().device_shells =>
+        {
+            Err(RpcErr::refused(
+                "shells from paired devices are off; turn them on in Settings › Devices on this Mac",
+            ))
+        }
+        "shell.list" => ok(d.list_shells(&p::<BotP>(params)?.bot_id)),
+        "shell.start" => ok(d.start_shell(p(params)?)?),
+        "shell.close" => {
+            d.close_shell(&p::<IdP>(params)?.id)?;
+            ok(json!({}))
+        }
+        "shell.read" => {
+            #[derive(Deserialize)]
+            struct P {
+                id: String,
+                #[serde(default)]
+                lines: Option<usize>,
+            }
+            let P { id, lines } = p(params)?;
+            ok(d.read_shell(&id, lines.unwrap_or(200))?)
+        }
         "pane.get" => ok(d.pane(&p::<BotP>(params)?.bot_id)?),
         "pane.open" => ok(d.pane_open(p(params)?)?),
         "pane.close" => ok(d.pane_close(&p::<BotP>(params)?.bot_id)?),
@@ -1089,6 +1125,27 @@ pub async fn dispatch(
             ok(count)
         }
         "chat.cancel" => ok(d.cancel_turn(&p::<ChatP>(params)?.chat_id)),
+        "chat.queued" => ok(d.queued()),
+        "chat.steer" | "chat.unqueue" => {
+            #[derive(Deserialize)]
+            struct P {
+                chat_id: String,
+                message_id: String,
+            }
+            let P { chat_id, message_id } = p(params)?;
+            if method == "chat.steer" {
+                ok(d.steer(&chat_id, &message_id)?)
+            } else {
+                ok(json!({ "text": d.unqueue(&chat_id, &message_id)? }))
+            }
+        }
+        "chat.resend" => {
+            #[derive(Deserialize)]
+            struct P {
+                message_id: String,
+            }
+            ok(d.resend(&p::<P>(params)?.message_id)?)
+        }
         "chat.clear" => ok(d.clear_chat(&p::<ChatP>(params)?.chat_id).await?),
         "chat.archive" => {
             #[derive(Deserialize)]
@@ -1102,9 +1159,26 @@ pub async fn dispatch(
             let P { chat_id, before_seq, limit } = p(params)?;
             ok(d.db.archived_messages(&chat_id, before_seq, limit.unwrap_or(50).clamp(1, 500))?)
         }
+        "chat.read" => {
+            #[derive(Deserialize)]
+            struct P {
+                chat_id: String,
+                #[serde(default)]
+                seq: Option<i64>,
+            }
+            let P { chat_id, seq } = p(params)?;
+            ok(d.mark_read(&chat_id, seq, false)?)
+        }
+        "chat.unread" => ok(d.mark_read(&p::<ChatP>(params)?.chat_id, None, true)?),
         "chat.compact" => ok(d.compact_chat(&p::<ChatP>(params)?.chat_id).await?),
         "settings.get" => ok(d.app_settings()),
-        "settings.set" => ok(d.set_app_settings(params)?),
+        "settings.set" => {
+            // Whether devices may open shells is this Mac's call, as where it listens is.
+            if params.get("device_shells").is_some() && conn.is_some_and(|c| c.device_id().is_some()) {
+                return Err(RpcErr::refused("only this Mac can allow shells from paired devices"));
+            }
+            ok(d.set_app_settings(params)?)
+        }
         "side.get" => ok(d.side_layout()?),
         "side.set" => ok(d.set_side_layout(p(params)?)?),
         "card.answer" => {

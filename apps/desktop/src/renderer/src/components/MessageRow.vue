@@ -1,14 +1,14 @@
 <script setup lang="ts">
 import type { Bot, Message, UsageTotal } from '@bosun/client'
 import { BlockView, BotFace, MarkdownText, type MentionBlock, MentionText, ToolSteps, cardsLast, faceForStatus } from '@bosun/ui'
-import { Clock } from 'lucide-vue-next'
+import { CircleAlert } from 'lucide-vue-next'
 import { computed, onBeforeUnmount, ref, watch } from 'vue'
 import { type MenuEntry, copyText } from '../lib/menu'
 import { reviewWorker } from '../lib/source'
-import { answerCard, app, imageUrl, selectedHost } from '../store'
+import { answerCard, app, imageUrl, resendMessage, selectedHost } from '../store'
 import RowMenu from './RowMenu.vue'
 
-const props = defineProps<{ message: Message; bot: Bot | null; showName?: boolean; find?: string; current?: boolean; usage?: UsageTotal; queued?: boolean }>()
+const props = defineProps<{ message: Message; bot: Bot | null; showName?: boolean; find?: string; current?: boolean; usage?: UsageTotal }>()
 defineEmits<{ 'open-worker': [workerId: string]; 'show-earlier': [] }>()
 
 const streaming = computed(() => props.message.status === 'streaming')
@@ -58,6 +58,15 @@ const menu = computed<MenuEntry[]>(() => [
   ...(selection.value ? [{ label: 'Copy', id: 'copy-selection', run: () => copyText(selection.value) }] : []),
   { label: 'Copy message', id: 'copy-message', run: () => copyText(text.value), disabled: !text.value },
 ])
+const resending = ref(false)
+async function sendAgain(): Promise<void> {
+  resending.value = true
+  try {
+    await resendMessage(props.message.id)
+  } finally {
+    resending.value = false
+  }
+}
 const readSelection = (): void => void (selection.value = window.getSelection()?.toString() ?? '')
 </script>
 
@@ -77,8 +86,10 @@ const readSelection = (): void => void (selection.value = window.getSelection()?
         <div v-else-if="b.type === 'skill_use' && !message.blocks.some((x) => x.type === 'text')" class="rounded-bubble bg-chat-user px-3.5 py-2 text-chat-user-foreground"><MentionText text="" :blocks="message.blocks" /></div>
         <BlockView v-else :block="b.type === 'image' ? { ...b, url: imageUrl(b.url) } : b" />
       </template>
-      <span v-if="queued" data-testid="queued" class="flex items-center gap-1 text-xs text-muted-foreground">
-        <Clock :size="12" :stroke-width="1.75" aria-hidden="true" />Queued · after the current reply
+      <!-- Waited in the queue when the host stopped, and is too old to run by itself. -->
+      <span v-if="message.status === 'error'" data-testid="not-sent" class="flex items-center gap-1.5 text-xs text-muted-foreground">
+        <CircleAlert :size="12" :stroke-width="1.75" class="text-destructive" aria-hidden="true" />Not sent
+        <button type="button" class="rounded font-medium text-foreground underline-offset-2 outline-none hover:underline focus-visible:ring-1 focus-visible:ring-ring disabled:opacity-50" :disabled="resending" data-testid="send-again" @click="sendAgain">Send again</button>
       </span>
     </div>
   </div>

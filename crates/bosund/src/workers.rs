@@ -1335,6 +1335,14 @@ async fn term_socket(
         let _ = socket.send(WsMessage::Close(None)).await;
         return;
     };
+    // A shell is a paired device's only when the owner allows shells from devices.
+    if matches!(who, crate::devices::Who::Device(_))
+        && lock(&d.shells).contains_key(&id)
+        && !d.app_settings().device_shells
+    {
+        let _ = socket.send(WsMessage::Close(None)).await;
+        return;
+    }
     // A paired device's stream ends when the device is revoked.
     let device = match &who {
         crate::devices::Who::Device(device) => Some((device.clone(), d.device_joined(device))),

@@ -57,7 +57,7 @@ pub fn agent_name(harness: &str) -> &str {
 }
 
 /// The label of an agent's own sign-in in the model menu.
-fn signin_label(harness: &str) -> &'static str {
+pub(crate) fn signin_label(harness: &str) -> &'static str {
     match harness {
         "claude" | "fake" => "Claude subscription",
         "codex" => "ChatGPT subscription",
@@ -100,7 +100,7 @@ pub fn fits(harness: &str, provider: &str) -> bool {
         )
 }
 
-fn source_label(a: &Account) -> String {
+pub(crate) fn source_label(a: &Account) -> String {
     match a.provider.as_str() {
         "openrouter" => "OpenRouter".into(),
         "anthropic" => "Anthropic API key".into(),

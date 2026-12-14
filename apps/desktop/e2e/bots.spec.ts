@@ -106,7 +106,6 @@ test('every settings section saves and survives a restart', async () => {
 
     // The header: name and colour are edited in place, under the face.
     await openHeroEdit(page)
-    await expect(page.getByTestId('bot-kind')).toHaveText('Personal')
     await page.getByTestId('bot-settings-name').fill('Atlas Prime')
     await page.getByTestId('bot-settings-name').blur()
     await page.locator('[data-colour="Violet"]').click()
@@ -195,7 +194,8 @@ test('every settings section saves and survives a restart', async () => {
     await page.getByTestId('routine-save').click()
     await expect(page.getByTestId('settings-sheet')).toHaveCount(0)
     const row = page.getByTestId('routine').filter({ hasText: 'Morning' })
-    await expect(row.getByTestId('routine-when')).toHaveText(/^in /)
+    // A week away reads as a date ("Dec 21"), sooner as "in …": both are right, by today's date.
+    await expect(row.getByTestId('routine-when')).toHaveText(/^(in |[A-Z][a-z]{2} \d{1,2})/)
     expect(rpc<{ name: string; approval_mode: string; triggers: unknown[] }[]>('routine.list', { bot_id: atlas.id })).toMatchObject([
       { name: 'Morning', approval_mode: 'never', triggers: [{ type: 'cron', expr: '30 7 * * 1' }] },
     ])

@@ -2,14 +2,17 @@
 // The chat: header, a windowed message list, find bar and composer.
 import { limitLine } from '../lib/limit'
 import type { Message } from '@bosun/client'
-import { ChevronDown, ChevronUp, Ellipsis, Search, X } from 'lucide-vue-next'
+import { ChevronDown, ChevronUp, Ellipsis, PanelRight, Search, SquareTerminal, X } from 'lucide-vue-next'
 import { DropdownMenuContent, DropdownMenuItem, DropdownMenuPortal, DropdownMenuRoot, DropdownMenuTrigger } from 'reka-ui'
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { UiButton } from '@bosun/ui'
-import { RUNNING, app, canClear, chatKey, earlier, groupNeeds, isClearing, loadEarlier, requestClear, loadOlder, needsOf, needsYou, openWorker, selectChat, selectedBot, selectedChat, selectedChatId, selectedGroup, selectedHost, setView } from '../store'
+import { RUNNING, app, canClear, selKey, togglePanel, chatKey, earlier, groupNeeds, isClearing, loadEarlier, requestClear, loadOlder, needsOf, needsYou, openWorker, selectChat, selectedBot, selectedChat, selectedChatId, selectedGroup, selectedHost, setView } from '../store'
 import Composer from './Composer.vue'
+import QueuedMessages from './QueuedMessages.vue'
 import { live } from '../lib/usage'
+import { openShell } from '../lib/shells'
 import MessageRow from './MessageRow.vue'
+import { useReadMark } from '../lib/unread'
 import ViewHeader from './ViewHeader.vue'
 
 // Only the tail of a long chat is in the DOM. Scrolling up reveals more, a page at a time.
@@ -22,7 +25,10 @@ const composer = ref<InstanceType<typeof Composer>>()
 let atBottom = true
 let lastTop = 0
 let revealing = false
+const readMark = useReadMark(() => atBottom)
 
+/** The panel is hidden and one of its modes has something new: a dot on the toggle says so. */
+const panelNews = computed(() => !app.panelOpen && (app.modeDots[selKey.value]?.length ?? 0) > 0)
 const MENU_ITEM = 'flex h-8 cursor-default items-center gap-2 rounded-lg px-2.5 outline-none data-[disabled]:text-faint-foreground data-[highlighted]:bg-accent'
 /** What was cleared from this chat and asked for again ("Show earlier messages"), oldest first. */
 const archived = computed(() => (app.sel ? earlier[chatKey(app.sel.host, selectedChatId.value)] : undefined))
@@ -30,20 +36,16 @@ const archived = computed(() => (app.sel ? earlier[chatKey(app.sel.host, selecte
 const bot = selectedBot
 const group = selectedGroup
 const title = computed(() => group.value?.name ?? bot.value?.name ?? '')
-const messages = computed<Message[]>(() => selectedChat.value?.messages ?? [])
+/** The chat as sent: a message waiting behind a turn is only in the tray above the field, and
+ * joins the chat when its turn starts (one place to see and act on it). */
+const messages = computed<Message[]>(() => (selectedChat.value?.messages ?? []).filter((m) => !queued.value.has(m.id)))
 const start = computed(() => Math.max(0, messages.value.length - WINDOW - extra.value))
 const rows = computed(() => messages.value.slice(start.value))
 const busy = computed(() => messages.value[messages.value.length - 1]?.status === 'streaming')
-/** Messages sent while a reply was still being made: each waits for the turn before it. */
-const queued = computed(() => {
-  const ids = new Set<string>()
-  let replying = false
-  for (const m of messages.value) {
-    if (m.role === 'bot') replying = m.status === 'streaming'
-    else if (m.role === 'user' && replying) ids.add(m.id)
-  }
-  return ids
-})
+/** The owner's messages waiting behind a running turn, as the daemon queues them. */
+const queuedIds = computed(() => selectedHost.value?.queued[selectedChatId.value ?? ''] ?? [])
+const queued = computed(() => new Set(queuedIds.value))
+const queuedMessages = computed(() => queuedIds.value.flatMap((id) => selectedChat.value?.messages.find((m) => m.id === id) ?? []))
 const running = computed(() => (selectedHost.value?.workers ?? []).filter((w) => w.bot_id === bot.value?.id && RUNNING.includes(w.status)))
 const botsById = computed(() => new Map((selectedHost.value?.bots ?? []).map((b) => [b.id, b])))
 /** A group's members, for @ autocomplete. */
@@ -130,6 +132,7 @@ async function onScroll(): Promise<void> {
   atBottom = el.scrollHeight - el.scrollTop - el.clientHeight < 80 || (atBottom && el.scrollTop >= lastTop)
   lastTop = el.scrollTop
   checkNeed()
+  readMark.check()
   if (el.scrollTop > 240 || revealing) return
   revealing = true
   const before = el.scrollHeight
@@ -247,11 +250,23 @@ watch(matches, (m) => m.length && void goTo(m.length - 1))
             <Ellipsis :size="16" :stroke-width="1.75" />
           </DropdownMenuTrigger>
           <DropdownMenuPortal>
-            <DropdownMenuContent align="end" :side-offset="4" class="no-drag z-50 w-44 rounded-xl border border-border bg-popover p-1 text-[13px] outline-none">
+            <DropdownMenuContent align="end" :side-offset="4" class="no-drag z-50 w-52 rounded-xl border border-border bg-popover p-1 text-[13px] outline-none">
+              <DropdownMenuItem v-if="bot" :class="MENU_ITEM" data-menu="open-terminal" @select="openShell">
+                <SquareTerminal :size="14" :stroke-width="1.75" class="shrink-0 text-muted-foreground" />
+                <span class="flex-1">Open terminal here</span>
+                <kbd class="font-sans text-xs text-faint-foreground">⌘`</kbd>
+              </DropdownMenuItem>
               <DropdownMenuItem :class="MENU_ITEM" :disabled="!canClear" data-menu="clear-chat" @select="requestClear">Clear chat</DropdownMenuItem>
             </DropdownMenuContent>
           </DropdownMenuPortal>
         </DropdownMenuRoot>
+        <button
+          type="button" class="relative grid size-8 place-items-center rounded-lg hover:bg-accent hover:text-foreground focus-visible:bg-accent focus-visible:outline-none"
+          :class="app.panelOpen ? 'text-foreground' : 'text-muted-foreground'" :aria-label="app.panelOpen ? 'Hide the panel' : 'Show the panel'"
+          :title="`${app.panelOpen ? 'Hide' : 'Show'} the panel (⌘.)`" :aria-pressed="app.panelOpen" data-testid="panel-toggle" :data-dot="panelNews || undefined" @click="togglePanel">
+          <PanelRight :size="16" :stroke-width="1.75" />
+          <i v-if="panelNews" class="absolute top-1.5 right-1.5 size-1.5 rounded-full bg-foreground ring-2 ring-background" data-testid="panel-toggle-dot" />
+        </button>
     </ViewHeader>
 
     <div v-if="app.findOpen" class="mx-auto flex w-full max-w-3xl items-center gap-1 px-6 pb-2" data-testid="find-bar">
@@ -284,7 +299,7 @@ watch(matches, (m) => m.length && void goTo(m.length - 1))
         </template>
         <MessageRow
           v-for="m in rows" :key="m.id" :message="m" :bot="m.bot_id ? (botsById.get(m.bot_id) ?? bot) : bot" :show-name="!!group"
-          :find="query.trim().length >= 2 ? query.trim() : undefined" :current="m.id === currentId" :usage="live.messages[m.id]" :queued="queued.has(m.id)"
+          :find="query.trim().length >= 2 ? query.trim() : undefined" :current="m.id === currentId" :usage="live.messages[m.id]"
           @open-worker="openWorker" @show-earlier="loadEarlier" />
         <p v-if="app.clearError" class="py-2 text-center text-[13px] text-destructive" data-testid="clear-error">{{ app.clearError }}</p>
       </div>
@@ -299,6 +314,7 @@ watch(matches, (m) => m.length && void goTo(m.length - 1))
         <UiButton size="sm" variant="outline" class="bg-background" data-testid="needs-show" @click="showNeed">{{ barNeed.kind === 'card' ? 'Show' : 'Open terminal' }}</UiButton>
       </div>
     </div>
+    <QueuedMessages v-if="queuedMessages.length" :messages="queuedMessages" :edit="(t: string) => composer?.setText(t)" />
     <Composer ref="composer" :busy="busy" :placeholder="group ? `Message ${title}: @Name picks who answers` : `Message ${title}`" :mentions="group ? members : undefined" />
   </section>
 </template>

@@ -372,7 +372,14 @@ onBeforeUnmount(() => {
   for (const url of Object.values(previews.value)) URL.revokeObjectURL(url)
 })
 
-defineExpose({ focus: () => area.value?.focus() })
+defineExpose({
+  focus: () => area.value?.focus(),
+  /** Put words back in the field to edit (a queued message taken back). */
+  setText: (t: string) => {
+    text.value = t
+    void nextTick(() => area.value?.focus())
+  },
+})
 </script>
 
 <template>

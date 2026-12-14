@@ -31,6 +31,7 @@ pub mod mcp;
 pub mod mcp_ext;
 pub mod memory;
 pub mod mentions;
+pub mod model_pick;
 pub mod network;
 pub mod openrouter;
 pub mod ops;
@@ -41,6 +42,7 @@ pub mod routines;
 pub mod rpc;
 pub mod sandbox;
 pub mod screens;
+pub mod shells;
 pub mod side;
 pub mod signin;
 pub mod simulators;
@@ -95,6 +97,8 @@ pub struct Daemon {
     /// Which bots' desktops are up, as last seen.
     pub desktops: Mutex<HashMap<String, bool>>,
     pub screens: screens::Screens,
+    /// Shells the owner opened, by id (each one's terminal is in `terms` under the same id).
+    pub shells: Mutex<HashMap<String, bosun_proto::Shell>>,
     /// Run commands' latest runs, by project and name.
     pub commands: Mutex<HashMap<String, control::CommandRun>>,
     /// Project bots' browser panes.
@@ -248,6 +252,7 @@ pub async fn start(config: Config) -> anyhow::Result<Handle> {
         screens: screens::Screens::default(),
         watchers: Mutex::new(HashMap::new()),
         commands: Mutex::new(HashMap::new()),
+        shells: Mutex::new(HashMap::new()),
         panes: pane::Panes::default(),
         pulls: Mutex::new(HashMap::new()),
         usage: usage::UsageState::new(&config.home),
@@ -285,6 +290,10 @@ pub async fn start(config: Config) -> anyhow::Result<Handle> {
     daemon.close_stale_worker_cards();
     daemon.close_stale_waiting_cards();
     let _ = daemon.addr.set(addr);
+    // The owner's messages that waited when the daemon stopped: queued again, or marked not sent.
+    if !config.demo {
+        daemon.requeue_unsent();
+    }
     if !config.demo {
         daemon.open_kept_network().await;
     }

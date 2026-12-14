@@ -1,10 +1,9 @@
 <script setup lang="ts">
-// The bar above the chat: what is open, how it stands, the chat's actions (in the slot), then the
-// right panel's modes. Everything else about a bot or project lives in the panel.
+// The bar above the chat: what is open, how it stands, then the chat's actions (in the slot): find,
+// the chat's menu and the panel's toggle. The panel's modes are icons in the panel itself.
 import { computed } from 'vue'
 import { projectIcon } from '../lib/icons'
 import { selectedBot, selectedGroup, selectedProject } from '../store'
-import ModeBar from './panel/ModeBar.vue'
 
 const title = computed(() => selectedGroup.value?.name ?? selectedProject.value?.name ?? selectedBot.value?.name ?? '')
 </script>
@@ -16,8 +15,6 @@ const title = computed(() => selectedGroup.value?.name ?? selectedProject.value?
     <slot name="status" />
     <div class="no-drag ml-auto flex shrink-0 items-center gap-0.5">
       <slot />
-      <span class="mx-1.5 h-4 w-px bg-border" aria-hidden="true" />
-      <ModeBar />
     </div>
   </header>
 </template>

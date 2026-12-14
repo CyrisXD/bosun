@@ -34,6 +34,16 @@ const shell = {
   paneShot: (id: number) => ipcRenderer.invoke('bosun:pane-shot', id) as Promise<string | null>,
   /** Forget the browser pane's cookies, storage and cache. */
   paneClear: () => ipcRenderer.invoke('bosun:pane-clear') as Promise<void>,
+  /** The number on the Dock icon: chats that need the owner or have replies not yet read. 0 clears it. */
+  setBadge: (n: number) => ipcRenderer.invoke('bosun:set-badge', n) as Promise<void>,
+  /** The app menu's Terminal › New Shell (⌘`) was chosen. Returns a function that stops listening. */
+  onOpenShell: (run: () => void) => {
+    const heard = () => run()
+    ipcRenderer.on('bosun:open-shell', heard)
+    return () => void ipcRenderer.off('bosun:open-shell', heard)
+  },
+  /** Under the desktop tests the window is never focused; the page counts as looked at. */
+  e2e: Boolean(process.env.BOSUN_E2E),
   installService: () => ipcRenderer.invoke('bosun:install-service') as Promise<{ path: string } | { error: string }>,
 }
 

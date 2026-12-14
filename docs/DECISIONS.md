@@ -1744,3 +1744,123 @@ that fails to load as "Picture no longer available", so they read the same.
   marks `main` just before glass landed; `docs/screenshots/bot-faces-classic-vs-glass.png` shows both.
 - **One setting for every face**, kept per device in `localStorage` (`bosun.faceLook`), not on the
   host: it is how this screen draws, like the theme.
+
+## Unread replies (2026-12-14)
+- **One read mark per chat, on the host**, not per device: opening a chat on the phone reads it
+  on the Mac. The mark is a `seq` that only moves forward (two devices racing cannot un-read),
+  except `chat.unread`, which puts it just before the last bot reply.
+- **What counts**: finished bot messages (replies, worker notes, routine results in the bot's chat,
+  cards). Not the owner's words, not system dividers, not a reply still streaming (so nothing flashes
+  mid-stream), not archived ones. Sending in a chat reads it.
+- **Chats from before start read**: the table is made with each chat's newest `seq`, so an upgrade
+  does not light up every old reply. Made outside the numbered migrations, like `bots.source`, so
+  parallel branches do not collide.
+- **Read means seen**: open, window focused, scrolled to the bottom. The open row hides its mark
+  while the owner looks, so a reply landing there does not blink. Under the desktop tests the window
+  is never focused, so the page counts as looked at (`bosunShell.e2e`) and a test blurs it.
+- **Cyan, a status colour**: amber stays "needs you". `--unread` is a new token (dark `#4cc9f0`,
+  light `#0a84c6`). A dot plus a heavier name, never a count, to stay quiet.
+- **Dock badge** = chats that need the owner or have unread replies, across hosts.
+
+## Panel modes live in the panel; shells for the owner (2026-12-14)
+- **The mode icons are the panel's, not the chat's.** The chat header keeps what acts on the chat
+  (find, ⋯) and one toggle for the panel. Clicking the open mode's icon no longer hides the panel
+  (the icon sits in the panel; the toggle and ⌘. do that). The toggle wears the dot of a hidden
+  mode's news, so nothing is lost while the panel is shut.
+- **Two rows under 560 px, one row above.** The icons and a mode's tools (address bar, tabs) can't
+  share 300–420 px without crushing the tools, so a CSS container query on the head puts the tools
+  on a row of their own when narrow. The second row is not drawn when a mode puts nothing there.
+  A small extra like Overview's filter goes in `#panel-head-end`, beside expand.
+- **A group has no icon row** (it has one mode).
+- **The header is not a card.** It read as one more fold card of the same weight as Tracking.
+  Flat on the panel, with the face larger and a hairline above its figures, it reads as the
+  panel's title. Figures are only ones the app can stand behind: speed and context of the last
+  reply it watched, and today's spend. Open items and the kind label went: Tracking and the state
+  line already say them. Context is shown only when the model reports its window size.
+- **The face is the edit button** (pencil on hover, a click opens name and colour in place). The
+  owner asked for an edit icon on hovering the face; making the whole face the target is bigger
+  and keeps the pencil from covering the corner of the face.
+- **Shells are owner-only by transport**: they are RPC methods like `command.start`, reachable by
+  this Mac's app and CLI and by paired devices (the owner's own); bots get no MCP tool for them
+  (but see "Known risk: a bot on this Mac can reach the RPC" below: they could read the token). A paired device can already run commands and write files, so
+  refusing it shells would protect nothing. The daemon's `BOSUN_TOKEN`/`BOSUN_URL` are removed from
+  the shell's environment. At most 8 shells per host, because each is a process that is easy to
+  forget; `exit` closes the tab (as in any terminal app) rather than leaving a dead one.
+- **Shells are listed on `changed {shells}`** and kept in memory only: after a daemon restart
+  they are gone with their processes, like run commands.
+- Change: to let devices not open shells, refuse `shell.start` when `conn.device_id()` is set (as
+  `host.listen` does).
+
+## Model sources, cards from bot-to-bot turns, the owner's queue (2026-12-14)
+- **No silent source pick.** When the main bot names a model that more than one place serves and no
+  place, the tool call fails and tells it to ask the owner. Picking a "best" place (say, local
+  first) is what put the owner's OpenRouter bot on Splash. A model in exactly one place goes there.
+- **A card from a direct (bot-to-bot) turn lives in the asked bot's own chat**, as its own message,
+  with `payload.turn` holding the turn's message so `close_turn_cards` still closes it. Direct chats
+  have no view in the apps, and adding one would be a second place to look.
+- **The asker stops waiting once the bot it asked waits on the owner.** `bot_message` returns at
+  once and the late answer starts a new turn in the asker's chat (not from the owner). Before, the
+  main bot held its turn (and so its chat) for up to ten minutes.
+- **The daemon owns the queue of the owner's messages.** Each queued message gets a runner that, once
+  the chat lock is free, runs the queue's front, so reordering (Send now) needs no lock games.
+  Send now cancels the running turn rather than denying its card and letting it go on: the owner
+  asked for this message next, not for the old turn to finish.
+
+## Review fixes on `todo-batch` (2026-12-14)
+- **A paid API key always asks.** `bot_create`/`bot_update` from the main bot post a card when the
+  source settled on is an API key the bot is not on yet, checked after the model is placed, so a
+  model only a key serves cannot switch spending on silently. An unknown source id counts as paid.
+  The sign-in and servers on this Mac do not ask (they cost nothing extra).
+- **Send now in a group supersedes the running message.** Each runner marks the message it runs
+  with a flag; Send now sets it, and the runner starts none of that message's turns after the one
+  it cancels. The responders that had not run are put back right behind the steered message
+  (not dropped: they still owe the owner an answer), and such a message can no longer be taken
+  back (its text already has answers). Send now cancels the token of the turn that ran when it was
+  pressed, never "whatever runs in the chat now", so a turn of the steered message that started
+  meanwhile is not stopped.
+- **The queue survives a restart, but stale requests don't run by themselves.** The queue is in
+  memory. At start, the owner's messages at the end of a chat with no answer below them were
+  waiting; those under an hour old are queued again in order (read back from their blocks: words,
+  skill, tags, files, a picture as the daemon's kept copy). Older ones get `status: error` and a
+  "Send again" link (`chat.resend`): an hour-old "deploy it" should not fire because the Mac woke.
+  Storing the queue in the database was the other option; the trailing messages already are the
+  queue, so a second copy could only disagree with them.
+- **A waiting message is shown once, in the tray.** The chat bubble marked "Queued" went: the tray
+  is where it can be sent now, edited or removed, and the chat shows what was sent. A group
+  message some bots already answered is in the chat, so `chat.queued` leaves it out.
+- **Shells from paired devices are off by default** (Settings › Devices, "Allow shells from paired
+  devices"). This revises "a paired device can already run commands, so refusing it shells would
+  protect nothing": a run command is one the owner wrote in the project's settings, a shell is
+  anything typed. Off, `shell.*` from a device and a device's terminal stream to a shell are
+  refused; only this Mac can switch it (as `host.listen`). A shell's environment is an allowlist
+  (PATH, HOME, USER, LOGNAME, SHELL, LANG, LC_*, TMPDIR, TZ, TERM, COLORTERM, SSH_AUTH_SOCK,
+  `__CF_USER_TEXT_ENCODING`); every `BOSUN_*`, agent key and proxy variable of the daemon stays
+  out, and the login shell's own startup files set the rest. A test daemon honours `BOSUN_SHELL`
+  (a plain shell with the prompt `$ `); a real one always runs `$SHELL -l`.
+- **Known risk: a bot on this Mac can reach the RPC.** Bots that run on the host (not in a
+  computer) run as the owner's user, so they can read `~/.bosun/token`, and the host's token is
+  accepted from this Mac. Such a bot could call any RPC method (`shell.start`, `command.start`,
+  `card.answer`) if it tried. What stops it today is only that its prompt and tools never point
+  there; the earlier note "bots hold no RPC token" was wrong. Not redesigned in this round. Ways
+  out, later: keep the token in the Keychain (or a socket only the app's process can open) instead
+  of a file, or give the app a token the daemon hands over through the Electron main process.
+- **⌘` is a menu accelerator.** macOS uses ⌘` to cycle an app's windows, and a page's keydown may
+  never see it; an item in the app menu (Terminal › New Shell, `CmdOrCtrl+\``) gets it first and
+  sends `bosun:open-shell` to the renderer. The page's own handler stays as a fallback, matching
+  `e.code === 'Backquote'` too; a 400 ms guard keeps one press to one shell when both fire.
+- **Hero figures say only what is known.** Context is the prompt size of the last reply's last
+  model call, which the daemon already read from the agent (`HarnessEvent::Context`); it is kept per
+  message (`turn_context`) and served as `UsageTotal.context_tokens` by `usage.by {key: "message"}`.
+  The old figure summed the turn's input and cache tokens over every call, so a turn with tools
+  read as several times its real size. With no reported figure or no known window the cell is
+  hidden. Speed stays measured in the app (from the first words to the end) because the agents
+  report no per-call timing and tool time cannot be told apart from the stream; it shows "≈" and
+  its tooltip says what it covers. The run line names the source only when it is not the agent's
+  sign-in, like the run chip and the Agent fold (the agent's name already says the sign-in).
+- **After a restart, a group message's missing answers are asked for** when the message is under
+  an hour old: the bots it named that have no reply below it run, the one cut off mid-reply is
+  not run again (its reply says "Interrupted", as in a bot chat). Older: left as it is; its
+  answers so far stand and the owner can ask again.
+- **"Allow shells from paired devices" gates interactive terminals only.** A device can still
+  change a project's run commands and start them; that is the owner's own configuration, edited
+  in settings, so it is left open and the setting's hint says so.

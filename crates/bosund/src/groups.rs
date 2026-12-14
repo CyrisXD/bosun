@@ -10,11 +10,11 @@ use std::time::Duration;
 
 use bosun_proto::*;
 
-use crate::Daemon;
 use crate::db::new_id;
 use crate::error::{RpcErr, RpcResult};
 use crate::ops::preview;
-use crate::turns::{TurnCtx, TurnSpec, message_text};
+use crate::turns::{TurnCtx, TurnResult, TurnSpec, message_text};
+use crate::{Daemon, lock};
 
 /// What a bot is told in a group turn. See [`Daemon::group_turn`].
 pub struct GroupTurn {
@@ -117,10 +117,11 @@ impl Daemon {
     }
 
     fn group_view(&self, chat: Chat) -> RpcResult<Group> {
-        let last = self.db.last_message(&chat.id)?;
+        let last = self.last_sent_message(&chat.id)?;
         Ok(Group {
             last_message: last.as_ref().map(|m| preview(&m.blocks)),
             last_message_at: last.as_ref().map(|m| m.created_at),
+            unread: self.db.unread(&chat.id)?,
             id: chat.id,
             name: chat.title,
             bot_ids: chat.bot_ids,
@@ -371,7 +372,7 @@ impl Daemon {
         );
         let turn = self.start_turn(TurnSpec {
             opts: Default::default(),
-            chat_id,
+            chat_id: chat_id.clone(),
             bot_id: peer.id.clone(),
             prompt: format!("[message from {}] {text}", from.name),
             unattended: ctx.unattended,
@@ -384,14 +385,88 @@ impl Daemon {
             run_id: ctx.run_id.clone(),
             from_owner: false,
         });
-        match tokio::time::timeout(ASK_TIMEOUT, turn).await {
-            Err(_) => Err(format!("{} did not answer in time", peer.name)),
-            Ok(Err(_)) => Err(format!("{}'s turn was dropped", peer.name)),
-            Ok(Ok(r)) => match r.error {
-                Some(e) => Err(format!("{} could not answer: {e}", peer.name)),
-                None => Ok(format!("{} answered:\n{}", peer.name, r.text)),
-            },
+        let answered = |r: Result<TurnResult, _>| match r {
+            Err(_) => Err(format!("{}'s turn was dropped", peer.name)),
+            Ok(TurnResult { error: Some(e), .. }) => Err(format!("{} could not answer: {e}", peer.name)),
+            Ok(r) => Ok(format!("{} answered:\n{}", peer.name, r.text)),
+        };
+        let mut turn = turn;
+        let deadline = tokio::time::sleep(ASK_TIMEOUT);
+        tokio::pin!(deadline);
+        loop {
+            let posted = self.turns.card_posted.notified();
+            tokio::pin!(posted);
+            // Armed before the check, so a card posted in between still wakes this.
+            posted.as_mut().enable();
+            if let Some(card) = self.card_for_asker(&peer.id, &chat_id) {
+                // The peer waits on the owner, maybe for long: this bot does not hang on it. Its
+                // answer comes back as a new message once the owner has answered and it is done.
+                self.reply_later(ctx, &peer.name, turn);
+                return Ok(format!(
+                    "{} is waiting on the owner before it can answer: {card}. The card is in {}'s own chat. \
+                     Tell the owner in one line and end your turn; {}'s answer arrives as a new message.",
+                    peer.name, peer.name, peer.name
+                ));
+            }
+            tokio::select! {
+                r = &mut turn => return answered(r),
+                _ = &mut deadline => return Err(format!("{} did not answer in time", peer.name)),
+                _ = posted => {}
+            }
         }
+    }
+
+    /// The intent of a card a bot posted while answering in `direct_chat`, if one waits.
+    fn card_for_asker(&self, bot_id: &str, direct_chat: &str) -> Option<String> {
+        let turns: Vec<String> = lock(&self.turns.mcp)
+            .values()
+            .filter(|c| c.chat_id == direct_chat && c.bot_id == bot_id)
+            .map(|c| c.message_id.clone())
+            .collect();
+        self.db.pending_cards().ok()?.into_iter().find_map(|c| {
+            let t = c.payload["turn"].as_str()?;
+            turns.iter().any(|m| m == t).then(|| {
+                c.payload["intent"]
+                    .as_str()
+                    .or(c.payload["question"].as_str())
+                    .unwrap_or("a card")
+                    .to_string()
+            })
+        })
+    }
+
+    /// When a bot that was asked finishes after all, its answer goes to the bot that asked as a
+    /// new turn in that bot's chat.
+    fn reply_later(
+        self: &Arc<Self>,
+        ctx: &TurnCtx,
+        peer: &str,
+        turn: tokio::sync::oneshot::Receiver<TurnResult>,
+    ) {
+        let d = self.clone();
+        let (chat_id, bot_id, unattended, peer) =
+            (ctx.chat_id.clone(), ctx.bot_id.clone(), ctx.unattended, peer.to_string());
+        tokio::spawn(async move {
+            let Ok(r) = turn.await else { return };
+            let prompt = match r.error {
+                Some(e) => format!("[message from {peer}] It could not answer: {e}"),
+                None => format!(
+                    "[message from {peer}] Its answer, now that the owner answered its card:\n{}",
+                    r.text
+                ),
+            };
+            d.spawn_turn(TurnSpec {
+                opts: Default::default(),
+                chat_id,
+                bot_id,
+                prompt,
+                unattended,
+                approval_mode: None,
+                extra_system: String::new(),
+                run_id: None,
+                from_owner: false,
+            });
+        });
     }
 
     /// Bot A gives a task to bot B: B gets an item (a new one, or one of A's) and starts a turn

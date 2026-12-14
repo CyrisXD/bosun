@@ -26,12 +26,88 @@ Updated 2026-12-14.
 
 The computer work that was not committed when phase 2 started is on `main`: `8aebffa` (desktops with a live screen, seats and control leases) and `b1fd87d` (M8 follow-up: shell and desktop in separate containers). There is no `wip/computers` branch. Nothing was pushed; the repo has no remote.
 
+## Unread replies (2026-12-14)
+- Done: the host keeps what the owner has read per chat (`chat_reads`, shared by every app and
+  phone of the host); `Bot.unread` / `Group.unread`; `chat.read {chat_id, seq?}` and `chat.unread`
+  with `changed` signals; sending in a chat reads it. Desktop: an unread row has a heavier name,
+  lighter-to-ink time and preview, and a small cyan dot (amber needs-you wins the slot); a folded
+  folder, a tile of another section and the section menu get a dot; the tile's label says
+  "N unread"; right-click has Mark as read / Mark as unread (rows and the main bot). A chat is read
+  when it is open, the window is focused and the list is at its newest message; the open row never
+  flashes while you look at it. The Dock badge counts chats that need you or are unread
+  (`app.setBadgeCount`). Phone: Home rows and section chips show it; opening the chat reads it.
+- Tests: `crates/bosund/tests/unread.rs`, `apps/desktop/e2e/unread.spec.ts`,
+  `apps/mobile/e2e/unread.spec.ts`; screenshots `unread-*.png`.
+- Gaps: no system notifications; the phone app's own icon badge is unchanged (it counts cards);
+  `chat.read` is not limited to the owner (any paired device can mark).
+
+## Bots: rich cards, model sources, Show, steering (2026-12-14)
+- **Rich blocks first**: every bot's prompt says to prefer `chat_block` (tables, charts, diffs, PRs,
+  images) and `card_ask` for choices over plain text, unless the owner asks for plain text. The shared
+  rules stay under 2,000 characters (unit test in `prompt.rs`).
+- **The main bot names where a bot runs**: `bot_create` and `bot_update` take `source` (signin,
+  openrouter, ollama/splash/lmstudio, a key's id); a new `model_list` tool shows each place and its
+  models. A model several places serve with no place named is refused with "ask the owner" (never a
+  silent pick); the reply and the card say "It runs <model> from <place>". Before, `bot_create` had no
+  source at all, so a Pi bot ran wherever Pi itself resolved the model name (the owner's local Splash).
+- **Where it runs is visible**: the run chip in the composer and the Agent fold's summary show the
+  source ("OpenRouter", "Splash on this Mac"); the run menu has tabs (All · Sign-in · OpenRouter ·
+  This Mac · API keys, only those with models) above the search.
+- **Show works for a bot asked by another bot**: its card used to land in the hidden direct chat
+  of the two, so "Show" could not open it. It now goes to the bot's own chat as a message of its own
+  ("Bosun asked me something. To answer, I need you:"), closing with the turn as before.
+- **The asker no longer hangs**: `bot_message` returns as soon as the bot it asked waits on a card
+  ("Qwen is waiting on the owner…"), and the answer comes to the asker later as a new turn.
+- **Steering**: the owner's messages sent during a turn wait in a queue the daemon owns
+  (`chat.queued`, signal `queue`). Above the message field each shows Send now (stops the running
+  turn, closing a card it waits on, and runs this next), Edit (back into the field) and Remove.
+- Tests: `model_pick` unit tests, `m31_agents::the_main_bot_puts_a_bot_on_the_source_the_owner_named`,
+  `tests/steer.rs` (3), e2e `localmodels.spec.ts` (tabs, chip), `composer.spec.ts` (queue tray),
+  `needs.spec.ts` (card from a bot asked by the main bot). Gap: `composer.spec.ts` "quick controls"
+  fails on `main` too (the run menu overflows a 920 px window by 48 px); not touched here.
+
 ## No popup over the chat (2026-12-14)
 - Messages carry no native `title` any more: hovering a reply used to show a tooltip with the time,
   cost and tokens ("Dec 14, 12:05 PM · $3.61, included in a subscription · 495k in, 73.2k out,
   2.4M cached"), which covered the chat, and your own messages showed their time the same way.
   Both are gone. A turn's cost stays on the row (`data-cost`); `usage.spec.ts` now checks that no
   message has a title instead of the old text.
+
+## Panel modes in the panel, a calmer header, the owner's shells (2026-12-14)
+- **Mode icons moved into the panel's own top row** (Overview, Browser, Files, Source control,
+  Terminal, Computer); the open one sits on the accent fill. The chat header keeps find, the ⋯ menu
+  and a panel toggle (⌘.), which reopens the panel on the mode it was left in and carries a dot
+  while the panel is hidden and one of its modes has news. ⌘1–⌘6 and ⌘⇧. are unchanged; the
+  expanded panel shows its icons too. Under 560 px of panel a mode's tools (address bar, file tabs,
+  terminal tabs) take a second row under the icons; wider, they share the row. Overview's filter
+  sits beside the expand button.
+- **The Overview header, redone** (`panel/BotHero.vue`): no card around it; the live face (56 px)
+  with the name (17 px), the state as a dot and a line, and what runs it (agent · model · effort);
+  under a hairline, figures divided by hairlines: speed of the last reply (tok/s), context use of
+  the last reply when the model says its window size, and today's spend (with the daily budget
+  when one is set; amber at 80%). The kind label and the open-items figure are gone (Tracking says
+  both). Hovering the face shows a pencil; a click (or a double click on the name) turns the name
+  into a field (Enter saves, Esc puts it back) and shows the colour circles with Done. An
+  automation that is idle says when it runs next. A group's panel opens on the same kind of header:
+  its members' faces (the rename) with "3 bots · 2 open items".
+- **Shells for the owner**: `shell.start/list/close/read` run the owner's login shell (`$SHELL -l`,
+  `BOSUN_SHELL` in tests) in a PTY in the bot's folder (the project's, or the bot's own work
+  folder), streamed over `/term/<id>` like workers. At most 8 at once on a host; `exit` closes one,
+  so does deleting its bot or project; they end with the daemon. Terminal mode shows them as tabs
+  ("Shell", "Shell 2", + for another) before the picker of workers and run commands; empty, it
+  offers "Open a shell". ⌘` and "Open terminal here" in the chat's ⋯ menu open one from anywhere.
+- **Middle click closes a tab** in the Terminal (shells) and Files tab strips; a Files tab with
+  unsaved edits asks first (new: closing a dirty tab used to drop the edits silently). The Browser
+  has one page per bot, so it has no tab strip to close.
+- Tests: `crates/bosund/tests/m34_shells.rs`; `e2e/panel-head.spec.ts` (icons, toggle and its
+  dot, header and its edit, shells with `echo hi` in the project folder, ⌘`, ⋯ menu, middle
+  click, dirty confirm); `panel`, `layout`, `groups`, `bots` specs follow the moves.
+  Screenshots `docs/screenshots/panel-hero-*`, `panel-terminal-*` (dark and light, 300/420/600).
+- Gaps: ⌘` is checked with Playwright's key events, which skip macOS's own menu handling (macOS
+  binds ⌘` to "cycle windows"; Bosun's default menu does not claim it, but it was not tried by
+  hand); a terminal's colours are read when it opens, so switching theme with one open keeps the
+  old colours until it is reopened (as before); a Files dot from a bot's edit was not provable in
+  e2e (the browser's dot is used instead).
 
 ## The bot's header at the top of the panel (2026-12-14)
 - The Overview now opens on the bot itself instead of a Profile fold: an always-open header with
@@ -1009,3 +1085,39 @@ Gaps: no confirmation email, so anyone can add someone else's address.
 - Gaps: no editing on the phone; a drag cannot move a row to another host; the phone's first e2e
   test fails at the attachment check (an image is now drawn as a picture, not an attachment
   block); this branch does not touch that.
+
+## Review fixes on `todo-batch` (2026-12-14)
+- **A paid key always asks**: `bot_create` / `bot_update` from the main bot post a card whenever the
+  source they settle on (named, or picked because only a key has the model) is an API key the bot
+  was not already on. Sign-in and servers on this Mac don't ask. The card says the key is paid per
+  use. Test: `m31_agents::the_main_bot_asks_before_a_bot_runs_on_a_paid_key`.
+- **Send now in a group** stops the older message's other responders from running first; they
+  answer after the steered message. Send now cancels only the turn running when it was pressed.
+  Test: `steer::send_now_in_a_group_goes_before_the_other_responders`.
+- **Queue after a restart**: waiting messages under an hour old are queued again; older ones show
+  "Not sent · Send again" (`chat.resend`). Test: `steer::waiting_messages_survive_a_restart_and_old_ones_wait_for_send_again`.
+- **Queue UI**: a waiting message is only in the tray; it joins the chat when its turn starts
+  (`composer.spec.ts`).
+- **Shells**: the environment is an allowlist (no `BOSUN_*`, agent keys or proxies); "Allow shells
+  from paired devices" in Settings › Devices, off by default, gates `shell.*` and a device's
+  terminal stream to a shell; only this Mac can switch it. A test daemon's `BOSUN_SHELL` is a plain
+  shell with the prompt `$ ` (no host or user name in pictures). Test: `m34_shells` (env, 9th shell
+  refused, device refused until allowed).
+- **⌘`** is the app menu's Terminal › New Shell accelerator (IPC to the renderer), with the page's
+  own key handler (by `key` or `code`) as a fallback; one press opens one shell. e2e:
+  `panel-head.spec.ts`.
+- The comment that bots hold no RPC token was wrong: host bots run as the owner and could read
+  `~/.bosun/token`. Recorded as a known risk in DECISIONS; not redesigned.
+- **Read marks stop at finished messages**: `chat.read` clamps `seq` to the newest finished message,
+  and sending reads only up to it, so a reply that was streaming is unread when it ends. Test:
+  `unread::a_streaming_reply_is_never_marked_read`.
+- **Hero figures**: context is the last model call's prompt size as the agent reported it
+  (`UsageTotal.context_tokens`), hidden when unknown; speed is marked "≈" with a tooltip on what it
+  measures. Test: `m16_usage::a_reply_keeps_how_full_the_context_was`.
+- Round 2: the device-shells hint says it gates interactive terminals only (run commands are not
+  affected); read marks stop below a streaming reply even when queued messages follow it; a group
+  message half answered at a stop gets its other bots after the restart (under an hour);
+  `chat.resend` is one conditional update (two at once send once); the phone shows "Not sent ·
+  Send again"; a list's preview skips messages not yet sent; the Terminal menu sits before Window;
+  a shell gets `LANG=en_US.UTF-8` when the daemon has none. Tests in `unread.rs`, `steer.rs`,
+  `m34_shells.rs`, `panel-head.spec.ts`.

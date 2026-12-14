@@ -21,6 +21,7 @@ import {
   type HostConn, RUNNING, MAIN_BOT, SIDEBAR_MAX, SIDEBAR_MIN, RAIL, activeSection, app, editSide, needsLine, needsYou, openWorker, selectBot, selectGroup, setActiveSection, setSideSort,
   setSidebarWidth, setView, shownSections, sideHostKey, sideKind, toggleFolded, toggleRail, sidebarWidth, startMain,
 } from '../store'
+import { markRead, markUnread, showsUnread } from '../lib/unread'
 import RowMenu from './RowMenu.vue'
 import SideDialog, { type SideAsk } from './SideDialog.vue'
 
@@ -68,6 +69,7 @@ function rowsOf(host: HostConn, q: string): Row[] {
       name: project?.name ?? bot.name,
       at: bot.last_message_at ?? bot.created_at,
       needs: needsYou(host, bot),
+      unread: showsUnread(host, bot),
       busy: bot.status !== 'idle' && bot.status !== 'waiting',
       count: host.items.filter((i) => i.bot_id === bot.id && i.status === 'needs_you').length,
       workers: project ? host.workers.filter((w) => w.bot_id === bot.id && RUNNING.includes(w.status)) : [],
@@ -79,7 +81,7 @@ function rowsOf(host: HostConn, q: string): Row[] {
   bots.sort((a, b) => (a.project && b.project ? projectOrder.get(a.project.id)! - projectOrder.get(b.project.id)! : b.at - a.at))
   const groups: Row[] = host.groups.filter((g) => match(g.name)).map((group) => ({
     key: `group:${group.id}`, host, bot: null, group, project: null, kind: 'group', name: group.name,
-    at: group.last_message_at ?? group.created_at, needs: false, busy: false, count: 0, workers: [], next: null,
+    at: group.last_message_at ?? group.created_at, needs: false, unread: showsUnread(host, group), busy: false, count: 0, workers: [], next: null,
   }))
   return [...bots, ...groups]
 }
@@ -151,6 +153,7 @@ const many = computed(() => app.hosts.length > 1)
 const groupable = computed(() => app.hosts.some((h) => h.bots.filter((b) => b.kind !== 'main').length > 1))
 const selected = (r: Row): boolean => app.sel?.host === r.host.key && (r.bot ? app.sel.botId === r.bot.id : app.sel.groupId === r.group?.id)
 const sub = (r: Row): string => (r.bot ? (r.needs ? needsLine(r.host, r.bot) : r.bot.last_message || 'No messages yet') : r.group!.last_message || `${r.group!.bot_ids.length} bots`)
+const unreadTitle = (n: number): string => (n === 1 ? '1 unread reply' : `${n} unread replies`)
 const openRow = (r: Row): Promise<void> => (r.bot ? selectBot(r.host.key, r.bot.id) : selectGroup(r.host.key, r.group!.id))
 
 // A chat opened from somewhere else (the palette, a search, a notice) brings its section on screen.
@@ -197,6 +200,7 @@ function mainMenu(m: Main): MenuEntry[] {
   return [
     { label: 'Open chat', id: 'open', run: () => go() },
     { label: 'Settings', id: 'open-settings', run: () => go(() => openSection('agent')) },
+    readItem(m.host, bot),
     SEP,
     { label: 'Copy name', id: 'copy-name', run: () => copyText(bot.name) },
     SEP,
@@ -281,7 +285,8 @@ function tileLabel(h: HostView, t: Tile): string {
   const where = many.value ? ` on ${h.host.info?.tag ?? h.host.key}` : ''
   const count = t.node.count ? `, ${t.node.count}` : ''
   const needs = t.node.needs ? `, ${t.node.needs} ${t.node.needs === 1 ? 'needs' : 'need'} you` : ''
-  return `${t.section.name}${where}${count}${needs}`
+  const unread = t.node.unread ? `, ${t.node.unread} unread` : ''
+  return `${t.section.name}${where}${count}${needs}${unread}`
 }
 const rail = ref<HTMLElement | null>(null)
 async function focusTile(hostKey: string, section: string): Promise<void> {
@@ -457,9 +462,11 @@ function stepMenu(line: Line): MenuEntry[] {
 function rowMenu(line: Extract<Line, { t: 'row' }>): MenuEntry[] {
   const r = line.row
   const steps = stepMenu(line)
+  const read = readItem(r.host, r.bot ?? r.group!)
   if (r.group) {
     return [
       { label: 'Open chat', id: 'open', run: () => void open(r) },
+      read,
       SEP,
       moveMenu(line),
       ...steps,
@@ -476,6 +483,7 @@ function rowMenu(line: Extract<Line, { t: 'row' }>): MenuEntry[] {
         ]
       : []),
     { label: 'Settings', id: 'open-settings', run: () => void open(r, () => openSection(r.project ? 'project' : 'agent')) },
+    read,
     SEP,
     moveMenu(line),
     ...steps,
@@ -485,6 +493,13 @@ function rowMenu(line: Extract<Line, { t: 'row' }>): MenuEntry[] {
     SEP,
     { label: r.project ? 'Remove project…' : 'Delete bot…', id: 'remove', danger: true, run: () => void open(r, () => openSection('danger')) },
   ]
+}
+/** "Mark as read" while a chat has replies the owner has not seen, else "Mark as unread". */
+function readItem(host: HostConn, x: Bot | Group): MenuEntry {
+  const chatId = 'chat_id' in x ? x.chat_id : x.id
+  return x.unread
+    ? { label: 'Mark as read', id: 'mark-read', run: () => void markRead(host, chatId) }
+    : { label: 'Mark as unread', id: 'mark-unread', run: () => void markUnread(host, chatId) }
 }
 function folderMenu(line: Extract<Line, { t: 'folder' }>): MenuEntry[] {
   const f = line.item.folder
@@ -583,7 +598,7 @@ const ICON_BUTTON = 'grid size-8 shrink-0 place-items-center rounded-lg text-mut
               <button
                 type="button" role="tab" :aria-label="tileLabel(h, t)" :aria-selected="here?.host.key === h.host.key && h.active === t.section.id" :tabindex="here?.host.key === h.host.key && h.active === t.section.id ? 0 : -1"
                 aria-controls="side-list" draggable="true" data-testid="section-tile" :data-section="t.section.name" :data-tile="t.section.id" :data-tile-host="h.host.key"
-                :data-active="here?.host.key === h.host.key && h.active === t.section.id" :data-needs="t.node.needs > 0"
+                :data-active="here?.host.key === h.host.key && h.active === t.section.id" :data-needs="t.node.needs > 0" :data-unread="t.node.unread > 0"
                 :title="tileLabel(h, t)"
                 class="relative flex h-[54px] w-full flex-col items-center justify-center gap-1 rounded-xl outline-none focus-visible:ring-2 focus-visible:ring-ring"
                 :class="[
@@ -596,7 +611,13 @@ const ICON_BUTTON = 'grid size-8 shrink-0 place-items-center rounded-lg text-mut
                 @drop.prevent.stop="dropTile($event, h, t)">
                 <i v-if="marked(h.host.key, `tile:${t.section.id}`, 'line')" class="pointer-events-none absolute inset-x-2 -top-[3px] h-0.5 rounded-full bg-foreground" />
                 <i v-if="marked(h.host.key, `tile:${t.section.id}`, 'below')" class="pointer-events-none absolute inset-x-2 -bottom-[3px] h-0.5 rounded-full bg-foreground" />
-                <component :is="sectionIcon(t.section)" :size="18" :stroke-width="1.75" />
+                <span class="relative">
+                  <component :is="sectionIcon(t.section)" :size="18" :stroke-width="1.75" />
+                  <!-- Something in another section has a reply the owner has not read. -->
+                  <i
+                    v-if="t.node.unread && !(here?.host.key === h.host.key && h.active === t.section.id)"
+                    class="absolute -top-0.5 -left-1 size-2 rounded-full bg-unread ring-2 ring-sidebar" data-testid="tile-unread" />
+                </span>
                 <span class="max-w-full truncate px-0.5 text-[11px] leading-[13px]">{{ t.section.name }}</span>
                 <!-- What needs the owner, in amber; else how many it holds. -->
                 <span
@@ -623,22 +644,26 @@ const ICON_BUTTON = 'grid size-8 shrink-0 place-items-center rounded-lg text-mut
       <div v-if="mains.length" class="px-2 pb-2" data-testid="main-rows">
         <RowMenu v-for="m in mains" :key="m.host.key" :items="mainMenu(m)">
           <button
-            type="button" data-testid="main-row" class="w-full" :data-host="m.host.info?.tag" :data-started="!!m.bot" :data-needs="!!m.bot && needsYou(m.host, m.bot)"
+            type="button" data-testid="main-row" class="w-full" :data-host="m.host.info?.tag" :data-started="!!m.bot" :data-needs="!!m.bot && needsYou(m.host, m.bot)" :data-unread="!!m.bot && showsUnread(m.host, m.bot)"
             :class="[ROW, m.bot && app.sel?.host === m.host.key && app.sel.botId === m.bot.id ? 'bg-accent' : 'hover:bg-secondary']" @contextmenu.stop @click="openMain(m)">
             <BotFace
               :state="!m.bot ? 'idle' : needsYou(m.host, m.bot) ? 'confused' : faceForStatus(m.bot.status)" :still="!m.bot" :color="m.bot?.colour ?? MAIN_BOT.colour" :size="36"
               :class="!m.bot && 'opacity-60'" />
             <span class="min-w-0 flex-1">
               <span class="flex items-center gap-2">
-                <span class="truncate font-medium">{{ m.bot?.name ?? MAIN_BOT.name }}</span>
+                <span class="truncate" :class="m.bot && showsUnread(m.host, m.bot) ? 'font-semibold' : 'font-medium'">{{ m.bot?.name ?? MAIN_BOT.name }}</span>
                 <span v-if="app.hosts.length > 1" class="truncate text-xs text-faint-foreground">{{ m.host.info?.tag ?? m.host.key }}</span>
                 <span v-if="m.bot && mainCount(m)" class="ml-auto shrink-0 rounded-full bg-warning/15 px-1.5 text-xs text-warning tabular-nums" data-testid="main-needs-badge" :title="`${mainCount(m)} need you`">{{ mainCount(m) }}</span>
                 <i v-else-if="m.bot && needsYou(m.host, m.bot)" class="ml-auto size-2 shrink-0 rounded-full bg-warning" data-testid="main-needs-dot" title="Needs you" />
-                <span v-else-if="m.bot" class="ml-auto shrink-0 text-xs text-faint-foreground">{{ shortTime(m.bot.last_message_at) }}</span>
+                <template v-else-if="m.bot">
+                  <span class="ml-auto shrink-0 text-xs" :class="showsUnread(m.host, m.bot) ? 'text-foreground' : 'text-faint-foreground'">{{ shortTime(m.bot.last_message_at) }}</span>
+                  <i v-if="showsUnread(m.host, m.bot)" class="size-2 shrink-0 rounded-full bg-unread" data-testid="unread-dot" :title="unreadTitle(m.bot.unread)" />
+                </template>
                 <span v-else class="ml-auto shrink-0 rounded-md border border-input px-1.5 text-xs leading-5 text-muted-foreground">Start</span>
               </span>
               <span
-                class="block truncate text-[13px] leading-[18px]" :class="(m.bot && needsYou(m.host, m.bot)) || (!m.bot && mainError[m.host.key]) ? 'text-warning' : 'text-muted-foreground'"
+                class="block truncate text-[13px] leading-[18px]"
+                :class="(m.bot && needsYou(m.host, m.bot)) || (!m.bot && mainError[m.host.key]) ? 'text-warning' : m.bot && showsUnread(m.host, m.bot) ? 'text-foreground' : 'text-muted-foreground'"
                 data-testid="main-line">{{ mainLine(m) }}</span>
             </span>
           </button>
@@ -686,6 +711,7 @@ const ICON_BUTTON = 'grid size-8 shrink-0 place-items-center rounded-lg text-mut
                       <component :is="sectionIcon(t.section)" :size="15" :stroke-width="1.75" class="shrink-0 text-muted-foreground" />
                       <span class="flex-1 truncate">{{ t.section.name }}</span>
                       <i v-if="t.node.needs" class="size-2 shrink-0 rounded-full bg-warning" />
+                      <i v-else-if="t.node.unread" class="size-2 shrink-0 rounded-full bg-unread" />
                       <span v-else class="text-xs text-faint-foreground tabular-nums">{{ t.node.count || '' }}</span>
                       <Check v-if="here.host.key === h.host.key && h.active === t.section.id" :size="14" class="text-muted-foreground" />
                     </DropdownMenuItem>
@@ -742,6 +768,7 @@ const ICON_BUTTON = 'grid size-8 shrink-0 place-items-center rounded-lg text-mut
                   <span class="truncate text-[13px] font-medium">{{ line.item.folder.name }}</span>
                   <span class="shrink-0 text-xs text-faint-foreground tabular-nums">{{ line.item.rows.length }}</span>
                   <i v-if="line.item.needs && !line.open" class="ml-auto size-2 shrink-0 rounded-full bg-warning" data-testid="folder-needs" :title="`${line.item.needs} ${line.item.needs === 1 ? 'needs' : 'need'} you`" />
+                  <i v-else-if="line.item.unread && !line.open" class="ml-auto size-2 shrink-0 rounded-full bg-unread" data-testid="folder-unread" :title="`${line.item.unread} with unread replies`" />
                 </button>
               </div>
             </RowMenu>
@@ -768,7 +795,7 @@ const ICON_BUTTON = 'grid size-8 shrink-0 place-items-center rounded-lg text-mut
               <RowMenu :items="rowMenu(line)">
                 <div
                   class="relative flex items-center rounded-xl" :class="[selected(line.row) ? 'bg-accent' : 'hover:bg-secondary', line.folder && 'ml-3', drag?.kind === 'row' && drag.key === line.id && 'opacity-50']"
-                  draggable="true" data-testid="side-row" :data-key="line.id" :data-needs="line.row.needs" @contextmenu.stop
+                  draggable="true" data-testid="side-row" :data-key="line.id" :data-needs="line.row.needs" :data-unread="!!line.row.unread" @contextmenu.stop
                   @dragstart="startDrag($event, line.h, 'row', line.id, line.row.name)" @dragover="hover($event, line)" @dragleave="leave(line.h.host.key, line.id)" @drop.prevent.stop="drop(line)">
                   <!-- Manual sort: the line says where the row will land. -->
                   <i v-if="marked(line.h.host.key, line.id, 'line')" class="pointer-events-none absolute inset-x-2 -top-px h-0.5 rounded-full bg-foreground" />
@@ -783,10 +810,11 @@ const ICON_BUTTON = 'grid size-8 shrink-0 place-items-center rounded-lg text-mut
                     </span>
                     <span class="min-w-0 flex-1">
                       <span class="flex items-baseline gap-2">
-                        <span class="truncate font-medium">{{ line.row.name }}</span>
-                        <span class="ml-auto shrink-0 text-xs text-faint-foreground">{{ shortTime(line.row.group.last_message_at) }}</span>
+                        <span class="truncate" :class="line.row.unread ? 'font-semibold' : 'font-medium'">{{ line.row.name }}</span>
+                        <span class="ml-auto shrink-0 text-xs" :class="line.row.unread ? 'text-foreground' : 'text-faint-foreground'">{{ shortTime(line.row.group.last_message_at) }}</span>
+                        <i v-if="line.row.unread" class="size-2 shrink-0 self-center rounded-full bg-unread" data-testid="unread-dot" :title="unreadTitle(line.row.group.unread)" />
                       </span>
-                      <span class="block truncate text-[13px] leading-[18px] text-muted-foreground">{{ sub(line.row) }}</span>
+                      <span class="block truncate text-[13px] leading-[18px]" :class="line.row.unread ? 'text-foreground' : 'text-muted-foreground'">{{ sub(line.row) }}</span>
                     </span>
                   </button>
                   <button
@@ -795,13 +823,14 @@ const ICON_BUTTON = 'grid size-8 shrink-0 place-items-center rounded-lg text-mut
                     <BotFace :state="line.row.needs ? 'confused' : faceForStatus(line.row.bot!.status)" :color="line.row.bot!.colour" :size="36" />
                     <span class="min-w-0 flex-1">
                       <span class="flex items-center gap-2">
-                        <span class="truncate font-medium">{{ line.row.name }}</span>
+                        <span class="truncate" :class="line.row.unread ? 'font-semibold' : 'font-medium'">{{ line.row.name }}</span>
                         <span v-if="line.row.count" class="ml-auto shrink-0 rounded-full bg-warning/15 px-1.5 text-xs text-warning tabular-nums" data-testid="needs-badge" :title="`${line.row.count} need you`">{{ line.row.count }}</span>
                         <i v-else-if="line.row.needs" class="ml-auto size-2 shrink-0 rounded-full bg-warning" data-testid="needs-dot" title="Needs you" />
                         <span v-else-if="line.row.next" class="ml-auto shrink-0 text-xs text-faint-foreground" data-testid="next-run" title="Next run">{{ untilTime(line.row.next) }}</span>
-                        <span v-else class="ml-auto shrink-0 text-xs text-faint-foreground">{{ shortTime(line.row.bot!.last_message_at) }}</span>
+                        <span v-else class="ml-auto shrink-0 text-xs" :class="line.row.unread ? 'text-foreground' : 'text-faint-foreground'">{{ shortTime(line.row.bot!.last_message_at) }}</span>
+                        <i v-if="line.row.unread && !line.row.needs" class="size-2 shrink-0 rounded-full bg-unread" data-testid="unread-dot" :title="unreadTitle(line.row.bot!.unread)" />
                       </span>
-                      <span class="block truncate text-[13px] leading-[18px]" :class="line.row.needs ? 'text-warning' : 'text-muted-foreground'" data-testid="row-line">{{ sub(line.row) }}</span>
+                      <span class="block truncate text-[13px] leading-[18px]" :class="line.row.needs ? 'text-warning' : line.row.unread ? 'text-foreground' : 'text-muted-foreground'" data-testid="row-line">{{ sub(line.row) }}</span>
                     </span>
                   </button>
                   <button

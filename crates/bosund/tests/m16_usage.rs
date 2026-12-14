@@ -549,3 +549,22 @@ async fn a_usage_limit_the_cli_reports_is_remembered() {
     assert_eq!(c.call("usage.limits", json!({})).await.unwrap()[0]["limited"], false);
     h.stop().await;
 }
+
+/// A reply's context is the prompt size of its last model call, as the agent reported it, not
+/// the sum of the turn's tokens; unknown when the agent said nothing.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_reply_keeps_how_full_the_context_was() {
+    let home = tempfile::tempdir().unwrap();
+    let h = start(home.path()).await;
+    let c = client(&h).await;
+    let bot = make_bot(&c, "Atlas").await;
+    let chat = bot["chat_id"].as_str().unwrap();
+    let with = say(&c, chat, "[[call-context:50000]] [[call-context:20000]] hi").await;
+    let without = say(&c, chat, "plain").await;
+    let rows = c.call("usage.by", json!({ "key": "message", "chat_id": chat })).await.unwrap();
+    let of =
+        |id: &serde_json::Value| rows.as_array().unwrap().iter().find(|r| r["id"] == *id).cloned().unwrap();
+    assert_eq!(of(&with["id"])["context_tokens"], 20000, "{rows}");
+    assert!(of(&without["id"])["context_tokens"].is_null(), "{rows}");
+    h.stop().await;
+}

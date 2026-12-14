@@ -128,6 +128,18 @@ proto! {
         pub arg: String,
     }
 
+    /// A shell the owner opened in a bot's folder (a project's folder, or the bot's own work
+    /// folder): their login shell in a terminal, for what a bot asks them to run by hand.
+    pub struct Shell {
+        pub id: String,
+        pub bot_id: String,
+        /// The folder it started in.
+        pub cwd: String,
+        /// Its terminal (attach at `/term/{term_id}`).
+        pub term_id: String,
+        pub started_at: i64,
+    }
+
     /// A run command of a project and how its latest run stands.
     pub struct CommandState {
         /// Its name, or the command itself when it has none.
@@ -614,6 +626,10 @@ proto! {
         /// Ask before clearing a chat.
         #[serde(default = "yes")]
         pub confirm_clear_chat: bool,
+        /// Paired devices (a phone, another Mac) may open and use shells on this Mac. Off by
+        /// default; only this Mac can change it.
+        #[serde(default)]
+        pub device_shells: bool,
     }
 
     pub struct MemoryFile {
@@ -757,6 +773,9 @@ proto! {
         pub status: BotStatus,
         pub last_message: Option<String>,
         pub last_message_at: Option<i64>,
+        /// Finished replies in its chat the owner has not seen (see `chat.read`).
+        #[serde(default)]
+        pub unread: u32,
         pub created_at: i64,
         /// A turn waits for its sign-in's usage limit to reset, then carries on by itself.
         #[serde(default)]
@@ -881,6 +900,9 @@ proto! {
         pub bot_ids: Vec<String>,
         pub last_message: Option<String>,
         pub last_message_at: Option<i64>,
+        /// Finished replies the owner has not seen (see `chat.read`).
+        #[serde(default)]
+        pub unread: u32,
         pub created_at: i64,
     }
 
@@ -1648,6 +1670,10 @@ proto! {
         pub cost_usd: Option<f64>,
         /// One source, or "mixed".
         pub source: String,
+        /// For a message: the prompt size of the turn's last model call (how full the model's
+        /// context was), when the agent reports it. Not a sum: a turn's tokens add up every call.
+        #[serde(default)]
+        pub context_tokens: Option<i64>,
     }
 
     pub struct Budget {

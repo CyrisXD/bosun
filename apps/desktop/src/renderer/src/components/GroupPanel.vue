@@ -2,8 +2,8 @@
 // A group's panel: the same Overview of folds as a bot's, with what a group has: its members,
 // the memory they share, what they track, and what they spent. Deleting it is last.
 import { BotFace, UiButton, faceForStatus } from '@bosun/ui'
-import { Database, ListChecks, TriangleAlert, Users, X } from 'lucide-vue-next'
-import { computed, ref, watch } from 'vue'
+import { Database, ListChecks, Pencil, TriangleAlert, Users, X } from 'lucide-vue-next'
+import { computed, nextTick, ref, watch } from 'vue'
 import { app, selectBot, selectedGroup, selectedHost } from '../store'
 import PanelItems from './panel/PanelItems.vue'
 import PanelGroup from './panel/PanelGroup.vue'
@@ -18,6 +18,13 @@ const memory = ref('')
 const name = ref('')
 const error = ref('')
 const confirmDelete = ref(false)
+const editing = ref(false)
+const nameEl = ref<HTMLInputElement>()
+function startEdit(): void {
+  name.value = group.value?.name ?? ''
+  editing.value = true
+  void nextTick(() => nameEl.value?.select())
+}
 const memoryLines = computed(() => memory.value.split('\n').filter((l) => l.trim()).length)
 const openItems = computed(() => (host.value?.items ?? []).filter((i) => group.value?.bot_ids.includes(i.bot_id) && i.status !== 'done').length)
 
@@ -50,6 +57,7 @@ watch(
   () => group.value?.id,
   () => {
     confirmDelete.value = false
+    editing.value = false
     error.value = ''
     name.value = group.value?.name ?? ''
     void load()
@@ -76,25 +84,33 @@ async function remove(): Promise<void> {
 
 <template>
   <PanelShell v-if="group && host" label="Group panel">
-    <Teleport defer to="#panel-head">
-      <div class="flex min-w-0 flex-1 items-center gap-2.5">
-        <span class="grid size-[26px] shrink-0 place-items-center rounded-lg bg-secondary text-muted-foreground"><Users :size="14" :stroke-width="1.75" /></span>
-        <div class="min-w-0 flex-1 leading-[18px]">
-          <div class="truncate text-[13px] font-medium">{{ group.name }}</div>
-          <div class="truncate text-xs text-muted-foreground">{{ members.length }} bots<template v-if="app.hosts.length > 1"> · {{ host.info?.name ?? host.key }}</template></div>
-        </div>
-      </div>
-    </Teleport>
     <div class="scroll flex min-h-0 flex-1 flex-col gap-5 px-4 pt-3 pb-10" data-testid="group-panel">
+      <!-- Who is in it and how it stands; the faces are the way into renaming it. -->
+      <section class="px-1.5 pt-2" data-testid="panel-hero" :data-group="group.name">
+        <div class="flex items-center gap-4">
+          <button
+            type="button" class="group/face relative grid size-14 shrink-0 place-items-center rounded-[30%] bg-secondary outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:cursor-default"
+            :aria-label="editing ? undefined : `Rename ${group.name}`" :title="editing ? undefined : 'Rename'" :disabled="editing" data-testid="hero-edit" @click="startEdit">
+            <span class="flex -space-x-2.5">
+              <BotFace v-for="b in members.slice(0, 3)" :key="b.id" :state="faceForStatus(b.status)" :color="b.colour" :size="22" class="rounded-[30%] ring-2 ring-secondary" />
+            </span>
+            <span v-if="!editing" aria-hidden="true" class="absolute inset-0 grid place-items-center rounded-[30%] bg-black/45 text-white opacity-0 transition-opacity duration-150 group-hover/face:opacity-100 group-focus-visible/face:opacity-100">
+              <Pencil :size="15" :stroke-width="2" />
+            </span>
+          </button>
+          <div class="min-w-0 flex-1">
+            <input
+              v-if="editing" ref="nameEl" v-model="name" aria-label="Group name" data-testid="group-rename" maxlength="60"
+              class="selectable -ml-2 h-8 w-[calc(100%+8px)] rounded-lg border border-input bg-background px-2 text-[17px] leading-6 font-semibold outline-none focus:border-ring"
+              @change="rename" @keydown.enter.prevent="($event.target as HTMLInputElement).blur(), (editing = false)" @keydown.esc.prevent="(name = group.name), (editing = false)" @blur="editing = false" />
+            <h2 v-else class="truncate text-[17px] leading-6 font-semibold tracking-[-0.01em]" data-testid="hero-name" @dblclick="startEdit">{{ group.name }}</h2>
+            <div class="mt-1 truncate text-[13px] leading-[18px]" data-testid="panel-status">{{ members.length }} bots<span class="text-muted-foreground"> · {{ openItems ? `${openItems} open ${openItems === 1 ? 'item' : 'items'}` : 'Nothing tracked' }}</span></div>
+            <div class="mt-1 truncate text-xs leading-4 text-muted-foreground">Say @Name in the chat to pick who answers<template v-if="app.hosts.length > 1"> · {{ host.info?.name ?? host.key }}</template></div>
+          </div>
+        </div>
+      </section>
       <PanelGroup id="work">
       <PanelSection id="overview" title="Tracking" :icon="ListChecks" :summary="openItems ? `${openItems} open ${openItems === 1 ? 'item' : 'items'}` : 'Nothing tracked'">
-        <div class="px-2">
-          <input
-            v-model="name" aria-label="Group name" data-testid="group-rename"
-            class="selectable -mx-1.5 h-8 w-[calc(100%+12px)] rounded-md border border-transparent bg-transparent px-1.5 font-medium outline-none hover:border-border focus:border-ring"
-            @change="rename" @keydown.enter="($event.target as HTMLInputElement).blur()" />
-          <p class="pb-2 text-[13px] text-muted-foreground">Say @Name in the chat to pick who answers.</p>
-        </div>
         <PanelItems :host="host" :bots="members" />
       </PanelSection>
       </PanelGroup>

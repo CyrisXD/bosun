@@ -630,10 +630,11 @@ impl Daemon {
         self.db.with(|c| {
             c.prepare(&format!(
                 "SELECT {column}, SUM(input_tokens), SUM(output_tokens), SUM(cache_read_tokens + cache_write_tokens), \
-                 SUM(cost_usd), MIN(source), MAX(source) FROM usage \
+                 SUM(cost_usd), MIN(source), MAX(source), \
+                 (SELECT t.tokens FROM turn_context t WHERE ?2 AND t.message_id = usage.{column}) FROM usage \
                  WHERE {column} != '' AND (?1 = '' OR chat_id = ?1) GROUP BY {column}"
             ))?
-            .query_map([&chat], |r| {
+            .query_map(params![&chat, column == "message_id"], |r| {
                 let (low, high): (String, String) = (r.get(5)?, r.get(6)?);
                 Ok(UsageTotal {
                     id: r.get(0)?,
@@ -642,6 +643,7 @@ impl Daemon {
                     cache_tokens: r.get(3)?,
                     cost_usd: r.get(4)?,
                     source: if low == high { low } else { "mixed".into() },
+                    context_tokens: r.get(7)?,
                 })
             })?
             .collect()

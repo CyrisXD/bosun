@@ -1,21 +1,41 @@
-// "Add a server" (Settings › Hosts): pick a machine, check it over SSH, install, pair. The work
-// runs in this Mac's daemon (`server.*`); this keeps the flow's state outside the component, so
-// leaving Settings mid-install and coming back shows where it is, and the pairing still happens.
-import type { Server, ServerCheck, ServerJob, ServerTargets } from '@bosun/client'
+// "Add a server" (Settings › Hosts): a guided flow. Machine → Connect (the check over SSH, host
+// key and sign-in recovery in place) → How it runs (method, network, port) → Review → Install →
+// Done. The work runs in this Mac's daemon (`server.*`); this keeps the flow's state outside the
+// component, so leaving Settings mid-install and coming back shows where it is, the choices stay
+// when going back, and the pairing still happens.
+import type { Server, ServerAlternatives, ServerCheck, ServerJob, ServerMachine } from '@bosun/client'
 import { reactive } from 'vue'
 import { app, onChanged, pairHost } from '../store'
 
-export type Stage = 'closed' | 'pick' | 'checking' | 'checked' | 'installing' | 'done'
+export type Stage = 'closed' | 'machine' | 'connect' | 'method' | 'review' | 'installing' | 'done'
+
+/** The steps the header shows; installing and done share the last. */
+export const STEPS: { stage: Stage; label: string }[] = [
+  { stage: 'machine', label: 'Machine' },
+  { stage: 'connect', label: 'Connect' },
+  { stage: 'method', label: 'How it runs' },
+  { stage: 'review', label: 'Review' },
+  { stage: 'installing', label: 'Install' },
+]
 
 export const flow = reactive({
   stage: 'closed' as Stage,
-  targets: null as ServerTargets | null,
+  machines: null as ServerMachine[] | null,
   target: '',
-  port: 7717,
-  bindAll: false,
+  /** The check on Connect: what is there, and the ways it can run. */
   check: null as ServerCheck | null,
+  checking: false,
+  /** The check again with the owner's choices, for Review. */
+  review: null as ServerCheck | null,
+  reviewing: false,
+  method: '',
+  network: '',
+  port: 7717,
+  linger: false,
   job: null as ServerJob | null,
   error: '',
+  /** The machine refused this Mac's key: other ways in. */
+  refused: null as ServerAlternatives | null,
   /** The app's key for the host once it is paired. */
   hostKey: '',
   /** Servers this Mac installed (to offer "Stop and remove from server"). */
@@ -39,16 +59,18 @@ export async function loadServers(): Promise<void> {
   flow.servers = (await local()?.client.call('server.list').catch(() => null)) ?? []
 }
 
+const fresh = { check: null, review: null, job: null, error: '', hostKey: '', unknownKey: null, refused: null, hidden: false, checking: false, reviewing: false }
+
 export function openFlow(): void {
   if (flow.stage === 'installing') {
     flow.hidden = false
     return
   }
-  Object.assign(flow, { stage: 'pick', check: null, job: null, error: '', hostKey: '', unknownKey: null, hidden: false })
+  Object.assign(flow, fresh, { stage: 'machine', method: '', network: '', port: 7717, linger: false })
   void local()
     ?.client.call('server.targets')
-    .then((t) => (flow.targets = t))
-    .catch(() => (flow.targets = { ssh_hosts: [], tailscale: [] }))
+    .then((t) => (flow.machines = t.machines))
+    .catch(() => (flow.machines = []))
 }
 
 export function closeFlow(): void {
@@ -56,7 +78,16 @@ export function closeFlow(): void {
     flow.hidden = true
     return
   }
-  Object.assign(flow, { stage: 'closed', check: null, job: null, error: '', target: '', hostKey: '', unknownKey: null, hidden: false })
+  Object.assign(flow, fresh, { stage: 'closed', target: '' })
+}
+
+/** Go to an earlier step; everything chosen stays. */
+export function goTo(stage: Stage): void {
+  const at = STEPS.findIndex((s) => s.stage === flow.stage)
+  const to = STEPS.findIndex((s) => s.stage === stage)
+  if (to < 0 || to >= at || flow.stage === 'installing' || flow.stage === 'done') return
+  flow.error = ''
+  flow.stage = stage
 }
 
 /** Stop the running install. What it already did there stays until installing again or removing. */
@@ -68,27 +99,45 @@ export async function cancelInstall(): Promise<void> {
 /** The same rule the daemon applies, so a typo is caught before anything runs. */
 export const validTarget = (t: string): boolean => /^[A-Za-z0-9._@:-]+$/.test(t) && !t.startsWith('-') && (t.match(/@/g)?.length ?? 0) <= 1
 
-export async function checkTarget(target = flow.target): Promise<void> {
+/** Pick a machine. Another machine than before drops what the last check chose. */
+export function pickTarget(target: string): void {
+  const t = target.trim()
+  if (t !== flow.target) Object.assign(flow, { check: null, review: null, method: '', network: '', linger: false })
+  flow.target = t
+}
+
+/** Connect: check the machine over SSH. A refused key or an unknown host key is handled in place. */
+export async function connect(target = flow.target): Promise<void> {
   const l = local()
   if (!l) return
-  flow.target = target.trim()
+  pickTarget(target)
   flow.error = ''
+  flow.refused = null
+  flow.unknownKey = null
+  flow.check = null
+  flow.stage = 'connect'
   if (!validTarget(flow.target)) {
     flow.error = 'Use a name from your SSH config, a host name or user@host.'
     return
   }
-  flow.stage = 'checking'
-  flow.unknownKey = null
+  flow.checking = true
   try {
-    flow.check = await l.client.call('server.check', { target: flow.target, port: flow.port, bind_all: flow.bindAll })
-    flow.stage = 'checked'
+    const c = await l.client.call('server.check', { target: flow.target, port: flow.port })
+    flow.check = c
+    // Keep earlier choices that are still possible; else the recommended ones.
+    const m = c.methods.find((x) => x.id === flow.method && x.available)
+    flow.method = m ? m.id : c.method
+    const n = c.networks.find((x) => x.id === flow.network && x.available)
+    flow.network = n ? n.id : c.network
   } catch (e) {
     flow.error = (e as Error).message
-    flow.stage = 'pick'
-    // A host key this Mac does not know: show its fingerprint so the owner can trust it here.
     if (flow.error.includes('does not know')) {
       flow.unknownKey = await l.client.call('server.hostkey', { target: flow.target }).catch(() => null)
+    } else if (flow.error.includes("did not accept this Mac's SSH key")) {
+      flow.refused = await l.client.call('server.alternatives', { target: flow.target }).catch(() => null)
     }
+  } finally {
+    flow.checking = false
   }
 }
 
@@ -104,16 +153,40 @@ export async function trustKey(): Promise<void> {
     flow.error = (e as Error).message
     return
   }
-  flow.unknownKey = null
-  await checkTarget()
+  await connect()
+}
+
+const choice = () => ({
+  target: flow.target,
+  port: flow.port,
+  method: flow.method,
+  network: flow.method === 'pair' ? undefined : flow.network,
+  keep_running_without_login: flow.method === 'systemd' && flow.linger,
+})
+
+/** Review: check again with the choices, for the exact steps and anything in the way (a busy port). */
+export async function review(): Promise<void> {
+  const l = local()
+  if (!l) return
+  flow.error = ''
+  flow.review = null
+  flow.stage = 'review'
+  flow.reviewing = true
+  try {
+    flow.review = await l.client.call('server.check', choice())
+  } catch (e) {
+    flow.error = (e as Error).message
+  } finally {
+    flow.reviewing = false
+  }
 }
 
 export async function install(): Promise<void> {
   const l = local()
-  if (!l || !flow.check) return
+  if (!l) return
   flow.error = ''
   try {
-    flow.job = await l.client.call('server.install', { target: flow.target, port: flow.port, bind_all: flow.bindAll })
+    flow.job = await l.client.call('server.install', choice())
     flow.stage = 'installing'
     void follow()
   } catch (e) {
@@ -175,4 +248,15 @@ export async function removeServer(server: Server, deleteData: boolean): Promise
 export async function forgetServer(server: Server): Promise<void> {
   await local()?.client.call('server.forget', { id: server.id })
   await loadServers()
+}
+
+/** "3 days ago", for an offline machine. */
+export function ago(ms: number, now = Date.now()): string {
+  const s = Math.max(0, (now - ms) / 1000)
+  const unit = (n: number, w: string) => `${n} ${w}${n === 1 ? '' : 's'} ago`
+  if (s < 90) return 'just now'
+  if (s < 3600) return unit(Math.round(s / 60), 'minute')
+  if (s < 86400 * 1.5) return unit(Math.round(s / 3600), 'hour')
+  if (s < 86400 * 45) return unit(Math.round(s / 86400), 'day')
+  return unit(Math.round(s / (86400 * 30)), 'month')
 }

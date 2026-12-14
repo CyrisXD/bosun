@@ -363,18 +363,31 @@ the folder. A link is never written through.
 ## Servers over SSH (owner-only)
 Only this Mac's own app and CLI may call these (a paired device or a non-loopback socket gets
 `-32010`). `changed {topic: "servers"}` on job progress (at most every 250 ms) and list changes.
-- `server.targets` → `{ssh_hosts, tailscale: [{name, host, os, online}]}`.
-- `server.check {target, port?, bind_all?}` → `ServerCheck`: `os`, `arch`, `docker`
-  (`ok|denied|missing`), `disk_free_mb`, `address`, `listen_ip`, `running` (`""|ours|other`),
-  `plan` (`macos|docker|systemd|pair|none`), `steps`, `blockers`, `warnings`. SSH failures answer
-  `-32010` with what to run.
-- `server.install {target, port?, bind_all?}` → `ServerJob {id, state, steps, log, error, server,
-  link_ready}`; `server.job {id}` reads it again. `server.take_link {id}` → `{link}` once.
+- `server.targets` → `{machines: ServerMachine[]}`. Each SSH alias is resolved with `ssh -G`
+  (user, hostname, port) and merged with the Tailscale peer it reaches (short name, MagicDNS name
+  or Tailscale IP, case-insensitive); the row's `target` is then the alias. `ServerMachine {target,
+  alias, hostname, port, user, os, tailscale, ts_name, ts_ips, online, last_seen}`; online first,
+  SSH-only next, offline last.
+- `server.alternatives {target}` → `{user, hostname, aliases: ServerMachine[], copy_id}` after a
+  refused key: SSH aliases that reach the same host, the user it tried, and the `ssh-copy-id`
+  command.
+- `server.check {target, port?, method?, network?, keep_running_without_login?}` → `ServerCheck`:
+  `os`, `arch`, `docker` (`ok|denied|missing`), `disk_free_mb`, `address`, `listen_ip`, `running`
+  (`""|ours|other`), `installed_method`, `agents [{harness, name, path, version, signed_in}]`
+  (found with the login shell's PATH), `linger` (`on|allowed|sudo|""`), `methods [{id, label,
+  detail, available, reason, recommended, options [{id, label, detail, state, command}]}]`
+  (`launchd|systemd|docker|nohup|pair`), `networks [{id, label, detail, address, available,
+  reason, recommended}]` (`tailscale|lan|all`), the chosen `method` and `network`, `problems`,
+  `steps`, `files`, `blockers`, `warnings`. SSH failures answer `-32010` with what to run.
+- `server.install {target, port?, method?, network?, keep_running_without_login?}` → `ServerJob
+  {id, state, steps, log, error, server, link_ready}`, validated against a fresh check;
+  `server.job {id}` reads it again. `server.take_link {id}` → `{link}` once. Installing another
+  method stops the one there first.
 - `server.cancel {id}` stops a running install (it ends `failed`, error "Cancelled…").
 - `server.hostkey {target}` → `{host, port, key_type, fingerprint}` (SHA256, from `ssh-keyscan`)
   when the check failed on an unknown host key. `server.trust_key {target, fingerprint}` adds the
   key to `~/.ssh/known_hosts` only if a new scan shows the same fingerprint (else `-32010`).
-- `server.list` → `Server[] {id, target, method, address, port, host_id, name, image}`.
+- `server.list` → `Server[] {id, target, method (`launchd|systemd|docker|nohup|pair`), address, port, host_id, name, image}`.
   `server.remove {id, delete_data?}`. `server.forget {id}` drops the record without contacting
   the machine.
 - `ServerCheck` also reports a busy port (a blocker) and, for an install of ours, whether its

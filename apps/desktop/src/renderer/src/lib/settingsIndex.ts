@@ -58,6 +58,7 @@ export const INDEX: SettingEntry[] = [
   { page: 'vault', label: 'Vault entries', words: 'secrets api keys logins passwords cookies 2fa', anchor: '' },
   { page: 'hosts', label: 'Add a host', words: 'machines remote pairing link', anchor: '' },
   { page: 'devices', label: 'Devices paired with this Mac', words: 'phone revoke' },
+  { page: 'devices', label: 'What paired devices may do', words: 'shell terminal allow phone' },
   { page: 'devices', label: 'Pair a phone or another computer', words: 'qr code tailscale pairing' },
   { page: 'usage', label: 'Usage and budgets', words: 'cost spend money', anchor: '' },
 ]

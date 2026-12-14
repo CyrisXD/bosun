@@ -597,9 +597,12 @@ impl Daemon {
         if source.is_empty() || crate::localmodels::is_local(source) {
             return false;
         }
-        !self.db.accounts().unwrap_or_default().iter().any(|a| {
-            a.id == source && (crate::localmodels::is_local(&a.provider) || a.kind == "login")
-        })
+        !self
+            .db
+            .accounts()
+            .unwrap_or_default()
+            .iter()
+            .any(|a| a.id == source && (crate::localmodels::is_local(&a.provider) || a.kind == "login"))
     }
 
     /// Does this put a bot on a paid API key it was not on? Checked after [`Self::settle_model`],

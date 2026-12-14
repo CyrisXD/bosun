@@ -149,14 +149,25 @@ test('the panel holds its modes, opens on the bot, and has shells in the project
     await expect(panel.getByTestId('shell-tab').nth(2)).toHaveAttribute('aria-selected', 'true')
     await themedShot(page, 'panel-terminal-shells')
     await panelTo(page, 300)
+    await expect.poll(async () => Math.round((await panel.boundingBox())?.width ?? 0)).toBe(300)
+    // The test shell's prompt is a plain "$ ": no host or user name of the machine in a picture.
+    await expect.poll(() => screenOf(page)).toMatch(/^\$ /m)
     await themedShot(page, 'panel-terminal-shells-300')
     await panelTo(page, 420)
+    // The app menu's Terminal › New Shell (⌘` as a menu accelerator, which macOS leaves to the app).
+    await t.app.evaluate(({ BrowserWindow, Menu }) => {
+      const item = Menu.getApplicationMenu()?.getMenuItemById('new-shell')
+      if (item?.accelerator !== 'CmdOrCtrl+`') throw new Error('no New Shell item with ⌘`')
+      item.click(undefined, BrowserWindow.getAllWindows()[0])
+    })
+    await expect(panel.getByTestId('shell-tab')).toHaveCount(4)
     // The chat's menu opens one too.
     await chat.getByTestId('chat-menu').click()
     await page.locator('[data-menu="open-terminal"]').click()
-    await expect(panel.getByTestId('shell-tab')).toHaveCount(4)
+    await expect(panel.getByTestId('shell-tab')).toHaveCount(5)
 
     // ---- a middle click closes a tab ----
+    await panel.getByTestId('shell-tab').nth(4).click({ button: 'middle' })
     await panel.getByTestId('shell-tab').nth(3).click({ button: 'middle' })
     await panel.getByTestId('shell-tab').nth(2).click({ button: 'middle' })
     await panel.getByTestId('shell-tab').nth(1).click({ button: 'middle' })

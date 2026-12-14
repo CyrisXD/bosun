@@ -626,6 +626,10 @@ proto! {
         /// Ask before clearing a chat.
         #[serde(default = "yes")]
         pub confirm_clear_chat: bool,
+        /// Paired devices (a phone, another Mac) may open and use shells on this Mac. Off by
+        /// default; only this Mac can change it.
+        #[serde(default)]
+        pub device_shells: bool,
     }
 
     pub struct MemoryFile {

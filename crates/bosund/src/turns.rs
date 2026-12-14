@@ -1233,7 +1233,11 @@ impl Daemon {
         }
         let text = text.join("\n");
         // A tag whose bot or project is gone since is left out rather than refusing the message.
-        let tags: Vec<_> = refs.iter().filter_map(|r| self.resolve_mentions(std::slice::from_ref(r)).ok()).flatten().collect();
+        let tags: Vec<_> = refs
+            .iter()
+            .filter_map(|r| self.resolve_mentions(std::slice::from_ref(r)).ok())
+            .flatten()
+            .collect();
         let responders = self.responders(&chat, &text);
         let specs = self.owner_specs(&msg.chat_id, responders, &text, &paths, &tags, skill.as_deref());
         if specs.is_empty() {
@@ -1293,10 +1297,11 @@ impl Daemon {
         if specs.is_empty() {
             return;
         }
-        lock(&self.turns.queue)
-            .entry(chat_id.to_string())
-            .or_default()
-            .push_back(Queued { message_id: message_id.to_string(), specs, started: false });
+        lock(&self.turns.queue).entry(chat_id.to_string()).or_default().push_back(Queued {
+            message_id: message_id.to_string(),
+            specs,
+            started: false,
+        });
         self.hub.changed("queue");
         self.spawn_runner(chat_id);
     }
@@ -1318,7 +1323,8 @@ impl Daemon {
                 // Marked running under the queue's lock, so a Send now sees either the message
                 // still queued or this runner's flag, never neither.
                 if let Some(n) = &next {
-                    lock(&d.turns.running).insert(chat_id.clone(), (n.message_id.clone(), superseded.clone()));
+                    lock(&d.turns.running)
+                        .insert(chat_id.clone(), (n.message_id.clone(), superseded.clone()));
                 }
                 next
             };
@@ -1353,7 +1359,9 @@ impl Daemon {
         lock(&self.turns.queue)
             .iter()
             // One some bots answered already is in the chat, not waiting to be sent.
-            .map(|(chat, q)| (chat.clone(), q.iter().filter(|x| !x.started).map(|x| x.message_id.clone()).collect()))
+            .map(|(chat, q)| {
+                (chat.clone(), q.iter().filter(|x| !x.started).map(|x| x.message_id.clone()).collect())
+            })
             .collect()
     }
 

@@ -24,7 +24,13 @@ async fn screen_has(c: &bosun_cli::Client, id: &str, want: &str) -> String {
 async fn shells_open_in_the_bots_folder_run_commands_and_close() {
     // A plain shell, never the owner's own login shell and its startup files.
     // SAFETY: this test binary runs this one test; nothing else reads the environment meanwhile.
-    unsafe { std::env::set_var("BOSUN_SHELL", "/bin/sh") };
+    unsafe {
+        std::env::set_var("BOSUN_SHELL", "/bin/sh");
+        // What the daemon has that a shell must not: its own settings, an agent's key, a proxy.
+        std::env::set_var("BOSUN_LEAK_PROBE", "leak-one");
+        std::env::set_var("ANTHROPIC_AUTH_TOKEN", "leak-two");
+        std::env::set_var("HTTPS_PROXY", "http://leak-three");
+    }
     let home = tempfile::tempdir().unwrap();
     let tmp = tempfile::tempdir().unwrap();
     let repo = tmp.path().join("harbor");
@@ -49,6 +55,16 @@ async fn shells_open_in_the_bots_folder_run_commands_and_close() {
     type_into(&h, &id, "echo hi-from-shell; pwd\n");
     let text = screen_has(&c, &id, "hi-from-shell\n").await;
     assert!(text.contains(&repo.display().to_string()), "{text}");
+    // Only an allowlist of the daemon's environment reaches it, and the test prompt is fixed.
+    type_into(
+        &h,
+        &id,
+        "echo \"env:[$BOSUN_LEAK_PROBE][$BOSUN_SHELL][$ANTHROPIC_AUTH_TOKEN][$HTTPS_PROXY] home:$HOME\"\n",
+    );
+    let text = screen_has(&c, &id, "\nenv:[").await;
+    let line = text.lines().find(|l| l.starts_with("env:[")).unwrap_or_default();
+    assert!(line.starts_with("env:[][][][] home:/"), "{text}");
+    assert!(text.lines().any(|l| l.starts_with("$ echo hi-from-shell")), "{text}");
 
     // A bot without a project gets its own work folder.
     let bot = make_bot(&c, "Atlas").await;
@@ -85,5 +101,17 @@ async fn shells_open_in_the_bots_folder_run_commands_and_close() {
     c.call("bot.delete", json!({ "id": bot_id })).await.unwrap();
     assert!(c.call("shell.list", json!({ "bot_id": bot_id })).await.unwrap().as_array().unwrap().is_empty());
     assert!(bosund::lock(&h.daemon.shells).is_empty());
+
+    // A paired device gets no shell until the owner allows it on this Mac, and cannot allow it.
+    let got = c.call("host.pair_link", Value::Null).await.unwrap();
+    let (url, code) = bosun_proto::parse_pair_link(got["link"].as_str().unwrap()).unwrap();
+    let (phone, _) = bosun_cli::Client::pair(&url, &code, "Phone").await.unwrap();
+    let refused = phone.call("shell.start", json!({ "bot_id": manager })).await.unwrap_err();
+    assert!(refused.message.contains("Settings › Devices"), "{refused:?}");
+    assert!(phone.call("shell.list", json!({ "bot_id": manager })).await.is_err());
+    assert!(phone.call("settings.set", json!({ "device_shells": true })).await.is_err());
+    assert_eq!(c.call("settings.get", Value::Null).await.unwrap()["device_shells"], false);
+    c.call("settings.set", json!({ "device_shells": true })).await.unwrap();
+    phone.call("shell.start", json!({ "bot_id": manager })).await.unwrap();
     h.stop().await;
 }

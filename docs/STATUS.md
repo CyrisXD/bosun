@@ -1098,3 +1098,13 @@ Gaps: no confirmation email, so anyone can add someone else's address.
   "Not sent · Send again" (`chat.resend`). Test: `steer::waiting_messages_survive_a_restart_and_old_ones_wait_for_send_again`.
 - **Queue UI**: a waiting message is only in the tray; it joins the chat when its turn starts
   (`composer.spec.ts`).
+- **Shells**: the environment is an allowlist (no `BOSUN_*`, agent keys or proxies); "Allow shells
+  from paired devices" in Settings › Devices, off by default, gates `shell.*` and a device's
+  terminal stream to a shell; only this Mac can switch it. A test daemon's `BOSUN_SHELL` is a plain
+  shell with the prompt `$ ` (no host or user name in pictures). Test: `m34_shells` (env, 9th shell
+  refused, device refused until allowed).
+- **⌘`** is the app menu's Terminal › New Shell accelerator (IPC to the renderer), with the page's
+  own key handler (by `key` or `code`) as a fallback; one press opens one shell. e2e:
+  `panel-head.spec.ts`.
+- The comment that bots hold no RPC token was wrong: host bots run as the owner and could read
+  `~/.bosun/token`. Recorded as a known risk in DECISIONS; not redesigned.

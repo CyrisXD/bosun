@@ -966,6 +966,13 @@ export async function setConfirmClear(on: boolean): Promise<void> {
   host.settings = await host.client.call('settings.set', { confirm_clear_chat: on })
 }
 
+/** Let paired devices open shells on this Mac (only this Mac's own app may change it). */
+export async function setDeviceShells(on: boolean): Promise<void> {
+  const host = app.hosts.find((h) => h.local)
+  if (!host) return
+  host.settings = await host.client.call('settings.set', { device_shells: on })
+}
+
 export function answerCard(cardId: string, answer: string): void {
   const host = selectedHost.value
   if (!host) return cardFailed(cardId, 'This computer is not connected.')

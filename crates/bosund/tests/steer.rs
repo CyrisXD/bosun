@@ -145,7 +145,10 @@ async fn send_now_in_a_group_goes_before_the_other_responders() {
     let c = client(&h).await;
     let alpha = make_bot(&c, "Alpha").await;
     let beta = make_bot(&c, "Beta").await;
-    let g = c.call("group.create", json!({ "name": "Pair", "bot_ids": [alpha["id"], beta["id"]] })).await.unwrap();
+    let g = c
+        .call("group.create", json!({ "name": "Pair", "bot_ids": [alpha["id"], beta["id"]] }))
+        .await
+        .unwrap();
     let chat = g["id"].as_str().unwrap();
 
     let long = send(&c, chat, "@Alpha @Beta [[sleep:4000]] long job").await;
@@ -172,7 +175,10 @@ async fn send_now_in_a_group_goes_before_the_other_responders() {
             .map(|m| m["seq"].as_i64().unwrap())
             .unwrap()
     };
-    assert!(seq(&beta, "long job") > seq(&alpha, "quick one"), "Beta answered the older message after: {all:?}");
+    assert!(
+        seq(&beta, "long job") > seq(&alpha, "quick one"),
+        "Beta answered the older message after: {all:?}"
+    );
     assert!(queued(&c, chat).await.is_empty());
     h.stop().await;
 }
@@ -223,5 +229,6 @@ async fn waiting_messages_survive_a_restart_and_old_ones_wait_for_send_again() {
 /// A long turn runs in the chat.
 async fn busy(c: &Client, chat: &str) {
     send(c, chat, "[[sleep:20000]] long job").await;
-    eventually(|| async { messages(c, chat).await.iter().any(|m| m["status"] == "streaming").then_some(()) }).await;
+    eventually(|| async { messages(c, chat).await.iter().any(|m| m["status"] == "streaming").then_some(()) })
+        .await;
 }

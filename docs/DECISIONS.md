@@ -1781,8 +1781,8 @@ that fails to load as "Picture no longer available", so they read the same.
   owner asked for an edit icon on hovering the face; making the whole face the target is bigger
   and keeps the pencil from covering the corner of the face.
 - **Shells are owner-only by transport**: they are RPC methods like `command.start`, reachable by
-  this Mac's app and CLI and by paired devices (the owner's own), never by bots, which hold no RPC
-  token and get no MCP tool for them. A paired device can already run commands and write files, so
+  this Mac's app and CLI and by paired devices (the owner's own); bots get no MCP tool for them
+  (but see "Known risk: a bot on this Mac can reach the RPC" below: they could read the token). A paired device can already run commands and write files, so
   refusing it shells would protect nothing. The daemon's `BOSUN_TOKEN`/`BOSUN_URL` are removed from
   the shell's environment. At most 8 shells per host, because each is a process that is easy to
   forget; `exit` closes the tab (as in any terminal app) rather than leaving a dead one.
@@ -1828,3 +1828,23 @@ that fails to load as "Picture no longer available", so they read the same.
 - **A waiting message is shown once, in the tray.** The chat bubble marked "Queued" went: the tray
   is where it can be sent now, edited or removed, and the chat shows what was sent. A group
   message some bots already answered is in the chat, so `chat.queued` leaves it out.
+- **Shells from paired devices are off by default** (Settings › Devices, "Allow shells from paired
+  devices"). This revises "a paired device can already run commands, so refusing it shells would
+  protect nothing": a run command is one the owner wrote in the project's settings, a shell is
+  anything typed. Off, `shell.*` from a device and a device's terminal stream to a shell are
+  refused; only this Mac can switch it (as `host.listen`). A shell's environment is an allowlist
+  (PATH, HOME, USER, LOGNAME, SHELL, LANG, LC_*, TMPDIR, TZ, TERM, COLORTERM, SSH_AUTH_SOCK,
+  `__CF_USER_TEXT_ENCODING`); every `BOSUN_*`, agent key and proxy variable of the daemon stays
+  out, and the login shell's own startup files set the rest. A test daemon honours `BOSUN_SHELL`
+  (a plain shell with the prompt `$ `); a real one always runs `$SHELL -l`.
+- **Known risk: a bot on this Mac can reach the RPC.** Bots that run on the host (not in a
+  computer) run as the owner's user, so they can read `~/.bosun/token`, and the host's token is
+  accepted from this Mac. Such a bot could call any RPC method (`shell.start`, `command.start`,
+  `card.answer`) if it tried. What stops it today is only that its prompt and tools never point
+  there; the earlier note "bots hold no RPC token" was wrong. Not redesigned in this round. Ways
+  out, later: keep the token in the Keychain (or a socket only the app's process can open) instead
+  of a file, or give the app a token the daemon hands over through the Electron main process.
+- **⌘` is a menu accelerator.** macOS uses ⌘` to cycle an app's windows, and a page's keydown may
+  never see it; an item in the app menu (Terminal › New Shell, `CmdOrCtrl+\``) gets it first and
+  sends `bosun:open-shell` to the renderer. The page's own handler stays as a fallback, matching
+  `e.code === 'Backquote'` too; a 400 ms guard keeps one press to one shell when both fire.

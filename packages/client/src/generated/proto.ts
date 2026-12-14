@@ -149,7 +149,12 @@ export type AppSettings = {
 /**
  * Ask before clearing a chat.
  */
-confirm_clear_chat: boolean, };
+confirm_clear_chat: boolean, 
+/**
+ * Paired devices (a phone, another Mac) may open and use shells on this Mac. Off by
+ * default; only this Mac can change it.
+ */
+device_shells: boolean, };
 
 export type ApprovalMode = "ask" | "auto" | "never";
 

@@ -1,4 +1,4 @@
-import { app, BrowserWindow, clipboard, dialog, ipcMain, Menu, type MenuItemConstructorOptions, nativeTheme, session, shell, webContents } from 'electron'
+import { app, BrowserWindow, clipboard, dialog, ipcMain, Menu, MenuItem, type MenuItemConstructorOptions, nativeTheme, session, shell, webContents } from 'electron'
 import { existsSync, mkdirSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { basename, join } from 'node:path'
@@ -227,6 +227,18 @@ void app.whenReady().then(() => {
   if (process.platform === 'darwin') app.dock?.setIcon(icon)
   // An accessory app has no Dock icon and is not made active when its window opens.
   if (QUIET && process.platform === 'darwin') app.setActivationPolicy('accessory')
+  // ⌘` as a menu accelerator: macOS takes the key for "cycle windows" before a page sees it, but
+  // not from the app's own menu. The renderer also listens for it, as a fallback.
+  const menu = Menu.getApplicationMenu()
+  if (menu) {
+    menu.append(
+      new MenuItem({
+        label: 'Terminal',
+        submenu: [{ id: 'new-shell', label: 'New Shell', accelerator: 'CmdOrCtrl+`', click: (_item, win) => (win as BrowserWindow | undefined)?.webContents.send('bosun:open-shell') }],
+      }),
+    )
+    Menu.setApplicationMenu(menu)
+  }
   createWindow()
   app.on('activate', () => {
     if (BrowserWindow.getAllWindows().length === 0) createWindow()

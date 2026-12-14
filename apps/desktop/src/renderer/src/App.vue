@@ -69,15 +69,31 @@ function onKey(e: KeyboardEvent): void {
   // ⌘⇧. (the key reads ">" with Shift held): the panel takes the whole window, or gives it back.
   else if (key === '>' || (key === '.' && e.shiftKey)) toggleExpanded()
   else if (key === '.') togglePanel()
-  // ⌘`: a shell in the folder the bot on screen works in.
-  else if (e.key === '`' && !covered && selectedBot.value) void openShell()
+  // ⌘`: a shell in the folder the bot on screen works in. By code too: on some layouts the key
+  // reads otherwise. The app menu's accelerator is the main way; this is the fallback.
+  else if ((e.key === '`' || e.code === 'Backquote') && !covered) shellKey()
   // ⌘1 to ⌘6: the panel's modes, in the order their icons sit.
   else if (/^[1-6]$/.test(e.key) && !e.shiftKey && !e.altKey && modes.value[Number(e.key) - 1]) setView(modes.value[Number(e.key) - 1]!)
   else return
   e.preventDefault()
 }
-onMounted(() => window.addEventListener('keydown', onKey))
-onBeforeUnmount(() => window.removeEventListener('keydown', onKey))
+/** ⌘`, from the page or from the app menu: whichever comes first opens one shell. */
+let shellAt = 0
+function shellKey(): void {
+  const covered = app.settingsOpen || app.paletteOpen || !!sheet.spec || app.createOpen || app.projectOpen || app.groupOpen
+  if (covered || !selectedBot.value || Date.now() - shellAt < 400) return
+  shellAt = Date.now()
+  void openShell()
+}
+let stopMenuShell: (() => void) | undefined
+onMounted(() => {
+  window.addEventListener('keydown', onKey)
+  stopMenuShell = window.bosunShell.onOpenShell?.(shellKey)
+})
+onBeforeUnmount(() => {
+  window.removeEventListener('keydown', onKey)
+  stopMenuShell?.()
+})
 </script>
 
 <template>

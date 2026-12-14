@@ -1,6 +1,7 @@
 //! Shells the owner opens from the panel's Terminal mode: their own login shell, in the folder a
 //! bot works in, so a command a bot asks them to run is one click away. Only the owner's app and
-//! paired devices reach these (over `/rpc`, like run commands); bots have no tool for them.
+//! paired devices, when the owner allows it in Settings › Devices, reach these (over `/rpc`);
+//! bots have no tool for them.
 //! A shell lives until it is closed, its program exits, or the daemon stops.
 
 use std::path::Path;
@@ -25,12 +26,36 @@ pub struct ShellStartP {
     pub rows: Option<u16>,
 }
 
-/// The owner's login shell: `BOSUN_SHELL` (tests), else `$SHELL`, else `/bin/sh`.
-fn login_shell() -> String {
-    ["BOSUN_SHELL", "SHELL"]
-        .iter()
-        .find_map(|k| std::env::var(k).ok().filter(|s| !s.trim().is_empty()))
-        .unwrap_or_else(|| "/bin/sh".into())
+/// What of the daemon's environment a shell gets: what a login shell needs to start and find
+/// things, and nothing else. The daemon's own token and address, an agent's keys and proxy
+/// settings stay out; the shell's startup files set the rest as in any terminal.
+fn kept_var(name: &str) -> bool {
+    matches!(
+        name,
+        "PATH"
+            | "HOME"
+            | "USER"
+            | "LOGNAME"
+            | "SHELL"
+            | "LANG"
+            | "TMPDIR"
+            | "TZ"
+            | "SSH_AUTH_SOCK"
+            | "__CF_USER_TEXT_ENCODING"
+            | "TERM"
+            | "COLORTERM"
+    ) || name.starts_with("LC_")
+}
+
+/// The owner's shell: `$SHELL` as a login shell, else `/bin/sh`. A test daemon honours
+/// `BOSUN_SHELL` instead, run as a plain (not login) shell with a fixed prompt, so nothing of the
+/// machine (its startup files, host or user name) shows.
+fn shell_program(test: bool) -> (String, Vec<String>, Vec<(String, String)>) {
+    if test && let Some(sh) = std::env::var("BOSUN_SHELL").ok().filter(|s| !s.trim().is_empty()) {
+        return (sh, vec![], vec![("PS1".into(), "$ ".into())]);
+    }
+    let sh = std::env::var("SHELL").ok().filter(|s| !s.trim().is_empty()).unwrap_or_else(|| "/bin/sh".into());
+    (sh, vec!["-l".into()], vec![])
 }
 
 impl Daemon {
@@ -52,16 +77,20 @@ impl Daemon {
         }
         let cwd = self.bot_cwd(&bot);
         let id = crate::db::new_id("sh");
-        let program = login_shell();
+        let (program, args, env) = shell_program(self.config.fake_harness.is_some());
+        let dropped: Vec<String> = std::env::vars_os()
+            .filter_map(|(k, _)| k.into_string().ok())
+            .filter(|k| !kept_var(k) && !env.iter().any(|(e, _)| e == k))
+            .collect();
+        let dropped: Vec<&str> = dropped.iter().map(String::as_str).collect();
         let term = Terminal::spawn(
             &id,
             Spawn {
                 program: &program,
-                args: &["-l".to_string()],
+                args: &args,
                 cwd: Path::new(&cwd),
-                env: &[],
-                // The daemon's own address and token are not the shell's business.
-                env_remove: &["BOSUN_TOKEN", "BOSUN_URL"],
+                env: &env,
+                env_remove: &dropped,
                 cols: p.cols.unwrap_or(100).clamp(20, 500),
                 rows: p.rows.unwrap_or(30).clamp(5, 500),
             },

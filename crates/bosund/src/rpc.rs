@@ -621,8 +621,16 @@ pub async fn dispatch(
         "command.stop" => ok(d.stop_command(p(params)?)?),
         "command.log" => ok(d.command_log(p(params)?)?),
         "command.suggest" => ok(d.suggest_commands(&p::<ProjectP>(params)?.project_id)?),
-        // The owner's own shells. Like run commands, any signed-in client of the owner's may
-        // open one; bots have no way to (they never hold an RPC token).
+        // The owner's own shells. This Mac's app and CLI may open them; a paired device only when
+        // the owner turned on "Allow shells from paired devices" on this Mac.
+        m if m.starts_with("shell.")
+            && conn.is_some_and(|c| c.device_id().is_some())
+            && !d.app_settings().device_shells =>
+        {
+            Err(RpcErr::refused(
+                "shells from paired devices are off; turn them on in Settings › Devices on this Mac",
+            ))
+        }
         "shell.list" => ok(d.list_shells(&p::<BotP>(params)?.bot_id)),
         "shell.start" => ok(d.start_shell(p(params)?)?),
         "shell.close" => {
@@ -1164,7 +1172,13 @@ pub async fn dispatch(
         "chat.unread" => ok(d.mark_read(&p::<ChatP>(params)?.chat_id, None, true)?),
         "chat.compact" => ok(d.compact_chat(&p::<ChatP>(params)?.chat_id).await?),
         "settings.get" => ok(d.app_settings()),
-        "settings.set" => ok(d.set_app_settings(params)?),
+        "settings.set" => {
+            // Whether devices may open shells is this Mac's call, as where it listens is.
+            if params.get("device_shells").is_some() && conn.is_some_and(|c| c.device_id().is_some()) {
+                return Err(RpcErr::refused("only this Mac can allow shells from paired devices"));
+            }
+            ok(d.set_app_settings(params)?)
+        }
         "side.get" => ok(d.side_layout()?),
         "side.set" => ok(d.set_side_layout(p(params)?)?),
         "card.answer" => {

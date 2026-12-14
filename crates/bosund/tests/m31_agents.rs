@@ -722,7 +722,9 @@ async fn the_main_bot_asks_before_a_bot_runs_on_a_paid_key() {
     };
 
     // The key named as the place.
-    let text = text_of(&say(&c, chat, &format!(r#"[[show:bot_update {{"bot":"Plain","source":"{key_id}"}}]]"#)).await);
+    let text = text_of(
+        &say(&c, chat, &format!(r#"[[show:bot_update {{"bot":"Plain","source":"{key_id}"}}]]"#)).await,
+    );
     assert!(text.contains("Asked the owner to approve"), "{text}");
     assert_eq!(source_of(plain["id"].clone()).await, Value::Null, "nothing changed yet");
     // Only a model, which only the key has: the pick lands on the key, and that asks too.

@@ -154,8 +154,8 @@ test('the Library: skills written, imported and given; MCP servers pasted, kept 
     await expect(page.locator('[data-testid="local-tool"][data-tool="images"]')).toBeVisible()
     await shot(page, 'library-tools.png')
     // Bosun's own tools are here too, on for every bot until switched off for one.
-    await page.locator('[data-testid="library-row"][data-name="Browser"]').click()
-    await expect(page.getByTestId('library-detail')).toHaveAttribute('data-name', 'Browser')
+    await page.locator('[data-testid="library-row"][data-name="Agent Browser"]').click()
+    await expect(page.getByTestId('library-detail')).toHaveAttribute('data-name', 'Agent Browser')
     await expect(page.getByTestId('builtin-tools')).toContainText('browser_open')
     await expect(page.getByTestId('library-detail')).toContainText('Built into Bosun')
     await page.locator('[data-assign="some"]').click()
@@ -171,7 +171,7 @@ test('the Library: skills written, imported and given; MCP servers pasted, kept 
     await expect(page.getByTestId('bot-library-item')).toHaveCount(2)
     // Its built-in tools, the browser switched off above; switched back on from here.
     await expect(page.getByTestId('bot-builtin-item')).toHaveCount(7)
-    const browser = page.locator('[data-testid="bot-builtin-item"][data-name="Browser"] input')
+    const browser = page.locator('[data-testid="bot-builtin-item"][data-name="Agent Browser"] input')
     await expect(browser).not.toBeChecked()
     await browser.check()
     await expect.poll(() => items('tool').find((i) => i.id === 'builtin:browser')!.assign).toBe('all')

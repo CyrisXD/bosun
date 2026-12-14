@@ -679,7 +679,7 @@ async fn built_in_tools_are_switched_per_bot() {
     assert!(called.contains("switched off this bot's browser tools"), "{called}");
     // Its prompt says what is off, so it doesn't plan on it.
     let args = text_of(&say(&c, chat, "[[args]]").await);
-    assert!(args.contains("switched these Bosun tools off for you: Browser."), "{args}");
+    assert!(args.contains("switched these Bosun tools off for you: Agent Browser."), "{args}");
     // Run commands and simulators are switches too.
     assert_eq!(crate_builtin("run_start"), Some("run"));
     assert_eq!(crate_builtin("sim_boot"), Some("devices"));

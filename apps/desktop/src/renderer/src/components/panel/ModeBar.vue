@@ -12,7 +12,7 @@ const ICON: Record<PanelMode, { icon: LucideIcon; label: string }> = {
   files: { icon: FolderTree, label: 'Files' },
   source: { icon: GitBranch, label: 'Source control' },
   terminal: { icon: SquareTerminal, label: 'Terminal' },
-  computer: { icon: Monitor, label: 'Computer' },
+  computer: { icon: Monitor, label: 'Agent Browser' },
 }
 const dots = computed(() => app.modeDots[selKey.value] ?? [])
 </script>

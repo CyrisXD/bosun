@@ -38,7 +38,7 @@ const MIGRATED: &str = "library.migrated";
 /// Bosun's own tools a bot can be without, in groups the owner switches per bot: id, name, what
 /// it is for. A bot has them all unless its `settings.builtin_off` names one.
 pub const BUILTINS: &[(&str, &str, &str)] = &[
-    ("browser", "Browser", "Open, read and click web pages, and sign in with logins from the vault."),
+    ("browser", "Agent Browser", "Open, read and click web pages, and sign in with logins from the vault."),
     ("computer", "Computer", "Run commands on its own Linux computer and use its screen."),
     ("workers", "Workers", "Start coding agents in worktrees and follow what they do."),
     ("vault", "Vault requests", "Ask the owner for a secret and make web requests that use one."),

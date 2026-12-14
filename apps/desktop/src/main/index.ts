@@ -3,7 +3,7 @@ import { existsSync, mkdirSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { basename, join } from 'node:path'
 import icon from '../../resources/icon.png?asset'
-import { bosunHome, daemonBinary, ensureLocalDaemon, stopDemoDaemon, demoWasUsed, stopOwnDaemon } from './daemon'
+import { bosunHome, daemonBinary, ensureLocalDaemon, stopDemoDaemon, demoWasUsed, stopLocalDaemon, stopOwnDaemon } from './daemon'
 import { loadHosts, saveHosts } from './hosts'
 import { installService } from './service'
 
@@ -78,6 +78,18 @@ ipcMain.handle('bosun:set-badge', (_e, n: unknown) => {
   app.setBadgeCount(count)
 })
 ipcMain.handle('bosun:stop-demo', () => stopDemoDaemon())
+// Restart everything: this Mac's daemon (and the demo one) stops, then the app starts again and
+// starts a fresh daemon. In development the app reloads instead (electron-vite ends with it).
+ipcMain.handle('bosun:restart-all', async () => {
+  await Promise.all([stopLocalDaemon(), stopDemoDaemon()])
+  if (process.env.ELECTRON_RENDERER_URL || process.env.BOSUN_E2E) {
+    for (const w of BrowserWindow.getAllWindows()) w.webContents.reloadIgnoringCache()
+    return
+  }
+  demoStopped = true
+  app.relaunch()
+  app.exit(0)
+})
 ipcMain.handle('bosun:started', () => started)
 ipcMain.handle('bosun:hosts', () => loadHosts(app.getPath('userData')))
 ipcMain.handle('bosun:save-hosts', (_e, list: unknown) => saveHosts(app.getPath('userData'), list))

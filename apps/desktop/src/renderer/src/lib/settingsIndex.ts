@@ -47,6 +47,7 @@ export const INDEX: SettingEntry[] = [
   { page: 'general', label: 'Sound when a bot finishes', words: 'sound chime audio done finished notify alert' },
   { page: 'general', label: 'Ask before clearing a chat', words: 'clear confirm' },
   { page: 'general', label: 'Start Bosun at login', words: 'login startup service launch' },
+  { page: 'general', label: 'Restart Bosun', words: 'restart reload relaunch reboot daemon core' },
   { page: 'general', label: 'Demo mode', words: 'sample' },
   { page: 'appearance', label: 'Theme', words: 'dark light colour color' },
   { page: 'appearance', label: 'Still faces', words: 'static animation motion blink bot faces' },

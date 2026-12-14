@@ -10,7 +10,7 @@ import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { FIELD, LIST } from '../lib/botEdit'
 import { SOUNDS, finishSound, finishSoundOn, playSound, setFinishSound, setFinishSoundOn } from '../lib/sounds'
 import { PAGES, type SettingEntry, type SettingsPage, searchSettings, settingKey } from '../lib/settingsIndex'
-import { app, restartDemo, selectedHost, setConfirmClear, setDemo, setShowTools, setTheme } from '../store'
+import { app, restartAll, restartDemo, selectedHost, setConfirmClear, setDemo, setShowTools, setTheme } from '../store'
 import AgentsSettings from './AgentsSettings.vue'
 import HostsSettings from './HostsSettings.vue'
 import LibraryPage from './library/LibraryPage.vue'
@@ -29,6 +29,7 @@ const GROUPS = [...new Set(NAV.map((p) => p.group))].map((g) => ({ label: g, pag
 const LIBRARY: Record<string, 'skill' | 'mcp' | 'tool'> = { skills: 'skill', mcp: 'mcp', tools: 'tool' }
 const open = computed(() => NAV.find((t) => t.id === app.settingsTab) ?? NAV[0]!)
 const service = ref('')
+const restartAsked = ref(false)
 
 async function install(): Promise<void> {
   const r = await window.bosunShell.installService()
@@ -206,6 +207,14 @@ const ITEM = 'flex h-8 w-full items-center gap-2.5 rounded-lg px-2 text-left'
                   </SettingsRow>
                   <SettingsRow v-if="app.demo" label="Start the demo over">
                     <UiButton size="sm" :disabled="app.demoSwitching" data-testid="demo-restart" @click="restartDemo">Start over</UiButton>
+                  </SettingsRow>
+                  <SettingsRow label="Restart Bosun" :hint="restartAsked ? 'Replies that are running now stop. Their chats stay.' : 'Stops Bosun on this Mac and starts it and the app again.'">
+                    <UiButton v-if="app.restarting" size="sm" disabled data-testid="restart-all">Restarting…</UiButton>
+                    <div v-else-if="restartAsked" class="flex items-center gap-1.5">
+                      <UiButton size="sm" variant="ghost" data-testid="restart-cancel" @click="restartAsked = false">Cancel</UiButton>
+                      <UiButton size="sm" variant="primary" data-testid="restart-confirm" @click="restartAll">Restart now</UiButton>
+                    </div>
+                    <UiButton v-else size="sm" data-testid="restart-all" @click="restartAsked = true">Restart</UiButton>
                   </SettingsRow>
                 </div>
               </SettingsGroup>

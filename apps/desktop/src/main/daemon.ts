@@ -145,6 +145,28 @@ export async function stopDemoDaemon(): Promise<void> {
   for (let i = 0; i < 50 && (await healthy(running.port)); i++) await new Promise((r) => setTimeout(r, 100))
 }
 
+/** Stop this Mac's daemon, whoever started it, and wait until it is gone. The next
+ * `ensureLocalDaemon` starts a fresh one. A daemon the app was pointed at (`BOSUN_URL`) is left
+ * alone. Returns whether one was stopped. */
+export async function stopLocalDaemon(): Promise<boolean> {
+  if (process.env.BOSUN_URL && process.env.BOSUN_TOKEN) return false
+  const running = readEndpoint(bosunHome())
+  // Only a daemon that answers on the port it wrote: a stale file may name a pid reused since.
+  if (!running?.pid || !(await healthy(running.port))) return false
+  const kill = (signal: NodeJS.Signals): void => {
+    try {
+      process.kill(running.pid, signal)
+    } catch {
+      // already gone
+    }
+  }
+  kill('SIGTERM')
+  for (let i = 0; i < 100 && (await healthy(running.port)); i++) await new Promise((r) => setTimeout(r, 100))
+  if (await healthy(running.port)) kill('SIGKILL')
+  child = null
+  return true
+}
+
 /** Stop a daemon this app started. Only tests do this; normally the daemon keeps running. */
 export function stopOwnDaemon(): void {
   if (child?.pid) {

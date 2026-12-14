@@ -76,6 +76,8 @@ export const app = reactive({
   demo: DEMO,
   /** A switch into or out of the demo is under way: the app is about to reload. */
   demoSwitching: false,
+  /** Bosun is restarting (Settings › General): the app is about to start again. */
+  restarting: false,
   error: '',
   hosts: [] as HostConn[],
   /** What is open: a bot's chat, or a group (then `botId` is empty). */
@@ -1124,6 +1126,13 @@ export async function setDemo(on: boolean): Promise<void> {
 }
 
 /** Start the demo over with fresh sample data. */
+/** Restart Bosun: this Mac's daemon stops and the app starts again with a fresh one. */
+export async function restartAll(): Promise<void> {
+  if (app.restarting) return
+  app.restarting = true
+  await window.bosunShell.restartAll()
+}
+
 export async function restartDemo(): Promise<void> {
   if (app.demoSwitching) return
   app.demoSwitching = true

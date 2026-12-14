@@ -6,6 +6,7 @@ const shell = {
   local: (demo = false) => ipcRenderer.invoke('bosun:local', demo) as Promise<{ url: string; token: string } | { error: string }>,
   /** Stop the demo daemon (demo mode was switched off, or its data should start over). */
   stopDemo: () => ipcRenderer.invoke('bosun:stop-demo') as Promise<void>,
+  restartAll: () => ipcRenderer.invoke('bosun:restart-all') as Promise<void>,
   /** Remote hosts the owner added earlier. */
   hosts: () => ipcRenderer.invoke('bosun:hosts') as Promise<{ key: string; url: string; token: string }[]>,
   saveHosts: (list: { key: string; url: string; token: string }[]) => ipcRenderer.invoke('bosun:save-hosts', list) as Promise<void>,

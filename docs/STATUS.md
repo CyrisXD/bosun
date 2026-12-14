@@ -1325,6 +1325,10 @@ Gaps: no confirmation email, so anyone can add someone else's address.
   and down (2 GB to 6 GB and to 1 GB). The size is left out of the VM's stamp and kept in
   `vm/<bot>/size`, so a VM made before sizes existed is not remade. Tests: `isolation`,
   `vmsize.spec.ts`.
+- **Restart Bosun**: Settings › General › Restart Bosun (asked in place) stops this Mac's daemon,
+  waits until it is gone (SIGKILL after 10 s), stops a demo daemon too, then relaunches the app,
+  which starts a fresh daemon. In development and tests the window reloads instead (electron-vite
+  ends with the app). Test: `restart.spec.ts`. The packaged relaunch was not run.
 - **One Bosun across servers**: when the app is connected to this Mac and to a server, it gets a
   pairing link from the server (`host.pair_link`) and hands it to this Mac's daemon (`peer.add`),
   which pairs as a device of its own ("Main Bosun on <Mac>", revocable there like any device) and

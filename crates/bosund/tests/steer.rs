@@ -1,0 +1,137 @@
+//! The owner is never stuck behind a turn: messages sent while a bot works wait in a queue the
+//! daemon owns, and each can be sent now (the running turn stops) or taken back. A bot asked by
+//! another bot puts its card in its own chat, and the bot that asked stops waiting on it.
+
+mod common;
+
+use bosun_cli::Client;
+use common::*;
+use serde_json::{Value, json};
+
+async fn messages(c: &Client, chat: &str) -> Vec<Value> {
+    c.call("chat.messages", json!({ "chat_id": chat })).await.unwrap().as_array().cloned().unwrap()
+}
+
+async fn queued(c: &Client, chat: &str) -> Vec<String> {
+    let all = c.call("chat.queued", json!({})).await.unwrap();
+    all[chat]
+        .as_array()
+        .map(|a| a.iter().map(|v| v.as_str().unwrap().to_string()).collect())
+        .unwrap_or_default()
+}
+
+async fn send(c: &Client, chat: &str, text: &str) -> String {
+    let m = c.call("chat.send", json!({ "chat_id": chat, "text": text })).await.unwrap();
+    m["id"].as_str().unwrap().to_string()
+}
+
+/// The newest finished bot message whose text has `needle`.
+async fn reply_with(c: &Client, chat: &str, needle: &str) -> String {
+    eventually(|| async {
+        messages(c, chat)
+            .await
+            .iter()
+            .rev()
+            .filter(|m| m["role"] == "bot" && m["status"] != "streaming")
+            .map(text_of)
+            .find(|t| t.contains(needle))
+    })
+    .await
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn queued_messages_can_be_sent_now_or_taken_back() {
+    let home = tempfile::tempdir().unwrap();
+    let h = start(home.path()).await;
+    let c = client(&h).await;
+    let bot = make_bot(&c, "Slow").await;
+    let chat = bot["chat_id"].as_str().unwrap();
+
+    send(&c, chat, "[[sleep:20000]] long job").await;
+    eventually(|| async {
+        messages(&c, chat).await.iter().any(|m| m["status"] == "streaming").then_some(())
+    })
+    .await;
+    let second = send(&c, chat, "second").await;
+    let third = send(&c, chat, "third").await;
+    assert_eq!(queued(&c, chat).await, [second.clone(), third.clone()]);
+
+    // Taken back: it leaves the chat and the queue, and its words come back to edit.
+    let back = c.call("chat.unqueue", json!({ "chat_id": chat, "message_id": third })).await.unwrap();
+    assert_eq!(back["text"], "third");
+    assert_eq!(queued(&c, chat).await, [second.as_str()]);
+    assert!(!messages(&c, chat).await.iter().any(|m| m["id"] == third.as_str()));
+
+    // Sent now: the long turn stops and this one runs next, long before the sleep would end.
+    let started = std::time::Instant::now();
+    c.call("chat.steer", json!({ "chat_id": chat, "message_id": second })).await.unwrap();
+    reply_with(&c, chat, "You said: second").await;
+    assert!(started.elapsed().as_secs() < 15, "it did not wait for the long turn");
+    assert!(queued(&c, chat).await.is_empty());
+    assert!(
+        c.call("chat.steer", json!({ "chat_id": chat, "message_id": second })).await.is_err(),
+        "it ran already"
+    );
+    h.stop().await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_turn_waiting_on_a_card_does_not_leave_the_chat_dead() {
+    let home = tempfile::tempdir().unwrap();
+    let h = start(home.path()).await;
+    let c = client(&h).await;
+    let bot = make_bot(&c, "Asker").await;
+    let chat = bot["chat_id"].as_str().unwrap();
+
+    send(&c, chat, r#"[[permission:Bash {"command":"ls"}]]"#).await;
+    eventually(|| async {
+        (!c.call("card.pending", json!({})).await.unwrap().as_array().unwrap().is_empty()).then_some(())
+    })
+    .await;
+    let next = send(&c, chat, "never mind, do this instead").await;
+    assert_eq!(queued(&c, chat).await, [next.as_str()]);
+
+    c.call("chat.steer", json!({ "chat_id": chat, "message_id": next })).await.unwrap();
+    reply_with(&c, chat, "You said: never mind").await;
+    // The card the stopped turn waited on is closed, not left asking.
+    assert!(c.call("card.pending", json!({})).await.unwrap().as_array().unwrap().is_empty());
+    let card = messages(&c, chat).await.iter().find_map(|m| block(m, "approval").cloned()).unwrap();
+    assert_eq!(card["decision"], "gone");
+    h.stop().await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_bot_asked_by_another_shows_its_card_in_its_own_chat_and_the_asker_does_not_hang() {
+    let home = tempfile::tempdir().unwrap();
+    let h = start(home.path()).await;
+    let c = client(&h).await;
+    let main =
+        c.call("bot.create", json!({ "name": "Bosun", "colour": "#44e3ff", "kind": "main" })).await.unwrap();
+    let main_chat = main["chat_id"].as_str().unwrap();
+    let qwen = make_bot(&c, "Qwen").await;
+    let qwen_chat = qwen["chat_id"].as_str().unwrap();
+
+    send(
+        &c,
+        main_chat,
+        r#"[[show:bot_message {"to":"Qwen","message":"[[permission:Bash {\"command\":\"ls\"}]]"}]]"#,
+    )
+    .await;
+    // The main bot's turn ends at once and says why, instead of waiting ten minutes.
+    let said = reply_with(&c, main_chat, "is waiting on the owner").await;
+    assert!(said.contains("Qwen is waiting on the owner") && said.contains("Qwen's own chat"), "{said}");
+
+    // The card is in Qwen's own chat, which the owner can open, with a line saying who asked.
+    let pending = c.call("card.pending", json!({})).await.unwrap();
+    let card = &pending[0];
+    assert_eq!(card["chat_id"], qwen_chat, "{pending}");
+    let own = messages(&c, qwen_chat).await;
+    let with_card = own.iter().find(|m| block(m, "approval").is_some()).expect("the card in Qwen's chat");
+    assert!(text_of(with_card).contains("Bosun asked me something"), "{}", text_of(with_card));
+
+    // Answered: Qwen finishes, and its answer comes back to the main bot as a new message.
+    c.call("card.answer", json!({ "card_id": card["card_id"], "answer": "allow" })).await.unwrap();
+    let later = reply_with(&c, main_chat, "[message from Qwen]").await;
+    assert!(later.contains("Bash allowed"), "{later}");
+    h.stop().await;
+}

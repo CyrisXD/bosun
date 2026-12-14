@@ -66,6 +66,7 @@ test('a model served on this Mac is a model source by itself, picked in the run 
     await menu.locator('[data-tab="signin"]').press('ArrowRight')
     for (const theme of ['light', 'dark']) {
       await page.evaluate((t) => document.documentElement.setAttribute('data-theme', t), theme)
+      await page.waitForTimeout(300)
       await shot(page, `run-picker-tabs-${theme}.png`)
     }
     await qwen.click()

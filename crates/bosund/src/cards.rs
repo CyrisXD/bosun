@@ -41,10 +41,29 @@ impl Daemon {
         if let Some(o) = payload.as_object_mut() {
             o.insert("from_owner".into(), json!(ctx.from_owner));
         }
+        // A bot answering another bot runs in their direct chat, which the owner never opens. Its
+        // card goes to the bot's own chat as a message of its own, where "Show" finds it; the
+        // turn it belongs to is kept, so the card closes with that turn.
+        let (chat_id, message_id) = match self.away_from_owner(ctx) {
+            Some((own_chat, asker)) => {
+                if let Some(o) = payload.as_object_mut() {
+                    o.insert("turn".into(), json!(ctx.message_id));
+                    o.insert("asked_by".into(), json!(asker));
+                }
+                let m = self.post_message(
+                    &own_chat,
+                    Role::Bot,
+                    Some(ctx.bot_id.clone()),
+                    vec![Block::Text { text: format!("{asker} asked me something. To answer, I need you:") }],
+                )?;
+                (own_chat, m.id)
+            }
+            None => (ctx.chat_id.clone(), ctx.message_id.clone()),
+        };
         self.db.insert_card(&Card {
             id: id.clone(),
-            chat_id: ctx.chat_id.clone(),
-            message_id: ctx.message_id.clone(),
+            chat_id: chat_id.clone(),
+            message_id: message_id.clone(),
             bot_id: ctx.bot_id.clone(),
             kind: kind.into(),
             payload,
@@ -53,10 +72,30 @@ impl Daemon {
             created_at: now,
             expires_at,
         })?;
-        self.push_block(&ctx.chat_id, &ctx.message_id, make(&id, expires_at))?;
+        self.push_block(&chat_id, &message_id, make(&id, expires_at))?;
         self.set_status(&ctx.bot_id, BotStatus::Waiting);
         self.hub.changed("cards");
+        self.turns.card_posted.notify_waiters();
         Ok(id)
+    }
+
+    /// A turn in a direct chat (a bot answering another bot): the bot's own chat and the name of
+    /// the bot that asked.
+    fn away_from_owner(&self, ctx: &TurnCtx) -> Option<(String, String)> {
+        let chat = self.db.chat(&ctx.chat_id).ok()?;
+        if chat.kind != ChatKind::Direct {
+            return None;
+        }
+        let me = self.db.bot(&ctx.bot_id).ok()?;
+        let asker = chat
+            .id
+            .strip_prefix("direct_")
+            .and_then(|ids| {
+                self.db.bots().ok()?.into_iter().find(|b| b.id != me.id && ids.contains(b.id.as_str()))
+            })
+            .map(|b| b.name)
+            .unwrap_or_else(|| "Another bot".into());
+        Some((me.chat_id, asker))
     }
 
     /// Put a card in the chat as a message of its own, for something that happens outside a turn
@@ -179,7 +218,7 @@ impl Daemon {
     /// still held open somewhere (a program the agent left running).
     pub fn close_turn_cards(&self, message_id: &str) {
         for card in self.db.pending_cards().unwrap_or_default() {
-            if card.message_id == message_id
+            if (card.message_id == message_id || card.payload["turn"].as_str() == Some(message_id))
                 && matches!(card.kind.as_str(), "approval" | "vault" | "budget" | "code" | "limit" | "signin")
             {
                 let _ = self.retire_card(&card.id, "gone");

@@ -1744,3 +1744,18 @@ that fails to load as "Picture no longer available", so they read the same.
   marks `main` just before glass landed; `docs/screenshots/bot-faces-classic-vs-glass.png` shows both.
 - **One setting for every face**, kept per device in `localStorage` (`bosun.faceLook`), not on the
   host: it is how this screen draws, like the theme.
+
+## Model sources, cards from bot-to-bot turns, the owner's queue (2026-12-14)
+- **No silent source pick.** When the main bot names a model that more than one place serves and no
+  place, the tool call fails and tells it to ask the owner. Picking a "best" place (say, local
+  first) is what put the owner's OpenRouter bot on Splash. A model in exactly one place goes there.
+- **A card from a direct (bot-to-bot) turn lives in the asked bot's own chat**, as its own message,
+  with `payload.turn` holding the turn's message so `close_turn_cards` still closes it. Direct chats
+  have no view in the apps, and adding one would be a second place to look.
+- **The asker stops waiting once the bot it asked waits on the owner.** `bot_message` returns at
+  once and the late answer starts a new turn in the asker's chat (not from the owner). Before, the
+  main bot held its turn (and so its chat) for up to ten minutes.
+- **The daemon owns the queue of the owner's messages.** Each queued message gets a runner that, once
+  the chat lock is free, runs the queue's front, so reordering (Send now) needs no lock games.
+  Send now cancels the running turn rather than denying its card and letting it go on: the owner
+  asked for this message next, not for the old turn to finish.

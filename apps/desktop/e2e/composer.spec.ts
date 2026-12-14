@@ -223,6 +223,44 @@ test('a message sent while the bot is still replying says it is queued until its
   }
 })
 
+test('a waiting message can be sent now, edited or removed, even behind a card', async () => {
+  const t = await launch()
+  const { page, rpc } = t
+  try {
+    rpc('bot.create', { name: 'Atlas', colour: '#44e3ff', kind: 'personal' })
+    await page.locator('[data-testid="bot-row"][data-bot="Atlas"]').click()
+    // The bot waits on an approval card: the chat is not dead.
+    await say(page, '[[permission:Bash {"command":"ls"}]]')
+    await expect(page.locator('[data-block="approval"]')).toBeVisible()
+    await say(page, 'first thought')
+    await say(page, 'never mind, check the logs instead')
+    const tray = page.getByTestId('queued-tray')
+    await expect(tray.getByTestId('queued-row')).toHaveCount(2)
+    for (const theme of ['light', 'dark']) {
+      await page.evaluate((th) => document.documentElement.setAttribute('data-theme', th), theme)
+      await page.waitForTimeout(300)
+      await shot(page, `queued-tray-${theme}.png`)
+    }
+    // Remove one; take the other back to edit, then send it now.
+    await tray.getByTestId('queued-row').filter({ hasText: 'first thought' }).getByTestId('queued-remove').click()
+    await expect(tray.getByTestId('queued-row')).toHaveCount(1)
+    await expect(page.locator('[data-role="user"]').filter({ hasText: 'first thought' })).toHaveCount(0)
+    await tray.getByTestId('queued-edit').click()
+    await expect(page.getByTestId('queued-tray')).toHaveCount(0)
+    await expect(page.getByTestId('composer')).toHaveValue('never mind, check the logs instead')
+    await page.getByTestId('composer').fill('check the logs')
+    await page.getByTestId('composer').press('Enter')
+    await expect(page.getByTestId('queued-row')).toHaveCount(1)
+    await page.getByTestId('queued-now').click()
+    // The turn in the way stops, its card closes, and this one runs.
+    await expect(page.locator('[data-role="bot"]').last()).toContainText('You said: check the logs', { timeout: 15_000 })
+    await expect(page.locator('[data-block="approval"]')).toHaveAttribute('data-decided', 'true')
+    await expect(page.getByTestId('queued-tray')).toHaveCount(0)
+  } finally {
+    await t.close()
+  }
+})
+
 test('the menu groups models by where they run, and a model from an API key runs there', async () => {
   const t = await launch()
   const { page, rpc } = t

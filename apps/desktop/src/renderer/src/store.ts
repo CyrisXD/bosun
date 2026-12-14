@@ -36,6 +36,8 @@ export interface HostConn {
   harnesses: string[]
   /** Cards that wait for an answer, oldest first. */
   cards: PendingCard[]
+  /** The owner's messages waiting behind a running turn, per chat id, in the order they run. */
+  queued: Record<string, string[]>
   /** Clients paired with this host. */
   devices: Device[]
   /** Settings the daemon keeps for every app (null until read). */
@@ -608,6 +610,7 @@ async function refresh(host: HostConn, topic: string): Promise<void> {
     if (all || topic === 'runs') host.runs = await c.call('run.list', { limit: 100 })
     if (all || topic === 'workers') host.workers = await c.call('worker.list', {})
     if (all || topic === 'cards') host.cards = await c.call('card.pending')
+    if (all || topic === 'queue') host.queued = await c.call('chat.queued')
     if (all || topic === 'computers') host.computers = await c.call('computer.list')
     if (all || topic === 'vault') host.vault = await c.call('vault.list')
     if (all || topic === 'accounts') host.accounts = await c.call('account.list')
@@ -675,7 +678,7 @@ watch(
 export function addHost(def: { key: string; url: string; token: string; local: boolean }): HostConn {
   const client = markRaw(new BosunClient({ url: def.url, token: def.token }))
   const host = reactive<HostConn>({
-    ...def, client, state: 'connecting', info: null, bots: [], groups: [], projects: [], items: [], routines: [], runs: [], workers: [], vault: [], computers: [], accounts: [], agents: [], harnesses: [], cards: [], devices: [], settings: null, side: null,
+    ...def, client, state: 'connecting', info: null, bots: [], groups: [], projects: [], items: [], routines: [], runs: [], workers: [], vault: [], computers: [], accounts: [], agents: [], harnesses: [], cards: [], queued: {}, devices: [], settings: null, side: null,
   }) as HostConn
   app.hosts.push(host)
   client.on('state', (s) => (host.state = s))
@@ -834,6 +837,24 @@ export async function send(text: string, attachments: Attachment[] = [], mention
   if (!host || !chatId) return
   const m = await host.client.call('chat.send', { chat_id: chatId, text, attachments, mentions, ...(skill ? { skill } : {}) })
   upsertMessage(chatState(host, chatId), m)
+}
+
+/** Send a waiting message now: the turn in its way stops and it runs next. */
+export async function steerQueued(messageId: string): Promise<void> {
+  const host = selectedHost.value
+  const chatId = selectedChatId.value
+  if (host && chatId) await host.client.call('chat.steer', { chat_id: chatId, message_id: messageId })
+}
+
+/** Take a waiting message back; gives its text to edit. */
+export async function unqueue(messageId: string): Promise<string> {
+  const host = selectedHost.value
+  const chatId = selectedChatId.value
+  if (!host || !chatId) return ''
+  const { text } = await host.client.call('chat.unqueue', { chat_id: chatId, message_id: messageId })
+  const st = chatState(host, chatId)
+  st.messages = st.messages.filter((m) => m.id !== messageId)
+  return text
 }
 
 const SHOT = 'bosun-shot:'

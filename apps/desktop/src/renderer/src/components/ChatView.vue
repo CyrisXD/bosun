@@ -8,6 +8,7 @@ import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { UiButton } from '@bosun/ui'
 import { RUNNING, app, canClear, chatKey, earlier, groupNeeds, isClearing, loadEarlier, requestClear, loadOlder, needsOf, needsYou, openWorker, selectChat, selectedBot, selectedChat, selectedChatId, selectedGroup, selectedHost, setView } from '../store'
 import Composer from './Composer.vue'
+import QueuedMessages from './QueuedMessages.vue'
 import { live } from '../lib/usage'
 import MessageRow from './MessageRow.vue'
 import ViewHeader from './ViewHeader.vue'
@@ -34,16 +35,10 @@ const messages = computed<Message[]>(() => selectedChat.value?.messages ?? [])
 const start = computed(() => Math.max(0, messages.value.length - WINDOW - extra.value))
 const rows = computed(() => messages.value.slice(start.value))
 const busy = computed(() => messages.value[messages.value.length - 1]?.status === 'streaming')
-/** Messages sent while a reply was still being made: each waits for the turn before it. */
-const queued = computed(() => {
-  const ids = new Set<string>()
-  let replying = false
-  for (const m of messages.value) {
-    if (m.role === 'bot') replying = m.status === 'streaming'
-    else if (m.role === 'user' && replying) ids.add(m.id)
-  }
-  return ids
-})
+/** The owner's messages waiting behind a running turn, as the daemon queues them. */
+const queuedIds = computed(() => selectedHost.value?.queued[selectedChatId.value ?? ''] ?? [])
+const queued = computed(() => new Set(queuedIds.value))
+const queuedMessages = computed(() => queuedIds.value.flatMap((id) => messages.value.find((m) => m.id === id) ?? []))
 const running = computed(() => (selectedHost.value?.workers ?? []).filter((w) => w.bot_id === bot.value?.id && RUNNING.includes(w.status)))
 const botsById = computed(() => new Map((selectedHost.value?.bots ?? []).map((b) => [b.id, b])))
 /** A group's members, for @ autocomplete. */
@@ -299,6 +294,7 @@ watch(matches, (m) => m.length && void goTo(m.length - 1))
         <UiButton size="sm" variant="outline" class="bg-background" data-testid="needs-show" @click="showNeed">{{ barNeed.kind === 'card' ? 'Show' : 'Open terminal' }}</UiButton>
       </div>
     </div>
+    <QueuedMessages v-if="queuedMessages.length" :messages="queuedMessages" :edit="(t: string) => composer?.setText(t)" />
     <Composer ref="composer" :busy="busy" :placeholder="group ? `Message ${title}: @Name picks who answers` : `Message ${title}`" :mentions="group ? members : undefined" />
   </section>
 </template>

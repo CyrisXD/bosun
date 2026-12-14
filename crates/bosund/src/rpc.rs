@@ -165,6 +165,9 @@ pub const METHODS: &[&str] = &[
     "chat.subscribe",
     "chat.unsubscribe",
     "chat.cancel",
+    "chat.queued",
+    "chat.steer",
+    "chat.unqueue",
     "chat.clear",
     "chat.archive",
     "chat.compact",
@@ -1089,6 +1092,20 @@ pub async fn dispatch(
             ok(count)
         }
         "chat.cancel" => ok(d.cancel_turn(&p::<ChatP>(params)?.chat_id)),
+        "chat.queued" => ok(d.queued()),
+        "chat.steer" | "chat.unqueue" => {
+            #[derive(Deserialize)]
+            struct P {
+                chat_id: String,
+                message_id: String,
+            }
+            let P { chat_id, message_id } = p(params)?;
+            if method == "chat.steer" {
+                ok(d.steer(&chat_id, &message_id)?)
+            } else {
+                ok(json!({ "text": d.unqueue(&chat_id, &message_id)? }))
+            }
+        }
         "chat.clear" => ok(d.clear_chat(&p::<ChatP>(params)?.chat_id).await?),
         "chat.archive" => {
             #[derive(Deserialize)]

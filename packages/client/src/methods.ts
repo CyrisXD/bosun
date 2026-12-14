@@ -269,6 +269,12 @@ export interface Methods {
   'chat.subscribe': [{ chat_id: string }, null]
   'chat.unsubscribe': [{ chat_id: string }, null]
   'chat.cancel': [{ chat_id: string }, boolean]
+  /** The owner's messages that wait for the turn before them, per chat, in the order they run. */
+  'chat.queued': [void, Record<string, string[]>]
+  /** Send a waiting message now: the running turn stops (its waiting card closes) and this runs next. */
+  'chat.steer': [{ chat_id: string; message_id: string }, null]
+  /** Take a waiting message back before it runs; its text comes back to edit. */
+  'chat.unqueue': [{ chat_id: string; message_id: string }, { text: string }]
   'chat.clear': [{ chat_id: string }, Message]
   'chat.archive': [{ chat_id: string; before_seq?: number; limit?: number }, Message[]]
   'chat.compact': [{ chat_id: string }, number]

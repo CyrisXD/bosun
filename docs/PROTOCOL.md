@@ -63,7 +63,9 @@ undone}`: the main bot gave an item; Undo is `library.undo`). Cards (`decision`,
 `card.answer {card_id, answer}`. Cards never block the chat. A card that waits for an answer
 (`approval`, `vault`, `budget`) closes as `"gone"` ("No longer waiting") when the bot that
 asked stops waiting (its call was dropped, its turn ended), and when the daemon starts: nothing
-waits for it after that. `card.answer` on a closed card is error -32010.
+waits for it after that. `card.answer` on a closed card is error -32010. A card asked in a direct (bot-to-bot)
+turn is posted in the asking bot's own chat as a message of its own; its payload's `turn` names the
+turn it closes with.
 
 ## Core methods (M1 to M3)
 The first milestones' methods, which later sections build on. Shapes are in the generated proto.
@@ -80,6 +82,9 @@ The first milestones' methods, which later sections build on. Shapes are in the 
 | `chat.get` | `{chat_id}` | `Chat` | |
 | `chat.unsubscribe` | `{chat_id}` | `null` | Stops `chat.event` for that chat on this socket. Closing the socket does the same. |
 | `chat.cancel` | `{chat_id}` | `boolean` | Stops the running turn. `false` when nothing was running. |
+| `chat.queued` | none | `{[chat_id]: message_id[]}` | The owner's messages waiting behind a running turn, in the order they run. Signal: `queue`. |
+| `chat.steer` | `{chat_id, message_id}` | `null` | Send a waiting message now: it goes to the front and the running turn stops (a card it waits on closes as `gone`). |
+| `chat.unqueue` | `{chat_id, message_id}` | `{text}` | Take a waiting message back: deleted from the chat and the queue; its text comes back to edit. |
 | `item.add` | `{bot_id, title, body?, status?}` | `Item` | Status is `needs_you`, `in_progress`, `waiting` or `done`. Signal: `items`. |
 | `item.set` | `{id, status?, title?, body?}` | `Item` | Only the given fields change. |
 | `item.comment` | `{id, text}` | `Item` | Appends `{at, text}` to the item's `comments`. |
@@ -447,6 +452,11 @@ Library tools of the main bot: `library_list` (read), `library_skill_add`, `libr
 `library_give` and `library_delete`. Adding a skill, or giving an item to a bot that is not
 working, happens without a card and leaves an "Added X to Y · Undo" line (`library_added`) in its
 chat; giving an MCP server, adding a server and deleting always ask with a card.
+
+`model_list {harness?, search?}` (read) lists where an agent's models run and the models of each.
+`bot_create` and `bot_update` take `source` (`signin`, `openrouter`, `ollama`, `splash`, `lmstudio`
+or a key source's id). A model that more than one place serves needs it: without it the call fails
+and asks the bot to ask the owner. Replies end "It runs <model> from <place>."
 
 ## The browser pane (M20)
 

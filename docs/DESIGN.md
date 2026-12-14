@@ -344,3 +344,13 @@ The "Remove first" pass over the phase 2 screenshots (`m10-*` to `m17-*` in `doc
   gone on the next keystroke.
 - Pictures: `screenshots/slash-picker-*.png`, `slash-chip-*.png`, `slash-sent-*.png`,
   `slash-remember-*.png` (light and dark).
+
+## Run menu tabs and the waiting tray (2026-12-14)
+- The run menu's model column starts with tabs: All · Sign-in · OpenRouter · This Mac · API keys,
+  only the kinds that have models for the agent, and none when there is only one. 28 px, accent fill
+  for the picked one, arrow keys move between them. They narrow the list before the search does.
+- The run chip names the source after the model when it is not the sign-in ("Splash on this
+  Mac"); the Agent fold's summary does the same.
+- Messages waiting behind a turn sit in one bordered list just above the message field: clock,
+  "Waiting · text", an outline "Send now", and icon buttons Edit and Remove. No colour: waiting is
+  not "needs you".

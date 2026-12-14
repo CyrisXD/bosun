@@ -140,6 +140,17 @@ pub struct Turns {
     compacts: Mutex<HashMap<String, CancellationToken>>,
     /// Chats being cleared: new messages wait until it is done.
     pub clearing: Mutex<std::collections::HashSet<String>>,
+    /// The owner's messages that wait for the turn before them, per chat, in the order they run.
+    /// The owner can send one now (steer) or take one back.
+    pub queue: Mutex<HashMap<String, std::collections::VecDeque<Queued>>>,
+    /// Woken whenever a card is posted (a bot waiting on another bot watches for it).
+    pub card_posted: tokio::sync::Notify,
+}
+
+/// An owner's message whose turns have not started.
+pub struct Queued {
+    pub message_id: String,
+    pub specs: Vec<TurnSpec>,
 }
 
 pub fn message_text(blocks: &[Block]) -> String {
@@ -1163,11 +1174,95 @@ impl Daemon {
                 from_owner: true,
             })
             .collect();
-        self.spawn_turns_in_order(specs);
+        self.enqueue(chat_id, &msg.id, specs);
         if chat.kind == ChatKind::Group {
             self.hub.changed("groups");
         }
         Ok(msg)
+    }
+
+    /// Queue an owner's message's turns behind whatever runs in the chat. Each queued message
+    /// gets one runner; a runner takes the front of the queue once the chat is free, so the
+    /// queue's order (which the owner can change) is the order they run in.
+    fn enqueue(self: &Arc<Self>, chat_id: &str, message_id: &str, specs: Vec<TurnSpec>) {
+        if specs.is_empty() {
+            return;
+        }
+        lock(&self.turns.queue)
+            .entry(chat_id.to_string())
+            .or_default()
+            .push_back(Queued { message_id: message_id.to_string(), specs });
+        self.hub.changed("queue");
+        let d = self.clone();
+        let chat_id = chat_id.to_string();
+        tokio::spawn(async move {
+            let chat_lock = d.chat_lock(&chat_id);
+            let _guard = chat_lock.lock().await;
+            let next = {
+                let mut all = lock(&d.turns.queue);
+                let next = all.get_mut(&chat_id).and_then(|q| q.pop_front());
+                if all.get(&chat_id).is_some_and(|q| q.is_empty()) {
+                    all.remove(&chat_id);
+                }
+                next
+            };
+            // Taken back by the owner: the runner has nothing left to do.
+            let Some(next) = next else { return };
+            d.hub.changed("queue");
+            for spec in next.specs {
+                d.run_turn_locked(spec).await;
+            }
+        });
+    }
+
+    /// The owner's messages that wait, per chat, in the order they will run.
+    pub fn queued(&self) -> HashMap<String, Vec<String>> {
+        lock(&self.turns.queue)
+            .iter()
+            .map(|(chat, q)| (chat.clone(), q.iter().map(|x| x.message_id.clone()).collect()))
+            .collect()
+    }
+
+    /// Send a waiting message now: it goes to the front, and the turn running in the chat stops
+    /// (a card it waits on closes with it), so this message runs next.
+    pub fn steer(&self, chat_id: &str, message_id: &str) -> RpcResult<()> {
+        {
+            let mut all = lock(&self.turns.queue);
+            let q = all
+                .get_mut(chat_id)
+                .ok_or_else(|| crate::error::RpcErr::invalid("nothing waits in that chat"))?;
+            let at = q.iter().position(|x| x.message_id == message_id).ok_or_else(|| {
+                crate::error::RpcErr::invalid("that message is not waiting: it may have started")
+            })?;
+            let item = q.remove(at).expect("found above");
+            q.push_front(item);
+        }
+        self.hub.changed("queue");
+        self.cancel_turn(chat_id);
+        Ok(())
+    }
+
+    /// Take a waiting message back before it runs: it leaves the chat and the queue. Returns its
+    /// text, so the owner can edit it and send it again.
+    pub fn unqueue(&self, chat_id: &str, message_id: &str) -> RpcResult<String> {
+        {
+            let mut all = lock(&self.turns.queue);
+            let q = all
+                .get_mut(chat_id)
+                .ok_or_else(|| crate::error::RpcErr::invalid("nothing waits in that chat"))?;
+            let at = q.iter().position(|x| x.message_id == message_id).ok_or_else(|| {
+                crate::error::RpcErr::invalid("that message is not waiting: it may have started")
+            })?;
+            q.remove(at);
+            if q.is_empty() {
+                all.remove(chat_id);
+            }
+        }
+        let text = self.db.message(message_id).map(|m| message_text(&m.blocks)).unwrap_or_default();
+        self.db.delete_message(message_id)?;
+        self.hub.changed("queue");
+        self.hub.changed(format!("chat:{chat_id}"));
+        Ok(text)
     }
 
     /// A turn's prompt when the owner picked a skill. Claude Code runs a plugin skill typed as

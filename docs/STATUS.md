@@ -1290,3 +1290,7 @@ Gaps: no confirmation email, so anyone can add someone else's address.
 - **Still faces**: Settings > Appearance > "Still faces" stops every bot face blinking, glancing
   and moving (kept in local storage like the face look); a face still shows its state, and a
   still face leaves the shared animation loop. Test in `faces.spec.ts`.
+- **Finish sound**: Settings > General > "Sound when a bot finishes" (on by default) and a pick of
+  five tones (Chime, Ding, Pop, Bubble, Marimba) made with Web Audio, no files. It plays when a
+  bot's status goes from busy to idle on any connected host; picking one plays it. Kept in local
+  storage. Test in `sounds.spec.ts`.

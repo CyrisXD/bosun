@@ -1,5 +1,6 @@
 // App state. The daemon owns the truth; this is a cache of what the app shows, refreshed when the
 // daemon signals a change. Several hosts can be connected at once.
+import { soundIfFinished } from './lib/sounds'
 import {
   type Account, type AgentStatus, type AppSettings, type SideLayout, type SideSection, type Attachment, type Bot, BosunClient, type Message, type ChatEvent, type ChatState, chatEvents, type ConnState, type Device, type Group, type HostInfo, isOldPairLink,
   type Item, type Loose, type BotCreate, type MentionRef, type Methods, mergeFresh, parsePairLink, type PendingCard, type Project, type ProjectStatus, type Routine, RpcError, type Run, type Sandbox, SIDE_CONFLICT, UNAUTHORIZED, upsertMessage, type VaultEntry, type Worker,
@@ -602,7 +603,11 @@ async function refresh(host: HostConn, topic: string): Promise<void> {
   const c = host.client
   const all = topic === '*'
   try {
-    if (all || topic === 'bots') host.bots = await c.call('bot.list')
+    if (all || topic === 'bots') {
+      const before = new Map(host.bots.map((b) => [b.id, b.status as string]))
+      host.bots = await c.call('bot.list')
+      soundIfFinished(before, host.bots)
+    }
     if (all || topic === 'groups') host.groups = await c.call('group.list')
     if (all || topic === 'projects') host.projects = await c.call('project.list')
     if (all || topic === 'items') host.items = await c.call('item.list', {})

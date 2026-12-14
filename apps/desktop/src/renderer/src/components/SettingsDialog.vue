@@ -8,6 +8,7 @@ import { ArrowLeft, ArrowUpRight, Menu, Search, X } from 'lucide-vue-next'
 import { DialogContent, DialogPortal, DialogRoot, DialogTitle } from 'reka-ui'
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { FIELD, LIST } from '../lib/botEdit'
+import { SOUNDS, finishSound, finishSoundOn, playSound, setFinishSound, setFinishSoundOn } from '../lib/sounds'
 import { PAGES, type SettingEntry, type SettingsPage, searchSettings, settingKey } from '../lib/settingsIndex'
 import { app, restartDemo, selectedHost, setConfirmClear, setDemo, setShowTools, setTheme } from '../store'
 import AgentsSettings from './AgentsSettings.vue'
@@ -180,6 +181,17 @@ const ITEM = 'flex h-8 w-full items-center gap-2.5 rounded-lg px-2 text-left'
                 <div :class="LIST">
                   <SettingsRow label="Show tool steps in chat" hint="One folded line per reply, like 4 tools · 12s.">
                     <input type="checkbox" class="switch" :checked="app.showTools" aria-label="Show tool steps in chat" data-testid="show-tools" @change="setShowTools(($event.target as HTMLInputElement).checked)" />
+                  </SettingsRow>
+                  <SettingsRow label="Sound when a bot finishes" hint="Plays when a bot is done with a reply.">
+                    <input type="checkbox" class="switch" :checked="finishSoundOn" aria-label="Sound when a bot finishes" data-testid="finish-sound-on" @change="setFinishSoundOn(($event.target as HTMLInputElement).checked)" />
+                  </SettingsRow>
+                  <SettingsRow v-if="finishSoundOn" label="Sound" hint="Pick one to hear it.">
+                    <div class="flex items-center gap-1.5">
+                      <Segmented
+                        :model-value="finishSound" label="Sound" :options="SOUNDS.map((s) => ({ value: s.id, label: s.label, attrs: { 'data-sound': s.id } }))"
+                        @update:model-value="setFinishSound" />
+                      <UiButton size="sm" variant="ghost" aria-label="Play the sound" data-testid="sound-play" @click="playSound(finishSound)">Play</UiButton>
+                    </div>
                   </SettingsRow>
                   <SettingsRow label="Ask before clearing a chat" hint="Clearing saves what matters to memory first.">
                     <input

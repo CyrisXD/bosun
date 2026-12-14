@@ -44,6 +44,7 @@ export interface SettingEntry {
 
 export const INDEX: SettingEntry[] = [
   { page: 'general', label: 'Show tool steps in chat', words: 'tools steps' },
+  { page: 'general', label: 'Sound when a bot finishes', words: 'sound chime audio done finished notify alert' },
   { page: 'general', label: 'Ask before clearing a chat', words: 'clear confirm' },
   { page: 'general', label: 'Start Bosun at login', words: 'login startup service launch' },
   { page: 'general', label: 'Demo mode', words: 'sample' },

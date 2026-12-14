@@ -287,7 +287,17 @@ impl Daemon {
             && let Some(kept) = lock(&self.pulls).get(&p.id)
             && now - kept.fetched_at < PULLS_FRESH_MS
         {
-            return Ok(kept.clone());
+            // The pull requests are kept; which worker owns each branch is read fresh, so a worker
+            // started after the last `gh` call still shows on its pull request.
+            let mut kept = kept.clone();
+            let workers = self.db.workers(None)?;
+            for pull in &mut kept.pulls {
+                pull.worker_id = workers
+                    .iter()
+                    .find(|r| r.w.project_id == project.id && r.w.branch == pull.branch)
+                    .map(|r| r.w.id.clone());
+            }
+            return Ok(kept);
         }
         if self.config.demo {
             let workers: Vec<(String, String)> = self

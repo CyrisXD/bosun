@@ -1920,3 +1920,14 @@ that fails to load as "Picture no longer available", so they read the same.
 - **Remove:** stops the agent/service/container Bosun made (a `bosund` container without Bosun's
   label is never touched), removes its binaries and service file, keeps the data unless asked,
   then drops the host from the app without `device.leave` (the daemon is already stopped).
+
+## Faster checks (2026-12-14)
+- Rust tests run with `cargo nextest` (every test binary at once): the test step went from 101 s to about 24 s.
+  `bosun-proto` still runs under plain `cargo test`, because ts-rs writes the shared generated files and
+  isn't safe across processes. Doctests run separately. Without nextest, `pnpm check` falls back to `cargo test`.
+- The desktop e2e runs 6 workers (each test has its own app, daemon, temp home and port 0): 3.8 min to about
+  45 s. `expect` waits 10 s, and there is 1 retry; a test that needed it is reported as flaky. `pnpm e2e` builds
+  bosund and the CLI first, because nextest doesn't build binaries that no test needs.
+- Running in parallel exposed real races, now fixed: kept pull requests are linked to workers when read (a
+  worker started after the last `gh` call showed no link for 5 minutes), and Overview re-reads pull requests
+  when a worker starts.

@@ -10,7 +10,7 @@
     "start": "electron-vite preview",
     "typecheck": "vue-tsc --noEmit -p tsconfig.json",
     "test": "vitest run --passWithNoTests",
-    "e2e": "electron-vite build && playwright test",
+    "e2e": "cargo build -p bosund -p bosun-cli && electron-vite build && playwright test",
     "predev": "node ../../scripts/ensure-electron.mjs",
     "pree2e": "node ../../scripts/ensure-electron.mjs"
   },

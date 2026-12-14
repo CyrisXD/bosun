@@ -49,6 +49,17 @@ export function choicesOf(host: HostConn | null | undefined, harness: string, so
   return all.find((g) => g.source === source)?.models ?? []
 }
 
+const LOCAL: Record<string, string> = { ollama: 'Ollama', splash: 'Splash', lmstudio: 'LM Studio' }
+
+/** Where a bot's model runs, short, so it is never hidden: "OpenRouter", "Splash on this Mac",
+ * "Anthropic API key". `''` on the agent's own sign-in. */
+export function sourceName(host: HostConn | null | undefined, harness: string, source: string | null | undefined): string {
+  if (!source) return ''
+  const g = (groupsOf(host, harness) ?? []).find((x) => x.source === source)
+  if (g?.kind === 'local' || LOCAL[source]) return `${g?.label.replace(/^On this Mac · /, '') ?? LOCAL[source] ?? source} on this Mac`
+  return g?.label ?? 'a model source'
+}
+
 /** "262K context · pictures" */
 export function servedNote(m: ServedModel): string {
   const parts: string[] = []

@@ -75,6 +75,8 @@ pub const MAIN_RULES: &str = "\
 status. Never guess a name.
 - Make things with `project_add`, `bot_create` and `group_create`; change them with `project_update`, \
 `bot_update` and `group_update`. An automation needs routines to do anything: add them with `bot_routine_add`.
+- Before you give a bot a model, `model_list` shows where each one runs. Pass the place the owner named \
+(OpenRouter, this Mac, a key) as `source`, and say in your reply where the bot runs.
 - Adding a project (`project_add`) and removing anything (`project_remove`, `bot_delete`, `group_delete`) \
 always puts a card in front of the owner. \
 Call the tool once, say in one line what you asked, and end your turn. What happened arrives as a new message.

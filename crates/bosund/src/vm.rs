@@ -2,8 +2,9 @@
 //! libkrun: Hypervisor.framework on Apple silicon, KVM on Linux). No Docker, no root daemon, no
 //! account.
 //!
-//! Each bot has one VM, `bosun-<bot id>`, made on its first run from `node:22-bookworm` (Node,
-//! git, curl), with Claude Code and Codex installed by npm into its home. Only these host folders
+//! Each bot has one VM, `bosun-<bot id>`, made on its first run from `debian:trixie-slim` (no
+//! Node: both agents are native programs), with git and curl, and Claude Code and Codex
+//! installed from their own releases. Only these host folders
 //! are inside it, at the same paths so every path the daemon hands the agent still works:
 //! - its working folder (the project, or the bot's own `work` folder) and its bot folder, read
 //!   and write;
@@ -32,18 +33,24 @@ use crate::Daemon;
 use crate::error::{RpcErr, RpcResult};
 use crate::isolation::{Fence, RunPlace, real};
 
-pub const IMAGE: &str = "node:22-bookworm";
+pub const IMAGE: &str = "debian:trixie-slim";
 /// How the VM reaches this machine.
 pub const HOST_ALIAS: &str = "host.microsandbox.internal";
 const GUEST_HOME: &str = "/root";
 const GUEST_STATE: &str = "/bosun-state";
 const GUEST_PATH: &str = "/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin";
-/// Installs both agents on the VM's disk and checks they start. Claude Code's install script is
-/// run by hand: newer npm skips install scripts, which leaves only a placeholder.
-const INSTALL: &str = "npm install -g --silent @anthropic-ai/claude-code @openai/codex \
-    && node \"$(npm root -g)/@anthropic-ai/claude-code/install.cjs\" \
-    && claude --version && codex --version \
-    && mkdir -p /bosun-state/claude /bosun-state/codex";
+/// Installs the tools and both agents on the VM's disk and checks they start. Claude Code from
+/// its install script (into `/root/.local`, linked onto the PATH), Codex from its latest release.
+const INSTALL: &str = "set -e; export DEBIAN_FRONTEND=noninteractive; \
+    apt-get update -qq; \
+    apt-get install -y -qq --no-install-recommends ca-certificates curl git openssh-client procps ripgrep less >/dev/null; \
+    curl -fsSL https://claude.ai/install.sh | bash >/dev/null; \
+    ln -sf /root/.local/bin/claude /usr/local/bin/claude; \
+    a=$(uname -m)-unknown-linux-musl; \
+    curl -fsSL https://github.com/openai/codex/releases/latest/download/codex-$a.tar.gz | tar -xz -C /usr/local/bin; \
+    mv /usr/local/bin/codex-$a /usr/local/bin/codex; \
+    claude --version; codex --version; \
+    mkdir -p /bosun-state/claude /bosun-state/codex";
 
 /// One VM is made or rebuilt at a time.
 static ENSURE: Mutex<()> = Mutex::const_new(());
@@ -582,6 +589,13 @@ impl Daemon {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_install_script_is_valid_shell() {
+        let out = std::process::Command::new("sh").args(["-n", "-c", INSTALL]).output().unwrap();
+        assert!(out.status.success(), "{}", String::from_utf8_lossy(&out.stderr));
+        assert!(INSTALL.contains("apt-get update -qq; "), "{INSTALL}");
+    }
 
     #[test]
     fn exec_passes_what_the_vm_can_use() {

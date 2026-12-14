@@ -1998,3 +1998,13 @@ that fails to load as "Picture no longer available", so they read the same.
   re-open Bosun's home); only the bot's own folders and read-only memory/skills re-open inside a
   hidden one. Seatbelt is last-match-wins and cannot nest, so the agents' own sandboxes are off
   inside it. A level the host can't run is refused, never run without the wall.
+
+## 2026-12-15 Isolated VM: Debian trixie-slim with native agents, and a patched microsandbox
+- Choice: VMs start from `debian:trixie-slim` with Claude Code and Codex installed from their own
+  native releases, not `node:22-bookworm` with npm. microsandbox runs from a patched build that
+  gives freed guest memory back to macOS.
+- Why: both agents are native programs now (npm install is deprecated), so Node is dead weight.
+  Alpine is smaller but Google Chrome needs glibc, and a real Chrome inside the VM is planned.
+  Stock microsandbox keeps a VM at its peak memory for good; with one VM per bot that adds up.
+- Change: drop the patch once microsandbox ships memory return (issue #1938, libkrun PR #931).
+  Known gap in the patch: msb snapshot dirty-page tracking is not handled.

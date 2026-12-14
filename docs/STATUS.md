@@ -1218,9 +1218,15 @@ Gaps: no confirmation email, so anyone can add someone else's address.
 
 ## Isolation: where a bot runs (2026-12-14, in progress)
 - **In its own computer (Isolated VM)** now runs (`vm.rs`), on microsandbox (libkrun) through
-  its `msb` CLI: one VM per bot (`node:22-bookworm`), made on its first run, with Claude Code and
-  Codex installed on the VM's disk (about a minute; Claude Code's install script is run by hand
-  since npm skips it). Inside: its working folder and bot folder (read-write, at the same paths),
+  its `msb` CLI: one VM per bot (`debian:trixie-slim`, no Node), made on its first run, with
+  Claude Code (its install script) and Codex (its musl release) installed on the VM's disk, about
+  a minute. VMs made earlier on `node:22-bookworm` keep working until rebuilt.
+- **Memory goes back to the Mac**: stock microsandbox never returns a VM's freed memory (issue
+  #1938). Patched build (libkrun fork, balloon free-page reporting replaces freed 2 MiB blocks,
+  port of libkrun PR #931) at `~/PROJECTS/microsandbox-patch`, installed as
+  `~/.microsandbox/bin/msb` (stock kept as `msb.stock`). Measured, 1.5 GB used then freed: stock
+  stays at 2.3 GB, patched drops to 261 MB in 40 s. Idle VM about 220 MB; agents idle about
+  150 MB; a working Claude Code session 370 to 500 MB. Inside: its working folder and bot folder (read-write, at the same paths),
   the owner's added folders, the skill library (read only), and `/bosun-state` for the agents'
   config. Network: DNS, the public internet or only the owner's sites (matched by TLS name,
   `--net-strict=false`), and on this machine only the daemon's port as

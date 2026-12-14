@@ -1,7 +1,7 @@
 import { expect, test } from '@playwright/test'
 import { execFileSync } from 'node:child_process'
 import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
-import { tmpdir } from 'node:os'
+import { hostname, tmpdir, userInfo } from 'node:os'
 import { join } from 'node:path'
 import { type Launched, launch, openMode, panelTo, say, screenOf, themedShot } from './helpers'
 
@@ -151,7 +151,10 @@ test('the panel holds its modes, opens on the bot, and has shells in the project
     await panelTo(page, 300)
     await expect.poll(async () => Math.round((await panel.boundingBox())?.width ?? 0)).toBe(300)
     // The test shell's prompt is a plain "$ ": no host or user name of the machine in a picture.
-    await expect.poll(() => screenOf(page)).toMatch(/^\$ /m)
+    await expect.poll(() => screenOf(page)).toMatch(/^\$/)
+    const screen = await screenOf(page)
+    expect(screen).not.toContain(hostname().split('.')[0]!)
+    expect(screen).not.toContain(userInfo().username)
     await themedShot(page, 'panel-terminal-shells-300')
     await panelTo(page, 420)
     // The app menu's Terminal › New Shell (⌘` as a menu accelerator, which macOS leaves to the app).

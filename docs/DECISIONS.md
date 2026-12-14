@@ -1899,6 +1899,24 @@ that fails to load as "Picture no longer available", so they read the same.
   found. The main listener now also refuses `/mcp/`, `/proxy/`, `/worker-hook/`, `/mcp-ext/` and
   `/openrouter/` to non-loopback peers, which matters for the Docker image (bound to `0.0.0.0` in
   the container and published on one address).
+- **Review fixes:** "this machine" for those paths is loopback or the daemon's own bound address
+  (`network::local_peer`, shared with the worker hook), so agents keep working with
+  `BOSUN_BIND=<Tailscale or LAN IP>`. An unknown host key is no longer a dead end: the daemon runs
+  `ssh-keyscan`, the dialog shows the SHA256 fingerprint and the command that prints it on the
+  server, and "Trust this key" appends that key to `~/.ssh/known_hosts` (0600) only if a fresh
+  scan still shows the same fingerprint; strict checking stays on. The check reports a busy port
+  (`lsof`/`ss`) and reads the launchd/systemd unit or container state, so a stopped install is
+  installed again rather than "paired". The release build always runs (incremental) and images
+  are tagged `bosund:<version>-<git short hash>-<arch>`, reused only from a clean tree, so a
+  stale binary or image is never sent. Transfers get 120 s + 1 s per 200 KB. `server.cancel`
+  drops the running install (its ssh child is killed); the dialog can hide while installing (it
+  goes on and pairs) or cancel. `server.forget` drops the record of a machine that is gone
+  without contacting it; Docker removal also deletes Bosun's image there. A link nobody took is
+  dropped after 10 minutes. After a reboot a kept listen address that is not up yet (Tailscale
+  starting late) is retried for about 2 minutes. Warnings say what a reboot does: a macOS
+  LaunchAgent starts at login; a Docker container on a Tailscale address may fail before
+  tailscaled is up (`docker start bosund`). No retry timer was added there: it would need a
+  systemd user unit next to Docker, more moving parts than one command.
 - **Remove:** stops the agent/service/container Bosun made (a `bosund` container without Bosun's
   label is never touched), removes its binaries and service file, keeps the data unless asked,
   then drops the host from the app without `device.leave` (the daemon is already stopped).

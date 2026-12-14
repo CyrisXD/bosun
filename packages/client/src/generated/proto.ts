@@ -1245,7 +1245,11 @@ address: string, port: number,
 /**
  * The id of the host there (`host.info`), to match it with the app's hosts.
  */
-host_id: string, name: string, added_at: number, };
+host_id: string, name: string, added_at: number, 
+/**
+ * The Docker image it runs (`docker` only), removed with it.
+ */
+image: string, };
 
 /**
  * What Bosun found on a machine over SSH, and what installing there would do.

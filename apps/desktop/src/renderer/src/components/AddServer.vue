@@ -4,9 +4,9 @@
 // then the new host's agents and "Create a bot on it". The work is in this Mac's daemon
 // (lib/addServer.ts); the pairing link never reaches the screen.
 import { UiButton } from '@bosun/ui'
-import { Check, ChevronDown, CircleDashed, Copy, LoaderCircle, Minus, Server as ServerIcon, X } from 'lucide-vue-next'
+import { Check, ChevronDown, CircleDashed, Copy, KeyRound, LoaderCircle, Minus, Server as ServerIcon, X } from 'lucide-vue-next'
 import { computed, ref } from 'vue'
-import { checkTarget, closeFlow, flow, install, validTarget } from '../lib/addServer'
+import { cancelInstall, checkTarget, closeFlow, flow, install, trustKey, validTarget } from '../lib/addServer'
 import { EMPTY, FIELD, LIST, ROW } from '../lib/botEdit'
 import { app } from '../store'
 import AgentsSettings from './AgentsSettings.vue'
@@ -71,6 +71,19 @@ async function copy(cmd: string): Promise<void> {
 const job = computed(() => flow.job)
 const failed = computed(() => job.value?.state === 'failed')
 const log = computed(() => (job.value?.log ?? []).slice(-8))
+const running = computed(() => job.value?.state === 'running')
+const cancelling = ref(false)
+async function cancel(): Promise<void> {
+  cancelling.value = true
+  await cancelInstall()
+  cancelling.value = false
+}
+const trusting = ref(false)
+async function trust(): Promise<void> {
+  trusting.value = true
+  await trustKey()
+  trusting.value = false
+}
 
 function createBot(): void {
   if (!host.value) return
@@ -88,7 +101,7 @@ function createBot(): void {
       <h3 class="min-w-0 flex-1 truncate font-medium">
         {{ flow.stage === 'done' ? `${hostName} is added` : flow.stage === 'pick' ? 'Add a server' : `Add ${shown(flow.target)}` }}
       </h3>
-      <button v-if="flow.stage !== 'installing'" type="button" class="grid size-7 place-items-center rounded-lg text-muted-foreground hover:bg-accent hover:text-foreground" aria-label="Close" data-testid="server-close" @click="closeFlow">
+      <button type="button" class="grid size-7 place-items-center rounded-lg text-muted-foreground hover:bg-accent hover:text-foreground" :aria-label="running ? 'Hide; the install goes on' : 'Close'" data-testid="server-close" @click="closeFlow">
         <X :size="14" />
       </button>
     </header>
@@ -138,7 +151,19 @@ function createBot(): void {
           </span>
         </label>
       </div>
-      <p v-if="flow.error" class="mt-3 text-[13px] leading-[18px] text-destructive" data-testid="server-error">
+      <div v-if="flow.unknownKey" class="mt-3 rounded-lg border border-border px-3 py-2.5 text-[13px] leading-[18px]" data-testid="server-hostkey">
+        <p class="flex items-center gap-2"><KeyRound :size="13" class="shrink-0 text-muted-foreground" />This Mac has not connected to {{ shown(flow.target) }} before.</p>
+        <p class="mt-1.5 text-muted-foreground">Its {{ flow.unknownKey.key_type.replace(/^ssh-|-sha2-nistp256$/g, '').toUpperCase() }} key fingerprint:</p>
+        <code class="selectable mt-1 block break-all font-mono text-xs" data-testid="server-fingerprint">{{ flow.unknownKey.fingerprint }}</code>
+        <p class="mt-1.5 text-faint-foreground">On that machine, <code class="selectable font-mono text-xs">ssh-keygen -lf /etc/ssh/ssh_host_{{ flow.unknownKey.key_type === 'ssh-ed25519' ? 'ed25519' : flow.unknownKey.key_type === 'ssh-rsa' ? 'rsa' : 'ecdsa' }}_key.pub</code> shows the same text if it is the right machine.</p>
+        <div class="mt-2.5 flex items-center gap-2">
+          <UiButton size="sm" variant="primary" :disabled="trusting" data-testid="server-trust" @click="trust">
+            <LoaderCircle v-if="trusting" :size="13" class="animate-spin motion-reduce:animate-none" />Trust this key
+          </UiButton>
+          <UiButton size="sm" variant="ghost" @click="flow.unknownKey = null">Not now</UiButton>
+        </div>
+      </div>
+      <p v-else-if="flow.error" class="mt-3 text-[13px] leading-[18px] text-destructive" data-testid="server-error">
         <template v-for="(p, i) in parts(flow.error)" :key="i"><code v-if="p.code" class="selectable font-mono text-xs">{{ p.text }}</code><template v-else>{{ p.text }}</template></template>
       </p>
       <div class="mt-4 flex items-center gap-2">
@@ -154,7 +179,7 @@ function createBot(): void {
     <template v-else-if="flow.stage === 'checked' && c">
       <dl :class="LIST" class="text-[13px]" data-testid="server-found">
         <div :class="ROW" class="min-h-[40px]"><dt class="w-28 shrink-0 text-muted-foreground">System</dt><dd class="min-w-0 truncate">{{ system }}</dd></div>
-        <div :class="ROW" class="min-h-[40px]"><dt class="w-28 shrink-0 text-muted-foreground">Docker</dt><dd class="min-w-0 truncate">{{ DOCKER[c.docker] ?? c.docker }}</dd></div>
+        <div v-if="c.os !== 'Darwin'" :class="ROW" class="min-h-[40px]"><dt class="w-28 shrink-0 text-muted-foreground">Docker</dt><dd class="min-w-0 truncate">{{ DOCKER[c.docker] ?? c.docker }}</dd></div>
         <div :class="ROW" class="min-h-[40px]"><dt class="w-28 shrink-0 text-muted-foreground">Disk</dt><dd class="min-w-0 truncate">{{ disk }}</dd></div>
         <div :class="ROW" class="min-h-[40px]"><dt class="w-28 shrink-0 text-muted-foreground">Reached at</dt><dd class="selectable min-w-0 truncate" data-testid="server-address">{{ reach }}</dd></div>
         <div v-if="c.running" :class="ROW" class="min-h-[40px]"><dt class="w-28 shrink-0 text-muted-foreground">Already there</dt><dd class="min-w-0 truncate">{{ RUNNING[c.running] }}{{ c.installed_version ? ` ${c.installed_version}` : '' }}</dd></div>
@@ -205,7 +230,12 @@ function createBot(): void {
       </p>
       <div v-if="failed || flow.error" class="mt-4 flex items-center gap-2">
         <UiButton variant="primary" data-testid="server-retry" @click="checkTarget()">Check again</UiButton>
-        <UiButton variant="ghost" @click="((flow.stage = 'closed'), (flow.job = null))">Close</UiButton>
+        <UiButton variant="ghost" @click="closeFlow">Close</UiButton>
+      </div>
+      <div v-else-if="running" class="mt-4 flex items-center gap-2">
+        <UiButton variant="secondary" :disabled="cancelling" data-testid="server-cancel" @click="cancel">Cancel install</UiButton>
+        <UiButton variant="ghost" data-testid="server-hide" @click="closeFlow">Hide</UiButton>
+        <span class="text-[13px] text-muted-foreground">Hidden, it goes on and pairs by itself.</span>
       </div>
     </template>
 

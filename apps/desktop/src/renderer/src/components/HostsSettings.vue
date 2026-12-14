@@ -14,7 +14,7 @@ import { computed, onBeforeUnmount, ref, watch } from 'vue'
 import { qr } from '../lib/qr'
 import { shortTime } from '@bosun/ui/lib/time'
 import { EMPTY, ICON, LIST, ROW } from '../lib/botEdit'
-import { flow, loadServers, openFlow, removeServer } from '../lib/addServer'
+import { flow, forgetServer, loadServers, openFlow, removeServer } from '../lib/addServer'
 import { app, dropServerHost, forgetHost, onChanged, pairHost, setDeviceShells } from '../store'
 import AddServer from './AddServer.vue'
 import SettingsGroup from './settings/SettingsGroup.vue'
@@ -65,6 +65,17 @@ async function stopAndRemove(key: string, server: Server): Promise<void> {
     removeError.value = (e as Error).message
   } finally {
     removeBusy.value = false
+  }
+}
+/** The machine is gone: drop the record and the host here, without contacting it. */
+async function forget(key: string, server: Server): Promise<void> {
+  removeError.value = ''
+  try {
+    await forgetServer(server)
+    dropServerHost(key)
+    removing.value = ''
+  } catch (e) {
+    removeError.value = (e as Error).message
   }
 }
 
@@ -166,13 +177,17 @@ async function revoke(d: Device): Promise<void> {
             <UiButton size="sm" variant="destructive" :disabled="removeBusy" data-testid="host-server-stop" @click="stopAndRemove(h.key, serverOf(h.info?.id)!)">
               <LoaderCircle v-if="removeBusy" :size="13" class="animate-spin motion-reduce:animate-none" />{{ deleteData ? 'Stop, remove and delete' : 'Stop and remove' }}
             </UiButton>
+            <UiButton v-if="removeError || h.state !== 'open'" size="sm" variant="ghost" :disabled="removeBusy" data-testid="host-server-forget" @click="forget(h.key, serverOf(h.info?.id)!)">Forget without contacting</UiButton>
             <UiButton size="sm" variant="ghost" @click="removing = ''">Cancel</UiButton>
           </div>
         </div>
       </template>
     </div>
-    <AddServer v-if="flow.stage !== 'closed'" />
+    <AddServer v-if="flow.stage !== 'closed' && !flow.hidden" />
     <div v-else class="flex flex-wrap items-center gap-2 pt-3">
+      <button v-if="flow.hidden" type="button" class="flex basis-full items-center gap-2 pb-1 text-left text-[13px] text-muted-foreground hover:text-foreground" data-testid="server-shown" @click="openFlow">
+        <LoaderCircle :size="13" class="animate-spin motion-reduce:animate-none" />Installing on {{ flow.target.replace(/^[^@]*@/, '') }}… Show
+      </button>
       <UiButton variant="primary" data-testid="server-add" @click="openFlow"><Plus :size="14" />Add a server</UiButton>
       <UiButton :disabled="busy" data-testid="host-add" @click="add">
         <LoaderCircle v-if="busy" :size="14" class="animate-spin motion-reduce:animate-none" /><ClipboardPaste v-else :size="14" />Add copied host

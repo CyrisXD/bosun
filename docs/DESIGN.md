@@ -383,4 +383,8 @@ state icon, the last eight log lines in a muted mono box) and Done (that host's 
 "Create a bot on <host>"). Blockers are red with the command in mono and Copy command; warnings
 amber. One primary button per stage. "Add a server" is the primary under the list; "Add copied
 host" stays beside it. A server added this way gets "Stop and remove…" on its row, asked in place
-with an "Also delete" box.
+with an "Also delete" box. An unknown host key shows in the Pick stage as a small bordered box: the fingerprint in mono,
+the command that prints it on the server, "Trust this key" (primary) and "Not now". While
+installing: "Cancel install" and "Hide"; hidden, a spinner line "Installing on <host>… Show" sits
+above the Add buttons. "Forget without contacting" joins the remove question when the host is
+offline or stopping failed.

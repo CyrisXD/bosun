@@ -68,6 +68,8 @@ export async function launch(extraEnv: Record<string, string> = {}, sameHome?: s
     // Never the real ssh or the owner's SSH config: a test that adds a server brings stand-ins.
     BOSUN_SSH: join(home, 'no-ssh'),
     BOSUN_SSH_CONFIG: join(home, 'no-ssh-config'),
+    BOSUN_SSH_KEYSCAN: join(home, 'no-ssh-keyscan'),
+    BOSUN_SSH_KNOWN_HOSTS: join(home, 'known_hosts'),
     ...extraEnv,
   }
   delete (env as Record<string, string | undefined>).BOSUN_URL

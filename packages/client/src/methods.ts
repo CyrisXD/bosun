@@ -134,6 +134,13 @@ export interface Methods {
   'server.install': [{ target: string; port?: number; bind_all?: boolean }, ServerJob]
   'server.job': [{ id: string }, ServerJob]
   'server.take_link': [{ id: string }, { link: string }]
+  'server.cancel': [{ id: string }, Record<string, never>]
+  'server.forget': [{ id: string }, Record<string, never>]
+  'server.hostkey': [
+    { target: string },
+    { host: string; port: number; key_type: string; fingerprint: string },
+  ]
+  'server.trust_key': [{ target: string; fingerprint: string }, Record<string, never>]
   'server.list': [void, Server[]]
   'server.remove': [{ id: string; delete_data?: boolean }, Record<string, never>]
   'project.list': [void, Project[]]

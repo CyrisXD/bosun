@@ -3,6 +3,9 @@ echo "systemctl $*" >> "$HOME/.fake/systemctl.log"
 pidf="$HOME/.fake/bosund.pid"
 unit="$HOME/.config/systemd/user/bosund.service"
 case "$2" in
+  is-active)
+    if [ -f "$pidf" ] && kill -0 "$(cat "$pidf")" 2>/dev/null; then echo active; else echo inactive; exit 3; fi
+    ;;
   restart)
     [ -f "$pidf" ] && kill "$(cat "$pidf")" 2>/dev/null
     prog=$(sed -n 's/^ExecStart=//p' "$unit")

@@ -39,6 +39,10 @@ pub const METHODS: &[&str] = &[
     "server.install",
     "server.job",
     "server.take_link",
+    "server.cancel",
+    "server.forget",
+    "server.hostkey",
+    "server.trust_key",
     "server.list",
     "server.remove",
     "pair",
@@ -580,6 +584,30 @@ pub async fn dispatch(
         }
         "server.job" => ok(d.server_job(&p::<IdP>(params)?.id)?),
         "server.take_link" => ok(d.server_take_link(&p::<IdP>(params)?.id)?),
+        "server.cancel" => {
+            d.server_cancel(&p::<IdP>(params)?.id)?;
+            ok(json!({}))
+        }
+        // Drop the record of a server that is gone, without contacting it.
+        "server.forget" => {
+            d.server_forget(&p::<IdP>(params)?.id)?;
+            ok(json!({}))
+        }
+        "server.hostkey" | "server.trust_key" => {
+            #[derive(Deserialize)]
+            struct P {
+                target: String,
+                #[serde(default)]
+                fingerprint: String,
+            }
+            let P { target, fingerprint } = p(params)?;
+            if method == "server.hostkey" {
+                ok(d.server_hostkey(target.trim()).await?)
+            } else {
+                d.server_trust_key(target.trim(), &fingerprint).await?;
+                ok(json!({}))
+            }
+        }
         "server.list" => ok(d.servers()?),
         "server.remove" => {
             #[derive(Deserialize)]

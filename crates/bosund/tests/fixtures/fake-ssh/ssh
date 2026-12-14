@@ -7,7 +7,9 @@
 #   denied*   Linux with Docker that this user cannot use
 #   nodocker* Linux without Docker, with systemd
 #   locked*   refuses this Mac's key
-#   hostkey*  a host key this Mac does not know
+#   hostkey*  a host key this Mac does not know, until it is in the known_hosts file passed with
+#             -o UserKnownHostsFile=… (then Linux with Docker, as linux*)
+# `ssh -G <target>` prints the target's host name and port 22.
 # Every call is written to $FAKE_SSH_ROOT/calls.log (the arguments one per line, newlines in them
 # as \n, then "--end").
 set -u
@@ -15,10 +17,17 @@ here=$(cd "$(dirname "$0")" && pwd)
 root=${FAKE_SSH_ROOT:?FAKE_SSH_ROOT is not set}
 mkdir -p "$root"
 { for a in "$@"; do printf '%s\n' "${a//$'\n'/\\n}"; done; echo "--end"; } >> "$root/calls.log"
+if [ "${1:-}" = -G ]; then
+  [ "${2:-}" = -- ] && shift
+  t=${2#*@}
+  printf 'user me\nhostname %s\nport 22\n' "$t"
+  exit 0
+fi
+known=""
 while [ $# -gt 0 ]; do
   case "$1" in
     --) shift; break ;;
-    -o) shift 2 ;;
+    -o) case "$2" in UserKnownHostsFile=*) known=${2#UserKnownHostsFile=} ;; esac; shift 2 ;;
     -*) shift ;;
     *) break ;;
   esac
@@ -28,7 +37,12 @@ cmd=$2
 host=${target#*@}
 case "$host" in
   locked*) echo "$target: Permission denied (publickey)." >&2; exit 255 ;;
-  hostkey*) echo "Host key verification failed." >&2; exit 255 ;;
+  hostkey*)
+    if [ -z "$known" ] || ! grep -q "^$host " "$known" 2>/dev/null; then
+      echo "No ED25519 host key is known for $host and you have requested strict checking." >&2
+      echo "Host key verification failed." >&2
+      exit 255
+    fi ;;
 esac
 home="$root/$host/home"
 mkdir -p "$home/.fake"
@@ -38,10 +52,11 @@ case "$host" in
   linux*) path="$path:$here/stubs/docker"; kind=linux ;;
   denied*) path="$path:$here/stubs/docker"; kind=denied ;;
   nodocker*) path="$path:$here/stubs/systemd"; kind=nodocker ;;
+  hostkey*) path="$path:$here/stubs/docker"; kind=linux ;;
   *) kind=linux ;;
 esac
 exec env -i \
-  HOME="$home" USER="${USER:-me}" LOGNAME="${USER:-me}" TMPDIR="${TMPDIR:-/tmp}" \
+  HOME="$home" USER=me LOGNAME=me TMPDIR="${TMPDIR:-/tmp}" \
   PATH="$path:/usr/bin:/bin:/usr/sbin:/sbin" \
   FAKE_HOST="$host" FAKE_KIND="$kind" FAKE_STUBS="$here/stubs" \
   BOSUN_NET_BIN="$here/stubs/net" BOSUN_CLAUDE=/nonexistent/claude BOSUN_CODEX=/nonexistent/codex \

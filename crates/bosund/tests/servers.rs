@@ -77,6 +77,8 @@ impl Fake {
             c.ssh_config = Some(d.join("ssh_config"));
             c.server_bins = bins.then(|| fixture().join("bins"));
             c.net_bin = Some(d.join("net"));
+            c.ssh_keyscan_bin = fixture().join("ssh-keyscan");
+            c.ssh_known_hosts = Some(d.join("known_hosts"));
         })
         .await
     }
@@ -170,7 +172,7 @@ async fn the_check_says_what_it_found_and_what_to_do() {
     let locked = check("me@locked-box").await.unwrap_err();
     assert!(locked.message.contains("ssh-copy-id me@locked-box"), "{locked}");
     let hostkey = check("hostkey-box").await.unwrap_err();
-    assert!(hostkey.message.contains("`ssh hostkey-box` once"), "{hostkey}");
+    assert!(hostkey.message.contains("does not know hostkey-box's host key"), "{hostkey}");
 
     // A target that ssh would read as an option never reaches ssh.
     let before = fake.calls();
@@ -190,6 +192,9 @@ async fn the_check_says_what_it_found_and_what_to_do() {
     let calls = fake.calls();
     for call in calls.split("--end\n").filter(|c| !c.is_empty()) {
         let args: Vec<&str> = call.lines().collect();
+        if args.first() == Some(&"-G") {
+            continue;
+        }
         for must in
             ["BatchMode=yes", "ConnectTimeout=10", "ForwardAgent=no", "ClearAllForwardings=yes", "-a", "-T"]
         {
@@ -283,7 +288,9 @@ async fn linux_with_docker_gets_the_image_streamed_and_run_on_one_address() {
     let local = std::fs::read_to_string(fake.path().join("local-docker/calls.log")).unwrap();
     let arch_build = local.lines().find(|l| l.starts_with("docker buildx build")).expect("built here");
     assert!(arch_build.contains("--platform linux/amd64 --load"), "{arch_build}");
-    assert!(arch_build.contains("-t bosund:0.1.0-amd64"), "{arch_build}");
+    // Tagged with the version, the git commit and the chip.
+    let tag = arch_build.split(" -t ").nth(1).unwrap().split(' ').next().unwrap().to_string();
+    assert!(tag.starts_with("bosund:0.1.0-") && tag.ends_with("-amd64") && tag.len() > 20, "{arch_build}");
 
     let remote = fake.remote("linux-box").join(".fake/docker");
     assert!(std::fs::read_to_string(remote.join("loaded-bytes")).unwrap().trim().parse::<u64>().unwrap() > 0);
@@ -308,6 +315,8 @@ async fn linux_with_docker_gets_the_image_streamed_and_run_on_one_address() {
     c.call("server.remove", json!({ "id": list[0]["id"], "delete_data": true })).await.unwrap();
     assert!(!remote.join("container").exists());
     assert!(remote.join("volume-removed").exists());
+    // Our image goes too.
+    assert_eq!(std::fs::read_to_string(remote.join("rmi")).unwrap().trim(), tag);
     h.stop().await;
 }
 
@@ -365,5 +374,175 @@ async fn a_paired_device_cannot_add_servers() {
         assert_eq!(e.code, bosun_proto::codes::REFUSED as i64, "{m}");
     }
     assert!(fake.calls().is_empty());
+    h.stop().await;
+}
+
+#[tokio::test]
+async fn an_unknown_host_key_is_shown_and_trusted_on_request() {
+    let fake = Fake::new();
+    let home = tempfile::tempdir().unwrap();
+    let h = fake.start(home.path()).await;
+    let c = client(&h).await;
+    assert!(c.call("server.check", json!({ "target": "hostkey-box" })).await.is_err());
+
+    let key = c.call("server.hostkey", json!({ "target": "hostkey-box" })).await.unwrap();
+    assert_eq!(key["fingerprint"], "SHA256:+DiY3wvvV6TuJJhbpZisF/zLDA0zPMSvHdkr4UvCOqU");
+    assert_eq!((key["host"].as_str(), key["key_type"].as_str()), (Some("hostkey-box"), Some("ssh-ed25519")));
+
+    // Only the key the owner saw is trusted.
+    let known = fake.path().join("known_hosts");
+    let wrong = json!({ "target": "hostkey-box", "fingerprint": "SHA256:somethingelse" });
+    assert_eq!(c.call("server.trust_key", wrong).await.unwrap_err().code, bosun_proto::codes::REFUSED as i64);
+    assert!(!known.exists());
+
+    let right = json!({ "target": "hostkey-box", "fingerprint": key["fingerprint"] });
+    c.call("server.trust_key", right.clone()).await.unwrap();
+    c.call("server.trust_key", right).await.unwrap();
+    let text = std::fs::read_to_string(&known).unwrap();
+    assert_eq!(text.lines().count(), 1, "once: {text}");
+    assert!(text.starts_with("hostkey-box ssh-ed25519 AAAAC3"), "{text}");
+    use std::os::unix::fs::PermissionsExt;
+    assert_eq!(std::fs::metadata(&known).unwrap().permissions().mode() & 0o777, 0o600);
+
+    let check = c.call("server.check", json!({ "target": "hostkey-box" })).await.unwrap();
+    assert_eq!(check["plan"], "docker", "{check}");
+    // Strict checking stays on, with the chosen known_hosts file.
+    assert!(fake.calls().contains("StrictHostKeyChecking=yes"));
+    assert!(fake.calls().contains(&format!("UserKnownHostsFile={}", known.display())));
+    h.stop().await;
+}
+
+#[tokio::test]
+async fn a_busy_port_or_a_stopped_service_shows_in_the_check() {
+    let fake = Fake::new();
+    let home = tempfile::tempdir().unwrap();
+    let h = fake.start(home.path()).await;
+    let c = client(&h).await;
+    let remote = fake.remote("mac-mini");
+    std::fs::create_dir_all(remote.join(".fake")).unwrap();
+    std::fs::write(remote.join(".fake/busy-ports"), "7717\n").unwrap();
+    let check = c.call("server.check", json!({ "target": "mac-mini" })).await.unwrap();
+    assert!(check["blockers"][0].as_str().unwrap().contains("Port 7717 is already in use"), "{check}");
+    let other = c.call("server.check", json!({ "target": "mac-mini", "port": 7802 })).await.unwrap();
+    assert!(other["blockers"].as_array().unwrap().is_empty(), "{other}");
+    std::fs::remove_file(remote.join(".fake/busy-ports")).unwrap();
+
+    // Installed, then its service stopped: the plan installs again rather than only pairing.
+    let job = c.call("server.install", json!({ "target": "mac-mini" })).await.unwrap();
+    assert_eq!(finished(&c, job["id"].as_str().unwrap()).await["state"], "done");
+    let check = c.call("server.check", json!({ "target": "mac-mini" })).await.unwrap();
+    assert_eq!(check["plan"], "pair", "{check}");
+    let pid = std::fs::read_to_string(remote.join(".fake/bosund.pid")).unwrap();
+    std::process::Command::new("kill").arg(pid.trim()).status().unwrap();
+    for _ in 0..50 {
+        if !std::process::Command::new("kill").args(["-0", pid.trim()]).status().unwrap().success() {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(50)).await;
+    }
+    let check = c.call("server.check", json!({ "target": "mac-mini" })).await.unwrap();
+    assert_eq!(check["plan"], "macos", "{check}");
+    h.stop().await;
+}
+
+#[tokio::test]
+async fn installing_again_replaces_the_install_and_remove_can_delete_the_data() {
+    let fake = Fake::new();
+    let home = tempfile::tempdir().unwrap();
+    let h = fake.start(home.path()).await;
+    let c = client(&h).await;
+    let remote = fake.remote("mac-mini");
+    let job = c.call("server.install", json!({ "target": "mac-mini", "port": 7801 })).await.unwrap();
+    assert_eq!(finished(&c, job["id"].as_str().unwrap()).await["state"], "done");
+    let first = std::fs::read_to_string(remote.join(".fake/bosund.pid")).unwrap();
+
+    // Another port is a new install over the old one: one plist, one server, the new port.
+    let job = c.call("server.install", json!({ "target": "mac-mini", "port": 7803 })).await.unwrap();
+    let job = finished(&c, job["id"].as_str().unwrap()).await;
+    assert_eq!(job["state"], "done", "{job}");
+    assert!(states(&job).iter().any(|(k, _)| k == "send"), "{job}");
+    let plist = std::fs::read_to_string(remote.join("Library/LaunchAgents/org.bosun.server.plist")).unwrap();
+    assert!(plist.contains("<key>BOSUN_PORT</key><string>7803</string>"), "{plist}");
+    assert_ne!(std::fs::read_to_string(remote.join(".fake/bosund.pid")).unwrap(), first);
+    let list = c.call("server.list", Value::Null).await.unwrap();
+    assert_eq!(list.as_array().unwrap().len(), 1, "{list}");
+    let link = c.call("server.take_link", json!({ "id": job["id"] })).await.unwrap();
+    assert!(link["link"].as_str().unwrap().starts_with("bosun://pair/localhost:7803?"));
+
+    c.call("server.remove", json!({ "id": list[0]["id"], "delete_data": true })).await.unwrap();
+    assert!(!remote.join(".bosun-server").exists());
+    assert!(!remote.join("Library/LaunchAgents/org.bosun.server.plist").exists());
+    h.stop().await;
+}
+
+#[tokio::test]
+async fn files_and_containers_bosun_did_not_make_are_left_alone() {
+    let fake = Fake::new();
+    let home = tempfile::tempdir().unwrap();
+    let h = fake.start(home.path()).await;
+    let c = client(&h).await;
+
+    // A launchd agent with our label that Bosun did not write.
+    let remote = fake.remote("mac-mini");
+    let plist = remote.join("Library/LaunchAgents/org.bosun.server.plist");
+    std::fs::create_dir_all(plist.parent().unwrap()).unwrap();
+    std::fs::write(&plist, "<plist>someone else's</plist>\n").unwrap();
+    let job = c.call("server.install", json!({ "target": "mac-mini" })).await.unwrap();
+    let job = finished(&c, job["id"].as_str().unwrap()).await;
+    assert_eq!(job["state"], "failed", "{job}");
+    assert!(job["error"].as_str().unwrap().contains("Bosun did not write it"), "{job}");
+    assert_eq!(std::fs::read_to_string(&plist).unwrap(), "<plist>someone else's</plist>\n");
+
+    // A container called bosund without our label.
+    let docker = fake.remote("linux-box").join(".fake/docker");
+    std::fs::create_dir_all(&docker).unwrap();
+    std::fs::write(docker.join("container"), "").unwrap();
+    std::fs::write(docker.join("foreign"), "").unwrap();
+    let job = c.call("server.install", json!({ "target": "linux-box" })).await.unwrap();
+    let job = finished(&c, job["id"].as_str().unwrap()).await;
+    assert_eq!(job["state"], "failed", "{job}");
+    assert!(job["error"].as_str().unwrap().contains("Bosun did not make it"), "{job}");
+    assert!(docker.join("container").exists());
+    assert!(!std::fs::read_to_string(docker.join("calls.log")).unwrap().contains("docker rm "));
+    h.stop().await;
+}
+
+#[tokio::test]
+async fn an_install_can_be_cancelled_and_a_gone_server_forgotten() {
+    let fake = Fake::new();
+    let home = tempfile::tempdir().unwrap();
+    let h = fake.start(home.path()).await;
+    let c = client(&h).await;
+    let remote = fake.remote("mac-mini");
+    std::fs::create_dir_all(remote.join(".fake")).unwrap();
+    std::fs::write(remote.join(".fake/slow"), "").unwrap();
+    let job = c.call("server.install", json!({ "target": "mac-mini" })).await.unwrap();
+    let id = job["id"].as_str().unwrap().to_string();
+    for _ in 0..400 {
+        let j = c.call("server.job", json!({ "id": id })).await.unwrap();
+        if j["steps"].as_array().unwrap().iter().any(|s| s["key"] == "start" && s["state"] == "running") {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(25)).await;
+    }
+    let started = std::time::Instant::now();
+    c.call("server.cancel", json!({ "id": id })).await.unwrap();
+    let job = finished(&c, &id).await;
+    assert!(started.elapsed() < Duration::from_secs(5), "cancel stops the ssh at once");
+    assert_eq!(job["state"], "failed");
+    assert!(job["error"].as_str().unwrap().starts_with("Cancelled"), "{job}");
+    assert!(c.call("server.list", Value::Null).await.unwrap().as_array().unwrap().is_empty());
+    assert!(c.call("server.cancel", json!({ "id": "nope" })).await.is_err());
+
+    // A server that is gone can be dropped from the list without contacting it.
+    std::fs::remove_file(remote.join(".fake/slow")).unwrap();
+    let job = c.call("server.install", json!({ "target": "mac-mini" })).await.unwrap();
+    assert_eq!(finished(&c, job["id"].as_str().unwrap()).await["state"], "done");
+    let list = c.call("server.list", Value::Null).await.unwrap();
+    let before = fake.calls();
+    c.call("server.forget", json!({ "id": list[0]["id"] })).await.unwrap();
+    assert_eq!(fake.calls(), before, "forget sends nothing");
+    assert!(c.call("server.list", Value::Null).await.unwrap().as_array().unwrap().is_empty());
+    assert!(remote.join("Library/LaunchAgents/org.bosun.server.plist").exists());
     h.stop().await;
 }

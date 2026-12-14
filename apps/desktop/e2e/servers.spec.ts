@@ -33,10 +33,10 @@ test('add a server over ssh: pick, check, install, pair, its agents, a bot on it
   const remote = join(dir, 'remote')
   wrapper(join(dir, 'ssh'), `#!/bin/sh\nFAKE_SSH_ROOT='${remote}' exec '${join(FAKE, 'ssh')}' "$@"\n`)
   wrapper(join(dir, 'docker'), `#!/bin/sh\nLOCAL_DOCKER_STATE='${join(dir, 'local-docker')}' exec '${join(FAKE, 'local-docker')}' "$@"\n`)
-  writeFileSync(join(dir, 'ssh_config'), 'Host *\n  ServerAliveInterval 30\nHost mac-mini linux-box nodocker-box locked-box\n')
+  writeFileSync(join(dir, 'ssh_config'), 'Host *\n  ServerAliveInterval 30\nHost mac-mini linux-box nodocker-box locked-box hostkey-box\n')
   mkdirSync(remote, { recursive: true })
   const port = await freePort()
-  const t = await launch({ BOSUN_SSH: join(dir, 'ssh'), BOSUN_SSH_CONFIG: join(dir, 'ssh_config'), BOSUN_SERVER_BINS: BIN, BOSUN_DOCKER: join(dir, 'docker') })
+  const t = await launch({ BOSUN_SSH: join(dir, 'ssh'), BOSUN_SSH_CONFIG: join(dir, 'ssh_config'), BOSUN_SERVER_BINS: BIN, BOSUN_DOCKER: join(dir, 'docker'), BOSUN_SSH_KEYSCAN: join(FAKE, 'ssh-keyscan'), BOSUN_SSH_KNOWN_HOSTS: join(dir, 'known_hosts') })
   const { page, rpc } = t
   const pidFile = join(remote, 'mac-mini/home/.fake/bosund.pid')
   try {
@@ -46,7 +46,7 @@ test('add a server over ssh: pick, check, install, pair, its agents, a bot on it
     await page.locator('[data-settings-tab="hosts"]').click()
     await page.getByTestId('server-add').click()
     const box = page.getByTestId('add-server')
-    await expect(page.getByTestId('server-choice')).toHaveCount(4)
+    await expect(page.getByTestId('server-choice')).toHaveCount(5)
     await expect(page.getByTestId('server-check')).toBeDisabled()
 
     // A machine that refuses this Mac's key: what to run, never a password prompt.
@@ -54,6 +54,18 @@ test('add a server over ssh: pick, check, install, pair, its agents, a bot on it
     await page.getByTestId('server-check').click()
     await expect(page.getByTestId('server-error')).toContainText('ssh-copy-id locked-box')
     await themedShot(page, 'server-auth-failed')
+
+    // A host key this Mac does not know: its fingerprint, and trusting it adds it and checks again.
+    await page.locator('[data-testid="server-choice"][data-target="hostkey-box"]').click()
+    await page.getByTestId('server-check').click()
+    await expect(page.getByTestId('server-fingerprint')).toHaveText('SHA256:+DiY3wvvV6TuJJhbpZisF/zLDA0zPMSvHdkr4UvCOqU')
+    await expect(page.getByTestId('server-hostkey')).toContainText('ssh_host_ed25519_key.pub')
+    await themedShot(page, 'server-hostkey')
+    await page.getByTestId('server-trust').click()
+    await expect(box).toHaveAttribute('data-stage', 'checked')
+    await expect(page.getByTestId('server-found')).toContainText('Usable')
+    expect(readFileSync(join(dir, 'known_hosts'), 'utf8')).toMatch(/^hostkey-box ssh-ed25519 AAAA/)
+    await page.getByTestId('server-back').click()
 
     // Linux without Docker: the one command to install it, and no Install button.
     await page.locator('[data-testid="server-choice"][data-target="nodocker-box"]').click()
@@ -84,6 +96,22 @@ test('add a server over ssh: pick, check, install, pair, its agents, a bot on it
     await expect(page.getByTestId('server-plan')).toContainText('Start it with launchd')
     await expect(page.getByTestId('server-address')).toContainText(`localhost:${port} · Tailscale`)
     await themedShot(page, 'server-checked-mac')
+
+    // A slow start there: hide the install (it goes on), show it again, cancel it, check again.
+    const fake = join(remote, 'mac-mini/home/.fake')
+    mkdirSync(fake, { recursive: true })
+    writeFileSync(join(fake, 'slow'), '')
+    await page.getByTestId('server-install').click()
+    await expect(page.locator('[data-testid="server-step"][data-step="start"]')).toHaveAttribute('data-state', 'running', { timeout: 30_000 })
+    await themedShot(page, 'server-installing')
+    await page.getByTestId('server-hide').click()
+    await expect(box).toHaveCount(0)
+    await page.getByTestId('server-shown').click()
+    await page.getByTestId('server-cancel').click()
+    await expect(page.getByTestId('server-error')).toContainText('Cancelled')
+    rmSync(join(fake, 'slow'))
+    await page.getByTestId('server-retry').click()
+    await expect(page.getByTestId('server-plan')).toContainText('Start it with launchd')
     await page.getByTestId('server-install').click()
     await expect(page.getByTestId('server-step').first()).toBeVisible()
     await expect(box).toHaveAttribute('data-stage', 'done', { timeout: 60_000 })
@@ -110,7 +138,12 @@ test('add a server over ssh: pick, check, install, pair, its agents, a bot on it
     await page.locator('[data-settings-tab="hosts"]').click()
     await page.getByTestId('host-server-remove').click()
     await expect(page.getByTestId('host-server-confirm')).toContainText('Stop Bosun on me@mac-mini')
+    await expect(page.getByTestId('host-server-forget')).toHaveCount(0)
     await themedShot(page, 'server-remove')
+    // Its daemon gone: "Forget without contacting" is offered too (stopping still works over SSH).
+    process.kill(Number(readFileSync(pidFile, 'utf8').trim()))
+    await expect(page.locator('[data-testid="host-row"][data-host="mac-mini"]')).not.toHaveAttribute('data-state', 'open', { timeout: 20_000 })
+    await expect(page.getByTestId('host-server-forget')).toBeVisible()
     await page.getByTestId('host-server-stop').click()
     await expect(page.locator('[data-testid="host-row"][data-host="mac-mini"]')).toHaveCount(0)
     await expect(page.getByTestId('host-row')).toHaveCount(1)

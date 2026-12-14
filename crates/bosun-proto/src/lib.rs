@@ -1368,6 +1368,9 @@ proto! {
         pub host_id: String,
         pub name: String,
         pub added_at: i64,
+        /// The Docker image it runs (`docker` only), removed with it.
+        #[serde(default)]
+        pub image: String,
     }
 
     /// A client paired with this host: another machine's app, a phone, a CLI.

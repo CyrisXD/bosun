@@ -8,12 +8,15 @@ case "$1" in
   info) [ "$FAKE_KIND" = denied ] && { echo "permission denied while trying to connect to the Docker daemon socket" >&2; exit 1; }; exit 0 ;;
   inspect)
     [ -f "$s/container" ] || exit 1
-    case "$*" in *State.Running*) echo "1 true" ;; *-f*) echo 1 ;; esac
+    # ~/.fake/docker/foreign: a container named bosund that Bosun did not start (no label).
+    l=1; [ -f "$s/foreign" ] && l=""
+    case "$*" in *State.Running*) echo "$l true" ;; *-f*) echo "$l" ;; esac
     ;;
   image) [ -f "$s/image" ] && cat "$s/image" && exit 0; exit 1 ;;
   load) wc -c > "$s/loaded-bytes"; echo "sha256:fakeimage" > "$s/image"; echo "Loaded image: bosund" ;;
   run) shift; printf '%s\n' "$@" > "$s/run.args"; touch "$s/container"; echo "c0ffee" ;;
   rm) rm -f "$s/container" ;;
+  rmi) echo "$2" > "$s/rmi" ;;
   volume)
     case "$2" in
       inspect) [ -f "$s/volume" ] || exit 1; echo 1 ;;

@@ -234,15 +234,41 @@ impl Daemon {
         };
         // Only if it is still one of this Mac's own ways in: another network can hand out the
         // same private address, and that network was never chosen.
+        if self.try_kept_network(ip).await {
+            return;
+        }
+        // Just after a reboot Tailscale (or the network) may not be up yet: try again for about two
+        // minutes, unless the owner picks something else meanwhile.
+        let d = self.clone();
+        tokio::spawn(async move {
+            for secs in [2, 4, 8, 15, 30, 30, 30] {
+                tokio::select! {
+                    _ = tokio::time::sleep(Duration::from_secs(secs)) => {}
+                    _ = d.shutdown.cancelled() => return,
+                }
+                let still =
+                    d.db.kv_get(KEY).ok().flatten().and_then(|s| s.parse::<IpAddr>().ok()) == Some(ip);
+                if !still || lock(&d.network.open).is_some() || d.try_kept_network(ip).await {
+                    return;
+                }
+            }
+        });
+    }
+
+    /// Open the kept address if it is one of this machine's right now. False when it is not.
+    async fn try_kept_network(self: &Arc<Self>, ip: IpAddr) -> bool {
         if !self.network_status().await.options.iter().any(|o| o.ip == ip.to_string()) {
             *lock(&self.network.error) = format!(
                 "{ip} is not one of this Mac's addresses right now, so nothing listens there. Pick again."
             );
-            return;
+            return false;
         }
+        lock(&self.network.error).clear();
         if let Err(e) = self.open_network(ip).await {
             tracing::warn!("network listener: {e}");
         }
+        self.hub.changed("network");
+        true
     }
 
     fn close_network(&self) {

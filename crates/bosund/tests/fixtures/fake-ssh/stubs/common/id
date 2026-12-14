@@ -1,0 +1,4 @@
+#!/bin/sh
+# The fake remote's user is "me" (not whoever runs the tests); other questions go to the real id.
+[ "$1" = -un ] && { echo me; exit 0; }
+exec /usr/bin/id "$@"

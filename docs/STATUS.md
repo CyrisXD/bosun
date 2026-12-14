@@ -41,23 +41,35 @@ targets | check | add | list | remove`. The logic is in the local daemon (`serve
   `~/.bosun-server/bin`, a launchd agent (`org.bosun.server`, KeepAlive, data in
   `~/.bosun-server/data`), loopback plus `host.listen` on the picked address.
 - **Linux + Docker**: image `bosund:<version>-<arch>` built here with `docker buildx --platform
-  linux/<arch> --load` (reused when present, skipped when the server has the same id),
+  linux/<arch> --load` (tag `bosund:<version>-<git hash>-<arch>`, reused only from a clean tree;
+  skipped when the server has the same id),
   `docker save | gzip | ssh … docker load`, `docker run -d --restart unless-stopped -p
   <ip>:<port>:7717 -v bosund-data:/data`.
 - **Linux without Docker**: a `systemd --user` service with a static build, only when
   `cargo zigbuild` + `zig` + the musl target are here; otherwise "Install Docker on <host>" with
   the command.
-- Tests: `crates/bosund/tests/servers.rs` (7) and unit tests in `servers.rs` (11) with a stand-in
+- Tests: `crates/bosund/tests/servers.rs` and unit tests in `servers.rs` (13) with a stand-in
   `ssh` (`tests/fixtures/fake-ssh`) that runs the real remote scripts in a fake home with stand-in
   `uname`, `launchctl`, `docker`, `systemctl`; e2e `servers.spec.ts` installs this build's real
   bosund into a fake Mac home, the fake launchctl starts it, and the app pairs with it for real.
   Pictures: `docs/screenshots/server-*`.
+- Review fixes: an unknown host key shows its SHA256 fingerprint with "Trust this key" (added to
+  `~/.ssh/known_hosts` only if a fresh scan matches; strict checking stays on); the check reports
+  a busy port and a stopped service; the release build always runs and images carry the git hash;
+  transfer timeouts scale with size; an install can be hidden (it goes on and pairs) or
+  cancelled (`server.cancel`); "Forget without contacting" when the machine is gone
+  (`server.forget`); Docker removal deletes Bosun's image; untaken links drop after 10 minutes;
+  a kept listen address is retried for about 2 minutes after a start; local-only paths answer
+  the daemon's own bound address (agents with `BOSUN_BIND`).
+- Tests: `servers.rs` integration (12): also host-key trust, busy port, stopped service,
+  re-install on another port, remove with delete data, a foreign plist and container left alone,
+  cancel and forget.
 - Gaps: never run against a real remote machine (`ssh localhost` is off on this Mac); the Docker
   and systemd paths ran only against stand-ins; a macOS server's launchd agent starts at login
-  (no auto-start before anyone logs in); a Docker container published on a Tailscale IP fails to
-  start if Docker comes up before Tailscale after a reboot; the image is reused by version, so a
-  changed build of the same version is not rebuilt (delete the local image to force it); removal
-  does not revoke this app's device on a server whose data is kept.
+  (no auto-start before anyone logs in; the check warns); a Docker container published on a
+  Tailscale IP may fail to start if Docker comes up before Tailscale after a reboot (the check
+  warns: `docker start bosund`); a cancelled install leaves what it did until installing again or
+  removing; removal does not revoke this app's device on a server whose data is kept.
 
 ## Unread replies (2026-12-14)
 - Done: the host keeps what the owner has read per chat (`chat_reads`, shared by every app and

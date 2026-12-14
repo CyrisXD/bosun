@@ -53,9 +53,14 @@ pub struct Servers {
 
 struct Job {
     view: ServerJob,
-    /// The pairing link, until the app takes it. Never logged, never in `view`.
+    /// The pairing link, until the app takes it or `LINK_MS` passes. Never logged, never in `view`.
     link: Option<String>,
+    /// Cancels the install; its programs (ssh, docker, cargo) are killed with it.
+    cancel: tokio_util::sync::CancellationToken,
 }
+
+/// How long an unused pairing link is held (its code works for 15 minutes there).
+const LINK_MS: i64 = 10 * 60 * 1000;
 
 // ---- input checks and command building (pure, tested below) ----
 
@@ -97,6 +102,11 @@ pub fn remote_command(script: &str, args: &[&str]) -> String {
 /// Arguments for `ssh`: no password prompts, no agent, X11 or port forwarding, no tty, no local
 /// or remote commands from the owner's config, then `--`, the target and the command.
 pub fn ssh_args(target: &str, remote: &str) -> Vec<String> {
+    ssh_args_with(target, remote, &[])
+}
+
+/// `ssh_args` with more `-o` options (a test's known_hosts file).
+fn ssh_args_with(target: &str, remote: &str, extra: &[String]) -> Vec<String> {
     let mut args: Vec<String> = ["-T", "-x", "-a"].map(String::from).to_vec();
     for o in [
         "BatchMode=yes",
@@ -114,6 +124,10 @@ pub fn ssh_args(target: &str, remote: &str) -> Vec<String> {
     ] {
         args.push("-o".into());
         args.push(o.into());
+    }
+    for o in extra {
+        args.push("-o".into());
+        args.push(o.clone());
     }
     args.push("--".into());
     args.push(target.into());
@@ -148,11 +162,15 @@ pub fn ssh_failure(target: &str, stderr: &str) -> String {
         format!(
             "{target} did not accept this Mac's SSH key, and Bosun never types a password. In Terminal run `ssh-copy-id {target}` (or add your key there), then try again."
         )
-    } else if low.contains("host key verification failed")
-        || low.contains("remote host identification has changed")
-    {
+    } else if low.contains("remote host identification has changed") {
         format!(
-            "This Mac does not know {target}'s host key yet (or it changed). In Terminal run `ssh {target}` once, check the fingerprint and answer yes, then try again."
+            "{target}'s host key has CHANGED since this Mac last saw it. That can mean someone is in between. Check with whoever runs {}; if the change is expected, run `ssh-keygen -R {}` and try again.",
+            host_part(target),
+            host_part(target)
+        )
+    } else if low.contains("host key verification failed") {
+        format!(
+            "This Mac does not know {target}'s host key yet. Compare its fingerprint with the one on that machine and trust it, or run `ssh {target}` once in Terminal."
         )
     } else if low.contains("could not resolve") || low.contains("name or service not known") {
         format!("No machine called {} was found. Check the name, or that Tailscale is on.", host_part(target))
@@ -280,6 +298,7 @@ const PREFIX: &str = r#"umask 077
 B="$HOME/.bosun-server"
 "#;
 
+/// `$1` the port Bosun would use.
 const CHECK: &str = r#"# bosun:check
 echo "os=$(uname -s)"
 echo "arch=$(uname -m)"
@@ -297,6 +316,14 @@ command -v gzip >/dev/null 2>&1 && echo gzip=yes
 command -v systemctl >/dev/null 2>&1 && echo systemd=yes
 [ -f "$B/install" ] && sed 's/^/installed_/' "$B/install"
 pgrep -x bosund >/dev/null 2>&1 && echo running=yes
+if [ "$(uname -s)" = Darwin ]; then
+  uid=$(id -u)
+  if launchctl print "gui/$uid/org.bosun.server" 2>/dev/null | grep -q 'state = running' || launchctl print "user/$uid/org.bosun.server" 2>/dev/null | grep -q 'state = running'; then echo service=running; fi
+  lsof -nP -iTCP:"$1" -sTCP:LISTEN >/dev/null 2>&1 && echo port_busy=yes
+else
+  command -v systemctl >/dev/null 2>&1 && [ "$(systemctl --user is-active bosund 2>/dev/null)" = active ] && echo service=running
+  command -v ss >/dev/null 2>&1 && ss -ltnH "sport = :$1" 2>/dev/null | grep -q . && echo port_busy=yes
+fi
 if command -v tailscale >/dev/null 2>&1; then
   printf 'tailscale=%s\n' "$(tailscale status --json --peers=false 2>/dev/null | tr -d '\n')"
 fi
@@ -459,7 +486,7 @@ else
 fi
 "#;
 
-/// `$1` method, `$2` "yes" to delete its data too.
+/// `$1` method, `$2` "yes" to delete its data too, `$3` the image Bosun sent (Docker).
 const REMOVE: &str = r#"# bosun:remove
 case "$1" in
   launchd)
@@ -478,6 +505,7 @@ case "$1" in
     ;;
   docker)
     if [ "$(docker inspect -f '{{index .Config.Labels "org.bosun.server"}}' bosund 2>/dev/null)" = 1 ]; then docker rm -f bosund >/dev/null; fi
+    if [ -n "$3" ]; then docker rmi "$3" >/dev/null 2>&1 || true; fi
     if [ "$2" = yes ] && [ "$(docker volume inspect -f '{{index .Labels "org.bosun.server"}}' bosund-data 2>/dev/null)" = 1 ]; then
       docker volume rm bosund-data >/dev/null 2>&1 || true
     fi
@@ -581,7 +609,8 @@ pub fn plan(target: &str, facts: &Facts, local: &Local, port: u16, bind_all: boo
     let container = facts.get("container");
     let ours_running = match installed_method {
         "docker" => container == "1 true",
-        "launchd" | "systemd" => facts.get("running") == "yes",
+        // The service itself, not any bosund process: a stopped agent is not "running".
+        "launchd" | "systemd" => facts.get("service") == "running",
         _ => false,
     };
     let running = if ours_running {
@@ -592,6 +621,12 @@ pub fn plan(target: &str, facts: &Facts, local: &Local, port: u16, bind_all: boo
         ""
     };
     let disk_mb = facts.get("disk_kb").parse::<u64>().unwrap_or(0) / 1024;
+    // The port is taken, and not by the server Bosun is about to replace on that port.
+    if facts.get("port_busy") == "yes" && !(ours_running && installed_method_port(facts) == Some(port)) {
+        blockers.push(format!(
+            "Port {port} is already in use on {host}. Pick another port under Port and network, then check again."
+        ));
+    }
 
     if !["arm64", "amd64"].contains(&arch.as_str()) && !os.is_empty() {
         blockers.push(format!(
@@ -663,10 +698,22 @@ pub fn plan(target: &str, facts: &Facts, local: &Local, port: u16, bind_all: boo
     }
 
     let listen_words = if listen_ip == "all" { "every network".to_string() } else { address.clone() };
+    if blockers.is_empty() {
+        match plan {
+            "macos" => warnings.push(format!(
+                "After {host} restarts, Bosun starts again once the user {} logs in (a launchd agent runs in a login session).",
+                if user.is_empty() { "its user" } else { &user }
+            )),
+            "docker" if ts_ip.is_some() && listen_ip != "all" => warnings.push(format!(
+                "Docker publishes the port on {host}'s Tailscale address. If Docker starts before Tailscale after a reboot, the container cannot start: run `docker start bosund` there, or add a server again."
+            )),
+            _ => {}
+        }
+    }
     let steps: Vec<String> = match plan {
         "macos" => vec![
             if local.have_bins {
-                "Use this Mac's release build of bosund"
+                "Build bosund on this Mac (release; seconds when it is up to date)"
             } else {
                 "Build bosund on this Mac (release, a few minutes the first time)"
             }
@@ -796,8 +843,97 @@ async fn run(
 impl Daemon {
     fn ssh_command(&self, target: &str, script_body: &str, args: &[&str]) -> Command {
         let mut cmd = Command::new(&self.config.ssh_bin);
-        cmd.args(ssh_args(target, &remote_command(&script(script_body), args)));
+        cmd.args(self.ssh_argv(target, &remote_command(&script(script_body), args)));
         cmd
+    }
+
+    fn ssh_argv(&self, target: &str, remote: &str) -> Vec<String> {
+        let extra: Vec<String> = self
+            .config
+            .ssh_known_hosts
+            .iter()
+            .map(|p| format!("UserKnownHostsFile={}", p.display()))
+            .collect();
+        ssh_args_with(target, remote, &extra)
+    }
+
+    /// Where `ssh` really goes for a target (`ssh -G`): its host name and port.
+    async fn ssh_resolve(&self, target: &str) -> RpcResult<(String, u16)> {
+        let out = Command::new(&self.config.ssh_bin)
+            .args(["-G", "--", target])
+            .stdin(Stdio::null())
+            .kill_on_drop(true)
+            .output();
+        let out = tokio::time::timeout(Duration::from_secs(10), out)
+            .await
+            .map_err(|_| RpcErr::refused("ssh -G took too long"))?
+            .map_err(|e| RpcErr::refused(format!("ssh: {e}")))?;
+        let text = String::from_utf8_lossy(&out.stdout);
+        let get = |k: &str| text.lines().find_map(|l| l.strip_prefix(k).map(|v| v.trim().to_string()));
+        let host = get("hostname ").unwrap_or_else(|| host_part(target).to_string());
+        let port = get("port ").and_then(|p| p.parse().ok()).unwrap_or(22);
+        if !valid_address(&host) {
+            return Err(RpcErr::refused(format!("{target} resolves to a host name Bosun does not accept.")));
+        }
+        Ok((host, port))
+    }
+
+    /// The host's keys, as `ssh-keyscan` sees them: `(known_hosts line, type, SHA256 fingerprint)`.
+    async fn keyscan(&self, target: &str) -> RpcResult<(String, u16, Vec<(String, String, String)>)> {
+        let (host, port) = self.ssh_resolve(target).await?;
+        let out = Command::new(&self.config.ssh_keyscan_bin)
+            .args(["-T", "10", "-t", "ed25519,ecdsa,rsa", "-p", &port.to_string(), &host])
+            .stdin(Stdio::null())
+            .stderr(Stdio::null())
+            .kill_on_drop(true)
+            .output();
+        let out = tokio::time::timeout(Duration::from_secs(20), out)
+            .await
+            .map_err(|_| RpcErr::refused(format!("{host} did not answer in time.")))?
+            .map_err(|e| RpcErr::refused(format!("ssh-keyscan: {e}")))?;
+        let keys: Vec<_> = String::from_utf8_lossy(&out.stdout)
+            .lines()
+            .filter(|l| !l.starts_with('#'))
+            .filter_map(|l| {
+                let mut w = l.split_whitespace();
+                let (_, kind, blob) = (w.next()?, w.next()?, w.next()?);
+                Some((l.trim().to_string(), kind.to_string(), fingerprint(blob)?))
+            })
+            .collect();
+        if keys.is_empty() {
+            return Err(RpcErr::refused(format!("{host} gave no SSH host key. Is SSH on there?")));
+        }
+        Ok((host, port, keys))
+    }
+
+    /// The key an unknown host shows, for the owner to compare before trusting it.
+    pub async fn server_hostkey(&self, target: &str) -> RpcResult<Value> {
+        if !valid_target(target) {
+            return Err(RpcErr::invalid("That is not an SSH host."));
+        }
+        let (host, port, keys) = self.keyscan(target).await?;
+        let best = ["ssh-ed25519", "ecdsa-sha2-nistp256", "ssh-rsa"]
+            .iter()
+            .find_map(|k| keys.iter().find(|(_, kind, _)| kind == k))
+            .unwrap_or(&keys[0]);
+        Ok(json!({ "host": host, "port": port, "key_type": best.1, "fingerprint": best.2 }))
+    }
+
+    /// Add the host's key to known_hosts, only if it still has the fingerprint the owner saw.
+    pub async fn server_trust_key(&self, target: &str, fingerprint: &str) -> RpcResult<()> {
+        if !valid_target(target) {
+            return Err(RpcErr::invalid("That is not an SSH host."));
+        }
+        let (_, _, keys) = self.keyscan(target).await?;
+        let Some((line, _, _)) = keys.iter().find(|(_, _, f)| f == fingerprint) else {
+            return Err(RpcErr::refused(
+                "The host now shows a different key from the one you saw. Check it again before trusting it.",
+            ));
+        };
+        let path = self.config.ssh_known_hosts.clone().unwrap_or_else(|| {
+            std::env::var_os("HOME").map(PathBuf::from).unwrap_or_default().join(".ssh/known_hosts")
+        });
+        append_known_host(&path, line).map_err(|e| RpcErr::internal(format!("known_hosts: {e}")))
     }
 
     /// Run a script on the target. A failed SSH connection becomes words for the owner; a failed
@@ -879,7 +1015,7 @@ impl Daemon {
             return Err(RpcErr::invalid("Pick a port from 1024 to 65535."));
         }
         let out = self
-            .remote(None, target, CHECK, &[], None, Duration::from_secs(40), false)
+            .remote(None, target, CHECK, &[&port.to_string()], None, Duration::from_secs(40), false)
             .await
             .map_err(RpcErr::refused)?;
         let facts = Facts::parse(&out);
@@ -898,11 +1034,33 @@ impl Daemon {
     }
 
     pub fn server_job(&self, id: &str) -> RpcResult<ServerJob> {
+        self.drop_old_links();
         lock(&self.servers.jobs).get(id).map(|j| j.view.clone()).ok_or_else(|| RpcErr::not_found("job"))
+    }
+
+    /// Links nobody took within `LINK_MS` are dropped.
+    fn drop_old_links(&self) {
+        let now = self.now();
+        for job in lock(&self.servers.jobs).values_mut() {
+            if job.link.is_some() && job.view.finished_at.is_some_and(|t| now - t > LINK_MS) {
+                job.link = None;
+                job.view.link_ready = false;
+            }
+        }
+    }
+
+    /// Stop a running install. What it already did on the server stays; installing again
+    /// replaces it, and "Stop and remove" takes it away.
+    pub fn server_cancel(&self, id: &str) -> RpcResult<()> {
+        let jobs = lock(&self.servers.jobs);
+        let job = jobs.get(id).ok_or_else(|| RpcErr::not_found("job"))?;
+        job.cancel.cancel();
+        Ok(())
     }
 
     /// The pairing link an install made, once. After that it is gone from memory.
     pub fn server_take_link(&self, id: &str) -> RpcResult<Value> {
+        self.drop_old_links();
         let mut jobs = lock(&self.servers.jobs);
         let job = jobs.get_mut(id).ok_or_else(|| RpcErr::not_found("job"))?;
         let link =
@@ -978,13 +1136,18 @@ impl Daemon {
                 started_at: self.now(),
                 finished_at: None,
             };
-            jobs.insert(id.clone(), Job { view, link: None });
+            jobs.insert(id.clone(), Job { view, link: None, cancel: Default::default() });
         }
         self.server_signal(true);
         let d = self.clone();
         let (job_id, target) = (id.clone(), target.to_string());
+        let cancel = lock(&self.servers.jobs).get(&id).map(|j| j.cancel.clone()).unwrap_or_default();
         tokio::spawn(async move {
-            let result = d.install(&job_id, &target, port, bind_all).await;
+            // Dropping the install on cancel kills the program it runs (`kill_on_drop`).
+            let result = tokio::select! {
+                r = d.install(&job_id, &target, port, bind_all) => r,
+                _ = cancel.cancelled() => Err("Cancelled. What was already done there stays until you install again or remove it.".into()),
+            };
             {
                 let mut jobs = lock(&d.servers.jobs);
                 if let Some(job) = jobs.get_mut(&job_id) {
@@ -1015,7 +1178,9 @@ impl Daemon {
     ) -> Result<(), String> {
         let host = host_part(target).to_string();
         self.server_step(id, "check", "running");
-        let out = self.remote(Some(id), target, CHECK, &[], None, Duration::from_secs(40), false).await?;
+        let out = self
+            .remote(Some(id), target, CHECK, &[&port.to_string()], None, Duration::from_secs(40), false)
+            .await?;
         let facts = Facts::parse(&out);
         let local = self.local_facts(&norm_arch(facts.get("arch"))).await;
         let check = plan(target, &facts, &local, port, bind_all);
@@ -1077,6 +1242,7 @@ impl Daemon {
         }
         .to_string();
         let bind = if check.listen_ip == "all" { "0.0.0.0" } else { "127.0.0.1" };
+        let mut image = String::new();
         match kind.as_str() {
             "macos" | "systemd" => {
                 self.server_step(id, "build", "running");
@@ -1091,7 +1257,7 @@ impl Daemon {
                         PUT,
                         &[&dest, "755"],
                         Some(file),
-                        Duration::from_secs(600),
+                        transfer_timeout(file.metadata().map(|m| m.len()).unwrap_or(0)),
                         true,
                     )
                     .await?;
@@ -1120,8 +1286,18 @@ impl Daemon {
             }
             "docker" => {
                 self.server_step(id, "build", "running");
-                let tag = format!("{IMAGE}:{VERSION}-{}", check.arch);
-                let local_id = self.docker_image(id, &tag, &check.arch).await?;
+                let root = repo_root();
+                let rev = match &root {
+                    Some(r) => git_rev(r).await,
+                    None => None,
+                };
+                // The commit is in the tag; a build with uncommitted changes is always built again.
+                let (tag, reuse) = match &rev {
+                    Some((hash, dirty)) => (format!("{IMAGE}:{VERSION}-{hash}-{}", check.arch), !dirty),
+                    None => (format!("{IMAGE}:{VERSION}-{}", check.arch), true),
+                };
+                image = tag.clone();
+                let local_id = self.docker_image(id, &tag, &check.arch, reuse).await?;
                 self.server_step(id, "build", "done");
                 self.server_step(id, "send", "running");
                 let there = self
@@ -1194,6 +1370,11 @@ impl Daemon {
             host_id: info["id"].as_str().unwrap_or("").into(),
             name: info["name"].as_str().filter(|n| !n.is_empty()).unwrap_or(&host).into(),
             added_at: self.now(),
+            image: if image.is_empty() {
+                list_image(&self.servers().unwrap_or_default(), target)
+            } else {
+                image
+            },
         };
         let mut list = self.servers().map_err(|e| e.message)?;
         list.retain(|s| s.target != target && (server.host_id.is_empty() || s.host_id != server.host_id));
@@ -1237,11 +1418,9 @@ impl Daemon {
             let dir = root.join("target").join(&triple).join("release");
             return Ok((dir.join("bosund"), dir.join("bosun")));
         }
-        if let Some(found) = release_bins(Some(&root)) {
-            self.server_log(id, "Using this Mac's release build.");
-            return Ok(found);
-        }
-        self.server_log(id, "Building bosund (release). This takes a few minutes the first time…");
+        // Always through cargo: it is incremental, so a build that is up to date takes seconds and a
+        // stale one is never copied.
+        self.server_log(id, "Building bosund (release). The first build takes a few minutes…");
         let mut cmd = Command::new(&cargo);
         cmd.args(["build", "--release", "-p", "bosund", "-p", "bosun-cli"]).current_dir(&root);
         let ran = run(self, Some(id), cmd, None, Duration::from_secs(3600), true).await?;
@@ -1253,14 +1432,14 @@ impl Daemon {
     }
 
     /// The image's id on this Mac, built first when it is not here.
-    async fn docker_image(&self, id: &str, tag: &str, arch: &str) -> Result<String, String> {
+    async fn docker_image(&self, id: &str, tag: &str, arch: &str, reuse: bool) -> Result<String, String> {
         let inspect = |d: &Daemon| {
             let mut cmd = Command::new(&d.config.docker_bin);
             cmd.args(["image", "inspect", "--format", "{{.Id}}", tag]);
             cmd
         };
         let ran = run(self, None, inspect(self), None, Duration::from_secs(30), false).await?;
-        if ran.ok && !ran.stdout.trim().is_empty() {
+        if reuse && ran.ok && !ran.stdout.trim().is_empty() {
             self.server_log(id, &format!("Using the image {tag} already on this Mac."));
             return Ok(ran.stdout.trim().to_string());
         }
@@ -1296,60 +1475,93 @@ impl Daemon {
             .ok_or_else(|| "The image built but is not here.".into())
     }
 
-    /// `docker save <tag> | gzip | ssh <target> 'gunzip | docker load'`.
+    /// `docker save <tag> | gzip | ssh <target> 'gunzip | docker load'`, with a time limit that
+    /// grows with the image. Every program is killed if the job is cancelled or runs out of time.
     async fn send_image(&self, id: &str, target: &str, tag: &str, gzip: bool) -> Result<(), String> {
-        self.server_log(id, &format!("Sending {tag}. This can take a few minutes…"));
-        let docker = self.config.docker_bin.clone();
-        let ssh = self.config.ssh_bin.clone();
-        let args =
-            ssh_args(target, &remote_command(&script(DOCKER_LOAD), &[if gzip { "gz" } else { "raw" }]));
-        let tag = tag.to_string();
-        let out = tokio::task::spawn_blocking(move || -> Result<std::process::Output, String> {
-            use std::process::Command as Std;
-            let mut save = Std::new(&docker)
-                .args(["save", &tag])
-                .stdin(Stdio::null())
+        let size = {
+            let mut cmd = Command::new(&self.config.docker_bin);
+            cmd.args(["image", "inspect", "--format", "{{.Size}}", tag]);
+            run(self, None, cmd, None, Duration::from_secs(30), false)
+                .await
+                .ok()
+                .and_then(|r| r.stdout.trim().parse::<u64>().ok())
+                .unwrap_or(0)
+        };
+        let limit = transfer_timeout(size);
+        self.server_log(
+            id,
+            &format!("Sending {tag} ({} MB). This can take a few minutes…", size / 1_000_000),
+        );
+        let mut save = Command::new(&self.config.docker_bin)
+            .args(["save", tag])
+            .stdin(Stdio::null())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::null())
+            .kill_on_drop(true)
+            .spawn()
+            .map_err(|e| format!("docker save: {e}"))?;
+        let saved: Stdio =
+            save.stdout.take().ok_or("docker save gave no output")?.try_into().map_err(|e| format!("{e}"))?;
+        let mut gz = None;
+        let input: Stdio = if gzip {
+            let mut g = Command::new("gzip")
+                .arg("-1")
+                .stdin(saved)
                 .stdout(Stdio::piped())
                 .stderr(Stdio::null())
+                .kill_on_drop(true)
                 .spawn()
-                .map_err(|e| format!("docker save: {e}"))?;
-            let saved = save.stdout.take().ok_or("docker save gave no output")?;
-            let mut gz = None;
-            let input: Stdio = if gzip {
-                let mut g = Std::new("gzip")
-                    .arg("-1")
-                    .stdin(saved)
-                    .stdout(Stdio::piped())
-                    .stderr(Stdio::null())
-                    .spawn()
-                    .map_err(|e| format!("gzip: {e}"))?;
-                let o = g.stdout.take().ok_or("gzip gave no output")?;
-                gz = Some(g);
-                o.into()
-            } else {
-                saved.into()
-            };
-            let out = Std::new(&ssh).args(&args).stdin(input).output().map_err(|e| format!("ssh: {e}"))?;
-            let saved_ok = save.wait().map(|s| s.success()).unwrap_or(false);
-            if let Some(mut g) = gz {
-                let _ = g.wait();
+                .map_err(|e| format!("gzip: {e}"))?;
+            let o: Stdio =
+                g.stdout.take().ok_or("gzip gave no output")?.try_into().map_err(|e| format!("{e}"))?;
+            gz = Some(g);
+            o
+        } else {
+            saved
+        };
+        let ssh =
+            Command::new(&self.config.ssh_bin)
+                .args(self.ssh_argv(
+                    target,
+                    &remote_command(&script(DOCKER_LOAD), &[if gzip { "gz" } else { "raw" }]),
+                ))
+                .stdin(input)
+                .kill_on_drop(true)
+                .output();
+        let out = match tokio::time::timeout(limit, ssh).await {
+            Ok(r) => r.map_err(|e| format!("ssh: {e}"))?,
+            Err(_) => {
+                return Err(format!(
+                    "Sending the image took longer than {} min and was stopped.",
+                    limit.as_secs() / 60
+                ));
             }
-            if !saved_ok {
-                return Err("docker save failed on this Mac.".into());
-            }
-            Ok(out)
-        })
-        .await
-        .map_err(|e| e.to_string())??;
+        };
+        let saved_ok = save.wait().await.map(|s| s.success()).unwrap_or(false);
+        if let Some(mut g) = gz {
+            let _ = g.wait().await;
+        }
         let stderr = String::from_utf8_lossy(&out.stderr).to_string();
         for l in String::from_utf8_lossy(&out.stdout).lines().chain(stderr.lines()) {
             self.server_log(id, l);
         }
         match out.status.code() {
-            Some(0) => Ok(()),
+            Some(0) if saved_ok => Ok(()),
+            Some(0) => Err("docker save failed on this Mac.".into()),
             Some(255) => Err(ssh_failure(target, &stderr)),
             _ => Err(format!("{} could not load the image.", host_part(target))),
         }
+    }
+
+    /// Drop the record of a server without contacting it (the machine is gone or unreachable).
+    pub fn server_forget(&self, id: &str) -> RpcResult<()> {
+        let mut list = self.servers()?;
+        let before = list.len();
+        list.retain(|s| s.id != id);
+        if list.len() == before {
+            return Err(RpcErr::not_found("server"));
+        }
+        self.save_servers(&list)
     }
 
     /// Stop the server's service or container and remove it; its data too when `delete_data`.
@@ -1365,7 +1577,11 @@ impl Daemon {
             None,
             &server.target,
             REMOVE,
-            &[&server.method, if delete_data { "yes" } else { "no" }],
+            &[
+                &server.method,
+                if delete_data { "yes" } else { "no" },
+                if our_image(&server.image) { &server.image } else { "" },
+            ],
             None,
             Duration::from_secs(120),
             false,
@@ -1375,6 +1591,67 @@ impl Daemon {
         list.retain(|s| s.id != id);
         self.save_servers(&list)
     }
+}
+
+/// `SHA256:<base64>` of a key blob, as `ssh-keygen -l` prints it.
+fn fingerprint(blob: &str) -> Option<String> {
+    use base64::Engine;
+    use sha2::{Digest, Sha256};
+    let raw = base64::engine::general_purpose::STANDARD.decode(blob).ok()?;
+    Some(format!("SHA256:{}", base64::engine::general_purpose::STANDARD_NO_PAD.encode(Sha256::digest(raw))))
+}
+
+/// Append one line to known_hosts (made 0600, its folder 0700, when new), once.
+fn append_known_host(path: &Path, line: &str) -> std::io::Result<()> {
+    use std::io::Write;
+    use std::os::unix::fs::{DirBuilderExt, OpenOptionsExt};
+    if let Some(dir) = path.parent().filter(|d| !d.exists()) {
+        std::fs::DirBuilder::new().recursive(true).mode(0o700).create(dir)?;
+    }
+    let have = std::fs::read_to_string(path).unwrap_or_default();
+    if have.lines().any(|l| l.trim() == line) {
+        return Ok(());
+    }
+    let mut f = std::fs::OpenOptions::new().append(true).create(true).mode(0o600).open(path)?;
+    if !have.is_empty() && !have.ends_with('\n') {
+        f.write_all(b"\n")?;
+    }
+    f.write_all(format!("{line}\n").as_bytes())
+}
+
+/// Two minutes, plus a second for every 200 KB (a slow uplink of about 1.6 Mbit/s).
+fn transfer_timeout(bytes: u64) -> Duration {
+    Duration::from_secs(120 + bytes / 200_000)
+}
+
+/// The image a server installed through `target` runs, from the list as it was.
+fn list_image(list: &[Server], target: &str) -> String {
+    list.iter().find(|s| s.target == target).map(|s| s.image.clone()).unwrap_or_default()
+}
+
+/// The repo's short commit, and whether it has uncommitted changes.
+async fn git_rev(root: &Path) -> Option<(String, bool)> {
+    let git = |args: &[&str]| {
+        let mut cmd = Command::new("git");
+        cmd.arg("-C").arg(root).args(args).stdin(Stdio::null()).kill_on_drop(true);
+        cmd.output()
+    };
+    let hash = git(&["rev-parse", "--short=10", "HEAD"]).await.ok().filter(|o| o.status.success())?;
+    let hash = String::from_utf8_lossy(&hash.stdout).trim().to_string();
+    if hash.is_empty() || !hash.chars().all(|c| c.is_ascii_hexdigit()) {
+        return None;
+    }
+    let dirty = git(&["status", "--porcelain", "--untracked-files=no"])
+        .await
+        .map(|o| !o.stdout.is_empty())
+        .unwrap_or(true);
+    Some((hash, dirty))
+}
+
+/// An image tag Bosun made: `bosund:` and safe characters only.
+fn our_image(tag: &str) -> bool {
+    tag.strip_prefix("bosund:")
+        .is_some_and(|t| !t.is_empty() && t.chars().all(|c| c.is_ascii_alphanumeric() || ".-_".contains(c)))
 }
 
 fn step(key: &str, label: &str) -> ServerStep {
@@ -1494,7 +1771,20 @@ mod tests {
             ssh_failure("me@mini", "me@mini: Permission denied (publickey,password).")
                 .contains("ssh-copy-id me@mini")
         );
-        assert!(ssh_failure("mini", "Host key verification failed.").contains("`ssh mini` once"));
+        assert!(
+            ssh_failure("mini", "Host key verification failed.").contains("does not know mini's host key")
+        );
+        assert!(
+            ssh_failure(
+                "mini",
+                "@@@ WARNING: REMOTE HOST IDENTIFICATION HAS CHANGED! @@@\nHost key verification failed."
+            )
+            .contains("CHANGED")
+        );
+        assert_eq!(
+            fingerprint("AAAAC3NzaC1lZDI1NTE5AAAAIOMqqnkVzrm0SdG6UOoqKLsabgH5C9okWi0dh2l9GKJl").as_deref(),
+            Some("SHA256:+DiY3wvvV6TuJJhbpZisF/zLDA0zPMSvHdkr4UvCOqU")
+        );
         assert!(
             ssh_failure("mini", "ssh: Could not resolve hostname mini: nodename nor servname")
                 .contains("No machine called mini")
@@ -1557,7 +1847,9 @@ mod tests {
         let c = plan("me@mini", &f, &local(), 7717, false);
         assert_eq!(c.plan, "macos", "{c:?}");
         assert_eq!((c.address.as_str(), c.listen_ip.as_str()), ("mini.tail.ts.net", "100.64.0.7"));
-        assert!(c.blockers.is_empty() && c.warnings.is_empty(), "{c:?}");
+        assert!(c.blockers.is_empty(), "{c:?}");
+        assert_eq!(c.warnings.len(), 1, "{c:?}");
+        assert!(c.warnings[0].contains("logs in"));
         // Another chip is a blocker.
         let f = facts(&format!("os=Darwin\narch=x86_64\nuser=me\n{TS}"));
         assert!(plan("mini", &f, &local(), 7717, false).blockers[0].contains("different chip"));
@@ -1597,9 +1889,33 @@ mod tests {
     }
 
     #[test]
+    fn a_busy_port_or_a_stopped_service_is_seen() {
+        let f = facts(&format!("os=Darwin\narch=arm64\nuser=me\nport_busy=yes\n{TS}"));
+        assert!(plan("mini", &f, &local(), 7717, false).blockers[0].contains("Port 7717 is already in use"));
+        // Installed but its service is stopped: install again, not "pair".
+        let f = facts(&format!(
+            "os=Darwin\narch=arm64\nuser=me\ninstalled_method=launchd\ninstalled_port=7717\ninstalled_version={VERSION}\n{TS}"
+        ));
+        let c = plan("mini", &f, &local(), 7717, false);
+        assert_eq!((c.plan.as_str(), c.running.as_str()), ("macos", ""));
+        // Its own port is busy because it runs there: fine.
+        let f = facts(&format!(
+            "os=Darwin\narch=arm64\nuser=me\nservice=running\nport_busy=yes\ninstalled_method=launchd\ninstalled_port=7717\ninstalled_version=0.0.1\n{TS}"
+        ));
+        let c = plan("mini", &f, &local(), 7717, false);
+        assert_eq!(c.plan, "macos", "{c:?}");
+        // A Docker server on a Tailscale address is warned about reboots.
+        let f = facts(&format!("os=Linux\narch=x86_64\nuser=pi\ndocker=ok\n{TS}"));
+        assert!(plan("nas", &f, &local(), 7717, false).warnings[0].contains("docker start bosund"));
+        // An unknown chip is not installed.
+        let f = facts(&format!("os=Linux\narch=riscv64\nuser=pi\ndocker=ok\n{TS}"));
+        assert!(plan("nas", &f, &local(), 7717, false).blockers[0].contains("riscv64"));
+    }
+
+    #[test]
     fn an_install_already_there_is_paired_or_left_alone() {
         let f = facts(&format!(
-            "os=Darwin\narch=arm64\nuser=me\nrunning=yes\ninstalled_method=launchd\ninstalled_port=7717\ninstalled_version={VERSION}\n{TS}"
+            "os=Darwin\narch=arm64\nuser=me\nrunning=yes\nservice=running\ninstalled_method=launchd\ninstalled_port=7717\ninstalled_version={VERSION}\n{TS}"
         ));
         let c = plan("mini", &f, &local(), 7717, false);
         assert_eq!((c.plan.as_str(), c.running.as_str()), ("pair", "ours"));

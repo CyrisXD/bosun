@@ -20,7 +20,18 @@ export const flow = reactive({
   hostKey: '',
   /** Servers this Mac installed (to offer "Stop and remove from server"). */
   servers: [] as Server[],
+  /** The target's host key, when this Mac does not know it yet: shown so the owner can trust it. */
+  unknownKey: null as HostKey | null,
+  /** Closed while installing: the install and the pairing go on; Settings shows a line to reopen. */
+  hidden: false,
 })
+
+export interface HostKey {
+  host: string
+  port: number
+  key_type: string
+  fingerprint: string
+}
 
 const local = () => app.hosts.find((h) => h.local) ?? null
 
@@ -29,7 +40,11 @@ export async function loadServers(): Promise<void> {
 }
 
 export function openFlow(): void {
-  Object.assign(flow, { stage: 'pick', check: null, job: null, error: '', hostKey: '' })
+  if (flow.stage === 'installing') {
+    flow.hidden = false
+    return
+  }
+  Object.assign(flow, { stage: 'pick', check: null, job: null, error: '', hostKey: '', unknownKey: null, hidden: false })
   void local()
     ?.client.call('server.targets')
     .then((t) => (flow.targets = t))
@@ -37,8 +52,17 @@ export function openFlow(): void {
 }
 
 export function closeFlow(): void {
-  if (flow.stage === 'installing') return
-  Object.assign(flow, { stage: 'closed', check: null, job: null, error: '', target: '', hostKey: '' })
+  if (flow.stage === 'installing' && flow.job?.state === 'running') {
+    flow.hidden = true
+    return
+  }
+  Object.assign(flow, { stage: 'closed', check: null, job: null, error: '', target: '', hostKey: '', unknownKey: null, hidden: false })
+}
+
+/** Stop the running install. What it already did there stays until installing again or removing. */
+export async function cancelInstall(): Promise<void> {
+  if (!flow.job) return
+  await local()?.client.call('server.cancel', { id: flow.job.id }).catch(() => undefined)
 }
 
 /** The same rule the daemon applies, so a typo is caught before anything runs. */
@@ -54,13 +78,34 @@ export async function checkTarget(target = flow.target): Promise<void> {
     return
   }
   flow.stage = 'checking'
+  flow.unknownKey = null
   try {
     flow.check = await l.client.call('server.check', { target: flow.target, port: flow.port, bind_all: flow.bindAll })
     flow.stage = 'checked'
   } catch (e) {
     flow.error = (e as Error).message
     flow.stage = 'pick'
+    // A host key this Mac does not know: show its fingerprint so the owner can trust it here.
+    if (flow.error.includes('does not know')) {
+      flow.unknownKey = await l.client.call('server.hostkey', { target: flow.target }).catch(() => null)
+    }
   }
+}
+
+/** Add the shown key to ~/.ssh/known_hosts (only if the host still shows it), then check again. */
+export async function trustKey(): Promise<void> {
+  const l = local()
+  const key = flow.unknownKey
+  if (!l || !key) return
+  try {
+    await l.client.call('server.trust_key', { target: flow.target, fingerprint: key.fingerprint })
+  } catch (e) {
+    flow.unknownKey = null
+    flow.error = (e as Error).message
+    return
+  }
+  flow.unknownKey = null
+  await checkTarget()
 }
 
 export async function install(): Promise<void> {
@@ -84,7 +129,10 @@ async function follow(): Promise<void> {
   const job = await l.client.call('server.job', { id: flow.job.id }).catch(() => null)
   if (!job) return
   flow.job = job
-  if (job.state === 'failed') return
+  if (job.state === 'failed') {
+    flow.hidden = false
+    return
+  }
   if (!job.link_ready || pairing) return
   pairing = true
   try {
@@ -98,6 +146,7 @@ async function follow(): Promise<void> {
     }
     flow.hostKey = app.hosts.find((h) => h.info?.id === hostId)?.key ?? `h_${hostId}`
     flow.stage = 'done'
+    flow.hidden = false
     void loadServers()
   } catch (e) {
     flow.error = (e as Error).message
@@ -119,5 +168,11 @@ export async function removeServer(server: Server, deleteData: boolean): Promise
   const l = local()
   if (!l) return
   await l.client.call('server.remove', { id: server.id, delete_data: deleteData })
+  await loadServers()
+}
+
+/** Drop the record of a server that is gone, without contacting it. */
+export async function forgetServer(server: Server): Promise<void> {
+  await local()?.client.call('server.forget', { id: server.id })
   await loadServers()
 }

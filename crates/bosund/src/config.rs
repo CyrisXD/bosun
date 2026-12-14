@@ -97,6 +97,11 @@ pub struct Config {
     /// A folder with `bosund` and `bosun` to copy to a server (`BOSUN_SERVER_BINS`, tests only).
     /// `None` = the Bosun repo's release build, built first when it is missing.
     pub server_bins: Option<PathBuf>,
+    /// `ssh-keyscan` (`BOSUN_SSH_KEYSCAN`, tests only).
+    pub ssh_keyscan_bin: PathBuf,
+    /// The known_hosts a trusted key is added to (`BOSUN_SSH_KNOWN_HOSTS`, tests only; ssh is then
+    /// told to use it). `None` = `~/.ssh/known_hosts` and ssh's own default.
+    pub ssh_known_hosts: Option<PathBuf>,
     /// Model servers to look for, as (kind, base URL). `None` = Ollama, Splash and LM Studio at
     /// their usual ports. Tests set their own (`BOSUN_LOCAL_MODELS=ollama=http://…,splash=…`, or
     /// `off`): a test never reaches a real server.
@@ -165,6 +170,8 @@ impl Config {
             ssh_bin: PathBuf::from("ssh"),
             ssh_config: None,
             server_bins: None,
+            ssh_keyscan_bin: PathBuf::from("ssh-keyscan"),
+            ssh_known_hosts: None,
             local_models: Some(vec![]),
             suggest_home: None,
             hf_hub: None,
@@ -268,6 +275,11 @@ impl Config {
             c.ssh_config = std::env::var_os("BOSUN_SSH_CONFIG").filter(|v| !v.is_empty()).map(PathBuf::from);
             c.server_bins =
                 std::env::var_os("BOSUN_SERVER_BINS").filter(|v| !v.is_empty()).map(PathBuf::from);
+            if let Some(k) = std::env::var_os("BOSUN_SSH_KEYSCAN").filter(|v| !v.is_empty()) {
+                c.ssh_keyscan_bin = PathBuf::from(k);
+            }
+            c.ssh_known_hosts =
+                std::env::var_os("BOSUN_SSH_KNOWN_HOSTS").filter(|v| !v.is_empty()).map(PathBuf::from);
             c.suggest_home =
                 std::env::var_os("BOSUN_SUGGEST_HOME").filter(|v| !v.is_empty()).map(PathBuf::from);
         }

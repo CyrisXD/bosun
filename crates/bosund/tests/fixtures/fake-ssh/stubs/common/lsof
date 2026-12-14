@@ -1,0 +1,4 @@
+#!/bin/sh
+# Busy when ~/.fake/busy-ports names the port (-iTCP:<port>).
+p=$(printf '%s\n' "$@" | sed -n 's/^-iTCP://p')
+[ -f "$HOME/.fake/busy-ports" ] && grep -qx "$p" "$HOME/.fake/busy-ports"

@@ -4,6 +4,8 @@ echo "launchctl $*" >> "$HOME/.fake/launchctl.log"
 pidf="$HOME/.fake/bosund.pid"
 case "$1" in
   bootstrap)
+    # A slow start, for tests that cancel an install.
+    [ -f "$HOME/.fake/slow" ] && { sleep 30; exit 1; }
     case "$2" in gui/*) [ -f "$HOME/.fake/no-gui" ] && exit 5 ;; esac
     plist=$3
     prog=$(sed -n 's:.*<array><string>\(.*\)</string></array>.*:\1:p' "$plist")
@@ -11,6 +13,10 @@ case "$1" in
     log=$(sed -n 's:.*<key>StandardOutPath</key><string>\(.*\)</string>.*:\1:p' "$plist")
     # shellcheck disable=SC2086
     (env $envs BOSUN_HOST_NAME="$FAKE_HOST" "$prog" >> "$log" 2>&1 & echo $! > "$pidf")
+    ;;
+  print)
+    [ -f "$pidf" ] && kill -0 "$(cat "$pidf")" 2>/dev/null || exit 113
+    echo "state = running"
     ;;
   bootout)
     [ -f "$pidf" ] || exit 3

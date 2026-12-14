@@ -370,8 +370,16 @@ Only this Mac's own app and CLI may call these (a paired device or a non-loopbac
   `-32010` with what to run.
 - `server.install {target, port?, bind_all?}` → `ServerJob {id, state, steps, log, error, server,
   link_ready}`; `server.job {id}` reads it again. `server.take_link {id}` → `{link}` once.
-- `server.list` → `Server[] {id, target, method, address, port, host_id, name}`.
-  `server.remove {id, delete_data?}`.
+- `server.cancel {id}` stops a running install (it ends `failed`, error "Cancelled…").
+- `server.hostkey {target}` → `{host, port, key_type, fingerprint}` (SHA256, from `ssh-keyscan`)
+  when the check failed on an unknown host key. `server.trust_key {target, fingerprint}` adds the
+  key to `~/.ssh/known_hosts` only if a new scan shows the same fingerprint (else `-32010`).
+- `server.list` → `Server[] {id, target, method, address, port, host_id, name, image}`.
+  `server.remove {id, delete_data?}`. `server.forget {id}` drops the record without contacting
+  the machine.
+- `ServerCheck` also reports a busy port (a blocker) and, for an install of ours, whether its
+  launchd/systemd unit or container runs (`running` is `ours` only then). A link nobody took is
+  dropped after 10 minutes.
 
 ## Cards from the host itself (M15)
 - Claude Code's folder trust is not a card any more. The daemon marks a project's repository as

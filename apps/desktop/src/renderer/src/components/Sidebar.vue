@@ -196,7 +196,7 @@ function mainMenu(m: Main): MenuEntry[] {
   const go = (then?: () => void): void => void selectBot(m.host.key, bot.id).then(then)
   return [
     { label: 'Open chat', id: 'open', run: () => go() },
-    { label: 'Settings', id: 'open-settings', run: () => go(() => openSection('profile')) },
+    { label: 'Settings', id: 'open-settings', run: () => go(() => openSection('agent')) },
     SEP,
     { label: 'Copy name', id: 'copy-name', run: () => copyText(bot.name) },
     SEP,
@@ -475,7 +475,7 @@ function rowMenu(line: Extract<Line, { t: 'row' }>): MenuEntry[] {
           { label: 'Source control', id: 'open-source', run: () => void open(r, () => setView('source')) },
         ]
       : []),
-    { label: 'Settings', id: 'open-settings', run: () => void open(r, () => openSection(r.project ? 'project' : 'profile')) },
+    { label: 'Settings', id: 'open-settings', run: () => void open(r, () => openSection(r.project ? 'project' : 'agent')) },
     SEP,
     moveMenu(line),
     ...steps,

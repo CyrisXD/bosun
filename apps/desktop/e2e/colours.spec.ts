@@ -3,7 +3,7 @@ import { execFileSync } from 'node:child_process'
 import { mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { launch, openSection, shot } from './helpers'
+import { launch, openHeroEdit, openSection, shot } from './helpers'
 
 interface Row { name: string; colour: string }
 
@@ -48,8 +48,8 @@ test('a custom colour is picked, shown on the bot and kept after a restart', asy
     expect(rpc<Row[]>('bot.list').find((b) => b.name === 'Ember')?.colour).toBe('#ff8800')
     await painted(page.locator('[data-testid="bot-row"][data-bot="Ember"] svg').first()).toBe('rgb(255,136,0)')
 
-    // Profile: the custom circle is the picked one; a new pick moves the face at once and is saved once it rests.
-    await openSection(page, 'profile')
+    // The header's edit: the custom circle is the picked one; a new pick moves the face at once and is saved once it rests.
+    await openHeroEdit(page)
     const profileCustom = page.locator('[data-colour="Custom"]')
     await expect(profileCustom).toHaveAttribute('aria-checked', 'true')
     await pickCustom(page, '#e0457b')
@@ -68,7 +68,7 @@ test('a custom colour is picked, shown on the bot and kept after a restart', asy
     ;({ page, rpc } = t)
     await painted(page.locator('[data-testid="bot-row"][data-bot="Ember"] svg').first()).toBe('rgb(224,69,123)')
     await page.locator('[data-testid="bot-row"][data-bot="Ember"]').click()
-    await openSection(page, 'profile')
+    await openHeroEdit(page)
     await expect(page.locator('[data-colour="Custom"]')).toHaveAttribute('aria-checked', 'true')
     await expect(page.getByTestId('colour-custom-dot')).toHaveCSS('background-color', 'rgb(224, 69, 123)')
     await page.keyboard.press('Escape')

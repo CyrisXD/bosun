@@ -105,7 +105,7 @@ on the mode it was left in. Each mode keeps its own width (drag the edge): 420 p
 the panel the whole window but the sidebar; the chat becomes a 48 px strip with the bot's face,
 and a click on it gives the chat its room back.
 
-The panel's top row is the mode's own: the face, name and state for Overview; the address and
+The panel's top row is the mode's own: the folds' filter for Overview; the address and
 tools for Browser; open file tabs for Files; the branch scope for Source control; the terminal
 picker for Terminal; Take control and Start/Stop for Computer. Nothing else repeats a heading.
 
@@ -113,12 +113,20 @@ When a bot opens a page and the panel is hidden or on Overview, the panel switch
 says "Opened by <bot>" in the top row for a few seconds. In any other mode it does not move; the
 Browser icon gets a dot until the owner looks. A bot or worker changing files puts a dot on Files.
 
-**Overview** (2026-12-14, from the "After — accordion" design) is one scrolling column of fold
-cards in groups, each under a small uppercase heading in faint ink (11 px, tracked):
+**Overview** (2026-12-14, from the "After — accordion" design) is one scrolling column that
+opens on the bot's header, then fold cards in groups, each under a small uppercase heading in
+faint ink (11 px, tracked):
+- **Header** (always open, no heading): the animated face (52 px) with the name (15 px semibold)
+  and kind under it, then its state as a dot and a line; under a hairline, what runs it (agent,
+  model, effort), then three figures in a row — last turn's speed in output tokens a second (a
+  dash until this app has watched a turn), open items, and today's spend. A pencil on the face,
+  shown on hover, opens the name field and the colour circles in place (a manager's colour is its
+  project's, so it points to Project instead). The header is a card like the folds but never folds
+  and is not filtered.
 - **Work**: Tracking (what needs the owner, a project's branch line, items), then for a project
-  Workers, Pull requests and Run. A bot with nothing tracked has no Tracking card; the top row
-  says "Idle · Nothing tracked" instead. A lone Tracking card has no heading.
-- **Setup**: Profile, Agent, Instructions, Memory, Skills and tools, Project.
+  Workers, Pull requests and Run. A bot with nothing tracked has no Tracking card; the header's
+  state line says "Idle · Nothing tracked" instead. A lone Tracking card has no heading.
+- **Setup**: Agent, Instructions, Memory, Skills and tools, Project.
 - **Running**: Approvals, Vault access, Routines, Usage and budget.
 - **Danger** last, on its own, with no heading.
 

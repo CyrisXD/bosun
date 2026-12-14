@@ -7,6 +7,7 @@ import {
 import { cardFailed, cardText, pictureUrl } from '@bosun/ui'
 import { type Raw, computed, markRaw, reactive, watch } from 'vue'
 import { refreshChoices } from './lib/models'
+import { sawText, turnDone, turnFailed } from './lib/speed'
 import { type LocalSide, type SideKind, type SideSort, cloneLayout, dropHost, fromLocal, moveRow, placeOf, readLocal, startingLayout } from './lib/side'
 
 export type { ChatState }
@@ -783,6 +784,10 @@ export async function loadOlder(all = false): Promise<number> {
 const live = chatEvents()
 
 function onChatEvent(host: HostConn, chatId: string, e: ChatEvent): void {
+  // A turn's speed: from its first words to its last, over the output tokens it used.
+  if (e.type === 'text') sawText(e.message_id)
+  else if (e.type === 'done') turnDone(e.message.id, e.usage?.output_tokens ?? 0)
+  else if (e.type === 'error') turnFailed(e.message_id)
   const chat = app.chats[chatKey(host.key, chatId)]
   if (chat) live.apply(chat, e)
 }

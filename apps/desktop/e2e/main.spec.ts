@@ -1,5 +1,5 @@
 import { expect, test } from '@playwright/test'
-import { launch, openSection, say, shot } from './helpers'
+import { launch, openMode, say, shot } from './helpers'
 
 interface BotRow {
   id: string
@@ -74,7 +74,7 @@ test('the main bot sits at the top, is made on first open, and manages the rest 
     await expect(row).toHaveAttribute('data-needs', 'false')
 
     // Its settings say what it is. Deleting it brings the empty place back.
-    await openSection(page, 'profile')
+    await openMode(page, 'overview')
     await expect(page.getByTestId('bot-kind')).toContainText('Main bot')
     const id = rpc<BotRow[]>('bot.list').find((b) => b.kind === 'main')!.id
     rpc('bot.delete', { id })

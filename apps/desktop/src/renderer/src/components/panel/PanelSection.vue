@@ -39,8 +39,8 @@ watch(
 
 <template>
   <section
-    v-show="!hidden" ref="el" class="scroll-mt-3 overflow-hidden rounded-[14px] border transition-colors duration-150"
-    :class="open ? 'border-input bg-popover' : 'border-border bg-card'"
+    v-show="!hidden" ref="el" class="scroll-mt-3 overflow-hidden rounded-[14px] transition-colors duration-150"
+    :class="open ? 'bg-popover' : 'bg-card'"
     data-testid="panel-section" :data-section="id" :data-collapsed="!open">
     <div class="flex items-center gap-1 pr-2">
       <h3 class="flex min-w-0 flex-1">

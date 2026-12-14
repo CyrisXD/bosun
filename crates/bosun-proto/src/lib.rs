@@ -543,6 +543,10 @@ proto! {
         /// Vault entries (by id) this bot may ask for. `null`: any.
         #[serde(default)]
         pub vault_allow: Option<Vec<String>>,
+        /// Bots (by id) this bot may message (`bot_message`) or hand work to (`hand_off`).
+        /// `null`: any bot.
+        #[serde(default)]
+        pub message_allow: Option<Vec<String>>,
         /// Old: MCP servers kept in the bot itself. Moved into the library on first start (and
         /// when an old client sends some); always empty after that.
         #[serde(default)]

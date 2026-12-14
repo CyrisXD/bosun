@@ -8,6 +8,7 @@ import ToolSetup from '../ToolSetup.vue'
 import ConfirmDelete from '../settings/ConfirmDelete.vue'
 import LibraryBack from './LibraryBack.vue'
 import McpForm from './McpForm.vue'
+import MessageAllowEditor from './MessageAllowEditor.vue'
 import SkillEditor from './SkillEditor.vue'
 import UsedByEditor from './UsedByEditor.vue'
 
@@ -63,6 +64,11 @@ const H = 'pb-2 text-[13px] font-medium'
     <section class="pb-7">
       <h4 :class="H">Used by</h4>
       <UsedByEditor :item="item" :bots="bots" @assign="assign" @toggle="toggle" />
+    </section>
+
+    <section v-if="item.id === 'builtin:messaging'" class="pb-7">
+      <h4 :class="H">Who each can message</h4>
+      <MessageAllowEditor :host="host" :item="item" :bots="bots" />
     </section>
 
     <section class="pb-7">

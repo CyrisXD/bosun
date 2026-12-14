@@ -326,6 +326,27 @@ impl Daemon {
                 peer.name
             ));
         }
+        if let Some(allow) = &from.settings.message_allow
+            && !allow.contains(&peer.id)
+        {
+            let names: Vec<String> = self
+                .db
+                .bots()
+                .map_err(|e| e.message)?
+                .into_iter()
+                .filter(|b| allow.contains(&b.id))
+                .map(|b| b.name)
+                .collect();
+            return Err(if names.is_empty() {
+                "the owner has not let you message other bots; tell the owner what you need".into()
+            } else {
+                format!(
+                    "the owner has not let you message {}; you may message {}",
+                    peer.name,
+                    names.join(", ")
+                )
+            });
+        }
         Ok((from, peer))
     }
 

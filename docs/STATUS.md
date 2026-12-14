@@ -1303,3 +1303,8 @@ Gaps: no confirmation email, so anyone can add someone else's address.
   Every face of that bot shows it, with a ring in the state's colour while it works or waits.
   "Use the face" takes it away; deleting the bot deletes it. Tests: `m1_core` (daemon),
   `avatars.spec.ts`.
+- **Who each bot may message**: Settings > Tools > Messaging other bots lists each bot that has
+  the tool; open one to keep "Any bot, new ones too" or tick the bots it may reach. Kept as
+  `settings.message_allow` (`null`: any). The daemon refuses `bot_message` and `hand_off` to a
+  bot off the list and names who it may reach. The main bot is never a target, and it can't
+  change these lists (its `bot_update` sets only effort). Tests: `m6_groups`, `messaging.spec.ts`.

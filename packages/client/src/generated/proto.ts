@@ -315,6 +315,11 @@ workers_open_prs: boolean,
  */
 vault_allow: Array<string> | null, 
 /**
+ * Bots (by id) this bot may message (`bot_message`) or hand work to (`hand_off`).
+ * `null`: any bot.
+ */
+message_allow: Array<string> | null, 
+/**
  * Old: MCP servers kept in the bot itself. Moved into the library on first start (and
  * when an old client sends some); always empty after that.
  */

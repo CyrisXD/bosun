@@ -130,6 +130,10 @@ impl Daemon {
                 return Err(RpcErr::invalid(format!("two MCP servers are named {}", m.name)));
             }
         }
+        if let Some(allow) = &mut s.message_allow {
+            allow.sort();
+            allow.dedup();
+        }
         s.skills_off.retain(|n| md_name(n).is_ok());
         s.skills_off.dedup();
         s.isolation = s.isolation.trim().to_lowercase();

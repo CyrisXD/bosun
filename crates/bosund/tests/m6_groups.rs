@@ -136,6 +136,43 @@ async fn one_bot_asks_another_and_the_answer_reaches_its_turn() {
 }
 
 #[tokio::test]
+async fn who_a_bot_may_message_is_the_owners_choice() {
+    let home = tempfile::tempdir().unwrap();
+    let h = start(home.path()).await;
+    let c = client(&h).await;
+    let (alpha, beta, gamma) =
+        (make_bot(&c, "Alpha").await, make_bot(&c, "Beta").await, make_bot(&c, "Gamma").await);
+    let chat = group(&c, "Trio", &[&alpha, &beta, &gamma]).await;
+    // Alpha may reach Beta only (named twice: kept once).
+    let mut settings = alpha["settings"].clone();
+    settings["message_allow"] = json!([beta["id"], beta["id"]]);
+    let saved = c.call("bot.update", json!({ "id": alpha["id"], "settings": settings })).await.unwrap();
+    assert_eq!(saved["settings"]["message_allow"], json!([beta["id"]]));
+
+    send(&c, &chat, r#"@Alpha [[show:bot_message {"to":"Beta","message":"hi"}]]"#).await;
+    let r = replies(&c, &chat, 1).await;
+    assert!(text_of(&r[0]).contains("Beta answered:"), "{}", text_of(&r[0]));
+    send(&c, &chat, r#"@Alpha [[show:bot_message {"to":"Gamma","message":"hi"}]]"#).await;
+    let r = replies(&c, &chat, 2).await;
+    let t = text_of(&r[1]);
+    assert!(t.contains("has not let you message Gamma; you may message Beta"), "{t}");
+    send(&c, &chat, r#"@Alpha [[show:hand_off {"to":"Gamma","task":"tidy up"}]]"#).await;
+    let r = replies(&c, &chat, 3).await;
+    assert!(text_of(&r[2]).contains("has not let you message Gamma"), "{}", text_of(&r[2]));
+    // Gamma, with no list, may still reach anyone.
+    send(&c, &chat, r#"@Gamma [[show:bot_message {"to":"Alpha","message":"hi"}]]"#).await;
+    let r = replies(&c, &chat, 4).await;
+    assert!(text_of(&r[3]).contains("Alpha answered:"), "{}", text_of(&r[3]));
+    // An empty list: nobody.
+    settings["message_allow"] = json!([]);
+    c.call("bot.update", json!({ "id": alpha["id"], "settings": settings })).await.unwrap();
+    send(&c, &chat, r#"@Alpha [[show:bot_message {"to":"Beta","message":"hi"}]]"#).await;
+    let r = replies(&c, &chat, 5).await;
+    assert!(text_of(&r[4]).contains("has not let you message other bots"), "{}", text_of(&r[4]));
+    h.stop().await;
+}
+
+#[tokio::test]
 async fn group_memory_is_shared_and_a_task_can_be_handed_off() {
     let home = tempfile::tempdir().unwrap();
     let h = start(home.path()).await;

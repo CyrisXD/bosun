@@ -21,7 +21,7 @@ describe('cost wording', () => {
     expect([tokens(950), tokens(15200), tokens(250_000), tokens(1_200_000)]).toEqual(['950', '15.2k', '250k', '1.2M'])
   })
   it('says where a cost comes from', () => {
-    const t = { id: 'm', input_tokens: 842, output_tokens: 955, cache_tokens: 18300, cost_usd: 0.031, source: 'included' }
+    const t = { id: 'm', input_tokens: 842, output_tokens: 955, cache_tokens: 18300, cost_usd: 0.031, source: 'included', context_tokens: null }
     expect(costLine(t)).toBe('$0.03, included in a subscription · 842 in, 955 out, 18.3k cached')
     expect(costLine({ ...t, cost_usd: null, source: 'unknown', cache_tokens: 0 })).toBe('cost not known · 842 in, 955 out')
     expect(costLine({ ...t, input_tokens: 0, output_tokens: 0, cache_tokens: 0, cost_usd: 0.9, source: 'reported_by_bot' })).toBe('$0.90, reported by the bot')

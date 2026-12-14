@@ -158,7 +158,7 @@ async fn send_now_in_a_group_goes_before_the_other_responders() {
     })
     .await;
     let now = send(&c, chat, "@Alpha quick one [[sleep:1500]]").await;
-    assert_eq!(queued(&c, chat).await, [now.clone()]);
+    assert_eq!(queued(&c, chat).await, [now.as_str()]);
     c.call("chat.steer", json!({ "chat_id": chat, "message_id": now })).await.unwrap();
 
     // Beta still owes the older message an answer: it waits behind. That message is in the chat

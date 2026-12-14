@@ -27,7 +27,7 @@ export const AMBER = '#ffc53d'
 export type FaceLook = 'classic' | 'glass'
 const LOOK_KEY = 'bosun.faceLook'
 const stored = typeof localStorage === 'undefined' ? null : localStorage.getItem(LOOK_KEY)
-export const faceLook = ref<FaceLook>(stored === 'glass' ? 'glass' : 'classic')
+export const faceLook = ref<FaceLook>(stored === 'classic' ? 'classic' : 'glass')
 export function setFaceLook(look: FaceLook): void {
   faceLook.value = look
   if (typeof localStorage !== 'undefined') localStorage.setItem(LOOK_KEY, look)

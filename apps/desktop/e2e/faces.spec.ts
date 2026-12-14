@@ -36,7 +36,7 @@ test('bot faces switch between classic and glass, and stay switched', async () =
     await page.locator('[data-settings-tab="general"]').click()
     await Promise.all([page.waitForEvent('load'), page.getByTestId('demo-mode').click()])
     await page.waitForSelector('[data-ready="1"]', { timeout: 30_000 })
-    expect(await looks(page)).toEqual(['classic'])
+    expect(await looks(page)).toEqual(['glass'])
 
     for (const look of ['classic', 'glass'] as const) {
       await appearance(page, `[data-face-look="${look}"]`)

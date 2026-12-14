@@ -1,0 +1,6 @@
+#!/bin/sh
+# The fake remote's login shell (`$SHELL -lc …`): on a Mac its "login profile" adds the folder
+# with an agent CLI, as Homebrew's does for /opt/homebrew/bin.
+[ "$1" = -lc ] && shift
+[ "$FAKE_KIND" = mac ] && PATH="$PATH:$FAKE_STUBS/agents"
+exec sh -c "$1"

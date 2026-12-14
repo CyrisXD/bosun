@@ -1,0 +1,6 @@
+#!/bin/sh
+# A stand-in Claude Code on the fake remote: its version, and whether it is signed in.
+case "$1" in
+  --version) echo "2.1.3 (Claude Code)" ;;
+  auth) if [ -f "$HOME/.fake/claude-signed-in" ]; then echo '{"loggedIn": true, "email": "me@example.com"}'; else echo '{"loggedIn": false}'; fi ;;
+esac

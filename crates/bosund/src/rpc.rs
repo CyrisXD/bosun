@@ -36,6 +36,7 @@ pub const METHODS: &[&str] = &[
     "host.listen",
     "server.targets",
     "server.check",
+    "server.alternatives",
     "server.install",
     "server.job",
     "server.take_link",
@@ -572,15 +573,31 @@ pub async fn dispatch(
                 #[serde(default)]
                 port: Option<u16>,
                 #[serde(default)]
-                bind_all: bool,
+                method: Option<String>,
+                #[serde(default)]
+                network: Option<String>,
+                #[serde(default)]
+                keep_running_without_login: bool,
             }
-            let P { target, port, bind_all } = p(params)?;
-            let port = port.unwrap_or(crate::servers::DEFAULT_PORT);
+            let P { target, port, method: how, network, keep_running_without_login } = p(params)?;
+            let choice = crate::servers::Choice {
+                method: how,
+                network,
+                port: port.unwrap_or(crate::servers::DEFAULT_PORT),
+                linger: keep_running_without_login,
+            };
             if method == "server.check" {
-                ok(d.server_check(target.trim(), port, bind_all).await?)
+                ok(d.server_check(target.trim(), &choice).await?)
             } else {
-                ok(d.server_install(target.trim(), port, bind_all).await?)
+                ok(d.server_install(target.trim(), choice).await?)
             }
+        }
+        "server.alternatives" => {
+            #[derive(Deserialize)]
+            struct P {
+                target: String,
+            }
+            ok(d.server_alternatives(p::<P>(params)?.target.trim()).await?)
         }
         "server.job" => ok(d.server_job(&p::<IdP>(params)?.id)?),
         "server.take_link" => ok(d.server_take_link(&p::<IdP>(params)?.id)?),

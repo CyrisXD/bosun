@@ -1,4 +1,5 @@
 #!/bin/sh
-# The fake remote's user is "me" (not whoever runs the tests); other questions go to the real id.
-[ "$1" = -un ] && { echo me; exit 0; }
+# The fake remote's user is the one ssh logged in as (not whoever runs the tests); other
+# questions go to the real id.
+[ "$1" = -un ] && { echo "${FAKE_USER:-me}"; exit 0; }
 exec /usr/bin/id "$@"

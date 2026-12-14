@@ -15,14 +15,21 @@ struct Fake {
     dir: tempfile::TempDir,
 }
 
+/// The owner's case: an alias `m1` for the Mac `mac-pro` as another user (with its own key), and
+/// that Mac on the tailnet too (`fixtures/fake-ssh/local-net/tailscale`).
+const SSH_CONFIG: &str = "Host m1\n  HostName mac-pro\n  User m1pro\n  IdentityFile ~/.ssh/id_ed25519\nHost mac-mini linux-box\nHost *.corp\nHost *\n  User me\n";
+
 fn fixture() -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/fake-ssh")
 }
 
+/// An executable script. Copied into place by `install`, so no thread of this test process holds
+/// it open for writing while another forks: exec would then fail with "Text file busy".
 fn script(path: &Path, body: &str) {
-    use std::os::unix::fs::PermissionsExt;
-    std::fs::write(path, body).unwrap();
-    std::fs::set_permissions(path, std::fs::Permissions::from_mode(0o755)).unwrap();
+    let src = path.with_extension("src");
+    std::fs::write(&src, body).unwrap();
+    let ok = std::process::Command::new("install").arg("-m").arg("755").arg(&src).arg(path).status().unwrap();
+    assert!(ok.success());
 }
 
 impl Fake {
@@ -45,13 +52,7 @@ impl Fake {
                 fixture().join("local-docker").display()
             ),
         );
-        std::fs::create_dir_all(d.join("net")).unwrap();
-        script(
-            &d.join("net/tailscale"),
-            "#!/bin/sh\necho '{\"BackendState\":\"Running\",\"Self\":{},\"Peer\":{\"a\":{\"HostName\":\"nas\",\"DNSName\":\"nas.tail.ts.net.\",\"OS\":\"linux\",\"Online\":true,\"TailscaleIPs\":[\"100.64.0.5\"]},\"b\":{\"HostName\":\"phone\",\"DNSName\":\"phone.tail.ts.net.\",\"OS\":\"iOS\",\"Online\":true,\"TailscaleIPs\":[\"100.64.0.6\"]}}}'\n",
-        );
-        std::fs::write(d.join("ssh_config"), "Host *\n  User me\nHost mac-mini linux-box\nHost *.corp\n")
-            .unwrap();
+        std::fs::write(d.join("ssh_config"), SSH_CONFIG).unwrap();
         Self { dir }
     }
     fn path(&self) -> &Path {
@@ -76,7 +77,9 @@ impl Fake {
             c.docker_bin = d.join("docker");
             c.ssh_config = Some(d.join("ssh_config"));
             c.server_bins = bins.then(|| fixture().join("bins"));
-            c.net_bin = Some(d.join("net"));
+            // A checked-in stand-in: a script written just now can take seconds to start the
+            // first time on macOS, longer than the daemon waits for tailscale.
+            c.net_bin = Some(fixture().join("local-net"));
             c.ssh_keyscan_bin = fixture().join("ssh-keyscan");
             c.ssh_known_hosts = Some(d.join("known_hosts"));
         })
@@ -87,9 +90,11 @@ impl Fake {
 impl Drop for Fake {
     fn drop(&mut self) {
         // Stand-in daemons the fake launchctl or systemctl started.
-        for host in ["mac-mini", "nodocker-box"] {
-            if let Ok(pid) = std::fs::read_to_string(self.remote(host).join(".fake/bosund.pid")) {
-                let _ = std::process::Command::new("kill").arg(pid.trim()).status();
+        for host in ["mac-mini", "mac-pro", "nodocker-box", "linux-box"] {
+            for f in [".fake/bosund.pid", ".bosun-server/bosund.pid"] {
+                if let Ok(pid) = std::fs::read_to_string(self.remote(host).join(f)) {
+                    let _ = std::process::Command::new("kill").arg(pid.trim()).status();
+                }
             }
         }
     }
@@ -116,17 +121,84 @@ fn states(job: &Value) -> Vec<(String, String)> {
 }
 
 #[tokio::test]
-async fn targets_come_from_ssh_config_and_tailscale() {
+async fn targets_merge_an_alias_with_the_tailscale_peer_it_reaches() {
     let fake = Fake::new();
     let home = tempfile::tempdir().unwrap();
     let h = fake.start(home.path()).await;
     let c = client(&h).await;
     let t = c.call("server.targets", Value::Null).await.unwrap();
-    assert_eq!(t["ssh_hosts"], json!(["mac-mini", "linux-box"]));
+    let rows: Vec<String> = t["machines"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|m| {
+            format!(
+                "{} {} {}@{} ts={} online={}",
+                m["target"].as_str().unwrap(),
+                m["os"].as_str().unwrap(),
+                m["user"].as_str().unwrap(),
+                m["hostname"].as_str().unwrap(),
+                m["tailscale"].as_str().unwrap(),
+                m["online"]
+            )
+        })
+        .collect();
+    // `ssh -G m1` (through the config) reaches mac-pro as m1pro: one row, the alias its target.
+    // Online first, then SSH-config-only machines, then offline peers; the phone is not offered.
     assert_eq!(
-        t["tailscale"],
-        json!([{ "name": "nas", "host": "nas.tail.ts.net", "os": "linux", "online": true }])
+        rows,
+        [
+            "m1 macOS m1pro@mac-pro ts=mac-pro.tail.ts.net online=true",
+            "linux-box  me@linux-box ts= online=null",
+            "mac-mini  me@mac-mini ts= online=null",
+            "nas.tail.ts.net linux me@nas.tail.ts.net ts=nas.tail.ts.net online=false",
+        ]
     );
+    assert_eq!(t["machines"][3]["last_seen"], 1_796_889_600_000i64);
+    // Every alias and peer was resolved with `ssh -G`, through the same config file.
+    let calls = fake.calls();
+    assert!(
+        calls.contains(&format!("-G\n-F\n{}\n--\nm1\n--end", fake.path().join("ssh_config").display())),
+        "{calls}"
+    );
+    h.stop().await;
+}
+
+#[tokio::test]
+async fn a_refused_key_offers_the_alias_another_user_and_the_copy_command() {
+    let fake = Fake::new();
+    let home = tempfile::tempdir().unwrap();
+    let h = fake.start(home.path()).await;
+    let c = client(&h).await;
+    // mac-pro only lets m1pro in (the alias's user and key).
+    std::fs::create_dir_all(fake.path().join("remote/mac-pro")).unwrap();
+    std::fs::write(fake.path().join("remote/mac-pro/users"), "m1pro\n").unwrap();
+
+    // Its Tailscale name connects as this Mac's user, and is refused.
+    let e = c.call("server.check", json!({ "target": "mac-pro.tail.ts.net" })).await.unwrap_err();
+    assert!(e.message.contains("did not accept this Mac's SSH key"), "{e}");
+    let alt = c.call("server.alternatives", json!({ "target": "mac-pro.tail.ts.net" })).await.unwrap();
+    assert_eq!((alt["user"].as_str(), alt["hostname"].as_str()), (Some("me"), Some("mac-pro.tail.ts.net")));
+    assert_eq!(
+        alt["aliases"].as_array().unwrap().iter().map(|m| m["alias"].as_str().unwrap()).collect::<Vec<_>>(),
+        ["m1"],
+        "{alt}"
+    );
+    assert_eq!(alt["copy_id"], "ssh-copy-id mac-pro.tail.ts.net");
+
+    // (a) the alias gets in; (b) so does the right user, typed.
+    let check = c.call("server.check", json!({ "target": "m1" })).await.unwrap();
+    assert_eq!(
+        (check["user"].as_str(), check["method"].as_str()),
+        (Some("m1pro"), Some("launchd")),
+        "{check}"
+    );
+    let check = c.call("server.check", json!({ "target": "m1pro@mac-pro.tail.ts.net" })).await.unwrap();
+    assert_eq!(check["user"], "m1pro");
+    // The alias itself refused: nothing else reaches that machine.
+    let alt = c.call("server.alternatives", json!({ "target": "m1" })).await.unwrap();
+    assert!(alt["aliases"].as_array().unwrap().is_empty(), "{alt}");
+    assert!(c.call("server.alternatives", json!({ "target": "-oProxyCommand=x" })).await.is_err());
     h.stop().await;
 }
 
@@ -140,34 +212,57 @@ async fn the_check_says_what_it_found_and_what_to_do() {
 
     let mac = check("me@mac-mini").await.unwrap();
     assert_eq!(mac["os"], "Darwin");
-    assert_eq!(mac["plan"], "macos", "{mac}");
+    assert_eq!(mac["method"], "launchd", "{mac}");
+    let ids: Vec<&str> =
+        mac["methods"].as_array().unwrap().iter().map(|m| m["id"].as_str().unwrap()).collect();
+    assert_eq!(ids, ["launchd", "nohup"]);
+    // Its login shell finds Claude Code (not signed in yet); a plain ssh PATH would not.
+    assert_eq!(
+        mac["agents"],
+        json!([{ "harness": "claude", "name": "Claude Code", "path": format!("{}/agents/claude", fixture().join("stubs").display()), "version": "2.1.3", "signed_in": false }])
+    );
     assert_eq!((mac["address"].as_str(), mac["listen_ip"].as_str()), (Some("localhost"), Some("::1")));
     assert_eq!(mac["port"], 7717);
 
     let linux = check("linux-box").await.unwrap();
     assert_eq!(
-        (linux["plan"].as_str(), linux["arch"].as_str(), linux["docker"].as_str()),
+        (linux["method"].as_str(), linux["arch"].as_str(), linux["docker"].as_str()),
         (Some("docker"), Some("amd64"), Some("ok"))
     );
+    // No agent CLIs there.
+    assert_eq!(linux["agents"], json!([]));
     assert_eq!(
         (linux["address"].as_str(), linux["listen_ip"].as_str()),
         (Some("10.0.0.9"), Some("10.0.0.9"))
     );
-    assert!(linux["warnings"][0].as_str().unwrap().contains("not on Tailscale"));
+    assert!(linux["warnings"][0].as_str().unwrap().contains("local network only"));
 
     let zig =
         std::process::Command::new("sh").args(["-c", "command -v cargo-zigbuild && command -v zig"]).output();
     if !zig.is_ok_and(|o| o.status.success()) {
         let none = check("nodocker-box").await.unwrap();
-        assert_eq!(none["plan"], "none");
+        assert!(none["methods"].as_array().unwrap().iter().all(|m| m["available"] == false), "{none}");
+        assert!(none["blockers"][0].as_str().unwrap().contains("cargo-zigbuild"), "{none}");
+        let docker = none["methods"].as_array().unwrap().iter().find(|m| m["id"] == "docker").unwrap();
         assert!(
-            none["blockers"][0].as_str().unwrap().starts_with("Install Docker on nodocker-box"),
+            docker["reason"].as_str().unwrap().starts_with("Docker is not installed on nodocker-box"),
             "{none}"
         );
     }
 
-    let denied = check("pi@denied-box").await.unwrap();
+    let denied =
+        c.call("server.check", json!({ "target": "pi@denied-box", "method": "docker" })).await.unwrap();
     assert!(denied["blockers"][0].as_str().unwrap().contains("sudo usermod -aG docker"), "{denied}");
+    // Unknown methods and networks never reach ssh.
+    for bad in [
+        json!({ "target": "linux-box", "method": "sudo" }),
+        json!({ "target": "linux-box", "network": "public" }),
+    ] {
+        assert_eq!(
+            c.call("server.check", bad).await.unwrap_err().code,
+            bosun_proto::codes::INVALID_PARAMS as i64
+        );
+    }
 
     let locked = check("me@locked-box").await.unwrap_err();
     assert!(locked.message.contains("ssh-copy-id me@locked-box"), "{locked}");
@@ -185,7 +280,7 @@ async fn the_check_says_what_it_found_and_what_to_do() {
     // No Docker on this Mac: say so before anything is sent.
     std::fs::create_dir_all(fake.path().join("local-docker")).unwrap();
     std::fs::write(fake.path().join("local-docker/off"), "").unwrap();
-    let linux = check("linux-box").await.unwrap();
+    let linux = c.call("server.check", json!({ "target": "linux-box", "method": "docker" })).await.unwrap();
     assert!(linux["blockers"][0].as_str().unwrap().contains("Docker is not running on this Mac"), "{linux}");
 
     // Every ssh call: no password prompt, no agent or port forwarding, the target after `--`.
@@ -193,6 +288,7 @@ async fn the_check_says_what_it_found_and_what_to_do() {
     for call in calls.split("--end\n").filter(|c| !c.is_empty()) {
         let args: Vec<&str> = call.lines().collect();
         if args.first() == Some(&"-G") {
+            assert_eq!(args[args.len() - 2], "--", "{args:?}");
             continue;
         }
         for must in
@@ -405,7 +501,7 @@ async fn an_unknown_host_key_is_shown_and_trusted_on_request() {
     assert_eq!(std::fs::metadata(&known).unwrap().permissions().mode() & 0o777, 0o600);
 
     let check = c.call("server.check", json!({ "target": "hostkey-box" })).await.unwrap();
-    assert_eq!(check["plan"], "docker", "{check}");
+    assert_eq!(check["method"], "docker", "{check}");
     // Strict checking stays on, with the chosen known_hosts file.
     assert!(fake.calls().contains("StrictHostKeyChecking=yes"));
     assert!(fake.calls().contains(&format!("UserKnownHostsFile={}", known.display())));
@@ -431,7 +527,7 @@ async fn a_busy_port_or_a_stopped_service_shows_in_the_check() {
     let job = c.call("server.install", json!({ "target": "mac-mini" })).await.unwrap();
     assert_eq!(finished(&c, job["id"].as_str().unwrap()).await["state"], "done");
     let check = c.call("server.check", json!({ "target": "mac-mini" })).await.unwrap();
-    assert_eq!(check["plan"], "pair", "{check}");
+    assert_eq!(check["method"], "pair", "{check}");
     let pid = std::fs::read_to_string(remote.join(".fake/bosund.pid")).unwrap();
     std::process::Command::new("kill").arg(pid.trim()).status().unwrap();
     for _ in 0..50 {
@@ -441,7 +537,7 @@ async fn a_busy_port_or_a_stopped_service_shows_in_the_check() {
         tokio::time::sleep(Duration::from_millis(50)).await;
     }
     let check = c.call("server.check", json!({ "target": "mac-mini" })).await.unwrap();
-    assert_eq!(check["plan"], "macos", "{check}");
+    assert_eq!(check["method"], "launchd", "{check}");
     h.stop().await;
 }
 
@@ -457,7 +553,10 @@ async fn installing_again_replaces_the_install_and_remove_can_delete_the_data() 
     let first = std::fs::read_to_string(remote.join(".fake/bosund.pid")).unwrap();
 
     // Another port is a new install over the old one: one plist, one server, the new port.
-    let job = c.call("server.install", json!({ "target": "mac-mini", "port": 7803 })).await.unwrap();
+    let job = c
+        .call("server.install", json!({ "target": "mac-mini", "port": 7803, "method": "launchd" }))
+        .await
+        .unwrap();
     let job = finished(&c, job["id"].as_str().unwrap()).await;
     assert_eq!(job["state"], "done", "{job}");
     assert!(states(&job).iter().any(|(k, _)| k == "send"), "{job}");
@@ -544,5 +643,143 @@ async fn an_install_can_be_cancelled_and_a_gone_server_forgotten() {
     assert_eq!(fake.calls(), before, "forget sends nothing");
     assert!(c.call("server.list", Value::Null).await.unwrap().as_array().unwrap().is_empty());
     assert!(remote.join("Library/LaunchAgents/org.bosun.server.plist").exists());
+    h.stop().await;
+}
+
+#[tokio::test]
+async fn run_until_restart_starts_it_in_the_background_and_remove_stops_it() {
+    let fake = Fake::new();
+    let home = tempfile::tempdir().unwrap();
+    let h = fake.start(home.path()).await;
+    let c = client(&h).await;
+    let remote = fake.remote("mac-mini");
+    let job = c
+        .call(
+            "server.install",
+            json!({ "target": "mac-mini", "method": "nohup", "network": "tailscale", "port": 7804 }),
+        )
+        .await
+        .unwrap();
+    let job = finished(&c, job["id"].as_str().unwrap()).await;
+    assert_eq!(job["state"], "done", "{job}");
+    assert_eq!(
+        states(&job),
+        ["check", "build", "send", "start", "listen", "pair"].map(|k| (k.to_string(), "done".to_string()))
+    );
+    // No launchd agent; a pid file for a running bosund.
+    assert!(!remote.join("Library/LaunchAgents/org.bosun.server.plist").exists());
+    let pid = std::fs::read_to_string(remote.join(".bosun-server/bosund.pid")).unwrap();
+    assert!(std::process::Command::new("kill").args(["-0", pid.trim()]).status().unwrap().success());
+    let install = std::fs::read_to_string(remote.join(".bosun-server/install")).unwrap();
+    assert!(install.contains("method=nohup") && install.contains("port=7804"), "{install}");
+    let list = c.call("server.list", Value::Null).await.unwrap();
+    assert_eq!(list[0]["method"], "nohup");
+    // Checked again while it runs: pair with it, or reinstall another way.
+    let check = c.call("server.check", json!({ "target": "mac-mini", "port": 7804 })).await.unwrap();
+    assert_eq!(check["method"], "pair", "{check}");
+    assert_eq!(check["installed_method"], "nohup");
+
+    c.call("server.remove", json!({ "id": list[0]["id"] })).await.unwrap();
+    for _ in 0..50 {
+        if !std::process::Command::new("kill").args(["-0", pid.trim()]).status().unwrap().success() {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(50)).await;
+    }
+    assert!(
+        !std::process::Command::new("kill").args(["-0", pid.trim()]).status().unwrap().success(),
+        "stopped"
+    );
+    assert!(!remote.join(".bosun-server/bosund.pid").exists());
+    assert!(!remote.join(".bosun-server/bin").exists());
+    assert!(remote.join(".bosun-server/data").is_dir());
+    h.stop().await;
+}
+
+#[tokio::test]
+async fn another_way_of_running_it_stops_the_one_there_first() {
+    let fake = Fake::new();
+    let home = tempfile::tempdir().unwrap();
+    let h = fake.start(home.path()).await;
+    let c = client(&h).await;
+    let remote = fake.remote("mac-mini");
+    let job = c.call("server.install", json!({ "target": "mac-mini" })).await.unwrap();
+    assert_eq!(finished(&c, job["id"].as_str().unwrap()).await["state"], "done");
+    assert!(remote.join("Library/LaunchAgents/org.bosun.server.plist").exists());
+
+    let job = c.call("server.install", json!({ "target": "mac-mini", "method": "nohup" })).await.unwrap();
+    let job = finished(&c, job["id"].as_str().unwrap()).await;
+    assert_eq!(job["state"], "done", "{job}");
+    assert_eq!(
+        states(&job).iter().map(|(k, _)| k.as_str()).collect::<Vec<_>>(),
+        ["check", "build", "send", "stop", "start", "listen", "pair"]
+    );
+    assert!(!remote.join("Library/LaunchAgents/org.bosun.server.plist").exists());
+    assert!(!remote.join(".fake/bosund.pid").exists(), "the launchd one is stopped");
+    assert!(remote.join(".bosun-server/bosund.pid").exists());
+    let list = c.call("server.list", Value::Null).await.unwrap();
+    assert_eq!((list.as_array().unwrap().len(), list[0]["method"].as_str()), (1, Some("nohup")));
+    h.stop().await;
+}
+
+#[tokio::test]
+async fn linux_methods_and_lingering_follow_what_the_machine_allows() {
+    let fake = Fake::new();
+    let home = tempfile::tempdir().unwrap();
+    let h = fake.start(home.path()).await;
+    let c = client(&h).await;
+    let remote = fake.remote("nodocker-box");
+    std::fs::create_dir_all(remote.join(".fake")).unwrap();
+
+    // Lingering needs sudo here: the one command, and asking for it is a blocker.
+    let check = c.call("server.check", json!({ "target": "nodocker-box" })).await.unwrap();
+    assert_eq!(check["linger"], "sudo");
+    let ids: Vec<(&str, bool)> = check["methods"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|m| (m["id"].as_str().unwrap(), m["available"].as_bool().unwrap()))
+        .collect();
+    assert_eq!(ids, [("systemd", true), ("nohup", true), ("docker", false)]);
+    assert_eq!(check["methods"][0]["options"][0]["command"], "sudo loginctl enable-linger me");
+    let asked = json!({ "target": "nodocker-box", "method": "systemd", "keep_running_without_login": true });
+    let check = c.call("server.check", asked.clone()).await.unwrap();
+    assert!(check["blockers"][0].as_str().unwrap().contains("sudo loginctl enable-linger me"), "{check}");
+    let job = c.call("server.install", asked.clone()).await.unwrap();
+    let job = finished(&c, job["id"].as_str().unwrap()).await;
+    assert_eq!(job["state"], "failed", "a fresh check refuses it: {job}");
+    assert!(!remote.join(".config/systemd/user/bosund.service").exists());
+
+    // Allowed for this user: Bosun turns it on while installing.
+    std::fs::write(remote.join(".fake/linger-allowed"), "").unwrap();
+    let check = c.call("server.check", asked.clone()).await.unwrap();
+    assert_eq!(check["linger"], "allowed");
+    assert!(check["steps"].to_string().contains("enable-linger"), "{check}");
+    let job = c.call("server.install", asked).await.unwrap();
+    let job = finished(&c, job["id"].as_str().unwrap()).await;
+    assert_eq!(job["state"], "done", "{job}");
+    assert!(remote.join(".fake/linger").exists());
+    assert!(!job["log"].to_string().contains("stops when"), "{job}");
+    // The service gets the login shell's PATH (only plain folders).
+    let unit = std::fs::read_to_string(remote.join(".config/systemd/user/bosund.service")).unwrap();
+    assert!(unit.contains(&format!("Environment=PATH={}/.local/bin:", remote.display())), "{unit}");
+    assert!(unit.contains("/fake-ssh/stubs/systemd:") && unit.contains(":/usr/local/bin\n"), "{unit}");
+    assert_eq!(c.call("server.check", json!({ "target": "nodocker-box" })).await.unwrap()["linger"], "on");
+
+    // Docker there and no systemd: Docker is recommended, the service shown but not possible.
+    let check = c.call("server.check", json!({ "target": "linux-box" })).await.unwrap();
+    let ids: Vec<(&str, bool, bool)> = check["methods"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|m| {
+            (
+                m["id"].as_str().unwrap(),
+                m["available"].as_bool().unwrap(),
+                m["recommended"].as_bool().unwrap(),
+            )
+        })
+        .collect();
+    assert_eq!(ids, [("docker", true, true), ("nohup", true, false), ("systemd", false, false)]);
     h.stop().await;
 }

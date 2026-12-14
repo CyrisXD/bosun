@@ -21,6 +21,7 @@ import {
 import {
   type HostConn, RUNNING, MAIN_BOT, SIDEBAR_MAX, SIDEBAR_MIN, RAIL, activeSection, app, editSide, needsLine, needsYou, openWorker, selectBot, selectGroup, setActiveSection, setSideSort,
   setSidebarWidth, setView, shownSections, sideHostKey, sideKind, toggleFolded, toggleRail, sidebarWidth, startMain,
+  managedHere,
 } from '../store'
 import { markRead, markUnread, showsUnread } from '../lib/unread'
 import RowMenu from './RowMenu.vue'
@@ -173,7 +174,10 @@ watch(
 
 // ---- the main bot: one a host, pinned above everything. It is made the first time it is opened. ----
 const mains = computed(() =>
-  app.hosts.map((host) => ({ host, bot: host.bots.find((b) => b.kind === 'main') ?? null })).filter((m) => m.bot || m.host.state === 'open'),
+  app.hosts
+    .map((host) => ({ host, bot: host.bots.find((b) => b.kind === 'main') ?? null }))
+    // A server this Mac's main bot looks after has no main bot of its own here: one Bosun for all.
+    .filter((m) => (m.bot || m.host.state === 'open') && !managedHere(m.host)),
 )
 const starting = ref<string[]>([])
 const mainError = ref<Record<string, string>>({})

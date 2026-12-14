@@ -1503,6 +1503,16 @@ proto! {
         pub image: String,
     }
 
+    /// Another server this host's main bot looks after, through a device token of this host's own.
+    pub struct Peer {
+        /// The host id there (`host.info`).
+        pub id: String,
+        pub name: String,
+        /// Its RPC address, `ws://…/rpc`.
+        pub url: String,
+        pub added_at: i64,
+    }
+
     /// A client paired with this host: another machine's app, a phone, a CLI.
     pub struct Device {
         pub id: String,

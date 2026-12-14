@@ -1,46 +1,14 @@
 import { expect, test } from '@playwright/test'
-import { type ChildProcess, execFileSync, spawn } from 'node:child_process'
-import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs'
+import { execFileSync } from 'node:child_process'
+import { chmodSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import jsQR from 'jsqr'
 import { PNG } from 'pngjs'
-import { ROOT, launch, say, shot } from './helpers'
+import { BIN, launch, say, secondDaemon, shot } from './helpers'
 
-const BIN = join(ROOT, 'target/debug')
-
-/** A second daemon with its own home and port, as another machine would run. */
-async function secondDaemon(name: string): Promise<{ home: string; rpc: <T>(m: string, p?: unknown) => T; link: () => string; stop: () => void }> {
-  const dir = mkdtempSync(join(tmpdir(), 'bosun-e2e-host-'))
-  const home = join(dir, 'home')
-  const child: ChildProcess = spawn(join(BIN, 'bosund'), [], {
-    stdio: 'ignore',
-    env: {
-      ...(process.env as Record<string, string>),
-      BOSUN_HOME: home,
-      BOSUN_PORT: '0',
-      BOSUN_HOST_NAME: name,
-      BOSUN_FAKE_HARNESS: join(BIN, 'bosun-fake-harness'),
-      BOSUN_CLAUDE: join(BIN, 'bosun-fake-harness'),
-      BOSUN_PI: join(BIN, 'bosun-fake-harness'),
-      BOSUN_CODEX: join(BIN, 'bosun-fake-codex'),
-      BOSUN_FAKE_STATE: join(dir, 'fake'),
-      BOSUN_DEFAULT_HARNESS: 'fake',
-      BOSUN_VAULT_KEY: 'file',
-    },
-  })
-  for (let i = 0; i < 100 && !existsSync(join(home, 'daemon.json')); i++) await new Promise((r) => setTimeout(r, 100))
-  const cli = (args: string[]) => execFileSync(join(BIN, 'bosun'), ['--home', home, ...args], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] })
-  return {
-    home,
-    rpc: <T>(method: string, params: unknown = {}) => JSON.parse(cli(['rpc', method, JSON.stringify(params)])) as T,
-    link: () => cli(['pair']).trim(),
-    stop: () => {
-      child.kill()
-      rmSync(dir, { recursive: true, force: true })
-    },
-  }
-}
+// These tests copy pairing links to the one system clipboard: one at a time, so none pastes another's.
+test.describe.configure({ mode: 'default' })
 
 test('a second host is added with a pairing link and both hosts chat', async () => {
   const t = await launch()
@@ -79,7 +47,9 @@ test('a second host is added with a pairing link and both hosts chat', async () 
     await expect(page.locator('[data-testid="host-row"][data-host="Mini"]')).toContainText('Online')
     await expect(page.getByTestId('settings')).not.toContainText(link.split('code=')[1]!)
     // On the other host this app is a device of its own, online.
-    const paired = mini.rpc<{ id: string; name: string; online: boolean }[]>('device.list')
+    // This Mac's own Bosun pairs too, to look after Mini's bots: a device of its own there.
+    const appDevices = () => mini.rpc<{ id: string; name: string; online: boolean }[]>('device.list').filter((d) => !d.name.startsWith('Main Bosun on'))
+    const paired = appDevices()
     expect(paired.map((d) => [d.name, d.online])).toEqual([['Bosun on Studio', true]])
     // The link worked once: a second machine cannot use it.
     expect(() => execFileSync(join(BIN, 'bosun'), ['--home', join(t.home, 'cli'), '--link', link, 'status'], { stdio: 'pipe' })).toThrow(/expired or was already used/)
@@ -125,7 +95,7 @@ test('a second host is added with a pairing link and both hosts chat', async () 
     await page.locator('[data-settings-tab="hosts"]').click()
     await expect(page.locator('[data-testid="host-row"][data-host="Mini"]')).toHaveAttribute('data-state', 'unauthorized')
     await expect(page.locator('[data-testid="host-row"][data-host="Mini"]')).toContainText('Access was revoked there')
-    expect(mini.rpc<unknown[]>('device.list')).toHaveLength(0)
+    expect(appDevices()).toHaveLength(0)
 
     // Removing it takes its bots out of the list; the host itself is untouched.
     await page.getByRole('button', { name: 'Remove Mini' }).click()
@@ -255,5 +225,48 @@ test('a device pairs with this Mac from the QR code, and revoking it drops its c
   } finally {
     await t.close()
     rmSync(net, { recursive: true, force: true })
+  }
+})
+
+// One Bosun across servers: a server added to the app is linked to this Mac's daemon, its own main
+// bot leaves the list, and this Mac's main bot makes a bot there. Removing the server unlinks it.
+test('this Mac’s main bot looks after a server the app adds', async () => {
+  const t = await launch()
+  const mini = await secondDaemon('Mini')
+  const { app, page, rpc } = t
+  const copy = (text: string) => app.evaluate(({ clipboard }, text) => clipboard.writeText(text), text)
+  try {
+    rpc('bot.create', { name: 'Bosun', colour: '#44e3ff', kind: 'main' })
+    mini.rpc('bot.create', { name: 'Bosun', colour: '#44e3ff', kind: 'main' })
+
+    await page.getByTestId('open-settings').click()
+    await page.locator('[data-settings-tab="hosts"]').click()
+    await copy(mini.link())
+    await page.getByTestId('host-add').click()
+    const row = page.locator('[data-testid="host-row"][data-host="Mini"]')
+    await expect(row.getByTestId('host-managed')).toHaveText('Managed here')
+    expect(rpc<{ name: string }[]>('peer.list').map((p) => p.name)).toEqual(['Mini'])
+    expect(mini.rpc<{ name: string }[]>('device.list').some((d) => d.name.startsWith('Main Bosun on'))).toBe(true)
+    await page.keyboard.press('Escape')
+
+    // One Bosun in the list, though both machines have one.
+    await expect(page.getByTestId('main-row')).toHaveCount(1)
+    await page.getByTestId('main-row').click()
+    await say(page, '[[show:bot_create {"server":"Mini","name":"Scout","kind":"personal"}]]')
+    await expect(page.locator('[data-role="bot"]').last()).toContainText('On Mini: Created the bot Scout')
+    await expect.poll(() => mini.rpc<{ name: string }[]>('bot.list').some((b) => b.name === 'Scout')).toBe(true)
+    expect(rpc<{ name: string }[]>('bot.list').some((b) => b.name === 'Scout')).toBe(false)
+
+    // Removing the server from the app unlinks it, and gives up the access there.
+    await page.getByTestId('open-settings').click()
+    await page.locator('[data-settings-tab="hosts"]').click()
+    await page.getByRole('button', { name: 'Remove Mini' }).click()
+    await page.getByTestId('remove-host-confirm').click()
+    await expect(page.getByTestId('host-row')).toHaveCount(1)
+    await expect.poll(() => rpc<unknown[]>('peer.list').length).toBe(0)
+    await expect.poll(() => mini.rpc<{ name: string }[]>('device.list').some((d) => d.name.startsWith('Main Bosun on'))).toBe(false)
+  } finally {
+    mini.stop()
+    await t.close()
   }
 })

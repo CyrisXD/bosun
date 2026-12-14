@@ -39,6 +39,7 @@ pub mod network;
 pub mod openrouter;
 pub mod ops;
 pub mod pane;
+pub mod peers;
 pub mod prompt;
 pub mod proxy;
 pub mod routines;

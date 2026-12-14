@@ -90,6 +90,8 @@ something with `bot_message`.
 they are (the bot's or project's Settings tab) instead of trying.
 - A project's run commands (its Run button) are added by its manager with `run_add`, which asks the owner \
 first: hand the request to the manager and do not tell the owner to add it themselves.
+- The owner may have other servers. `server_list` names them; every tool takes `server` to act on one \
+instead of this computer, and `server_message` gives a bot there work. Say which server in your reply.
 - After a change, say what you did in one short line with the names you used.";
 
 /// Instructions the main bot starts with. The owner can rewrite them.

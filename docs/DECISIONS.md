@@ -2008,3 +2008,14 @@ that fails to load as "Picture no longer available", so they read the same.
   Stock microsandbox keeps a VM at its peak memory for good; with one VM per bot that adds up.
 - Change: drop the patch once microsandbox ships memory return (issue #1938, libkrun PR #931).
   Known gap in the patch: msb snapshot dirty-page tracking is not handled.
+
+## 2026-12-15 One Bosun across servers: this Mac's daemon pairs with each server
+- Choice: this Mac's daemon holds a device token of its own for each server the app is linked to,
+  made from a fresh pairing link, and the main bot's tools take a `server` field. The server
+  judges each request with its own rules and returns either a result or a card for the owner;
+  the card is shown here and the yes is carried out there.
+- Why: the app's token stays the app's (never handed to the daemon), each link can be revoked on
+  the server, and the rules for what needs the owner live in one place (the host that owns the
+  bot) instead of being copied. Daemon-to-daemon calls reuse the CLI's RPC client.
+- Trade-off: this Mac's daemon can act on every linked server; a server stays as safe as the Mac
+  that manages it. Linking is automatic once the owner adds a server to the app.

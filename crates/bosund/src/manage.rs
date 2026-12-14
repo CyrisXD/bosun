@@ -219,8 +219,10 @@ impl Op {
     }
 }
 
-const TOOLS: [&str; 11] = [
+const TOOLS: [&str; 13] = [
     "fleet_list",
+    "server_list",
+    "server_message",
     "project_add",
     "project_update",
     "project_remove",
@@ -353,10 +355,46 @@ pub fn tool_defs() -> Vec<Value> {
                 "active": { "type": "boolean", "description": "Start it running (default) or paused." } }),
             &["bot", "name", "prompt", "triggers"],
         ),
+        tool(
+            "server_list",
+            "List the other servers Bosun looks after for the owner, and whether each can be reached now. Every other \
+             tool takes `server` to act on one of them instead of this computer.",
+            json!({}),
+            &[],
+        ),
+        tool(
+            "server_message",
+            "Send work or a question to a bot on another server, as a message in its chat. It answers there; the owner \
+             sees it in the app. Asks the owner first when that bot acts without asking.",
+            json!({ "bot": s("Bot name or id on that server."), "text": s("The whole message.") }),
+            &["server", "bot", "text"],
+        ),
     ]
     .into_iter()
     .chain(fleet::tool_defs())
+    .map(|mut t| {
+        // Every tool but server_list works on another server too.
+        if t["name"] != "server_list" {
+            t["inputSchema"]["properties"]["server"] = s(SERVER_ARG);
+        }
+        t
+    })
     .collect()
+}
+
+/// How the main bot names another server.
+const SERVER_ARG: &str =
+    "Another server's name, as server_list shows it, to act there. Leave out for this computer.";
+
+/// What the main bot asked for, once this host's rules have looked at it.
+pub enum Decided {
+    Done(String),
+    /// Needs the owner: what the card says, and the change to make on their yes.
+    Ask {
+        intent: String,
+        details: String,
+        change: Value,
+    },
 }
 
 fn msg(e: crate::error::RpcErr) -> String {
@@ -503,32 +541,142 @@ impl Daemon {
         if ctx.chat_id != me.chat_id {
             return Err("this works only in your own chat with the owner".into());
         }
+        if let Some(server) =
+            args.get("server").and_then(Value::as_str).map(str::trim).filter(|v| !v.is_empty())
+        {
+            return self.manage_on_peer(ctx, server, name, args).await;
+        }
+        match name {
+            "server_list" => return Ok(self.server_list().await),
+            "server_message" => {
+                return Err(
+                    "server_message is for a bot on another server: give `server`. Here, use bot_message."
+                        .into(),
+                );
+            }
+            _ => {}
+        }
+        match self.manage_decide(name, args, ctx.from_owner, "").await? {
+            Decided::Done(text) => Ok(text),
+            Decided::Ask { intent, details, change } => {
+                let payload = json!({ "intent": intent, "op": change["op"] });
+                self.ask_manage_card(ctx, payload, &intent, details)
+            }
+        }
+    }
+
+    fn ask_manage_card(
+        &self,
+        ctx: &TurnCtx,
+        payload: Value,
+        intent: &str,
+        details: String,
+    ) -> Result<String, String> {
+        self.post_card(ctx, "manage", payload, |id, expires_at| Block::Approval {
+            card_id: id.into(),
+            tool: String::new(),
+            intent: intent.to_string(),
+            preview: details,
+            decision: None,
+            expires_at,
+        })
+        .map_err(msg)?;
+        Ok(format!(
+            "Asked the owner to approve: {intent}. Nothing has changed yet. What happens arrives as a new message; \
+             end your turn unless you have other work."
+        ))
+    }
+
+    /// Ask a server to do it. The server decides under its own rules; what needs the owner comes
+    /// back as a card here, and their yes is carried out there.
+    async fn manage_on_peer(
+        &self,
+        ctx: &TurnCtx,
+        server: &str,
+        name: &str,
+        args: &Value,
+    ) -> Result<String, String> {
+        if name == "server_list" {
+            return Ok(self.server_list().await);
+        }
+        let peer = self.find_server(server)?;
+        let mut args = args.clone();
+        if let Some(o) = args.as_object_mut() {
+            o.remove("server");
+        }
+        let got = self
+            .peer_call(
+                &peer.id,
+                "manage.remote",
+                json!({ "tool": name, "args": args, "from_owner": ctx.from_owner, "from": self.host_info().name }),
+            )
+            .await
+            .map_err(|e| format!("on {}: {e}", peer.name))?;
+        if let Some(ask) = got.get("ask") {
+            let intent = format!("on {}, {}", peer.name, ask["intent"].as_str().unwrap_or("make a change"));
+            let details = ask["details"].as_str().unwrap_or_default().to_string();
+            let payload = json!({ "intent": intent, "server": peer.id, "change": ask["change"] });
+            return self.ask_manage_card(ctx, payload, &intent, details);
+        }
+        Ok(format!("On {}: {}", peer.name, got["text"].as_str().unwrap_or_default()))
+    }
+
+    /// Look at one of the main bot's requests under this host's rules: read at once, make a change
+    /// at once, or say what the owner must approve. `from` names the host that asked for a
+    /// server's messages ("" here).
+    pub async fn manage_decide(
+        self: &Arc<Self>,
+        name: &str,
+        args: &Value,
+        from_owner: bool,
+        from: &str,
+    ) -> Result<Decided, String> {
         if name == "fleet_list" {
-            return self.fleet_list();
+            return self.fleet_list().map(Decided::Done);
         }
         if let Some(read) = self.manage_read(name, args).await {
-            return read;
+            return read.map(Decided::Done);
+        }
+        if name == "server_message" {
+            let bot = self.find_bot(&text_arg(args, "bot")?)?;
+            if bot.kind == BotKind::Main {
+                return Err("the main bot takes messages from the owner only".into());
+            }
+            let text = text_arg(args, "text")?;
+            let from = if from.is_empty() { String::new() } else { format!("[from Bosun on {from}] ") };
+            let change = json!({ "message": { "bot_id": bot.id, "text": format!("{from}{text}") } });
+            if !from_owner || self.acts_unasked(&bot.id) {
+                return Ok(Decided::Ask {
+                    intent: format!("send {} a message", shown(&bot.name)),
+                    details: text,
+                    change,
+                });
+            }
+            return self.run_change(&change).await.map(Decided::Done);
         }
         let op = self.manage_op(name, args)?;
         self.check_op(&op)?;
         let op = self.settle_model(op).await?;
-        if op.always_asks() || self.moves_onto_a_key(&op) || !ctx.from_owner || self.steers_a_free_bot(&op) {
+        if op.always_asks() || self.moves_onto_a_key(&op) || !from_owner || self.steers_a_free_bot(&op) {
             let (intent, details) = self.describe_op(&op)?;
-            let payload = json!({ "intent": intent, "op": op });
-            self.post_card(ctx, "manage", payload, |id, expires_at| Block::Approval {
-                card_id: id.into(),
-                tool: String::new(),
-                intent: intent.clone(),
-                preview: details,
-                decision: None,
-                expires_at,
-            })
-            .map_err(msg)?;
-            return Ok(format!(
-                "Asked the owner to approve: {intent}. Nothing has changed yet. What happens arrives as a new message; \
-                 end your turn unless you have other work."
-            ));
+            return Ok(Decided::Ask { intent, details, change: json!({ "op": op }) });
         }
+        self.run_op(&op).await.map(Decided::Done)
+    }
+
+    /// Make a change `manage_decide` held for the owner, after their yes.
+    pub async fn run_change(self: &Arc<Self>, change: &Value) -> Result<String, String> {
+        if let Some(m) = change.get("message") {
+            let bot = self.db.bot(m["bot_id"].as_str().unwrap_or_default()).map_err(msg)?;
+            if bot.kind == BotKind::Main {
+                return Err("the main bot takes messages from the owner only".into());
+            }
+            let text = m["text"].as_str().unwrap_or_default();
+            self.user_message(&bot.chat_id, text, Vec::new(), &[], None).map_err(msg)?;
+            return Ok(format!("Sent {} the message; it answers in its own chat.", shown(&bot.name)));
+        }
+        let op: Op = serde_json::from_value(change["op"].clone())
+            .map_err(|_| "the change could not be read".to_string())?;
         self.run_op(&op).await
     }
 
@@ -1243,13 +1391,27 @@ impl Daemon {
             } else {
                 // The card may only be acted on for the bot that still is the main bot.
                 let still_main = d.db.bot(&card.bot_id).is_ok_and(|b| b.kind == BotKind::Main);
-                match serde_json::from_value::<Op>(card.payload["op"].clone()) {
-                    Ok(op) if still_main => match d.run_op(&op).await {
-                        Ok(done) => format!("The owner approved it. {done}"),
+                let server = card.payload["server"].as_str().filter(|v| !v.is_empty());
+                match server {
+                    _ if !still_main => {
+                        "The owner approved it, but the request could not be read. Nothing was changed."
+                            .to_string()
+                    }
+                    Some(server) => match d
+                        .peer_call(server, "manage.remote_run", json!({ "change": card.payload["change"] }))
+                        .await
+                    {
+                        Ok(v) => format!("The owner approved it. {}", v["text"].as_str().unwrap_or("Done.")),
                         Err(e) => format!("The owner approved it, but it could not be done: {e}"),
                     },
-                    _ => "The owner approved it, but the request could not be read. Nothing was changed."
-                        .to_string(),
+                    None => match serde_json::from_value::<Op>(card.payload["op"].clone()) {
+                        Ok(op) if still_main => match d.run_op(&op).await {
+                            Ok(done) => format!("The owner approved it. {done}"),
+                            Err(e) => format!("The owner approved it, but it could not be done: {e}"),
+                        },
+                        _ => "The owner approved it, but the request could not be read. Nothing was changed."
+                            .to_string(),
+                    },
                 }
             };
             if d.db.bot(&card.bot_id).is_err() {
@@ -1347,6 +1509,11 @@ impl Daemon {
                 .collect()
         };
         section("Bots", of_kind(BotKind::Personal));
+        let servers: Vec<String> = self
+            .peers()
+            .iter()
+            .map(|p| format!("- {} ({}): pass server \"{}\"", p.name, p.id, p.name))
+            .collect();
         section("Automations", of_kind(BotKind::Automation));
         section(
             "Groups",
@@ -1364,6 +1531,9 @@ impl Daemon {
                 })
                 .collect(),
         );
+        if !servers.is_empty() {
+            section("Other servers (each tool takes `server`)", servers);
+        }
         Ok(out.trim_end().to_string())
     }
 }

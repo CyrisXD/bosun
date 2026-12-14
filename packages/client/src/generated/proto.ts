@@ -1040,6 +1040,19 @@ export type PaneRequest = { id: string, bot_id: string,
 kind: string, arg: string, };
 
 /**
+ * Another server this host's main bot looks after, through a device token of this host's own.
+ */
+export type Peer = { 
+/**
+ * The host id there (`host.info`).
+ */
+id: string, name: string, 
+/**
+ * Its RPC address, `ws://…/rpc`.
+ */
+url: string, added_at: number, };
+
+/**
  * A card that waits for the owner, with the block the chat shows for it.
  */
 export type PendingCard = { card_id: string, 

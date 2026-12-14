@@ -51,6 +51,11 @@ pub const METHODS: &[&str] = &[
     "device.list",
     "device.revoke",
     "device.leave",
+    "peer.add",
+    "peer.list",
+    "peer.remove",
+    "manage.remote",
+    "manage.remote_run",
     "project.list",
     "project.get",
     "project.check",
@@ -577,6 +582,58 @@ pub async fn dispatch(
             Err(RpcErr::refused("only this Mac can add or remove servers"))
         }
         "server.targets" => ok(d.server_targets().await),
+        // The servers this host looks after hold a token of this host's own: only this Mac's app
+        // and CLI hand them over or take them away.
+        m if m.starts_with("peer.") && conn.is_some_and(|c| c.device_id().is_some() || !c.local_peer) => {
+            Err(RpcErr::refused("only this Mac links the servers its Bosun looks after"))
+        }
+        "peer.list" => ok(d.peers()),
+        "peer.add" => {
+            #[derive(Deserialize)]
+            struct P {
+                link: String,
+            }
+            ok(d.peer_add(&p::<P>(params)?.link).await?)
+        }
+        "peer.remove" => {
+            let IdP { id } = p(params)?;
+            d.peer_remove(&id).await?;
+            ok(json!({}))
+        }
+        // Another host's main bot, through that host's own device token here. This host's rules
+        // decide; a change that needs the owner goes back as a card there.
+        "manage.remote" => {
+            #[derive(Deserialize)]
+            struct P {
+                tool: String,
+                #[serde(default)]
+                args: Value,
+                #[serde(default)]
+                from_owner: bool,
+                #[serde(default)]
+                from: String,
+            }
+            let P { tool, args, from_owner, from } = p(params)?;
+            if !crate::manage::is_manage_tool(&tool) || matches!(tool.as_str(), "server_list") {
+                return Err(RpcErr::invalid(format!("no tool {tool}")));
+            }
+            let args = if args.is_null() { json!({}) } else { args };
+            let from = from.chars().filter(|c| !c.is_control()).take(60).collect::<String>();
+            match d.manage_decide(&tool, &args, from_owner, &from).await.map_err(RpcErr::refused)? {
+                crate::manage::Decided::Done(text) => ok(json!({ "text": text })),
+                crate::manage::Decided::Ask { intent, details, change } => {
+                    ok(json!({ "ask": { "intent": intent, "details": details, "change": change } }))
+                }
+            }
+        }
+        "manage.remote_run" => {
+            #[derive(Deserialize)]
+            struct P {
+                change: Value,
+            }
+            let text = d.run_change(&p::<P>(params)?.change).await.map_err(RpcErr::refused)?;
+            ok(json!({ "text": text }))
+        }
         "server.check" | "server.install" => {
             #[derive(Deserialize)]
             struct P {

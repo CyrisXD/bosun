@@ -1316,3 +1316,14 @@ Gaps: no confirmation email, so anyone can add someone else's address.
   and down (2 GB to 6 GB and to 1 GB). The size is left out of the VM's stamp and kept in
   `vm/<bot>/size`, so a VM made before sizes existed is not remade. Tests: `isolation`,
   `vmsize.spec.ts`.
+- **One Bosun across servers**: when the app is connected to this Mac and to a server, it gets a
+  pairing link from the server (`host.pair_link`) and hands it to this Mac's daemon (`peer.add`),
+  which pairs as a device of its own ("Main Bosun on <Mac>", revocable there like any device) and
+  keeps that token in its database (`peers`; `peer.list` never shows it). Only this Mac's app and
+  CLI can call `peer.*`. The main bot gets `server_list`, `server_message` (work for a bot there,
+  marked "[from Bosun on <Mac>]"), and a `server` field on every other tool. The server decides
+  under its own rules (`manage.remote`); a change that needs the owner is a card here, carried
+  out there on yes (`manage.remote_run`). A linked server's own main bot is left out of the
+  sidebar; Settings > Machines says "Managed here" (or why not). Removing the server from the app
+  unlinks it (`peer.remove`, which gives up the access there with `device.leave`). A server on an
+  older Bosun says so. Tests: `peers` (daemon), `hosts.spec.ts`.

@@ -1,13 +1,12 @@
 import { type ElectronApplication, type Page, _electron as electron } from '@playwright/test'
-import { execFileSync } from 'node:child_process'
-import { chmodSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
+import { type ChildProcess, execFileSync, spawn } from 'node:child_process'
+import { chmodSync, existsSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 
 export const ROOT = join(import.meta.dirname, '../../..')
 export const SHOTS = join(ROOT, 'docs/screenshots')
-const BIN = join(ROOT, 'target/debug')
-
+export const BIN = join(ROOT, 'target/debug')
 export interface Launched {
   app: ElectronApplication
   page: Page
@@ -201,4 +200,38 @@ export async function themedShot(page: Page, name: string): Promise<void> {
     await shot(page, `${name}-${theme}.png`)
   }
   await page.evaluate(() => document.documentElement.setAttribute('data-theme', 'dark'))
+}
+
+
+/** A second daemon with its own home and port, as another machine would run. */
+export async function secondDaemon(name: string): Promise<{ home: string; rpc: <T>(m: string, p?: unknown) => T; link: () => string; stop: () => void }> {
+  const dir = mkdtempSync(join(tmpdir(), 'bosun-e2e-host-'))
+  const home = join(dir, 'home')
+  const child: ChildProcess = spawn(join(BIN, 'bosund'), [], {
+    stdio: 'ignore',
+    env: {
+      ...(process.env as Record<string, string>),
+      BOSUN_HOME: home,
+      BOSUN_PORT: '0',
+      BOSUN_HOST_NAME: name,
+      BOSUN_FAKE_HARNESS: join(BIN, 'bosun-fake-harness'),
+      BOSUN_CLAUDE: join(BIN, 'bosun-fake-harness'),
+      BOSUN_PI: join(BIN, 'bosun-fake-harness'),
+      BOSUN_CODEX: join(BIN, 'bosun-fake-codex'),
+      BOSUN_FAKE_STATE: join(dir, 'fake'),
+      BOSUN_DEFAULT_HARNESS: 'fake',
+      BOSUN_VAULT_KEY: 'file',
+    },
+  })
+  for (let i = 0; i < 100 && !existsSync(join(home, 'daemon.json')); i++) await new Promise((r) => setTimeout(r, 100))
+  const cli = (args: string[]) => execFileSync(join(BIN, 'bosun'), ['--home', home, ...args], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] })
+  return {
+    home,
+    rpc: <T>(method: string, params: unknown = {}) => JSON.parse(cli(['rpc', method, JSON.stringify(params)])) as T,
+    link: () => cli(['pair']).trim(),
+    stop: () => {
+      child.kill()
+      rmSync(dir, { recursive: true, force: true })
+    },
+  }
 }

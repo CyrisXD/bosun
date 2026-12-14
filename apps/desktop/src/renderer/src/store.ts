@@ -3,11 +3,11 @@
 import { keepAvatars } from './lib/avatars'
 import { soundIfFinished } from './lib/sounds'
 import {
-  type Account, type AgentStatus, type AppSettings, type SideLayout, type SideSection, type Attachment, type Bot, BosunClient, type Message, type ChatEvent, type ChatState, chatEvents, type ConnState, type Device, type Group, type HostInfo, isOldPairLink,
+  type Account, type AgentStatus, type AppSettings, type SideLayout, type SideSection, type Attachment, type Bot, BosunClient, type Message, type ChatEvent, type ChatState, chatEvents, type ConnState, type Device, type Group, type HostInfo, type Peer, isOldPairLink,
   type Item, type Loose, type BotCreate, type MentionRef, type Methods, mergeFresh, parsePairLink, type PendingCard, type Project, type ProjectStatus, type Routine, RpcError, type Run, type Sandbox, SIDE_CONFLICT, UNAUTHORIZED, upsertMessage, type VaultEntry, type Worker,
 } from '@bosun/client'
 import { cardFailed, cardText, pictureUrl } from '@bosun/ui'
-import { type Raw, computed, markRaw, reactive, watch } from 'vue'
+import { type Raw, computed, markRaw, reactive, watch, watchEffect } from 'vue'
 import { refreshChoices } from './lib/models'
 import { sawText, turnDone, turnFailed } from './lib/speed'
 import { type LocalSide, type SideKind, type SideSort, cloneLayout, dropHost, fromLocal, moveRow, placeOf, readLocal, startingLayout } from './lib/side'
@@ -42,6 +42,8 @@ export interface HostConn {
   queued: Record<string, string[]>
   /** Clients paired with this host. */
   devices: Device[]
+  /** This Mac only: the servers its main bot looks after (null until read). */
+  peers: Peer[] | null
   /** Settings the daemon keeps for every app (null until read). */
   settings: AppSettings | null
   /** How the owner arranged the bot list (null until read). */
@@ -624,6 +626,7 @@ async function refresh(host: HostConn, topic: string): Promise<void> {
     if (all || topic === 'accounts' || topic === 'agents') host.agents = await c.call('agent.list').catch(() => host.agents)
     if (topic === 'accounts' || topic === 'agents' || topic === 'local_models') refreshChoices(host)
     if (all || topic === 'devices') host.devices = await c.call('device.list')
+    if ((all || topic === 'peers') && host.local) host.peers = await c.call('peer.list').catch(() => host.peers)
     if (all || topic === 'host') host.info = await c.call('host.info')
     if (all || topic === 'settings') host.settings = await c.call('settings.get').catch(() => null)
     if (all || topic === 'side') await readSide(host)
@@ -685,7 +688,7 @@ watch(
 export function addHost(def: { key: string; url: string; token: string; local: boolean }): HostConn {
   const client = markRaw(new BosunClient({ url: def.url, token: def.token }))
   const host = reactive<HostConn>({
-    ...def, client, state: 'connecting', info: null, bots: [], groups: [], projects: [], items: [], routines: [], runs: [], workers: [], vault: [], computers: [], accounts: [], agents: [], harnesses: [], cards: [], queued: {}, devices: [], settings: null, side: null,
+    ...def, client, state: 'connecting', info: null, bots: [], groups: [], projects: [], items: [], routines: [], runs: [], workers: [], vault: [], computers: [], accounts: [], agents: [], harnesses: [], cards: [], queued: {}, devices: [], peers: null, settings: null, side: null,
   }) as HostConn
   app.hosts.push(host)
   client.on('state', (s) => (host.state = s))
@@ -743,10 +746,63 @@ export async function pairHost(link: string): Promise<void> {
   saveHosts()
 }
 
+// ---- one Bosun across servers: this Mac's main bot looks after every server the app is connected to ----
+
+/** Servers whose link failed this run, with why. Each is tried once a run. */
+export const linkErrors = reactive<Record<string, string>>({})
+const linking = new Set<string>()
+let readingPeers = false
+
+/** Is this server looked after by this Mac's main bot? Then its own main bot is not shown. */
+export function managedHere(host: HostConn): boolean {
+  const local = app.hosts.find((h) => h.local)
+  return !host.local && !!host.info && !!local?.peers?.some((p) => p.id === host.info!.id)
+}
+
+/** Give this Mac's daemon access of its own to a server: a pairing link made there, handed over. */
+async function linkServer(local: HostConn, server: HostConn): Promise<void> {
+  const address = server.url.replace(/^wss?:\/\//, '').replace(/\/rpc$/, '')
+  const made = await server.client.call('host.pair_link', { address })
+  await local.client.call('peer.add', { link: made.link })
+}
+
+watchEffect(() => {
+  if (app.demo) return
+  const local = app.hosts.find((h) => h.local)
+  if (!local || local.state !== 'open') return
+  if (!local.peers) {
+    // Read on its own, so a failed first read of something else cannot leave it unknown.
+    if (!readingPeers) {
+      readingPeers = true
+      void local.client.call('peer.list').then((p) => (local.peers = p), () => {}).finally(() => (readingPeers = false))
+    }
+    return
+  }
+  for (const h of app.hosts) {
+    if (h.local || h.state !== 'open' || !h.info || linking.has(h.key)) continue
+    if (local.peers.some((p) => p.id === h.info!.id)) continue
+    linking.add(h.key)
+    void linkServer(local, h).then(
+      () => delete linkErrors[h.key],
+      (e: Error) => (linkErrors[h.key] = e.message),
+    )
+  }
+})
+
+/** This Mac's main bot stops looking after a server the app drops. */
+function unlinkServer(host: HostConn): void {
+  const local = app.hosts.find((h) => h.local)
+  linking.delete(host.key)
+  if (local && host.info && local.peers?.some((p) => p.id === host.info!.id)) {
+    void local.client.call('peer.remove', { id: host.info.id }).catch(() => {})
+  }
+}
+
 /** Drop a remote host from this app after Bosun stopped it on its machine: no access to hand back. */
 export function dropServerHost(key: string): void {
   const host = app.hosts.find((h) => h.key === key)
   if (!host || host.local) return
+  unlinkServer(host)
   removeHost(key)
   saveHosts()
   if (!app.sel) openStart()
@@ -756,6 +812,7 @@ export function dropServerHost(key: string): void {
 export async function forgetHost(key: string): Promise<void> {
   const host = app.hosts.find((h) => h.key === key)
   if (!host || host.local) return
+  unlinkServer(host)
   // Hand this app's access back, so the host does not keep a device nobody uses.
   if (host.state === 'open') await Promise.race([host.client.call('device.leave').catch(() => {}), new Promise((r) => setTimeout(r, 1500))])
   removeHost(key)

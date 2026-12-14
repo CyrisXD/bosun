@@ -33,6 +33,7 @@ import type {
   PaneRequest,
   RunCommand,
   Device,
+  Peer,
   NetworkStatus,
   ProjectSuggestions,
   RepoChoice,
@@ -137,6 +138,12 @@ export interface Methods {
   'device.list': [void, Device[]]
   'device.revoke': [{ id: string }, Record<string, never>]
   'device.leave': [void, Record<string, never>]
+  'peer.list': [void, Peer[]]
+  'peer.add': [{ link: string }, Peer]
+  'peer.remove': [{ id: string }, Record<string, never>]
+  /** Another host's main bot, through its own token here (daemon to daemon; the app does not call these). */
+  'manage.remote': [{ tool: string; args?: unknown; from_owner?: boolean; from?: string }, { text?: string; ask?: { intent: string; details: string; change: unknown } }]
+  'manage.remote_run': [{ change: unknown }, { text: string }]
   'host.info': [void, HostInfo]
   'host.rename': [{ name: string; tag: string }, HostInfo]
   'host.network': [void, NetworkStatus]

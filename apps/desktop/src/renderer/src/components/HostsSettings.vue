@@ -15,7 +15,7 @@ import { qr } from '../lib/qr'
 import { shortTime } from '@bosun/ui/lib/time'
 import { EMPTY, LIST, ROW } from '../lib/botEdit'
 import { flow, loadServers, openFlow } from '../lib/addServer'
-import { app, onChanged, pairHost, setDeviceShells } from '../store'
+import { app, linkErrors, managedHere, onChanged, pairHost, setDeviceShells } from '../store'
 import AddServer from './AddServer.vue'
 import RemoveHostDialog from './RemoveHostDialog.vue'
 import SettingsGroup from './settings/SettingsGroup.vue'
@@ -133,6 +133,8 @@ async function revoke(d: Device): Promise<void> {
         <i class="size-1.5 shrink-0 rounded-full" :class="h.state === 'open' ? 'bg-success' : h.state === 'unauthorized' ? 'bg-destructive' : 'bg-faint-foreground'" />
         <span class="min-w-0 flex-1 truncate">{{ h.info?.name ?? h.url.replace(/^wss?:\/\/|\/rpc$/g, '') }}</span>
         <span class="shrink-0 truncate text-[13px] text-muted-foreground">{{ [h.local ? 'This Mac' : h.url.replace(/^wss?:\/\/|\/rpc$/g, ''), STATE[h.state]].join(' · ') }}</span>
+        <span v-if="managedHere(h)" class="shrink-0 text-[13px] text-success" data-testid="host-managed" title="Bosun on this Mac can manage its bots">Managed here</span>
+        <span v-else-if="linkErrors[h.key]" class="shrink-0 cursor-help text-[13px] text-warning" data-testid="host-link-error" :title="linkErrors[h.key]">Not managed here</span>
         <button
           v-if="!h.local" type="button" data-testid="host-remove" :aria-label="`Remove ${h.info?.name ?? 'host'}`"
           class="grid size-7 shrink-0 place-items-center rounded-lg bg-destructive/12 text-destructive transition-colors hover:bg-destructive hover:text-white"

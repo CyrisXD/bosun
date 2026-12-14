@@ -1,0 +1,430 @@
+//! Isolated VM: a bot's agent runs in a small Linux virtual machine of its own (microsandbox, on
+//! libkrun: Hypervisor.framework on Apple silicon, KVM on Linux). No Docker, no root daemon, no
+//! account.
+//!
+//! Each bot has one VM, `bosun-<bot id>`, made on its first run from `node:22-bookworm` (Node,
+//! git, curl), with Claude Code and Codex installed by npm into its home. Only these host folders
+//! are inside it, at the same paths so every path the daemon hands the agent still works:
+//! - its working folder (the project, or the bot's own `work` folder) and its bot folder, read
+//!   and write;
+//! - the folders the owner added, read and write;
+//! - Bosun's skill library, read only;
+//! - `<home>/vm/<bot>/state` as `/bosun-state`: the agents' config folders (`CLAUDE_CONFIG_DIR`,
+//!   `CODEX_HOME`), so a sign-in made inside outlives a rebuild of the VM. The agents themselves
+//!   are installed on the VM's own disk: a shared folder can't run programs.
+//!
+//! Network: public internet (or only the owner's sites), DNS, and on this machine only the
+//! daemon's own port (Bosun's MCP, worker hooks, the API-key proxy), reached as
+//! `host.microsandbox.internal`. Private networks, cloud metadata and other local ports are
+//! refused by microsandbox's own network stack.
+//!
+//! The agent runs through `msb exec`, so the harnesses keep reading and writing its stdio as
+//! before. A change of folders or sites rebuilds the VM and reinstalls the agents (about a
+//! minute); its state folder stays.
+
+use std::path::{Path, PathBuf};
+
+use bosun_proto::Bot;
+use tokio::process::Command;
+use tokio::sync::Mutex;
+
+use crate::Daemon;
+use crate::error::{RpcErr, RpcResult};
+use crate::isolation::{Fence, RunPlace, real};
+
+pub const IMAGE: &str = "node:22-bookworm";
+/// How the VM reaches this machine.
+pub const HOST_ALIAS: &str = "host.microsandbox.internal";
+const GUEST_HOME: &str = "/root";
+const GUEST_STATE: &str = "/bosun-state";
+const GUEST_PATH: &str = "/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin";
+/// Installs both agents on the VM's disk and checks they start. Claude Code's install script is
+/// run by hand: newer npm skips install scripts, which leaves only a placeholder.
+const INSTALL: &str = "npm install -g --silent @anthropic-ai/claude-code @openai/codex \
+    && node \"$(npm root -g)/@anthropic-ai/claude-code/install.cjs\" \
+    && claude --version && codex --version \
+    && mkdir -p /bosun-state/claude /bosun-state/codex";
+
+/// One VM is made or rebuilt at a time.
+static ENSURE: Mutex<()> = Mutex::const_new(());
+
+/// How one run reaches the bot's VM.
+#[derive(Debug, Clone)]
+pub struct VmRun {
+    pub msb: PathBuf,
+    pub name: String,
+    /// The working folder, the same path inside.
+    pub cwd: PathBuf,
+    /// Host folders inside the VM: a host path outside them means nothing there.
+    pub mounts: Vec<PathBuf>,
+    /// The owner's git name and email, for commits made inside.
+    pub git_user: Option<(String, String)>,
+}
+
+impl VmRun {
+    /// `msb exec` for `program args`, with `set` (the harness's own variables) passed in by
+    /// `-e`. A variable holding a host path the VM can't see is left out; addresses of this
+    /// machine become `host.microsandbox.internal`. Returns the program, its arguments and the
+    /// environment for `msb` itself.
+    pub fn command(
+        &self,
+        program: &str,
+        args: &[String],
+        set: &[(String, String)],
+        tty: bool,
+    ) -> crate::isolation::Launch {
+        let mut out: Vec<String> = vec!["exec".into(), self.name.clone()];
+        // `--stream`: output as it comes (without it, `msb` holds it back until the program ends).
+        out.push(if tty { "-t" } else { "--stream" }.into());
+        out.extend(["-w".into(), self.cwd.to_string_lossy().into_owned()]);
+        for (k, v) in self.guest_env(set, tty) {
+            out.extend(["-e".into(), format!("{k}={v}")]);
+        }
+        out.push("--".into());
+        out.push(
+            Path::new(program).file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default(),
+        );
+        out.extend(args.iter().map(|a| to_guest(a)));
+        let host_env = std::env::vars()
+            .filter(|(k, _)| {
+                ["PATH", "HOME", "USER", "LOGNAME", "TMPDIR", "MSB_HOME", "LANG"].contains(&k.as_str())
+            })
+            .collect();
+        (self.msb.to_string_lossy().into_owned(), out, host_env)
+    }
+
+    fn guest_env(&self, set: &[(String, String)], tty: bool) -> Vec<(String, String)> {
+        let mut env: Vec<(String, String)> = vec![
+            ("HOME".into(), GUEST_HOME.into()),
+            ("PATH".into(), GUEST_PATH.into()),
+            ("CLAUDE_CONFIG_DIR".into(), format!("{GUEST_STATE}/claude")),
+            ("CODEX_HOME".into(), format!("{GUEST_STATE}/codex")),
+            // The mounted repo belongs to the owner's user, not the VM's root.
+            ("GIT_CONFIG_COUNT".into(), "1".into()),
+            ("GIT_CONFIG_KEY_0".into(), "safe.directory".into()),
+            ("GIT_CONFIG_VALUE_0".into(), "*".into()),
+        ];
+        if tty {
+            env.push(("TERM".into(), "xterm-256color".into()));
+        }
+        if let Some((name, email)) = &self.git_user {
+            for k in ["GIT_AUTHOR_NAME", "GIT_COMMITTER_NAME"] {
+                env.push((k.into(), name.clone()));
+            }
+            for k in ["GIT_AUTHOR_EMAIL", "GIT_COMMITTER_EMAIL"] {
+                env.push((k.into(), email.clone()));
+            }
+        }
+        for (k, v) in set {
+            if ["PATH", "HOME", "TMPDIR", "USER", "LOGNAME", "SHELL"].contains(&k.as_str()) {
+                continue;
+            }
+            // A host folder the VM doesn't have (the owner's Claude or Codex config): the agent
+            // uses its own inside instead.
+            if v.starts_with('/') && !self.mounts.iter().any(|m| Path::new(v).starts_with(m)) {
+                continue;
+            }
+            env.retain(|(key, _)| key != k);
+            env.push((k.clone(), to_guest(v)));
+        }
+        env
+    }
+}
+
+/// An address of this machine as the VM must write it.
+pub fn to_guest(s: &str) -> String {
+    s.replace("://127.0.0.1:", &format!("://{HOST_ALIAS}:"))
+        .replace("://localhost:", &format!("://{HOST_ALIAS}:"))
+        .replace("://[::1]:", &format!("://{HOST_ALIAS}:"))
+}
+
+/// Where `msb` is: `BOSUN_MSB` (tests), `$MSB_HOME/bin/msb`, `~/.microsandbox/bin/msb`, then `PATH`.
+pub fn find_msb(configured: Option<&Path>) -> Option<PathBuf> {
+    if let Some(p) = configured {
+        return Some(p.to_path_buf());
+    }
+    let home = std::env::var_os("MSB_HOME")
+        .map(PathBuf::from)
+        .or_else(|| std::env::var_os("HOME").map(|h| PathBuf::from(h).join(".microsandbox")));
+    if let Some(p) = home.map(|h| h.join("bin/msb")).filter(|p| p.is_file()) {
+        return Some(p);
+    }
+    crate::isolation::which("msb")
+}
+
+/// Why this machine can't run a VM, or `None` when it can.
+pub fn vm_unsupported(configured: Option<&Path>) -> Option<String> {
+    if let Some(p) = configured {
+        return (!p.is_file()).then(|| "Needs the microsandbox runtime: set it up first.".into());
+    }
+    if cfg!(target_os = "macos") {
+        if !cfg!(target_arch = "aarch64") {
+            return Some("Needs a Mac with Apple silicon.".into());
+        }
+    } else if cfg!(target_os = "linux") {
+        if !Path::new("/dev/kvm").exists() {
+            return Some("This machine has no hardware virtualisation (/dev/kvm).".into());
+        }
+    } else {
+        return Some("Runs on macOS and Linux only for now.".into());
+    }
+    if find_msb(None).is_none() {
+        return Some("Needs the microsandbox runtime: set it up first.".into());
+    }
+    None
+}
+
+async fn msb(bin: &Path, args: &[String]) -> Result<String, String> {
+    let out = Command::new(bin)
+        .args(args)
+        .stdin(std::process::Stdio::null())
+        .output()
+        .await
+        .map_err(|e| format!("could not run {}: {e}", bin.display()))?;
+    if out.status.success() {
+        Ok(String::from_utf8_lossy(&out.stdout).into_owned())
+    } else {
+        let err = String::from_utf8_lossy(&out.stderr);
+        Err(err.lines().rev().find(|l| !l.trim().is_empty()).unwrap_or("failed").trim().to_string())
+    }
+}
+
+/// The VM's name for a bot.
+pub fn vm_name(bot_id: &str) -> String {
+    format!("bosun-{}", bot_id.replace('_', "-"))
+}
+
+/// The `msb create` arguments for a bot's VM.
+pub fn create_args(
+    name: &str,
+    rw: &[PathBuf],
+    ro: &[PathBuf],
+    state: &Path,
+    port: u16,
+    sites: &[String],
+) -> Vec<String> {
+    // Not strict: a site on the list is matched by the name the TLS handshake asks for (SNI),
+    // without microsandbox reading the traffic.
+    let mut a: Vec<String> = [
+        "create",
+        IMAGE,
+        "--name",
+        name,
+        "--replace",
+        "-q",
+        "-c",
+        "2",
+        "-m",
+        "2048",
+        "--net-strict=false",
+        "--net-default-egress",
+        "deny",
+    ]
+    .iter()
+    .map(|s| s.to_string())
+    .collect();
+    // microsandbox wants the host side resolved; inside, the path is the one Bosun hands out.
+    let host = |p: &Path| real(p).to_string_lossy().into_owned();
+    for p in rw {
+        a.extend(["--mount-dir".into(), format!("{}:{}", host(p), p.to_string_lossy())]);
+    }
+    for p in ro {
+        a.extend(["--mount-dir".into(), format!("{}:{}:ro", host(p), p.to_string_lossy())]);
+    }
+    a.extend(["--mount-dir".into(), format!("{}:{GUEST_STATE}:uid=0,gid=0", host(state))]);
+    let mut rules = vec!["allow@dns".to_string(), format!("allow@host:tcp:{port}")];
+    if sites.is_empty() {
+        rules.push("allow@public".into());
+    } else {
+        for s in sites {
+            rules.push(format!("allow@{s}:tcp"));
+            rules.push(format!("allow@*.{s}:tcp"));
+        }
+    }
+    a.extend(["--net-rule".into(), rules.join(",")]);
+    a
+}
+
+impl Daemon {
+    /// The fence for one run of a bot set to Isolated VM: its VM made, rebuilt or started as
+    /// needed, with Claude Code and Codex inside.
+    pub(crate) async fn vm_fence(&self, bot: &Bot, place: &RunPlace<'_>) -> RpcResult<Fence> {
+        if bot.harness == "pi" {
+            return Err(RpcErr::refused(
+                "Pi can't run in an Isolated VM yet. Pick Claude Code or Codex for this bot, or another level.",
+            ));
+        }
+        if let Some(why) = vm_unsupported(self.config.msb_bin.as_deref()) {
+            return Err(RpcErr::refused(format!(
+                "This bot is set to Isolated VM, but {}",
+                lower_first(&why)
+            )));
+        }
+        let bin = find_msb(self.config.msb_bin.as_deref())
+            .ok_or_else(|| RpcErr::refused("the microsandbox runtime is not set up"))?;
+        let home = std::env::var_os("HOME").map(PathBuf::from).unwrap_or_else(|| PathBuf::from("/"));
+        let bot_dir = self.config.home.join("bots").join(&bot.id);
+        let state = self.config.home.join("vm").join(&bot.id).join("state");
+        std::fs::create_dir_all(&state)?;
+        std::fs::create_dir_all(&bot_dir)?;
+
+        let project_root = bot
+            .project_id
+            .as_ref()
+            .and_then(|id| self.db.project(id).ok())
+            .map(|p| PathBuf::from(p.path))
+            .unwrap_or_else(|| place.cwd.to_path_buf());
+        let mut rw = vec![project_root, bot_dir];
+        rw.extend(
+            bot.settings
+                .allow_dirs
+                .iter()
+                .filter(|d| !d.trim().is_empty())
+                .map(|d| crate::isolation::expand(&home, d)),
+        );
+        // At the paths as Bosun hands them out (not resolved: macOS's /var is /private/var), so
+        // every path in the agent's arguments is there.
+        let mut rw: Vec<PathBuf> = rw.iter().filter(|p| p.exists()).cloned().collect();
+        rw.sort();
+        rw.dedup();
+        // A folder inside another is already there.
+        let all = rw.clone();
+        rw.retain(|p| !all.iter().any(|q| q != p && p.starts_with(q)));
+        let library = self.library_dir();
+        let ro: Vec<PathBuf> =
+            [library].into_iter().filter(|p| p.exists() && !rw.iter().any(|q| p.starts_with(q))).collect();
+
+        let name = vm_name(&bot.id);
+        let port = self.port();
+        let args = create_args(&name, &rw, &ro, &state, port, &bot.settings.allow_sites);
+        let stamp = self.config.home.join("vm").join(&bot.id).join("made-with");
+        let installed = self.config.home.join("vm").join(&bot.id).join("agents-installed");
+        let want = args.join("\n");
+        {
+            let _one = ENSURE.lock().await;
+            let status = msb(&bin, &["status".into(), name.clone(), "--format".into(), "json".into()]).await;
+            let made =
+                status.is_ok() && std::fs::read_to_string(&stamp).ok().as_deref() == Some(want.as_str());
+            if !made {
+                tracing::info!("making the VM of {}", bot.name);
+                let _ = std::fs::remove_file(&installed);
+                msb(&bin, &args)
+                    .await
+                    .map_err(|e| RpcErr::internal(format!("could not make the VM: {e}")))?;
+                std::fs::write(&stamp, &want)?;
+            } else if !status.as_deref().unwrap_or_default().contains("\"Running\"") {
+                msb(&bin, &["start".into(), name.clone()])
+                    .await
+                    .map_err(|e| RpcErr::internal(format!("could not start the VM: {e}")))?;
+            }
+            if !installed.exists() {
+                tracing::info!("installing the agents in the VM of {}", bot.name);
+                let run = VmRun {
+                    msb: bin.clone(),
+                    name: name.clone(),
+                    cwd: GUEST_HOME.into(),
+                    mounts: vec![],
+                    git_user: None,
+                };
+                let (p, a, e) = run.command("sh", &["-c".into(), INSTALL.into()], &[], false);
+                let out = Command::new(p).args(a).env_clear().envs(e).output().await?;
+                if !out.status.success() {
+                    return Err(RpcErr::internal(format!(
+                        "could not install the agents in the VM: {}",
+                        String::from_utf8_lossy(&out.stderr).trim()
+                    )));
+                }
+                std::fs::write(&installed, "")?;
+            }
+        }
+        let mut mounts = rw;
+        mounts.extend(ro);
+        Ok(Fence::vm(VmRun {
+            msb: bin,
+            name,
+            cwd: place.cwd.to_path_buf(),
+            mounts,
+            git_user: git_user().await,
+        }))
+    }
+}
+
+fn lower_first(s: &str) -> String {
+    let mut c = s.chars();
+    c.next().map(|f| f.to_lowercase().chain(c).collect()).unwrap_or_default()
+}
+
+async fn git_user() -> Option<(String, String)> {
+    let get = |k: &'static str| async move {
+        let out = Command::new("git").args(["config", "--global", k]).output().await.ok()?;
+        let v = String::from_utf8_lossy(&out.stdout).trim().to_string();
+        (!v.is_empty()).then_some(v)
+    };
+    Some((get("user.name").await?, get("user.email").await?))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn exec_passes_what_the_vm_can_use() {
+        let run = VmRun {
+            msb: "/x/msb".into(),
+            name: "bosun-bot-1".into(),
+            cwd: "/p/repo".into(),
+            mounts: vec!["/p/repo".into(), "/h/bots/b1".into()],
+            git_user: Some(("Owner".into(), "o@example.invalid".into())),
+        };
+        let set = vec![
+            ("CLAUDE_CONFIG_DIR".into(), "/Users/o/.claude".into()),
+            ("BOSUN_WORKER_HOOK".into(), "http://127.0.0.1:4100/hook/w1".into()),
+            ("BOSUN_PI_CONFIG".into(), "/h/bots/b1/pi.json".into()),
+            ("PATH".into(), "/opt/homebrew/bin".into()),
+        ];
+        let (p, a, _) = run.command(
+            "/opt/homebrew/bin/claude",
+            &["--mcp-config".into(), "http://localhost:4100/mcp".into()],
+            &set,
+            false,
+        );
+        assert_eq!(p, "/x/msb");
+        assert_eq!(&a[..6], &["exec", "bosun-bot-1", "--stream", "-w", "/p/repo", "-e"]);
+        let joined = a.join(" ");
+        assert!(
+            joined.contains("CLAUDE_CONFIG_DIR=/bosun-state/claude") && !joined.contains("/Users/o/.claude"),
+            "{joined}"
+        );
+        assert!(
+            joined.contains("BOSUN_WORKER_HOOK=http://host.microsandbox.internal:4100/hook/w1"),
+            "{joined}"
+        );
+        assert!(joined.contains("BOSUN_PI_CONFIG=/h/bots/b1/pi.json"), "{joined}");
+        assert!(!joined.contains("homebrew/bin "), "{joined}");
+        assert!(joined.contains("GIT_AUTHOR_EMAIL=o@example.invalid"), "{joined}");
+        assert!(
+            joined.ends_with("-- claude --mcp-config http://host.microsandbox.internal:4100/mcp"),
+            "{joined}"
+        );
+    }
+
+    #[test]
+    fn the_vm_gets_its_folders_and_only_the_daemons_port() {
+        let a = create_args(
+            "bosun-b",
+            &["/p/repo".into()],
+            &["/h/library".into()],
+            Path::new("/h/vm/b/state"),
+            4100,
+            &[],
+        );
+        let j = a.join(" ");
+        assert!(j.contains("--mount-dir /p/repo:/p/repo "), "{j}");
+        assert!(j.contains("--mount-dir /h/library:/h/library:ro"), "{j}");
+        assert!(j.contains("--mount-dir /h/vm/b/state:/bosun-state:uid=0,gid=0"), "{j}");
+        assert!(j.contains("--net-default-egress deny"), "{j}");
+        assert!(j.ends_with("--net-rule allow@dns,allow@host:tcp:4100,allow@public"), "{j}");
+        let a = create_args("bosun-b", &[], &[], Path::new("/r"), 1, &["github.com".into()]);
+        assert!(a.last().unwrap().ends_with("allow@github.com:tcp,allow@*.github.com:tcp"), "{a:?}");
+    }
+}

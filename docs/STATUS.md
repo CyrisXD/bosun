@@ -1217,6 +1217,26 @@ Gaps: no confirmation email, so anyone can add someone else's address.
   `m34_shells.rs`, `panel-head.spec.ts`.
 
 ## Isolation: where a bot runs (2026-12-14, in progress)
+- **In its own computer (Isolated VM)** now runs (`vm.rs`), on microsandbox (libkrun) through
+  its `msb` CLI: one VM per bot (`node:22-bookworm`), made on its first run, with Claude Code and
+  Codex installed on the VM's disk (about a minute; Claude Code's install script is run by hand
+  since npm skips it). Inside: its working folder and bot folder (read-write, at the same paths),
+  the owner's added folders, the skill library (read only), and `/bosun-state` for the agents'
+  config. Network: DNS, the public internet or only the owner's sites (matched by TLS name,
+  `--net-strict=false`), and on this machine only the daemon's port as
+  `host.microsandbox.internal`; private networks, metadata and other local ports are refused.
+  The agent runs through `msb exec --stream` (without `--stream` msb holds output until the
+  program exits, which hung every turn). A change of folders or sites rebuilds the VM.
+- Real run (`smoke_real_vm_runs_claude_code_inside`, ignored by default): the daemon made the VM,
+  installed the agents and ran Claude Code inside, which answered "Not logged in" and Bosun showed
+  its sign-in card, in 15 s with the image cached. Measured by hand: a VM boots in about 5 s,
+  `msb exec` takes 0.4 s.
+- VM gaps: **signing in inside the VM is not built** (the sign-in card signs in on this computer,
+  which the VM can't use); no "Set up" button for microsandbox (the card says it isn't set up);
+  Pi can't run in a VM; Codex with an API-key account and Claude Code with a local model don't
+  work inside yet; a daemon bound only to a non-loopback address isn't reachable from the VM;
+  workers in a VM (terminal through `msb exec -t`) were only run against the stand-in; the
+  harness's variables are passed as `msb exec -e` arguments, visible in the process list.
 - Each bot has a "Where it runs" choice in its Overview (Running group), written for people who
   have never heard of a sandbox, with a "Learn more" that explains it as a helper in your house:
   **On this computer** (default, as before), **In a sandbox**, **In its own computer** (shown as
@@ -1239,6 +1259,5 @@ Gaps: no confirmation email, so anyone can add someone else's address.
   Claude Code worker's `-p task`.
 - Gaps: Linux network is only the proxy variables (no namespace or Landlock yet, so a tool that
   ignores the proxy can reach the network); the subscription key swap (agent holds a placeholder,
-  the gate swaps the real token) is not built; Isolated VM (microsandbox) and moving computers to
-  microsandbox are next; never run with a real agent; blockers for running bots elsewhere are listed
+  the gate swaps the real token) is not built; moving computers to microsandbox is next; never run with a real agent; blockers for running bots elsewhere are listed
   in `docs/SANDBOXING.md`.

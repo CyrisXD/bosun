@@ -617,9 +617,8 @@ impl Daemon {
                         .to_vec();
                 if let Some(f) = &fence {
                     no_inner_sandbox(&harness, &mut args);
-                    let (p, a) = f.wrap(&program, &args).map_err(RpcErr::refused)?;
-                    (program, args) = (p, a);
-                    env = f.env(&env);
+                    let (p, a, e) = f.command(&program, &args, &env, true).map_err(RpcErr::refused)?;
+                    (program, args, env) = (p, a, e);
                     // A clean start: everything of the daemon's not kept is taken away.
                     remove.extend(
                         std::env::vars_os()

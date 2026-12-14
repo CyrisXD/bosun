@@ -464,7 +464,12 @@ impl Daemon {
         let cancel = CancellationToken::new();
         lock(&self.turns.cancels).insert(spec.chat_id.clone(), cancel.clone());
         let started = std::time::Instant::now();
-        let scratch = self.config.home.join("run").join(&msg.id);
+        // In a VM only the bot's own folder is there, so its scratch goes inside it.
+        let scratch = if self.isolation_of(&bot) == crate::isolation::VM {
+            self.config.home.join("bots").join(&bot.id).join("run").join(&msg.id)
+        } else {
+            self.config.home.join("run").join(&msg.id)
+        };
         let mut usage: Vec<Usage> = vec![];
         // The prompt size of the turn's last model call (Claude Code), for the idle compaction.
         let mut context: Option<i64> = None;
@@ -764,7 +769,10 @@ impl Daemon {
                         cwd,
                         account_dir: account_dir.clone(),
                         env,
-                        mcp_url: self.mcp_url(&token),
+                        mcp_url: match fence.as_ref().is_some_and(|f| f.vm.is_some()) {
+                            true => crate::vm::to_guest(&self.mcp_url(&token)),
+                            false => self.mcp_url(&token),
+                        },
                         isolated: self.is_isolated(&bot),
                         auto_review: ctx.approval_mode.as_ref().unwrap_or(&bot.approval_mode)
                             == &ApprovalMode::Auto,

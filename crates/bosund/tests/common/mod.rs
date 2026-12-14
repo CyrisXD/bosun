@@ -23,6 +23,8 @@ pub async fn start_with(home: &Path, tweak: impl FnOnce(&mut Config)) -> Handle 
     config.pi_bin = env!("CARGO_BIN_EXE_bosun-fake-harness").into();
     config.codex_bin = env!("CARGO_BIN_EXE_bosun-fake-codex").into();
     config.host_name = Some("test-host".into());
+    // Never the owner's microsandbox: a VM test points this at the fake.
+    config.msb_bin = Some(home.join("no-msb"));
     tweak(&mut config);
     bosund::start(config).await.expect("daemon starts")
 }

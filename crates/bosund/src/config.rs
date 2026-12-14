@@ -116,6 +116,8 @@ pub struct Config {
     pub vault_key: VaultKey,
     /// The `docker` program.
     pub docker_bin: PathBuf,
+    /// microsandbox's `msb`, when not found by itself (`BOSUN_MSB`).
+    pub msb_bin: Option<PathBuf>,
     /// A running computer nobody has used for this long is stopped.
     pub computer_idle_ms: i64,
     /// Tests: a sandbox provider to use instead of Docker.
@@ -180,6 +182,8 @@ impl Config {
             agent_installer: None,
             vault_key: VaultKey::File,
             docker_bin: PathBuf::from("docker"),
+            // Tests never find the owner's microsandbox: a VM test points this at a fake.
+            msb_bin: None,
             computer_idle_ms: 10 * 60 * 1000,
             sandbox: None,
             browser_root: std::env::var_os("HOME")
@@ -220,6 +224,9 @@ impl Config {
             _ if cfg!(target_os = "macos") => VaultKey::Keychain,
             _ => VaultKey::File,
         };
+        if let Some(msb) = std::env::var_os("BOSUN_MSB") {
+            c.msb_bin = Some(PathBuf::from(msb));
+        }
         if let Some(gh) = std::env::var_os("BOSUN_GH") {
             c.gh_bin = PathBuf::from(gh);
         }
@@ -308,6 +315,7 @@ impl Config {
             c.gh_bin = PathBuf::from("false");
             // No computers (Docker) and no cookie import from the owner's browsers.
             c.docker_bin = PathBuf::from("false");
+            c.msb_bin = Some(c.home.join("no-msb"));
             c.browser_root = c.home.join("no-browsers");
             c.price_url = None;
             c.npm_registry = None;

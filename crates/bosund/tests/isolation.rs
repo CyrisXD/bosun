@@ -151,3 +151,109 @@ async fn a_sandboxed_worker_still_commits_on_its_branch() {
     assert_eq!(std::fs::read_dir(repo.join(".git/hooks")).map(|d| d.count()).unwrap_or(0), hooks_before);
     h.stop().await;
 }
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_bot_in_a_vm_runs_through_msb_with_its_folders_and_the_daemons_port() {
+    let (home, bin) = (tempfile::tempdir().unwrap(), tempfile::tempdir().unwrap());
+    let fixtures = concat!(env!("CARGO_MANIFEST_DIR"), "/tests/fixtures");
+    std::os::unix::fs::symlink(format!("{fixtures}/fake-msb"), bin.path().join("msb")).unwrap();
+    std::os::unix::fs::symlink(
+        env!("CARGO_BIN_EXE_bosun-fake-harness"),
+        bin.path().join("bosun-fake-harness"),
+    )
+    .unwrap();
+    let msb = bin.path().join("msb");
+    let h = start_with(home.path(), |c| c.msb_bin = Some(msb.clone())).await;
+    let c = client(&h).await;
+    assert!(c.call("host.isolation", json!({})).await.unwrap()["vm"].is_null());
+
+    let bot = make_bot(&c, "Boxed").await;
+    let (id, chat) = (bot["id"].as_str().unwrap().to_string(), bot["chat_id"].as_str().unwrap().to_string());
+    let mut settings = bot["settings"].clone();
+    settings["isolation"] = json!("vm");
+    c.call("bot.update", json!({ "id": id, "settings": settings })).await.unwrap();
+    // SAFETY: read by the daemon when it starts an agent; nothing else sets it.
+    unsafe { std::env::set_var("AWS_SECRET_ACCESS_KEY", "fake-from-the-daemon") };
+
+    // The agent answers from inside: the VM's home, none of the daemon's variables, and Bosun's
+    // tools at the daemon's address as the VM sees it (which the stand-in can't resolve).
+    let m = say(&c, &chat, "[[env:HOME]] [[env:AWS_SECRET_ACCESS_KEY]] [[show:bot_list {}]]").await;
+    let reply = text_of(&m);
+    assert!(reply.contains("/root") && !reply.contains("fake-from-the-daemon"), "{reply}");
+    assert!(reply.contains("http://host.microsandbox.internal:"), "{reply}");
+
+    let calls = || std::fs::read_to_string(bin.path().join("calls")).unwrap();
+    let made: Vec<String> = calls().lines().filter(|l| l.starts_with("create")).map(String::from).collect();
+    assert_eq!(made.len(), 1, "{}", calls());
+    let bots = home.path().join("bots").join(&id);
+    let bots_real = home.path().canonicalize().unwrap().join("bots").join(&id);
+    let port =
+        h.url().rsplit(':').next().unwrap().trim_end_matches(|ch: char| !ch.is_ascii_digit()).to_string();
+    assert!(
+        made[0].contains(&format!("--mount-dir {}:{}", bots_real.display(), bots.display())),
+        "{}",
+        made[0]
+    );
+    assert!(made[0].contains(&format!("allow@host:tcp:{port},allow@public")), "{}", made[0]);
+    assert!(
+        !made[0].contains(&format!("{}:{} ", home.path().display(), home.path().display())),
+        "{}",
+        made[0]
+    );
+    assert!(calls().contains(&format!("exec bosun-{} --stream -w ", id.replace('_', "-"))), "{}", calls());
+
+    // A second turn uses the same VM; a new list of sites rebuilds it.
+    say(&c, &chat, "again").await;
+    assert_eq!(calls().lines().filter(|l| l.starts_with("create")).count(), 1);
+    settings["allow_sites"] = json!(["github.com"]);
+    c.call("bot.update", json!({ "id": id, "settings": settings })).await.unwrap();
+    say(&c, &chat, "once more").await;
+    let last = calls().lines().rfind(|l| l.starts_with("create")).unwrap().to_string();
+    assert!(last.ends_with("allow@github.com:tcp,allow@*.github.com:tcp"), "{last}");
+    h.stop().await;
+}
+
+/// Smoke test with the real microsandbox (`cargo test -p bosund --test isolation -- --ignored`):
+/// the daemon makes the bot's VM, installs the agents and runs Claude Code inside. Nobody is
+/// signed in there, so it answers "Not logged in", Bosun shows its sign-in card, and no quota
+/// is used.
+#[tokio::test(flavor = "multi_thread")]
+#[ignore = "needs microsandbox; makes a real VM (about 2 minutes the first time)"]
+async fn smoke_real_vm_runs_claude_code_inside() {
+    let msb = std::path::PathBuf::from(std::env::var("HOME").unwrap()).join(".microsandbox/bin/msb");
+    assert!(msb.is_file(), "microsandbox is not set up");
+    let home = tempfile::tempdir().unwrap();
+    let h = start_with(home.path(), |c| {
+        c.msb_bin = Some(msb.clone());
+        c.claude_bin = "claude".into();
+    })
+    .await;
+    let c = client(&h).await;
+    let bot = c
+        .call(
+            "bot.create",
+            json!({ "name": "Shell", "colour": "#44e3ff", "kind": "personal", "harness": "claude" }),
+        )
+        .await
+        .unwrap();
+    let mut settings = bot["settings"].clone();
+    settings["isolation"] = json!("vm");
+    c.call("bot.update", json!({ "id": bot["id"], "settings": settings })).await.unwrap();
+    let m = c.call("chat.subscribe", json!({ "chat_id": bot["chat_id"] })).await;
+    assert!(m.is_ok());
+    c.call("chat.send", json!({ "chat_id": bot["chat_id"], "text": "hi" })).await.unwrap();
+    // Nobody is signed in inside, so the turn ends in Bosun's sign-in message or card.
+    let (_, p) = c
+        .wait_note(std::time::Duration::from_secs(300), |m, p| {
+            m == "chat.event"
+                && p["chat_id"] == bot["chat_id"]
+                && (p["event"]["type"] == "done" || p.to_string().to_lowercase().contains("sign"))
+        })
+        .await
+        .expect("the turn finishes");
+    let said = p.to_string().to_lowercase();
+    assert!(said.contains("sign_in") || said.contains("not logged in"), "{said}");
+    let name = bosund::vm::vm_name(bot["id"].as_str().unwrap());
+    let _ = std::process::Command::new(&msb).args(["rm", "-f", &name]).status();
+    h.stop().await;
+}

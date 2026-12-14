@@ -35,8 +35,8 @@ const LEVELS: { value: Level; title: string; line: string; can: string[]; cannot
     value: 'vm',
     title: 'In its own computer',
     line: 'A small separate computer just for this bot. The safest choice.',
-    can: ['Its project, copied in', 'Websites on the internet'],
-    cannot: ['Anything on this computer', 'Mac-only tools like Xcode'],
+    can: ['Its project and its own folder', 'Websites on the internet'],
+    cannot: ['Anything else on this computer', 'Mac-only tools like Xcode'],
   },
 ]
 

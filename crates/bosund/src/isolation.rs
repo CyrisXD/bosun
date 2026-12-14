@@ -1,6 +1,6 @@
 //! Isolation: how a bot's agent is walled in. "Host" runs it as the owner. "Sandboxed" runs the
 //! same CLI on this machine inside an OS sandbox: Seatbelt (`sandbox-exec`) on macOS, bubblewrap
-//! on Linux. "Isolated VM" runs it in its own small virtual machine (not built yet).
+//! on Linux. "Isolated VM" runs it in its own small virtual machine (see `vm`).
 //!
 //! A sandboxed agent:
 //! - writes only to its working folder (a worktree, its project, its own folder), the turn's
@@ -83,6 +83,9 @@ const CACHE_PATHS: &[&str] = &[
     ".m2/repository",
 ];
 
+/// A program, its arguments and its whole environment.
+pub type Launch = (String, Vec<String>, Vec<(String, String)>);
+
 /// The wall around one sandboxed run.
 #[derive(Debug, Clone)]
 pub struct Fence {
@@ -100,10 +103,42 @@ pub struct Fence {
     /// `~/.claude.json` and its backups: Claude Code rewrites them, under this prefix.
     pub write_prefix: Vec<PathBuf>,
     /// Its only way out to the network. Kept alive as long as the fence.
-    pub gate: Arc<Gate>,
+    pub gate: Option<Arc<Gate>>,
+    /// Isolated VM: the run goes into the bot's VM instead, and none of the above applies.
+    pub vm: Option<crate::vm::VmRun>,
 }
 
 impl Fence {
+    /// The fence of a run in a VM.
+    pub fn vm(run: crate::vm::VmRun) -> Self {
+        Fence {
+            write: vec![],
+            hide: vec![],
+            own: vec![],
+            read: vec![],
+            lock: vec![],
+            write_prefix: vec![],
+            gate: None,
+            vm: Some(run),
+        }
+    }
+
+    /// What to run instead of `program args` with the harness's variables `set`: the program,
+    /// its arguments and its whole environment. `tty`: it runs in a terminal (a worker).
+    pub fn command(
+        &self,
+        program: &str,
+        args: &[String],
+        set: &[(String, String)],
+        tty: bool,
+    ) -> Result<Launch, String> {
+        if let Some(vm) = &self.vm {
+            return Ok(vm.command(program, args, set, tty));
+        }
+        let (p, a) = self.wrap(program, args)?;
+        Ok((p, a, self.env(set)))
+    }
+
     /// The command to run instead of `program args`.
     pub fn wrap(&self, program: &str, args: &[String]) -> Result<(String, Vec<String>), String> {
         if cfg!(target_os = "macos") {
@@ -134,7 +169,8 @@ impl Fence {
             env.retain(|(key, _)| key != k);
             env.push((k.clone(), v.clone()));
         }
-        let url = self.gate.url();
+        let Some(gate) = &self.gate else { return env };
+        let url = gate.url();
         for k in ["HTTPS_PROXY", "HTTP_PROXY", "ALL_PROXY", "https_proxy", "http_proxy", "all_proxy"] {
             env.retain(|(key, _)| key != k);
             env.push((k.into(), url.clone()));
@@ -162,10 +198,10 @@ impl Fence {
             .map(|(k, _)| k.to_string_lossy().to_string())
             .collect();
         let cwd = std.get_current_dir().map(Path::to_path_buf);
-        let (program, args) = self.wrap(&program, &args)?;
+        let (program, args, env) = self.command(&program, &args, &set, false)?;
         let mut fenced = tokio::process::Command::new(program);
         fenced.args(args).env_clear();
-        for (k, v) in self.env(&set) {
+        for (k, v) in env {
             if !removed.contains(&k) {
                 fenced.env(k, v);
             }
@@ -301,7 +337,7 @@ pub fn real(p: &Path) -> PathBuf {
     }
 }
 
-fn which(name: &str) -> Option<PathBuf> {
+pub(crate) fn which(name: &str) -> Option<PathBuf> {
     std::env::var_os("PATH")?.to_str()?.split(':').map(|d| Path::new(d).join(name)).find(|p| p.is_file())
 }
 
@@ -321,7 +357,7 @@ fn git_common_dir(dir: &Path) -> Option<PathBuf> {
 }
 
 /// "~/x" → the home folder's x.
-fn expand(home: &Path, s: &str) -> PathBuf {
+pub(crate) fn expand(home: &Path, s: &str) -> PathBuf {
     match s.trim().strip_prefix("~/") {
         Some(rest) => home.join(rest),
         None if s.trim() == "~" => home.to_path_buf(),
@@ -365,7 +401,7 @@ impl Daemon {
         } else {
             Some("Sandboxed runs on macOS and Linux only.".into())
         };
-        IsolationSupport { sandboxed, vm: Some("Coming soon.".into()) }
+        IsolationSupport { sandboxed, vm: crate::vm::vm_unsupported(self.config.msb_bin.as_deref()) }
     }
 
     /// The bot whose isolation a run follows: a project's workers follow its manager.
@@ -379,11 +415,7 @@ impl Daemon {
         match self.isolation_of(bot).as_str() {
             HOST => return Ok(None),
             SANDBOXED => {}
-            VM => {
-                return Err(RpcErr::refused(
-                    "Isolated VM is not built yet. Pick Host or Sandboxed for this bot.",
-                ));
-            }
+            VM => return self.vm_fence(bot, &place).await.map(Some),
             other => return Err(RpcErr::invalid(format!("unknown isolation {other:?}"))),
         }
         if let Some(why) = self.isolation_support().sandboxed {
@@ -460,7 +492,8 @@ impl Daemon {
             read: norm(read),
             lock: norm(lock),
             write_prefix: vec![real(&home).join(".claude.json")],
-            gate: Arc::new(gate),
+            gate: Some(Arc::new(gate)),
+            vm: None,
         }))
     }
 }
@@ -478,7 +511,8 @@ mod tests {
             read: vec![],
             lock: vec![root.join("work/.git/hooks")],
             write_prefix: vec![root.join("home/.claude.json")],
-            gate: Arc::new(egress::start(Policy::default()).await.unwrap()),
+            gate: Some(Arc::new(egress::start(Policy::default()).await.unwrap())),
+            vm: None,
         }
     }
 
@@ -500,7 +534,7 @@ mod tests {
         let get = |k: &str| env.iter().find(|(key, _)| key == k).map(|(_, v)| v.clone());
         assert_eq!(get("GITHUB_TOKEN"), None);
         assert_eq!(get("CLAUDE_CONFIG_DIR").as_deref(), Some("/c"));
-        assert_eq!(get("HTTPS_PROXY"), Some(f.gate.url()));
+        assert_eq!(get("HTTPS_PROXY"), Some(f.gate.as_ref().unwrap().url()));
         assert!(get("PATH").is_some());
     }
 

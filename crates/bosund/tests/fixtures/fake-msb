@@ -1,0 +1,40 @@
+#!/bin/sh
+# A stand-in for microsandbox's `msb`, linked into a test's folder as `msb`. It keeps each
+# sandbox's state next to the link, logs every call to `calls`, and runs `exec`'s program from
+# the same folder on the host, with only the `-e` variables, the VM's address of this machine
+# turned back into 127.0.0.1. A program not linked there (the agents' install) does nothing.
+dir=$(dirname "$0")
+echo "$*" >> "$dir/calls"
+cmd=$1; shift
+case "$cmd" in
+  status)
+    if [ -f "$dir/state-$1" ]; then echo "{\"name\":\"$1\",\"status\":\"$(cat "$dir/state-$1")\"}"; else echo "error: sandbox not found: $1" >&2; exit 1; fi ;;
+  create)
+    while [ $# -gt 0 ]; do [ "$1" = "--name" ] && name=$2; shift; done
+    echo Running > "$dir/state-$name" ;;
+  start) echo Running > "$dir/state-$1" ;;
+  stop) echo Stopped > "$dir/state-$1" ;;
+  exec)
+    shift 2  # name, tty flag
+    [ "$1" = "-w" ] && { cd "$2" 2>/dev/null || cd /; shift 2; }
+    # -e K=V ... -- prog args  becomes  K=V ... $dir/prog args, for `env -i`.
+    n=$#; i=0; mode=env; next_is_env=0
+    for a in "$@"; do
+      i=$((i+1))
+      a=$(printf '%s' "$a" | sed 's#host.microsandbox.internal#127.0.0.1#g')
+      if [ "$mode" = env ]; then
+        if [ "$next_is_env" = 1 ]; then set -- "$@" "$a"; next_is_env=0
+        elif [ "$a" = "-e" ]; then next_is_env=1
+        elif [ "$a" = "--" ]; then mode=prog
+        fi
+      elif [ "$mode" = prog ]; then
+        [ -x "$dir/$a" ] || exit 0
+        set -- "$@" "$dir/$a"; mode=args
+      else
+        set -- "$@" "$a"
+      fi
+    done
+    shift "$n"
+    exec env -i "$@" ;;
+  *) ;;
+esac

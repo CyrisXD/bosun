@@ -33,6 +33,8 @@ export async function launch(extraEnv: Record<string, string> = {}, sameHome?: s
     BOSUN_E2E: '1',
     BOSUN_HOME: join(home, 'home'),
     BOSUN_PORT: '0',
+    // Never the owner's microsandbox: Isolated VM shows as not set up.
+    BOSUN_MSB: join(home, 'no-msb'),
     BOSUN_BIN: join(BIN, 'bosund'),
     BOSUN_FAKE_HARNESS: join(BIN, 'bosun-fake-harness'),
     // The agents' own model lists come from stand-ins too: no real CLI runs in a test.

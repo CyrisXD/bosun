@@ -59,7 +59,7 @@ test('a project manager starts a worker and its terminal streams to the app', as
     await expect(page.getByTestId('worker-remove')).toHaveText('Remove its worktree and branch?')
     expect(git('worktree', 'list')).toContain('add-release-notes')
     await page.getByTestId('worker-remove').click()
-    await expect.poll(() => git('worktree', 'list')).not.toContain('add-release-notes')
+    await expect.poll(() => { try { return git('worktree', 'list') } catch { return 'busy: add-release-notes' } }).not.toContain('add-release-notes')
   } finally {
     await t.close()
   }

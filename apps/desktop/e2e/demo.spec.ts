@@ -46,8 +46,9 @@ test('demo mode shows a full sample setup and leaves the owner’s data alone', 
     await expect(botRow(page, 'Mine')).toBeVisible()
 
     await setDemo(page, true)
-    const tiles = await page.getByTestId('section-tile').evaluateAll((els) => els.map((e) => e.getAttribute('data-section')))
-    expect(tiles).toEqual(['Work', 'Personal', 'Automations'])
+    await expect
+      .poll(() => page.getByTestId('section-tile').evaluateAll((els) => els.map((e) => e.getAttribute('data-section'))))
+      .toEqual(['Work', 'Personal', 'Automations'])
     await tile(page, 'Work').click()
     for (const name of ['Lumen', 'Harbor API', 'Tidewater', 'Field Notes']) await expect(projectRow(page, name)).toBeVisible()
     await expect(page.getByText('Client work', { exact: true })).toBeVisible()

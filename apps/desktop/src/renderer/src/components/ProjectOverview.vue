@@ -53,6 +53,8 @@ onBeforeUnmount(() => {
 watch([() => host.value?.key, () => project.value?.id, () => project.value?.run_commands], read, { immediate: true })
 // A worker starting, finishing or going away changes the worktrees.
 watch(() => workers.value.map((w) => w.id + w.status).join(), () => host.value && project.value && void refreshGit(host.value, project.value.id))
+// A new or removed worker: read the kept pull requests again, which links each to its worker.
+watch(() => workers.value.map((w) => w.id).join(), () => void loadPulls())
 
 // ---- workers ----
 function terminal(id: string): void {

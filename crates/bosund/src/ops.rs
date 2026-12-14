@@ -225,6 +225,7 @@ impl Daemon {
         }
         self.db.delete_bot(&bot)?;
         self.close_shells_of(&bot.id);
+        self.drop_vm(&bot.id);
         self.hub.changed("bots");
         Ok(())
     }

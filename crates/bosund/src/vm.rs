@@ -366,6 +366,24 @@ impl Daemon {
     }
 }
 
+impl Daemon {
+    /// A deleted bot's VM goes too: stopped, removed, and its sign-ins and stamps with it.
+    pub(crate) fn drop_vm(&self, bot_id: &str) {
+        let dir = self.config.home.join("vm").join(bot_id);
+        if !dir.exists() {
+            return;
+        }
+        let bin = find_msb(self.config.msb_bin.as_deref());
+        let name = vm_name(bot_id);
+        tokio::spawn(async move {
+            if let Some(bin) = bin {
+                let _ = msb(&bin, &["remove".into(), "-f".into(), "-q".into(), name]).await;
+            }
+            let _ = std::fs::remove_dir_all(dir);
+        });
+    }
+}
+
 fn lower_first(s: &str) -> String {
     let mut c = s.chars();
     c.next().map(|f| f.to_lowercase().chain(c).collect()).unwrap_or_default()

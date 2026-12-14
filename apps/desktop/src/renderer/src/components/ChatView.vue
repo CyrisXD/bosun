@@ -6,7 +6,7 @@ import { ChevronDown, ChevronUp, Ellipsis, PanelRight, Search, SquareTerminal, X
 import { DropdownMenuContent, DropdownMenuItem, DropdownMenuPortal, DropdownMenuRoot, DropdownMenuTrigger } from 'reka-ui'
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { UiButton } from '@bosun/ui'
-import { RUNNING, app, canClear, selKey, togglePanel, chatKey, earlier, groupNeeds, isClearing, loadEarlier, requestClear, loadOlder, needsOf, needsYou, openWorker, selectChat, selectedBot, selectedChat, selectedChatId, selectedGroup, selectedHost, setView } from '../store'
+import { RUNNING, app, canClear, clearError, selKey, togglePanel, chatKey, earlier, groupNeeds, isClearing, loadEarlier, requestClear, loadOlder, needsOf, needsYou, openWorker, selectChat, selectedBot, selectedChat, selectedChatId, selectedGroup, selectedHost, setView } from '../store'
 import Composer from './Composer.vue'
 import QueuedMessages from './QueuedMessages.vue'
 import { live } from '../lib/usage'
@@ -301,7 +301,7 @@ watch(matches, (m) => m.length && void goTo(m.length - 1))
           v-for="m in rows" :key="m.id" :message="m" :bot="m.bot_id ? (botsById.get(m.bot_id) ?? bot) : bot" :show-name="!!group"
           :find="query.trim().length >= 2 ? query.trim() : undefined" :current="m.id === currentId" :usage="live.messages[m.id]"
           @open-worker="openWorker" @show-earlier="loadEarlier" />
-        <p v-if="app.clearError" class="py-2 text-center text-[13px] text-destructive" data-testid="clear-error">{{ app.clearError }}</p>
+        <p v-if="clearError" class="py-2 text-center text-[13px] text-destructive" data-testid="clear-error">{{ clearError }}</p>
       </div>
     </div>
 

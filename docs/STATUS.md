@@ -1244,6 +1244,10 @@ Gaps: no confirmation email, so anyone can add someone else's address.
 - A saved session the agent can't find (a bot that ran on this computer, then moved into its VM)
   no longer fails as `error_during_execution`: the turn starts a new session, told the chat so far.
   Claude Code's own error text (`errors`) is shown when its result has none.
+- A VM sees a stale copy of a file the daemon deletes and writes again in a shared folder, so
+  each try of a turn writes its MCP config under a new name (the retry above failed with "MCP
+  config file not found"). Deleting a bot removes its VM. A failed clear shows its error in its
+  own chat only (it used to show in every chat).
 - VM gaps: no "Set up" button for microsandbox (the card says it isn't set up);
   Pi can't run in a VM; Codex with an API-key account and Claude Code with a local model don't
   work inside yet; a daemon bound only to a non-loopback address isn't reachable from the VM;

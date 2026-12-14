@@ -20,11 +20,7 @@ watch(
 async function clear(): Promise<void> {
   if (never.value) await setConfirmClear(false).catch(() => {})
   app.clearOpen = false
-  try {
-    await clearChat()
-  } catch (e) {
-    app.clearError = (e as Error).message
-  }
+  await clearChat()
 }
 </script>
 

@@ -171,7 +171,9 @@ impl Harness for ClaudeHarness {
     ) -> Result<(), HarnessError> {
         std::fs::create_dir_all(&req.scratch)
             .map_err(|e| HarnessError::new(FailKind::Other, e.to_string()))?;
-        let mcp_file = req.scratch.join("mcp.json");
+        // A new name each try: a VM keeps a stale view of a file deleted and made again under
+        // the same name in a shared folder, and would not find it.
+        let mcp_file = req.scratch.join(format!("mcp-{}.json", uuid::Uuid::new_v4().simple()));
         let mut servers = serde_json::Map::new();
         servers.insert("bosun".into(), json!({ "type": "http", "url": req.mcp_url }));
         let mut allowed = String::from("mcp__bosun");
@@ -191,7 +193,6 @@ impl Harness for ClaudeHarness {
         {
             use std::io::Write;
             use std::os::unix::fs::OpenOptionsExt;
-            let _ = std::fs::remove_file(&mcp_file);
             std::fs::OpenOptions::new()
                 .write(true)
                 .create_new(true)

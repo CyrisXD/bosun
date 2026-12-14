@@ -234,6 +234,12 @@ async fn a_bot_in_a_vm_runs_through_msb_with_its_folders_and_the_daemons_port() 
     say(&c, &chat, "once more").await;
     let last = calls().lines().rfind(|l| l.starts_with("create")).unwrap().to_string();
     assert!(last.ends_with("allow@github.com:tcp,allow@*.github.com:tcp"), "{last}");
+
+    // Deleting the bot removes its VM.
+    c.call("bot.delete", json!({ "id": id })).await.unwrap();
+    let vm = home.path().join("vm").join(&id);
+    eventually(|| async { (!vm.exists()).then_some(()) }).await;
+    assert!(calls().contains(&format!("remove -f -q bosun-{}", id.replace('_', "-"))), "{}", calls());
     h.stop().await;
 }
 

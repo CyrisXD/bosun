@@ -147,8 +147,6 @@ export const app = reactive({
   findOpen: false,
   /** The "Clear chat?" dialog. */
   clearOpen: false,
-  /** Why the last clear did not happen. */
-  clearError: '',
 })
 
 export const selectedHost = computed(() => app.hosts.find((h) => h.key === app.sel?.host) ?? null)
@@ -926,6 +924,10 @@ export const clearing = reactive<Record<string, boolean>>({})
 
 /** The open chat is being cleared. */
 export const isClearing = computed(() => !!app.sel && !!clearing[chatKey(app.sel.host, selectedChatId.value)])
+/** Why a chat's last clear did not happen, by `host:chat`. */
+export const clearErrors = reactive<Record<string, string>>({})
+/** The open chat's. */
+export const clearError = computed(() => (app.sel ? (clearErrors[chatKey(app.sel.host, selectedChatId.value)] ?? '') : ''))
 /** The open chat can be cleared: it has messages and no turn runs in it. */
 export const canClear = computed(() => {
   const msgs = selectedChat.value?.messages ?? []
@@ -934,8 +936,7 @@ export const canClear = computed(() => {
 
 /** The owner asked to clear the open chat: ask first unless they said not to. */
 export function requestClear(): void {
-  app.clearError = ''
-  if (selectedHost.value?.settings?.confirm_clear_chat === false) void clearChat().catch((e: Error) => (app.clearError = e.message))
+  if (selectedHost.value?.settings?.confirm_clear_chat === false) void clearChat()
   else app.clearOpen = true
 }
 
@@ -946,11 +947,14 @@ export async function clearChat(): Promise<void> {
   if (!host || !chatId) return
   const key = chatKey(host.key, chatId)
   clearing[key] = true
+  delete clearErrors[key]
   try {
     const divider = await host.client.call('chat.clear', { chat_id: chatId })
     const chat = app.chats[key]
     if (chat) mergeFresh(chat, [divider], PAGE)
     delete earlier[key]
+  } catch (e) {
+    clearErrors[key] = (e as Error).message
   } finally {
     delete clearing[key]
   }

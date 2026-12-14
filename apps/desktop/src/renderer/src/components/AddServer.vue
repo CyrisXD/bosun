@@ -5,9 +5,9 @@
 // → Review (the exact steps, where files go, how to remove it) → Install → Done. The work is in
 // this Mac's daemon (lib/addServer.ts); the pairing link never reaches the screen.
 import { UiButton } from '@bosun/ui'
-import type { ServerMachine } from '@bosun/client'
+import type { ServerAgent, ServerMachine } from '@bosun/client'
 import { Check, CircleDashed, Copy, KeyRound, LoaderCircle, Minus, Server as ServerIcon, X } from 'lucide-vue-next'
-import { computed, ref } from 'vue'
+import { computed, ref, watch } from 'vue'
 import { STEPS, ago, cancelInstall, closeFlow, connect, flow, goTo, install, pickTarget, review, trustKey, validTarget } from '../lib/addServer'
 import { EMPTY, FIELD, LIST, ROW } from '../lib/botEdit'
 import { app } from '../store'
@@ -60,6 +60,29 @@ const docker = computed(() => {
   if (x.os === 'Darwin') return x.docker === 'missing' ? 'Not used on macOS' : 'Installed · not used on macOS'
   return DOCKER[x.docker] ?? x.docker
 })
+// The Bosun already running there and paired with this app: its own word on sign-in (it runs in
+// the login session, which can read the keychain an SSH session cannot).
+const pairedHost = computed(() => {
+  const x = c.value
+  if (!x || x.running !== 'ours') return null
+  const rec = flow.servers.find((s) => s.target === x.target)
+  if (!rec?.host_id) return null
+  return app.hosts.find((h) => h.info?.id === rec.host_id && h.state === 'open') ?? null
+})
+watch(pairedHost, (h) => {
+  if (h) void h.client.call('agent.list').then((l) => (h.agents = l)).catch(() => {})
+}, { immediate: true })
+function signIn(a: ServerAgent): { state: 'in' | 'out' | 'unknown'; text: string } | null {
+  const real = pairedHost.value?.agents.find((g) => g.harness === a.harness)
+  if (real && real.state !== 'missing') {
+    return real.state === 'signin' ? { state: 'out', text: 'not signed in' } : { state: 'in', text: 'signed in' }
+  }
+  if (a.signed_in === true) return { state: 'in', text: 'signed in' }
+  if (a.signed_in === false) return { state: 'out', text: 'not signed in' }
+  // macOS keeps sign-ins in the login keychain, which SSH cannot read.
+  if (c.value?.os === 'Darwin') return { state: 'unknown', text: 'sign-in is checked once Bosun runs there' }
+  return null
+}
 const disk = computed(() => {
   const mb = c.value?.disk_free_mb ?? 0
   return mb >= 1024 ? `${(mb / 1024).toFixed(mb >= 10240 ? 0 : 1)} GB free` : `${mb} MB free`
@@ -281,8 +304,8 @@ const H = 'pb-2 text-[13px] font-medium'
               <dd v-if="c.agents.length" class="flex min-w-0 flex-col gap-1">
                 <span v-for="a in c.agents" :key="a.harness" class="flex items-center gap-2" data-testid="server-agent" :data-harness="a.harness">
                   {{ a.name }}<span class="text-muted-foreground">{{ a.version }}</span>
-                  <span v-if="a.signed_in !== null" class="flex items-center gap-1.5 text-muted-foreground">
-                    <i class="size-1.5 rounded-full" :class="a.signed_in ? 'bg-success' : 'bg-warning'" />{{ a.signed_in ? 'signed in' : 'not signed in' }}
+                  <span v-if="signIn(a)" class="flex items-center gap-1.5 text-muted-foreground" data-testid="server-agent-signin" :data-state="signIn(a)!.state">
+                    <i v-if="signIn(a)!.state !== 'unknown'" class="size-1.5 rounded-full" :class="signIn(a)!.state === 'in' ? 'bg-success' : 'bg-warning'" />{{ signIn(a)!.text }}
                   </span>
                 </span>
               </dd>

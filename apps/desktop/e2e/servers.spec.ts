@@ -95,6 +95,7 @@ test('add a server: the whole wizard, a refused key recovered through the alias,
     // Its login shell finds Claude Code, signed in.
     await expect(page.locator('[data-testid="server-agent"][data-harness="claude"]')).toContainText('2.1.3')
     await expect(page.locator('[data-testid="server-agent"][data-harness="claude"]')).toContainText('signed in')
+    await expect(page.getByTestId("server-agent-signin")).toHaveAttribute("data-state", "in")
     await themedShot(page, 'server-wizard-connected')
 
     // 3. How it runs: a Mac's two ways, the background service recommended. Pick the other,

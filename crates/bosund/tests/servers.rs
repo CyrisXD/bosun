@@ -216,10 +216,10 @@ async fn the_check_says_what_it_found_and_what_to_do() {
     let ids: Vec<&str> =
         mac["methods"].as_array().unwrap().iter().map(|m| m["id"].as_str().unwrap()).collect();
     assert_eq!(ids, ["launchd", "nohup"]);
-    // Its login shell finds Claude Code (not signed in yet); a plain ssh PATH would not.
+    // Its login shell finds Claude Code (its sign-in is not known over SSH on macOS); a plain ssh PATH would not.
     assert_eq!(
         mac["agents"],
-        json!([{ "harness": "claude", "name": "Claude Code", "path": format!("{}/agents/claude", fixture().join("stubs").display()), "version": "2.1.3", "signed_in": false }])
+        json!([{ "harness": "claude", "name": "Claude Code", "path": format!("{}/agents/claude", fixture().join("stubs").display()), "version": "2.1.3", "signed_in": null }])
     );
     assert_eq!((mac["address"].as_str(), mac["listen_ip"].as_str()), (Some("localhost"), Some("::1")));
     assert_eq!(mac["port"], 7717);

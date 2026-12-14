@@ -1959,3 +1959,9 @@ that fails to load as "Picture no longer available", so they read the same.
   plain name (`^[a-z_][a-z0-9._-]*$`), else "your user"; an `ssh -G` host name is used only when
   it is a plain host name or IP. Linux "Run until restart" without lingering warns it may stop at
   logout. The remove script's `rm -rf` paths use `${B:?}`.
+- **Sign-in on a Mac over SSH is not known** (real run on m1): Claude Code keeps its macOS
+  sign-in in the login keychain, which an SSH session cannot read, so the probe said "not signed
+  in" for a signed-in Claude. On macOS the check never reports signed out (only signed in, or
+  unknown); the Connect step says "sign-in is checked once Bosun runs there", and when the Bosun
+  there is already paired it shows that host's own `agent.list` (it runs in the login session).
+  The Done step shows the paired host's agents.

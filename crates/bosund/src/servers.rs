@@ -1363,6 +1363,16 @@ pub fn plan(target: &str, facts: &Facts, local: &Local, choice: &Choice) -> Serv
         _ => vec![],
     };
 
+    // On macOS an SSH session cannot read the login keychain, where Claude Code keeps its
+    // sign-in: a "not signed in" from there is not known, never "signed out".
+    let agents: Vec<ServerAgent> = found_agents(facts)
+        .into_iter()
+        .map(|a| ServerAgent {
+            signed_in: if os == "Darwin" { a.signed_in.filter(|s| *s) } else { a.signed_in },
+            ..a
+        })
+        .collect();
+
     ServerCheck {
         target: target.into(),
         os,
@@ -1382,7 +1392,7 @@ pub fn plan(target: &str, facts: &Facts, local: &Local, choice: &Choice) -> Serv
         running: running.into(),
         installed_version,
         installed_method,
-        agents: found_agents(facts),
+        agents,
         linger,
         methods,
         networks,
@@ -2724,7 +2734,7 @@ mod tests {
         // The agents found with the login shell's PATH.
         let agents: Vec<(&str, &str, Option<bool>)> =
             c.agents.iter().map(|a| (a.harness.as_str(), a.version.as_str(), a.signed_in)).collect();
-        assert_eq!(agents, [("claude", "2.1.3", Some(true)), ("codex", "0.50.0", Some(false))]);
+        assert_eq!(agents, [("claude", "2.1.3", Some(true)), ("codex", "0.50.0", None)]);
 
         // Run until restart on the local network: its own steps and warnings.
         let c = plan("me@mini", &f, &local(), &with("nohup", "lan"));
@@ -2804,6 +2814,18 @@ mod tests {
         let c = plan("pi@nas", &f, &zig, &Choice { linger: true, ..with("systemd", "") });
         assert!(c.blockers.is_empty() && !c.steps.iter().any(|s| s.contains("linger")), "{c:?}");
         assert!(!c.warnings.iter().any(|w| w.contains("logged in")));
+    }
+
+    #[test]
+    fn a_mac_agent_is_never_called_signed_out_from_ssh() {
+        let f = facts(
+            "os=Darwin\narch=arm64\nuser=me\nagent_claude=/u/claude|2.1.3 (Claude Code)|no\nagent_codex=/u/codex|0.50.0|yes",
+        );
+        let c = plan("mac", &f, &local(), &at(7717));
+        assert_eq!(c.agents.iter().map(|a| a.signed_in).collect::<Vec<_>>(), [None, Some(true)]);
+        let f = facts("os=Linux\narch=arm64\nuser=me\nagent_claude=/u/claude|2.1.3|no");
+        let c = plan("box", &f, &local(), &at(7717));
+        assert_eq!(c.agents[0].signed_in, Some(false));
     }
 
     #[test]

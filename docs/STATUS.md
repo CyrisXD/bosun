@@ -92,6 +92,9 @@ targets | check | add | list | remove`. The logic is in the local daemon (`serve
   remove stops every way Bosun runs there; a timeout on the login-shell probe; plain user names
   only in copyable commands; one radio style; a Docker row on macOS. Tests: 18 unit, 20
   integration.
+- Real run on m1: one row (alias `m1`, user `m1pro`), pair recommended, `bosun server add m1
+  --method pair` paired. Fixed after it: a Mac's agent sign-in over SSH is "checked once Bosun
+  runs there" (keychain), never "not signed in"; a paired host's own `agent.list` is shown.
 - Gaps: still never run against a real remote machine; the login shell, `loginctl`/`pkcheck`
   and agent sign-in checks ran only against stand-ins; in the Docker image Codex and Pi cannot be
   installed from the app (`npm -g` as the non-root `bosun` user), Claude Code comes preinstalled;

@@ -202,7 +202,7 @@ test('a reply being made shows it is working, for how long, and (tools hidden) t
   }
 })
 
-test('a message sent while the bot is still replying says it is queued until its turn starts', async () => {
+test('a message sent while the bot is still replying waits in the tray and joins the chat when its turn starts', async () => {
   const t = await launch()
   const { page, rpc } = t
   try {
@@ -210,14 +210,16 @@ test('a message sent while the bot is still replying says it is queued until its
     await page.locator('[data-testid="bot-row"][data-bot="Atlas"]').click()
     await say(page, 'first [[sleep:3000]]')
     await expect(page.locator('[data-role="bot"][data-status="streaming"]')).toHaveCount(1)
-    await expect(page.getByTestId('queued')).toHaveCount(0)
+    await expect(page.getByTestId('queued-tray')).toHaveCount(0)
     await say(page, 'Is everything done?')
-    const second = page.locator('[data-role="user"]').filter({ hasText: 'Is everything done?' })
-    await expect(second.getByTestId('queued')).toBeVisible()
+    // One place for it: the tray above the field, not a second copy in the chat.
+    await expect(page.getByTestId('queued-row').filter({ hasText: 'Is everything done?' })).toBeVisible()
+    await expect(page.locator('[data-role="user"]').filter({ hasText: 'Is everything done?' })).toHaveCount(0)
     await shot(page, 'queued.png')
-    // Its turn starts once the first ends: no longer queued, and both get answers.
+    // Its turn starts once the first ends: it leaves the tray for the chat, and both get answers.
     await expect(page.locator('[data-role="bot"][data-status="done"]')).toHaveCount(2, { timeout: 15_000 })
-    await expect(page.getByTestId('queued')).toHaveCount(0)
+    await expect(page.getByTestId('queued-tray')).toHaveCount(0)
+    await expect(page.locator('[data-role="user"]').filter({ hasText: 'Is everything done?' })).toHaveCount(1)
   } finally {
     await t.close()
   }

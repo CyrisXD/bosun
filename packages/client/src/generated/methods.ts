@@ -145,6 +145,7 @@ export const METHODS = [
   'chat.queued',
   'chat.steer',
   'chat.unqueue',
+  'chat.resend',
   'chat.clear',
   'chat.archive',
   'chat.compact',

@@ -846,6 +846,12 @@ export async function steerQueued(messageId: string): Promise<void> {
   if (host && chatId) await host.client.call('chat.steer', { chat_id: chatId, message_id: messageId })
 }
 
+/** Send again a message that was waiting when the host stopped and was too old to run then. */
+export async function resendMessage(messageId: string): Promise<void> {
+  const host = selectedHost.value
+  if (host) await host.client.call('chat.resend', { message_id: messageId })
+}
+
 /** Take a waiting message back; gives its text to edit. */
 export async function unqueue(messageId: string): Promise<string> {
   const host = selectedHost.value

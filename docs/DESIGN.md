@@ -368,3 +368,9 @@ The "Remove first" pass over the phase 2 screenshots (`m10-*` to `m17-*` in `doc
 - Messages waiting behind a turn sit in one bordered list just above the message field: clock,
   "Waiting · text", an outline "Send now", and icon buttons Edit and Remove. No colour: waiting is
   not "needs you".
+- A waiting message is only in the tray: the chat shows it once its turn starts (2026-12-14,
+  review). Before, it was also a bubble marked "Queued", so the same words were on screen twice
+  with the buttons on one copy only.
+- An owner's message that waited when the host stopped and is over an hour old by the next start
+  is not run by itself: its bubble has a quiet "Not sent · Send again" line under it (red alert
+  icon, ink link).

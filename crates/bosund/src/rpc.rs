@@ -172,6 +172,7 @@ pub const METHODS: &[&str] = &[
     "chat.queued",
     "chat.steer",
     "chat.unqueue",
+    "chat.resend",
     "chat.clear",
     "chat.archive",
     "chat.compact",
@@ -1129,6 +1130,13 @@ pub async fn dispatch(
             } else {
                 ok(json!({ "text": d.unqueue(&chat_id, &message_id)? }))
             }
+        }
+        "chat.resend" => {
+            #[derive(Deserialize)]
+            struct P {
+                message_id: String,
+            }
+            ok(d.resend(&p::<P>(params)?.message_id)?)
         }
         "chat.clear" => ok(d.clear_chat(&p::<ChatP>(params)?.chat_id).await?),
         "chat.archive" => {

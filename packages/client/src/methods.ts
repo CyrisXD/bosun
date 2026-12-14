@@ -280,6 +280,7 @@ export interface Methods {
   'chat.steer': [{ chat_id: string; message_id: string }, null]
   /** Take a waiting message back before it runs; its text comes back to edit. */
   'chat.unqueue': [{ chat_id: string; message_id: string }, { text: string }]
+  'chat.resend': [{ message_id: string }, null]
   'chat.clear': [{ chat_id: string }, Message]
   'chat.archive': [{ chat_id: string; before_seq?: number; limit?: number }, Message[]]
   'chat.compact': [{ chat_id: string }, number]

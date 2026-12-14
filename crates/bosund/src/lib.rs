@@ -290,6 +290,10 @@ pub async fn start(config: Config) -> anyhow::Result<Handle> {
     daemon.close_stale_worker_cards();
     daemon.close_stale_waiting_cards();
     let _ = daemon.addr.set(addr);
+    // The owner's messages that waited when the daemon stopped: queued again, or marked not sent.
+    if !config.demo {
+        daemon.requeue_unsent();
+    }
     if !config.demo {
         daemon.open_kept_network().await;
     }

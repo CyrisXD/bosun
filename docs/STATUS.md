@@ -1094,3 +1094,7 @@ Gaps: no confirmation email, so anyone can add someone else's address.
 - **Send now in a group** stops the older message's other responders from running first; they
   answer after the steered message. Send now cancels only the turn running when it was pressed.
   Test: `steer::send_now_in_a_group_goes_before_the_other_responders`.
+- **Queue after a restart**: waiting messages under an hour old are queued again; older ones show
+  "Not sent · Send again" (`chat.resend`). Test: `steer::waiting_messages_survive_a_restart_and_old_ones_wait_for_send_again`.
+- **Queue UI**: a waiting message is only in the tray; it joins the chat when its turn starts
+  (`composer.spec.ts`).

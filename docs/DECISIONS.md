@@ -1818,3 +1818,13 @@ that fails to load as "Picture no longer available", so they read the same.
   back (its text already has answers). Send now cancels the token of the turn that ran when it was
   pressed, never "whatever runs in the chat now", so a turn of the steered message that started
   meanwhile is not stopped.
+- **The queue survives a restart, but stale requests don't run by themselves.** The queue is in
+  memory. At start, the owner's messages at the end of a chat with no answer below them were
+  waiting; those under an hour old are queued again in order (read back from their blocks: words,
+  skill, tags, files, a picture as the daemon's kept copy). Older ones get `status: error` and a
+  "Send again" link (`chat.resend`): an hour-old "deploy it" should not fire because the Mac woke.
+  Storing the queue in the database was the other option; the trailing messages already are the
+  queue, so a second copy could only disagree with them.
+- **A waiting message is shown once, in the tray.** The chat bubble marked "Queued" went: the tray
+  is where it can be sent now, edited or removed, and the chat shows what was sent. A group
+  message some bots already answered is in the chat, so `chat.queued` leaves it out.

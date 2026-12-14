@@ -36,14 +36,16 @@ const archived = computed(() => (app.sel ? earlier[chatKey(app.sel.host, selecte
 const bot = selectedBot
 const group = selectedGroup
 const title = computed(() => group.value?.name ?? bot.value?.name ?? '')
-const messages = computed<Message[]>(() => selectedChat.value?.messages ?? [])
+/** The chat as sent: a message waiting behind a turn is only in the tray above the field, and
+ * joins the chat when its turn starts (one place to see and act on it). */
+const messages = computed<Message[]>(() => (selectedChat.value?.messages ?? []).filter((m) => !queued.value.has(m.id)))
 const start = computed(() => Math.max(0, messages.value.length - WINDOW - extra.value))
 const rows = computed(() => messages.value.slice(start.value))
 const busy = computed(() => messages.value[messages.value.length - 1]?.status === 'streaming')
 /** The owner's messages waiting behind a running turn, as the daemon queues them. */
 const queuedIds = computed(() => selectedHost.value?.queued[selectedChatId.value ?? ''] ?? [])
 const queued = computed(() => new Set(queuedIds.value))
-const queuedMessages = computed(() => queuedIds.value.flatMap((id) => messages.value.find((m) => m.id === id) ?? []))
+const queuedMessages = computed(() => queuedIds.value.flatMap((id) => selectedChat.value?.messages.find((m) => m.id === id) ?? []))
 const running = computed(() => (selectedHost.value?.workers ?? []).filter((w) => w.bot_id === bot.value?.id && RUNNING.includes(w.status)))
 const botsById = computed(() => new Map((selectedHost.value?.bots ?? []).map((b) => [b.id, b])))
 /** A group's members, for @ autocomplete. */
@@ -297,7 +299,7 @@ watch(matches, (m) => m.length && void goTo(m.length - 1))
         </template>
         <MessageRow
           v-for="m in rows" :key="m.id" :message="m" :bot="m.bot_id ? (botsById.get(m.bot_id) ?? bot) : bot" :show-name="!!group"
-          :find="query.trim().length >= 2 ? query.trim() : undefined" :current="m.id === currentId" :usage="live.messages[m.id]" :queued="queued.has(m.id)"
+          :find="query.trim().length >= 2 ? query.trim() : undefined" :current="m.id === currentId" :usage="live.messages[m.id]"
           @open-worker="openWorker" @show-earlier="loadEarlier" />
         <p v-if="app.clearError" class="py-2 text-center text-[13px] text-destructive" data-testid="clear-error">{{ app.clearError }}</p>
       </div>

@@ -150,6 +150,9 @@ pub struct Turns {
     pub card_posted: tokio::sync::Notify,
 }
 
+/// How old an owner's message may be and still run by itself after a restart.
+pub const REQUEUE_WITHIN_MS: i64 = 60 * 60 * 1000;
+
 /// An owner's message whose turns have not started.
 pub struct Queued {
     pub message_id: String,
@@ -1146,25 +1149,47 @@ impl Daemon {
             blocks.push(Block::Text { text: text.to_string() });
         }
         blocks.extend(tags.iter().map(|t| t.block.clone()));
-        let mut prompt = text.to_string();
-        if !files.is_empty() {
-            prompt.push_str("\n\nAttached files:");
-        }
+        let mut paths = vec![];
         for (name, path) in files {
-            prompt.push_str(&format!("\n- {path}"));
             // A picture the owner attached shows as a picture (opened in the same viewer as the
             // bot's); the agent still gets its path. Anything else stays a file chip.
             match self.attached_picture(&path) {
                 Some(url) => blocks.push(Block::Image { url, alt: name }),
-                None => blocks.push(Block::Attachment { name, path }),
+                None => blocks.push(Block::Attachment { name, path: path.clone() }),
             }
+            paths.push(path);
         }
         // Writing below a question answers it in the owner's own words: its buttons go.
         self.skip_open_questions(chat_id)?;
         // Writing in a chat means the owner has read it.
         self.db.mark_read(chat_id, None)?;
         let msg = self.post_message(chat_id, Role::User, None, blocks)?;
-        let specs = responders
+        let specs = self.owner_specs(chat_id, responders, text, &paths, &tags, skill);
+        self.enqueue(chat_id, &msg.id, specs);
+        if chat.kind == ChatKind::Group {
+            self.hub.changed("groups");
+        }
+        Ok(msg)
+    }
+
+    /// The turns of an owner's message: one per bot that answers, each told about the tags.
+    fn owner_specs(
+        &self,
+        chat_id: &str,
+        responders: Vec<String>,
+        text: &str,
+        paths: &[String],
+        tags: &[crate::mentions::Tagged],
+        skill: Option<&str>,
+    ) -> Vec<TurnSpec> {
+        let mut prompt = text.to_string();
+        if !paths.is_empty() {
+            prompt.push_str("\n\nAttached files:");
+        }
+        for path in paths {
+            prompt.push_str(&format!("\n- {path}"));
+        }
+        responders
             .into_iter()
             .map(|bot_id| TurnSpec {
                 opts: TurnOpts { skill: skill.map(str::to_string), ..Default::default() },
@@ -1172,7 +1197,7 @@ impl Daemon {
                 extra_system: self
                     .db
                     .bot(&bot_id)
-                    .map(|me| crate::mentions::mention_context(&me, &tags))
+                    .map(|me| crate::mentions::mention_context(&me, tags))
                     .unwrap_or_default(),
                 bot_id,
                 prompt: prompt.clone(),
@@ -1181,12 +1206,84 @@ impl Daemon {
                 run_id: None,
                 from_owner: true,
             })
-            .collect();
-        self.enqueue(chat_id, &msg.id, specs);
-        if chat.kind == ChatKind::Group {
-            self.hub.changed("groups");
+            .collect()
+    }
+
+    /// Queue a stored owner's message again, read back from its blocks: its words, skill, tags
+    /// and files (a picture as the copy the daemon kept).
+    fn queue_stored(self: &Arc<Self>, msg: &Message) -> RpcResult<()> {
+        let chat = self.db.chat(&msg.chat_id)?;
+        let (mut text, mut skill, mut refs, mut paths) = (vec![], None, vec![], vec![]);
+        for b in &msg.blocks {
+            match b {
+                Block::Text { text: t } => text.push(t.clone()),
+                Block::SkillUse { name } => skill = Some(name.clone()),
+                Block::Mention { kind, id, label, .. } => {
+                    refs.push(MentionRef { kind: kind.clone(), id: id.clone(), label: label.clone() })
+                }
+                Block::Attachment { path, .. } => paths.push(path.clone()),
+                Block::Image { url, .. } => {
+                    if let Some(id) = url.strip_prefix(crate::computers::SHOT_SCHEME) {
+                        let path = self.config.home.join("shots").join(format!("{id}.png"));
+                        paths.push(path.display().to_string());
+                    }
+                }
+                _ => {}
+            }
         }
-        Ok(msg)
+        let text = text.join("\n");
+        // A tag whose bot or project is gone since is left out rather than refusing the message.
+        let tags: Vec<_> = refs.iter().filter_map(|r| self.resolve_mentions(std::slice::from_ref(r)).ok()).flatten().collect();
+        let responders = self.responders(&chat, &text);
+        let specs = self.owner_specs(&msg.chat_id, responders, &text, &paths, &tags, skill.as_deref());
+        if specs.is_empty() {
+            return Err(crate::error::RpcErr::invalid("no bot answers in that chat"));
+        }
+        self.enqueue(&msg.chat_id, &msg.id, specs);
+        Ok(())
+    }
+
+    /// After a restart: the owner's messages that waited in the queue (it lives in memory) are
+    /// the ones at the end of a chat with no answer below them. Recent ones (under an hour) are
+    /// queued again in order; older ones are marked not sent, with Send again in the apps, so a
+    /// stale request never runs by itself.
+    pub fn requeue_unsent(self: &Arc<Self>) {
+        let now = self.config.clock.now_ms();
+        let chats = self.db.chats().unwrap_or_default();
+        for chat in chats.iter().filter(|c| matches!(c.kind, ChatKind::Bot | ChatKind::Group)) {
+            let recent = self.db.messages(&chat.id, None, 50).unwrap_or_default();
+            let waiting: Vec<&Message> = recent
+                .iter()
+                .rev()
+                .take_while(|m| m.role == Role::User)
+                .filter(|m| m.status == MessageStatus::Done)
+                .collect();
+            for m in waiting.into_iter().rev() {
+                let fresh = now - m.created_at < REQUEUE_WITHIN_MS;
+                if fresh && self.queue_stored(m).is_ok() {
+                    continue;
+                }
+                let mut m = m.clone();
+                m.status = MessageStatus::Error;
+                if let Err(e) = self.db.save_message(&m) {
+                    tracing::warn!("marking {} not sent: {}", m.id, e.message);
+                }
+                self.hub.changed(format!("chat:{}", m.chat_id));
+            }
+        }
+    }
+
+    /// The owner sends a message marked not sent (see [`Self::requeue_unsent`]) again.
+    pub fn resend(self: &Arc<Self>, message_id: &str) -> RpcResult<()> {
+        let mut m = self.db.message(message_id)?;
+        if m.role != Role::User || m.status != MessageStatus::Error {
+            return Err(crate::error::RpcErr::invalid("that message was sent"));
+        }
+        m.status = MessageStatus::Done;
+        self.db.save_message(&m)?;
+        self.queue_stored(&m)?;
+        self.hub.changed(format!("chat:{}", m.chat_id));
+        Ok(())
     }
 
     /// Queue an owner's message's turns behind whatever runs in the chat. Each queued message
@@ -1251,11 +1348,12 @@ impl Daemon {
         });
     }
 
-    /// The owner's messages that wait, per chat, in the order they will run.
+    /// The owner's messages that wait to be sent, per chat, in the order they will run.
     pub fn queued(&self) -> HashMap<String, Vec<String>> {
         lock(&self.turns.queue)
             .iter()
-            .map(|(chat, q)| (chat.clone(), q.iter().map(|x| x.message_id.clone()).collect()))
+            // One some bots answered already is in the chat, not waiting to be sent.
+            .map(|(chat, q)| (chat.clone(), q.iter().filter(|x| !x.started).map(|x| x.message_id.clone()).collect()))
             .collect()
     }
 

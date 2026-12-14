@@ -158,8 +158,9 @@ async fn send_now_in_a_group_goes_before_the_other_responders() {
     assert_eq!(queued(&c, chat).await, [now.clone()]);
     c.call("chat.steer", json!({ "chat_id": chat, "message_id": now })).await.unwrap();
 
-    // Beta still owes the older message an answer: it waits behind, and cannot be taken back.
-    eventually(|| async { (queued(&c, chat).await == [long.clone()]).then_some(()) }).await;
+    // Beta still owes the older message an answer: it waits behind. That message is in the chat
+    // with answers, so it is not listed as waiting to be sent and cannot be taken back.
+    eventually(|| async { queued(&c, chat).await.is_empty().then_some(()) }).await;
     assert!(c.call("chat.unqueue", json!({ "chat_id": chat, "message_id": long })).await.is_err());
 
     reply_with(&c, chat, "quick one").await;
@@ -174,4 +175,53 @@ async fn send_now_in_a_group_goes_before_the_other_responders() {
     assert!(seq(&beta, "long job") > seq(&alpha, "quick one"), "Beta answered the older message after: {all:?}");
     assert!(queued(&c, chat).await.is_empty());
     h.stop().await;
+}
+
+/// The queue lives in memory: after a restart, a waiting message under an hour old is queued
+/// again and answered; an older one is marked not sent and runs only when the owner sends it again.
+#[tokio::test(flavor = "multi_thread")]
+async fn waiting_messages_survive_a_restart_and_old_ones_wait_for_send_again() {
+    let home = tempfile::tempdir().unwrap();
+    let clock = bosund::FakeClock::new(1_796_947_200_000);
+    let ck = clock.clone();
+    let h = start_with(home.path(), move |c| c.clock = ck.clone()).await;
+    let c = client(&h).await;
+    let bot = make_bot(&c, "Slow").await;
+    let chat = bot["chat_id"].as_str().unwrap().to_string();
+    let chat = chat.as_str();
+    // Waiting when the daemon stops, and started again two hours later: not sent.
+    busy(&c, chat).await;
+    let old = send(&c, chat, "old request").await;
+    h.stop().await;
+    clock.advance(2 * 60 * 60 * 1000);
+    let ck = clock.clone();
+    let h = start_with(home.path(), move |c| c.clock = ck.clone()).await;
+    let c = client(&h).await;
+    let m = messages(&c, chat).await.into_iter().find(|m| m["id"] == old.as_str()).unwrap();
+    assert_eq!(m["status"], "error", "marked not sent: {m}");
+    assert!(queued(&c, chat).await.is_empty());
+    tokio::time::sleep(std::time::Duration::from_millis(500)).await;
+    assert!(!messages(&c, chat).await.iter().any(|m| text_of(m).contains("You said: old request")));
+    // Send again runs it.
+    c.call("chat.resend", json!({ "message_id": old })).await.unwrap();
+    reply_with(&c, chat, "You said: old request").await;
+    assert!(c.call("chat.resend", json!({ "message_id": old })).await.is_err(), "sent already");
+
+    // Waiting when the daemon stops, started again at once: it runs by itself.
+    busy(&c, chat).await;
+    let fresh = send(&c, chat, "fresh request").await;
+    h.stop().await;
+    let ck = clock.clone();
+    let h = start_with(home.path(), move |c| c.clock = ck.clone()).await;
+    let c = client(&h).await;
+    reply_with(&c, chat, "You said: fresh request").await;
+    let m = messages(&c, chat).await.into_iter().find(|m| m["id"] == fresh.as_str()).unwrap();
+    assert_eq!(m["status"], "done");
+    h.stop().await;
+}
+
+/// A long turn runs in the chat.
+async fn busy(c: &Client, chat: &str) {
+    send(c, chat, "[[sleep:20000]] long job").await;
+    eventually(|| async { messages(c, chat).await.iter().any(|m| m["status"] == "streaming").then_some(()) }).await;
 }

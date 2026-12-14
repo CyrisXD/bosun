@@ -273,6 +273,8 @@ export interface Methods {
   'chat.archive': [{ chat_id: string; before_seq?: number; limit?: number }, Message[]]
   'chat.compact': [{ chat_id: string }, number]
   'chat.seed': [{ chat_id: string; count: number; rich?: boolean }, number]
+  'chat.read': [{ chat_id: string; seq?: number }, null]
+  'chat.unread': [{ chat_id: string }, null]
   'card.answer': [{ card_id: string; answer: string }, null]
   'card.pending': [void, PendingCard[]]
   /** `data` is the file as base64, 8 MB at most. The result attaches to `chat.send`. */

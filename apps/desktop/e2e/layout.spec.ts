@@ -426,7 +426,7 @@ test('sections in a rail, folders, sorts and right-click menus in the sidebar; a
     // ---- other right-click menus ----
     await tile(page, 'Bots').click()
     await botRow(page, 'Atlas').click({ button: 'right' })
-    await expect(page.getByTestId('row-menu').locator('[data-menu]')).toHaveText(['Open chat', 'Settings', 'Move to', 'Copy name', 'Delete bot…'])
+    await expect(page.getByTestId('row-menu').locator('[data-menu]')).toHaveText(['Open chat', 'Settings', 'Mark as unread', 'Move to', 'Copy name', 'Delete bot…'])
     await menu(page, 'open-settings').click()
     await expect(page.getByTestId('panel')).toHaveAttribute('data-mode', 'overview')
     await expect(page.locator('[data-testid="panel-section"][data-section="agent"]')).toHaveAttribute('data-collapsed', 'false')

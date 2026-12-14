@@ -34,12 +34,12 @@ const sections = computed(() =>
       ...host.projects.map((project) => {
         const bot = host.bots.find((b) => b.project_id === project.id) ?? null
         const live = host.workers.filter((w) => w.project_id === project.id && RUNNING.includes(w.status)).length
-        return { key: `bot:${bot?.id ?? project.id}`, kind: 'project' as const, name: project.name, at: bot?.last_message_at ?? 0, needs: waiting(host, bot?.id), busy: false, bot, group: null, project, live }
+        return { key: `bot:${bot?.id ?? project.id}`, kind: 'project' as const, name: project.name, at: bot?.last_message_at ?? 0, needs: waiting(host, bot?.id), unread: (bot?.unread ?? 0) > 0, busy: false, bot, group: null, project, live }
       }),
       ...host.bots
         .filter((b) => b.kind !== 'main' && !b.project_id)
-        .map((bot) => ({ key: `bot:${bot.id}`, kind: bot.kind === 'automation' ? ('automation' as const) : ('bot' as const), name: bot.name, at: bot.last_message_at ?? 0, needs: waiting(host, bot.id), busy: false, bot, group: null, project: null, live: 0 })),
-      ...host.groups.map((group) => ({ key: `group:${group.id}`, kind: 'group' as const, name: group.name, at: group.last_message_at ?? 0, needs: false, busy: false, bot: null, group, project: null, live: 0 })),
+        .map((bot) => ({ key: `bot:${bot.id}`, kind: bot.kind === 'automation' ? ('automation' as const) : ('bot' as const), name: bot.name, at: bot.last_message_at ?? 0, needs: waiting(host, bot.id), unread: bot.unread > 0, busy: false, bot, group: null, project: null, live: 0 })),
+      ...host.groups.map((group) => ({ key: `group:${group.id}`, kind: 'group' as const, name: group.name, at: group.last_message_at ?? 0, needs: false, unread: group.unread > 0, busy: false, bot: null, group, project: null, live: 0 })),
     ]
     // Manual: the owner's order where they set one, else the host's.
     // Until the owner arranges anything, an empty section gets no chip (as on the Mac).
@@ -122,7 +122,7 @@ async function onEnd(): Promise<void> {
     <section v-if="mains.length" class="pt-2" data-testid="home-main">
       <ListRow
         v-for="r in mains" :key="`${r.host.key}:${r.bot.id}`" :title="r.bot.name" :line="r.bot.status === 'idle' && !r.bot.last_message ? 'Manages your projects, bots and groups' : line(r.bot)"
-        :tone="r.bot.status === 'waiting' ? 'warn' : 'plain'" :side="side(r.host, r.bot.last_message_at)" data-testid="main-row" :data-bot="r.bot.name" :data-status="r.bot.status"
+        :tone="r.bot.status === 'waiting' ? 'warn' : 'plain'" :unread="r.bot.unread > 0" :side="side(r.host, r.bot.last_message_at)" data-testid="main-row" :data-bot="r.bot.name" :data-status="r.bot.status"
         @click="openChat(r.host, { bot: r.bot })">
         <template #lead><BotFace :state="faceForStatus(r.bot.status)" :color="r.bot.colour" :size="40" :still="r.bot.status === 'idle'" /></template>
       </ListRow>
@@ -147,6 +147,7 @@ async function onEnd(): Promise<void> {
         <span class="max-w-[140px] truncate">{{ s.node.section.name }}</span>
         <span v-if="many" class="truncate opacity-60">· {{ s.host.info?.name }}</span>
         <i v-if="s.node.needs" class="size-2 shrink-0 rounded-full bg-warning" data-testid="home-section-needs" />
+        <i v-else-if="s.node.unread && current?.id !== s.id" class="size-2 shrink-0 rounded-full bg-unread" data-testid="home-section-unread" />
         <span v-else-if="s.node.count" class="tabular-nums opacity-60">{{ s.node.count }}</span>
       </button>
     </nav>
@@ -163,18 +164,18 @@ async function onEnd(): Promise<void> {
           <ListRow
             v-if="e.project" :title="e.project.name"
             :line="e.bot?.status === 'waiting' ? 'Needs you' : e.live ? `${e.live} ${e.live === 1 ? 'worker' : 'workers'} running` : e.bot ? line(e.bot) : ''" :tone="e.bot?.status === 'waiting' ? 'warn' : 'plain'"
-            :side="side(current.host, e.bot?.last_message_at ?? null)" data-testid="project-row" :data-project="e.project.name" :data-live="e.live"
+            :unread="(e.bot?.unread ?? 0) > 0" :side="side(current.host, e.bot?.last_message_at ?? null)" data-testid="project-row" :data-project="e.project.name" :data-live="e.live"
             @click="push({ name: 'project', host: current.host.key, projectId: e.project.id })">
             <template #lead><BotFace :state="faceForStatus(e.bot?.status ?? 'idle')" :color="e.bot?.colour ?? e.project.colour" :size="40" :still="e.bot?.status === 'idle'" /></template>
           </ListRow>
           <ListRow
             v-else-if="e.bot" :title="e.bot.name" :line="line(e.bot)" :tone="e.bot.status === 'waiting' ? 'warn' : 'plain'"
-            :side="side(current.host, e.bot.last_message_at)" data-testid="bot-row" :data-bot="e.bot.name" :data-status="e.bot.status" @click="openChat(current.host, { bot: e.bot })">
+            :unread="e.bot.unread > 0" :side="side(current.host, e.bot.last_message_at)" data-testid="bot-row" :data-bot="e.bot.name" :data-status="e.bot.status" @click="openChat(current.host, { bot: e.bot })">
             <template #lead><BotFace :state="faceForStatus(e.bot.status)" :color="e.bot.colour" :size="40" :still="e.bot.status === 'idle'" /></template>
           </ListRow>
           <ListRow
             v-else-if="e.group" :title="e.group.name" :line="e.group.last_message?.replace(/\s+/g, ' ') ?? `${e.group.bot_ids.length} bots`"
-            :side="side(current.host, e.group.last_message_at)" data-testid="group-row" :data-group="e.group.name" @click="openGroup(current.host, e.group)">
+            :unread="e.group.unread > 0" :side="side(current.host, e.group.last_message_at)" data-testid="group-row" :data-group="e.group.name" @click="openGroup(current.host, e.group)">
             <template #lead><span class="grid size-10 shrink-0 place-items-center rounded-full bg-secondary text-muted-foreground"><UsersRound :size="18" :stroke-width="1.75" /></span></template>
           </ListRow>
         </div>

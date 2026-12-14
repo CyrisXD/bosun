@@ -29,6 +29,8 @@
   --link: #74b3ff;
   --success: #37c978;
   --warning: #e2a03f;
+  /* Replies the owner has not read: a quiet cyan, apart from the amber of needs-you. */
+  --unread: #4cc9f0;
   --destructive: #ff6b61;
   --chat-user: #25262b;
   --chat-user-foreground: var(--foreground);
@@ -53,6 +55,7 @@
   --link: #1a6fe0;
   --success: #12965a;
   --warning: #b96f00;
+  --unread: #0a84c6;
   --destructive: #d93a30;
   --chat-user: #1b1c1f;
   --chat-user-foreground: #ffffff;
@@ -78,6 +81,7 @@
   --color-secondary-foreground: var(--secondary-foreground);
   --color-primary: var(--primary);
   --color-primary-foreground: var(--primary-foreground);
+  --color-unread: var(--unread);
   --color-ring: var(--ring);
   --color-link: var(--link);
   --color-success: var(--success);

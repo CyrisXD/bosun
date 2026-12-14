@@ -1144,6 +1144,8 @@ impl Daemon {
         }
         // Writing below a question answers it in the owner's own words: its buttons go.
         self.skip_open_questions(chat_id)?;
+        // Writing in a chat means the owner has read it.
+        self.db.mark_read(chat_id, None)?;
         let msg = self.post_message(chat_id, Role::User, None, blocks)?;
         let specs = responders
             .into_iter()

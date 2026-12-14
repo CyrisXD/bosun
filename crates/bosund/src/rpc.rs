@@ -169,6 +169,8 @@ pub const METHODS: &[&str] = &[
     "chat.archive",
     "chat.compact",
     "chat.seed",
+    "chat.read",
+    "chat.unread",
     "card.answer",
     "card.pending",
     "file.upload",
@@ -1102,6 +1104,17 @@ pub async fn dispatch(
             let P { chat_id, before_seq, limit } = p(params)?;
             ok(d.db.archived_messages(&chat_id, before_seq, limit.unwrap_or(50).clamp(1, 500))?)
         }
+        "chat.read" => {
+            #[derive(Deserialize)]
+            struct P {
+                chat_id: String,
+                #[serde(default)]
+                seq: Option<i64>,
+            }
+            let P { chat_id, seq } = p(params)?;
+            ok(d.mark_read(&chat_id, seq, false)?)
+        }
+        "chat.unread" => ok(d.mark_read(&p::<ChatP>(params)?.chat_id, None, true)?),
         "chat.compact" => ok(d.compact_chat(&p::<ChatP>(params)?.chat_id).await?),
         "settings.get" => ok(d.app_settings()),
         "settings.set" => ok(d.set_app_settings(params)?),

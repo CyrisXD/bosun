@@ -121,6 +121,7 @@ impl Daemon {
         Ok(Group {
             last_message: last.as_ref().map(|m| preview(&m.blocks)),
             last_message_at: last.as_ref().map(|m| m.created_at),
+            unread: self.db.unread(&chat.id)?,
             id: chat.id,
             name: chat.title,
             bot_ids: chat.bot_ids,

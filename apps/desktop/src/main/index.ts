@@ -73,6 +73,10 @@ ipcMain.handle('bosun:local', async (_e, demo: unknown) => {
     return { error: (e as Error).message }
   }
 })
+ipcMain.handle('bosun:set-badge', (_e, n: unknown) => {
+  const count = typeof n === 'number' && Number.isFinite(n) ? Math.max(0, Math.floor(n)) : 0
+  app.setBadgeCount(count)
+})
 ipcMain.handle('bosun:stop-demo', () => stopDemoDaemon())
 ipcMain.handle('bosun:started', () => started)
 ipcMain.handle('bosun:hosts', () => loadHosts(app.getPath('userData')))

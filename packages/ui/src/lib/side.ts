@@ -86,6 +86,8 @@ export interface Sortable {
   at: number
   needs: boolean
   busy: boolean
+  /** Has replies the owner has not read. */
+  unread?: boolean
 }
 export interface SideEntry extends Sortable {
   kind: SideKind
@@ -132,7 +134,7 @@ function sortFolders<T extends Sortable>(folders: FolderGroup<T>[], sort: SideSo
 
 // ---- the tree as drawn ----
 
-export type SideItem<T> = { type: 'row'; key: string; row: T } | { type: 'folder'; key: string; folder: SideFolder; rows: T[]; needs: number }
+export type SideItem<T> = { type: 'row'; key: string; row: T } | { type: 'folder'; key: string; folder: SideFolder; rows: T[]; needs: number; unread: number }
 export interface SideNode<T> {
   section: SideSection
   items: SideItem<T>[]
@@ -140,6 +142,8 @@ export interface SideNode<T> {
   count: number
   /** How many of those need the owner. */
   needs: number
+  /** How many of those have unread replies. */
+  unread: number
 }
 
 /** Sections in the owner's order, each with its folders and loose rows. Manual mixes folders and
@@ -153,7 +157,7 @@ export function sideTree<T extends SideEntry>(l: SideLayout, entries: T[], sort:
       .map((folder) => ({ folder, rows: sortRows(mine.filter((e) => where.get(e.key)!.folder === folder.id), sort, l.order) }))
     const loose = sortRows(mine.filter((e) => !where.get(e.key)!.folder), sort, l.order)
     const folderItems = (sort === 'manual' ? groups : sortFolders(groups, sort)).map(
-      (g): SideItem<T> => ({ type: 'folder', key: `folder:${g.folder.id}`, folder: g.folder, rows: g.rows, needs: g.rows.filter((r) => r.needs).length }),
+      (g): SideItem<T> => ({ type: 'folder', key: `folder:${g.folder.id}`, folder: g.folder, rows: g.rows, needs: g.rows.filter((r) => r.needs).length, unread: g.rows.filter((r) => r.unread).length }),
     )
     const rowItems = loose.map((row): SideItem<T> => ({ type: 'row', key: row.key, row }))
     let items = [...folderItems, ...rowItems]
@@ -161,7 +165,7 @@ export function sideTree<T extends SideEntry>(l: SideLayout, entries: T[], sort:
       const index = new Map(items.map((it, i) => [it.key, i]))
       items = items.sort((a, b) => rank(l.order, a.key) - rank(l.order, b.key) || index.get(a.key)! - index.get(b.key)!)
     }
-    return { section, items, count: mine.length, needs: mine.filter((e) => e.needs).length }
+    return { section, items, count: mine.length, needs: mine.filter((e) => e.needs).length, unread: mine.filter((e) => e.unread).length }
   })
 }
 

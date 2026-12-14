@@ -152,11 +152,12 @@ test('the phone pairs, shows what needs the owner, chats, answers cards, follows
     await page.getByTestId('attach-input').setInputFiles({ name: 'whiteboard.png', mimeType: 'image/png', buffer: PNG })
     await expect(page.getByTestId('attached')).toContainText('whiteboard.png')
     await say(page, 'What does this say?')
-    await expect(page.locator('[data-role="user"]').last().locator('[data-block="attachment"]')).toContainText('whiteboard.png')
-    const sent = rpc<{ role: string; blocks: { type: string; path?: string }[] }[]>('chat.messages', { chat_id: ada.chat_id }).filter((m) => m.role === 'user').pop()!
-    const kept = sent.blocks.find((b) => b.type === 'attachment')!.path!
-    expect(kept.startsWith(join(host.home, 'uploads'))).toBe(true)
-    expect(readFileSync(kept).equals(PNG)).toBe(true)
+    // A picture shows as a picture in the owner's bubble, kept by the host as a shot.
+    await expect(page.locator('[data-role="user"]').last().locator('img[data-block="image"]')).toHaveAttribute('alt', 'whiteboard.png')
+    const sent = rpc<{ role: string; blocks: { type: string; url?: string; alt?: string }[] }[]>('chat.messages', { chat_id: ada.chat_id }).filter((m) => m.role === 'user').pop()!
+    const pic = sent.blocks.find((b) => b.type === 'image')!
+    expect(pic.alt).toBe('whiteboard.png')
+    expect(pic.url!.startsWith('bosun-shot:')).toBe(true)
     await expect(page.locator('[data-role="bot"]').last()).toHaveAttribute('data-status', 'done')
 
     // ---- a card that arrives elsewhere: banner, badge, Needs you ----
@@ -168,6 +169,7 @@ test('the phone pairs, shows what needs the owner, chats, answers cards, follows
     await expect(banner).toContainText('Restart the nightly build?')
     await expect(page.getByTestId('badge')).toHaveText('2')
     await expect(home.locator('[data-testid="need"][data-kind="card"]')).toContainText('Restart the nightly build?')
+    await chip('Automations').tap()
     await expect(home.locator('[data-testid="bot-row"][data-bot="Nightwatch"]')).toHaveAttribute('data-status', 'waiting')
     await shot(page, 'm17-banner.png')
     await banner.tap()
@@ -194,6 +196,7 @@ test('the phone pairs, shows what needs the owner, chats, answers cards, follows
     await shot(page, 'm17-home.png')
 
     // ---- a group: "@" offers its members ----
+    await chip('Groups').tap()
     await home.locator('[data-testid="group-row"][data-group="Launch"]').tap()
     await page.getByTestId('composer').pressSequentially('Ready? @')
     // Members first, then everyone, then the host's other bots and projects.
@@ -206,6 +209,7 @@ test('the phone pairs, shows what needs the owner, chats, answers cards, follows
     await page.getByTestId('back').tap()
 
     // ---- a bot's own chat: "@" tags another bot or a project, sent as a chip ----
+    await chip('Personal').tap()
     await home.locator('[data-testid="bot-row"][data-bot="Ada"]').tap()
     await page.getByTestId('composer').pressSequentially('Ask @har')
     await expect(page.getByTestId('mention')).toHaveText([/Harbor\s*Project/])
@@ -226,6 +230,7 @@ test('the phone pairs, shows what needs the owner, chats, answers cards, follows
     await page.getByTestId('back').tap()
 
     // ---- a project: its worker, the worker's changes and its terminal ----
+    await chip('Projects').tap()
     await home.locator('[data-testid="project-row"][data-project="Harbor"]').tap()
     const project = page.getByTestId('project')
     await expect(project.getByTestId('project-workers')).toContainText('No workers')
@@ -269,6 +274,7 @@ test('the phone pairs, shows what needs the owner, chats, answers cards, follows
     rpc('chat.send', { chat_id: harbor.bot.chat_id, text: `[[do:worker_start ${JSON.stringify(paint)}]]` })
     const asks = home.locator('[data-testid="need"][data-kind="card"]').filter({ hasText: 'Worker Paint wants to run a command' })
     await expect(asks).toBeVisible()
+    await chip('Projects').tap()
     const harborRow = home.locator('[data-testid="project-row"][data-project="Harbor"]')
     await expect(harborRow).toContainText('Needs you')
     await expect(harborRow.locator('svg[data-state]')).toHaveAttribute('data-state', 'confused')

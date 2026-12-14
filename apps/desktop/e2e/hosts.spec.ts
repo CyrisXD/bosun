@@ -129,6 +129,8 @@ test('a second host is added with a pairing link and both hosts chat', async () 
 
     // Removing it takes its bots out of the list; the host itself is untouched.
     await page.getByRole('button', { name: 'Remove Mini' }).click()
+    await expect(page.getByTestId('remove-host-way')).toHaveCount(0)
+    await page.getByTestId('remove-host-confirm').click()
     await expect(page.getByTestId('host-row')).toHaveCount(1)
     await page.keyboard.press('Escape')
     await expect(page.locator('[data-testid="bot-row"][data-bot="Brook"]')).toHaveCount(0)

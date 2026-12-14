@@ -1,8 +1,8 @@
 <script setup lang="ts">
 // Two pages of Settings → Machines. Hosts (`part="hosts"`): the machines this app talks to. This
 // Mac is always there; others are added over SSH ("Add a server", which installs Bosun there) or
-// from a pairing link copied on that machine. A server added over SSH can be stopped and removed
-// from its machine again. Devices
+// from a pairing link copied on that machine. Each other host has a red X: its dialog removes the
+// connection, or for a server added over SSH also stops Bosun there or removes it completely. Devices
 // (`part="devices"`): the devices paired with this Mac, each with its own access that can be taken
 // away, and pairing another one by picking how it reaches this Mac (Tailscale, or this network).
 // Nothing is typed.
@@ -13,10 +13,11 @@ import { Check, ClipboardPaste, LoaderCircle, Plus, Smartphone, X } from 'lucide
 import { computed, onBeforeUnmount, ref, watch } from 'vue'
 import { qr } from '../lib/qr'
 import { shortTime } from '@bosun/ui/lib/time'
-import { EMPTY, ICON, LIST, ROW } from '../lib/botEdit'
-import { flow, forgetServer, loadServers, openFlow, removeServer } from '../lib/addServer'
-import { app, dropServerHost, forgetHost, onChanged, pairHost, setDeviceShells } from '../store'
+import { EMPTY, LIST, ROW } from '../lib/botEdit'
+import { flow, loadServers, openFlow } from '../lib/addServer'
+import { app, onChanged, pairHost, setDeviceShells } from '../store'
 import AddServer from './AddServer.vue'
+import RemoveHostDialog from './RemoveHostDialog.vue'
 import SettingsGroup from './settings/SettingsGroup.vue'
 import SettingsRow from './SettingsRow.vue'
 
@@ -44,40 +45,9 @@ async function add(): Promise<void> {
 // ---- servers this Mac installed over SSH: stop and remove them there ----
 watch(() => local.value?.state, (s) => void (props.part === 'hosts' && s === 'open' && loadServers()), { immediate: true })
 const serverOf = (id?: string): Server | null => (id ? flow.servers.find((s) => s.host_id === id) ?? null : null)
-/** The host whose "Stop and remove" question is open, its "delete data" box, and the answer. */
+/** The host whose Remove dialog is open. */
 const removing = ref('')
-const deleteData = ref(false)
-const removeBusy = ref(false)
-const removeError = ref('')
-function askRemove(key: string): void {
-  removing.value = removing.value === key ? '' : key
-  deleteData.value = false
-  removeError.value = ''
-}
-async function stopAndRemove(key: string, server: Server): Promise<void> {
-  removeBusy.value = true
-  removeError.value = ''
-  try {
-    await removeServer(server, deleteData.value)
-    dropServerHost(key)
-    removing.value = ''
-  } catch (e) {
-    removeError.value = (e as Error).message
-  } finally {
-    removeBusy.value = false
-  }
-}
-/** The machine is gone: drop the record and the host here, without contacting it. */
-async function forget(key: string, server: Server): Promise<void> {
-  removeError.value = ''
-  try {
-    await forgetServer(server)
-    dropServerHost(key)
-    removing.value = ''
-  } catch (e) {
-    removeError.value = (e as Error).message
-  }
-}
+const removingHost = computed(() => app.hosts.find((h) => h.key === removing.value) ?? null)
 
 // ---- how other devices reach this Mac ----
 const net = ref<NetworkStatus | null>(null)
@@ -159,29 +129,15 @@ async function revoke(d: Device): Promise<void> {
   <div data-testid="hosts" :data-part="part">
   <SettingsGroup v-if="part === 'hosts'" hint="Machines that run your bots. Each keeps its own bots, chats and secrets.">
     <div :class="LIST">
-      <template v-for="h in app.hosts" :key="h.key">
-      <div :class="ROW" data-testid="host-row" :data-host="h.info?.name" :data-state="h.state">
+      <div v-for="h in app.hosts" :key="h.key" :class="ROW" data-testid="host-row" :data-host="h.info?.name" :data-state="h.state">
         <i class="size-1.5 shrink-0 rounded-full" :class="h.state === 'open' ? 'bg-success' : h.state === 'unauthorized' ? 'bg-destructive' : 'bg-faint-foreground'" />
         <span class="min-w-0 flex-1 truncate">{{ h.info?.name ?? h.url.replace(/^wss?:\/\/|\/rpc$/g, '') }}</span>
         <span class="shrink-0 truncate text-[13px] text-muted-foreground">{{ [h.local ? 'This Mac' : h.url.replace(/^wss?:\/\/|\/rpc$/g, ''), STATE[h.state]].join(' · ') }}</span>
-        <UiButton v-if="!h.local && serverOf(h.info?.id)" size="xs" variant="ghost" data-testid="host-server-remove" :aria-expanded="removing === h.key" @click="askRemove(h.key)">Stop and remove…</UiButton>
-        <button v-if="!h.local" type="button" :class="ICON" :aria-label="`Remove ${h.info?.name ?? 'host'}`" @click="forgetHost(h.key)"><X :size="14" /></button>
+        <button
+          v-if="!h.local" type="button" data-testid="host-remove" :aria-label="`Remove ${h.info?.name ?? 'host'}`"
+          class="grid size-7 shrink-0 place-items-center rounded-lg bg-destructive/12 text-destructive transition-colors hover:bg-destructive hover:text-white"
+          @click="removing = h.key"><X :size="15" :stroke-width="2.25" /></button>
       </div>
-        <div v-if="removing === h.key && serverOf(h.info?.id)" class="flex flex-col gap-2.5 px-4 py-3 text-[13px] leading-[18px]" data-testid="host-server-confirm">
-          <p>Stop Bosun on {{ serverOf(h.info?.id)!.target }} and remove {{ h.info?.name ?? 'it' }} from this app? Its bots and chats stay on that machine unless you delete them.</p>
-          <label class="flex items-center gap-2 text-muted-foreground">
-            <input v-model="deleteData" type="checkbox" data-testid="host-server-delete-data" />Also delete its bots, chats and settings there
-          </label>
-          <p v-if="removeError" class="text-destructive" data-testid="host-server-error">{{ removeError }}</p>
-          <div class="flex items-center gap-2">
-            <UiButton size="sm" variant="destructive" :disabled="removeBusy" data-testid="host-server-stop" @click="stopAndRemove(h.key, serverOf(h.info?.id)!)">
-              <LoaderCircle v-if="removeBusy" :size="13" class="animate-spin motion-reduce:animate-none" />{{ deleteData ? 'Stop, remove and delete' : 'Stop and remove' }}
-            </UiButton>
-            <UiButton v-if="removeError || h.state !== 'open'" size="sm" variant="ghost" :disabled="removeBusy" data-testid="host-server-forget" @click="forget(h.key, serverOf(h.info?.id)!)">Forget without contacting</UiButton>
-            <UiButton size="sm" variant="ghost" @click="removing = ''">Cancel</UiButton>
-          </div>
-        </div>
-      </template>
     </div>
     <AddServer v-if="flow.stage !== 'closed' && !flow.hidden" />
     <div v-else class="flex flex-wrap items-center gap-2 pt-3">
@@ -195,6 +151,7 @@ async function revoke(d: Device): Promise<void> {
       <span class="min-w-0 basis-full text-[13px] leading-[18px] text-muted-foreground">Add a server installs Bosun on a Mac or Linux machine over SSH. Add copied host takes a pairing link copied on a machine that already runs it.</span>
     </div>
     <p v-if="error" class="mt-2 text-[13px] text-destructive" data-testid="host-error">{{ error }}</p>
+    <RemoveHostDialog :host="removingHost" :server="serverOf(removingHost?.info?.id)" @close="removing = ''" />
   </SettingsGroup>
 
     <SettingsGroup v-if="part === 'devices' && local" title="Devices paired with this Mac" hint="Phones and computers that can use this Mac's bots. Each has its own access.">

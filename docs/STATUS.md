@@ -51,8 +51,10 @@ chip, Docker, free disk, a bosund already there, the address to use: Tailscale f
 private address) and says what installing will do, or what to run first. Install shows live steps
 and the last log lines, then pairs this app with it through the same path as "Add copied host"
 (the link never reaches the screen or a log). The done screen shows that host's agents with their
-Install / Sign in step and "Create a bot on <host>". A host added this way gets "Stop and
-remove…" (asks first; its data stays unless "Also delete" is ticked). CLI: `bosun server
+Install / Sign in step and "Create a bot on <host>". Every other host has a red X
+that opens one Remove dialog: remove the connection only, stop Bosun and remove the connection
+(its bots and chats stay there), or remove Bosun completely (typing the host's name confirms;
+the last two only for a host added this way). CLI: `bosun server
 targets | check | add | list | remove`. The logic is in the local daemon (`servers.rs`,
 `server.*` RPCs, this Mac's app and CLI only).
 - **macOS, same chip**: this Mac's release `bosund` + `bosun` (built first when missing) to
@@ -75,8 +77,8 @@ targets | check | add | list | remove`. The logic is in the local daemon (`serve
   `~/.ssh/known_hosts` only if a fresh scan matches; strict checking stays on); the check reports
   a busy port and a stopped service; the release build always runs and images carry the git hash;
   transfer timeouts scale with size; an install can be hidden (it goes on and pairs) or
-  cancelled (`server.cancel`); "Forget without contacting" when the machine is gone
-  (`server.forget`); Docker removal deletes Bosun's image; untaken links drop after 10 minutes;
+  cancelled (`server.cancel`); "Remove the connection only" drops a server's record without
+  contacting it when the machine is gone (`server.forget`); Docker removal deletes Bosun's image; untaken links drop after 10 minutes;
   a kept listen address is retried for about 2 minutes after a start; local-only paths answer
   the daemon's own bound address (agents with `BOSUN_BIND`).
 - Tests: `servers.rs` integration (12): also host-key trust, busy port, stopped service,

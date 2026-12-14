@@ -261,11 +261,18 @@ test('add a server: install (hidden, cancelled, again), paired, a bot on it, che
     await expect(page.getByTestId('server-method')).toHaveCount(3)
     await page.getByTestId('server-cancel-flow').click()
 
-    // Stop and remove: asks first, keeps its data unless the box is ticked.
-    await page.getByTestId('host-server-remove').click()
-    await expect(page.getByTestId('host-server-confirm')).toContainText('Stop Bosun on m1')
+    // The red X asks how: stop is picked first and keeps its data; removing it completely
+    // waits for the name to be typed.
+    await page.getByRole('button', { name: 'Remove mac-pro' }).click()
+    await expect(page.getByTestId('remove-host-way')).toHaveCount(3)
+    await expect(page.locator('[data-testid="remove-host-way"][data-way="stop"]')).toHaveAttribute('aria-checked', 'true')
+    await page.locator('[data-testid="remove-host-way"][data-way="wipe"]').click()
+    await expect(page.getByTestId('remove-host-confirm')).toBeDisabled()
+    await page.getByTestId('remove-host-typed').fill('mac-pro')
+    await expect(page.getByTestId('remove-host-confirm')).toBeEnabled()
     await themedShot(page, 'server-remove')
-    await page.getByTestId('host-server-stop').click()
+    await page.locator('[data-testid="remove-host-way"][data-way="stop"]').click()
+    await page.getByTestId('remove-host-confirm').click()
     await expect(page.locator('[data-testid="host-row"][data-host="mac-pro"]')).toHaveCount(0)
     expect(existsSync(pidFile)).toBe(false)
     expect(existsSync(join(remote, 'mac-pro/home/.bosun-server/data'))).toBe(true)

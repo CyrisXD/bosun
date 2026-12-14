@@ -1,7 +1,7 @@
 <script setup lang="ts">
 // One button for every job. Height comes from `size`; primary is ink, never a hue.
 withDefaults(
-  defineProps<{ variant?: 'primary' | 'secondary' | 'ghost' | 'outline' | 'destructive'; size?: 'xs' | 'sm' | 'md' | 'lg'; block?: boolean }>(),
+  defineProps<{ variant?: 'primary' | 'secondary' | 'ghost' | 'outline' | 'destructive' | 'danger'; size?: 'xs' | 'sm' | 'md' | 'lg'; block?: boolean }>(),
   { variant: 'secondary', size: 'md', block: false },
 )
 </script>
@@ -18,6 +18,7 @@ withDefaults(
         ghost: 'text-muted-foreground hover:bg-accent hover:text-foreground',
         outline: 'border border-border text-foreground hover:bg-accent',
         destructive: 'text-destructive hover:bg-accent',
+        danger: 'bg-destructive text-white hover:opacity-90',
       }[variant],
       block && 'w-full',
     ]"

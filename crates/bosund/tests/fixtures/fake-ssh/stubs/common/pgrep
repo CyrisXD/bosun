@@ -1,0 +1,4 @@
+#!/bin/sh
+# Only the fake remote's own bosund counts.
+f="$HOME/.fake/bosund.pid"
+[ -f "$f" ] && kill -0 "$(cat "$f")" 2>/dev/null

@@ -1,0 +1,11 @@
+#!/bin/sh
+# Docker on this Mac, for tests. State in $LOCAL_DOCKER_STATE.
+s=${LOCAL_DOCKER_STATE:?}
+mkdir -p "$s"
+echo "docker $*" >> "$s/calls.log"
+case "$1" in
+  info) [ -f "$s/off" ] && exit 1; exit 0 ;;
+  image) [ -f "$s/built" ] && echo "sha256:fakeimage" && exit 0; exit 1 ;;
+  buildx) echo "#1 [internal] load build definition from Dockerfile" >&2; echo "#9 DONE 0.1s" >&2; touch "$s/built" ;;
+  save) printf 'pretend image bytes for %s\n' "$2" ;;
+esac

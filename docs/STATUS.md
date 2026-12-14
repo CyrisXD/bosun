@@ -26,6 +26,39 @@ Updated 2026-12-14.
 
 The computer work that was not committed when phase 2 started is on `main`: `8aebffa` (desktops with a live screen, seats and control leases) and `b1fd87d` (M8 follow-up: shell and desktop in separate containers). There is no `wip/computers` branch. Nothing was pushed; the repo has no remote.
 
+## Add a server over SSH (2026-12-14, branch `add-server`)
+Settings › Hosts › **Add a server**: pick a machine (Host aliases from `~/.ssh/config` without
+wildcards, Tailscale Linux/macOS peers, or a typed `user@host`), Bosun checks it over SSH (system,
+chip, Docker, free disk, a bosund already there, the address to use: Tailscale first, else its
+private address) and says what installing will do, or what to run first. Install shows live steps
+and the last log lines, then pairs this app with it through the same path as "Add copied host"
+(the link never reaches the screen or a log). The done screen shows that host's agents with their
+Install / Sign in step and "Create a bot on <host>". A host added this way gets "Stop and
+remove…" (asks first; its data stays unless "Also delete" is ticked). CLI: `bosun server
+targets | check | add | list | remove`. The logic is in the local daemon (`servers.rs`,
+`server.*` RPCs, this Mac's app and CLI only).
+- **macOS, same chip**: this Mac's release `bosund` + `bosun` (built first when missing) to
+  `~/.bosun-server/bin`, a launchd agent (`org.bosun.server`, KeepAlive, data in
+  `~/.bosun-server/data`), loopback plus `host.listen` on the picked address.
+- **Linux + Docker**: image `bosund:<version>-<arch>` built here with `docker buildx --platform
+  linux/<arch> --load` (reused when present, skipped when the server has the same id),
+  `docker save | gzip | ssh … docker load`, `docker run -d --restart unless-stopped -p
+  <ip>:<port>:7717 -v bosund-data:/data`.
+- **Linux without Docker**: a `systemd --user` service with a static build, only when
+  `cargo zigbuild` + `zig` + the musl target are here; otherwise "Install Docker on <host>" with
+  the command.
+- Tests: `crates/bosund/tests/servers.rs` (7) and unit tests in `servers.rs` (11) with a stand-in
+  `ssh` (`tests/fixtures/fake-ssh`) that runs the real remote scripts in a fake home with stand-in
+  `uname`, `launchctl`, `docker`, `systemctl`; e2e `servers.spec.ts` installs this build's real
+  bosund into a fake Mac home, the fake launchctl starts it, and the app pairs with it for real.
+  Pictures: `docs/screenshots/server-*`.
+- Gaps: never run against a real remote machine (`ssh localhost` is off on this Mac); the Docker
+  and systemd paths ran only against stand-ins; a macOS server's launchd agent starts at login
+  (no auto-start before anyone logs in); a Docker container published on a Tailscale IP fails to
+  start if Docker comes up before Tailscale after a reboot; the image is reused by version, so a
+  changed build of the same version is not rebuilt (delete the local image to force it); removal
+  does not revoke this app's device on a server whose data is kept.
+
 ## Unread replies (2026-12-14)
 - Done: the host keeps what the owner has read per chat (`chat_reads`, shared by every app and
   phone of the host); `Bot.unread` / `Group.unread`; `chat.read {chat_id, seq?}` and `chat.unread`

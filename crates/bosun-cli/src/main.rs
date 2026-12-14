@@ -17,6 +17,14 @@ Commands:
   watch                  print change signals and chat events as they arrive
   pair [address]         print a link that adds this host to the app on another machine
                          (address: the name or IP this machine is reached at, like its Tailscale name)
+  server targets         list SSH hosts and Tailscale machines that could be servers
+  server check <ssh-host> [--port N] [--all-networks]
+                         check a machine over SSH and say how Bosun would install there
+  server add <ssh-host> [--port N] [--all-networks]
+                         install bosund there over SSH and print a pairing link for the app
+  server list            servers Bosun installed
+  server remove <id|ssh-host> [--delete-data]
+                         stop it and remove it from that machine (its data stays unless asked)
   version                print versions
 
 Environment: BOSUN_HOME, or BOSUN_URL + BOSUN_TOKEN for a remote daemon.
@@ -150,12 +158,112 @@ async fn run() -> anyhow::Result<()> {
                 );
             }
         }
+        "server" => server(&client, &args[1..]).await?,
         "watch" => loop {
             if let Some((method, params)) = client.next_note(Duration::from_secs(3600)).await {
                 println!("{method} {params}");
             }
         },
         other => anyhow::bail!("unknown command {other}\n\n{HELP}"),
+    }
+    Ok(())
+}
+
+/// `bosun server …`: the same daemon calls as Settings › Hosts › Add a server.
+async fn server(client: &Client, args: &[String]) -> anyhow::Result<()> {
+    let sub = args.first().map(String::as_str).unwrap_or("");
+    let flag = |name: &str| args.iter().any(|a| a == name);
+    let port = match args.iter().position(|a| a == "--port") {
+        Some(i) => Some(
+            args.get(i + 1)
+                .and_then(|p| p.parse::<u16>().ok())
+                .ok_or_else(|| anyhow::anyhow!("--port takes a number"))?,
+        ),
+        None => None,
+    };
+    let target = args.get(1).filter(|t| !t.starts_with("--")).cloned();
+    let params = |t: &str| json!({ "target": t, "port": port, "bind_all": flag("--all-networks") });
+    match (sub, target) {
+        ("targets", _) => print(&client.call("server.targets", Value::Null).await?),
+        ("list", _) => print(&client.call("server.list", Value::Null).await?),
+        ("check", Some(t)) => {
+            let c = client.call("server.check", params(&t)).await?;
+            println!(
+                "{} {} ({}), Docker: {}, {} MB free",
+                c["os"].as_str().unwrap_or(""),
+                c["os_version"].as_str().unwrap_or(""),
+                c["arch"].as_str().unwrap_or(""),
+                c["docker"].as_str().unwrap_or(""),
+                c["disk_free_mb"]
+            );
+            println!("Reached at {}:{}", c["address"].as_str().unwrap_or(""), c["port"]);
+            for s in c["steps"].as_array().into_iter().flatten() {
+                println!("  - {}", s.as_str().unwrap_or(""));
+            }
+            for w in c["warnings"].as_array().into_iter().flatten() {
+                println!("Note: {}", w.as_str().unwrap_or(""));
+            }
+            for b in c["blockers"].as_array().into_iter().flatten() {
+                println!("Cannot install yet: {}", b.as_str().unwrap_or(""));
+            }
+        }
+        ("add", Some(t)) => {
+            let job = client.call("server.install", params(&t)).await?;
+            let id = job["id"].as_str().unwrap_or("").to_string();
+            let (mut last_line, mut shown_steps) =
+                (None::<String>, std::collections::HashMap::<String, String>::new());
+            let job = loop {
+                let job = client.call("server.job", json!({ "id": id })).await?;
+                for s in job["steps"].as_array().into_iter().flatten() {
+                    let (key, state) = (s["key"].as_str().unwrap_or(""), s["state"].as_str().unwrap_or(""));
+                    if shown_steps.get(key).map(String::as_str) != Some(state) && state != "waiting" {
+                        println!("[{state}] {}", s["label"].as_str().unwrap_or(""));
+                        shown_steps.insert(key.into(), state.into());
+                    }
+                }
+                let log: Vec<&str> =
+                    job["log"].as_array().into_iter().flatten().filter_map(Value::as_str).collect();
+                // The log keeps its last lines only: print what comes after the last one shown.
+                let start = match &last_line {
+                    Some(last) => log.iter().rposition(|l| l == last).map(|i| i + 1).unwrap_or(0),
+                    None => 0,
+                };
+                for l in &log[start..] {
+                    eprintln!("  {l}");
+                }
+                if let Some(l) = log.last() {
+                    last_line = Some(l.to_string());
+                }
+                if job["state"] != "running" {
+                    break job;
+                }
+                let _ = client.next_note(Duration::from_millis(500)).await;
+            };
+            if job["state"] != "done" {
+                anyhow::bail!("{}", job["error"].as_str().unwrap_or("it failed"));
+            }
+            let link = client.call("server.take_link", json!({ "id": id })).await?;
+            println!("{}", link["link"].as_str().unwrap_or(""));
+            eprintln!(
+                "That link adds the server in the app (Settings, Hosts, Add copied host). It works once, for 15 minutes."
+            );
+        }
+        ("remove", Some(t)) => {
+            let list = client.call("server.list", Value::Null).await?;
+            let found = list
+                .as_array()
+                .into_iter()
+                .flatten()
+                .find(|s| s["id"] == t.as_str() || s["target"] == t.as_str());
+            let Some(found) = found else { anyhow::bail!("no server {t}; see `bosun server list`") };
+            client
+                .call("server.remove", json!({ "id": found["id"], "delete_data": flag("--delete-data") }))
+                .await?;
+            println!("Stopped and removed from {}.", found["target"].as_str().unwrap_or(""));
+        }
+        _ => anyhow::bail!(
+            "usage: bosun server targets | check <ssh-host> | add <ssh-host> | list | remove <id|ssh-host>"
+        ),
     }
     Ok(())
 }

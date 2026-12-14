@@ -12,7 +12,10 @@ import { app, selectedHost } from '../store'
 import ModelSourcesSettings from './ModelSourcesSettings.vue'
 import SettingsGroup from './settings/SettingsGroup.vue'
 
-const host = computed(() => selectedHost.value ?? app.hosts[0] ?? null)
+// `hostKey`: one host's agents (a server just added); else the host of the chat on screen.
+// `compact`: the agents only, without model sources.
+const props = defineProps<{ hostKey?: string; compact?: boolean }>()
+const host = computed(() => (props.hostKey ? app.hosts.find((h) => h.key === props.hostKey) : null) ?? selectedHost.value ?? app.hosts[0] ?? null)
 // Read when the page opens: a new install or sign-in done in a terminal shows up.
 watch(
   () => host.value?.key,
@@ -199,6 +202,6 @@ const CARD = 'rounded-xl border border-border px-4 py-3'
       </div>
       <p v-if="error" class="mt-2 text-[13px] text-destructive" data-testid="agent-error">{{ error }}</p>
     </SettingsGroup>
-    <ModelSourcesSettings :host="host" />
+    <ModelSourcesSettings v-if="!compact" :host="host" />
   </div>
 </template>

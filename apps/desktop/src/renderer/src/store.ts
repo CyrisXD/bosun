@@ -121,6 +121,8 @@ export const app = reactive({
   /** ⌘F in the panel's Overview: the words its folds are filtered by, or null when closed. */
   panelFilter: null as string | null,
   createOpen: false,
+  /** The host the next New bot dialog starts on ("Create a bot on <host>"); empty = the chat's host. */
+  createHost: '',
   projectOpen: false,
   groupOpen: false,
   /** Projects whose workers are folded away in the sidebar. */
@@ -734,6 +736,15 @@ export async function pairHost(link: string): Promise<void> {
   probe.close()
   addHost({ key: `h_${info.id}`, url: parsed.url, token, local: false })
   saveHosts()
+}
+
+/** Drop a remote host from this app after Bosun stopped it on its machine: no access to hand back. */
+export function dropServerHost(key: string): void {
+  const host = app.hosts.find((h) => h.key === key)
+  if (!host || host.local) return
+  removeHost(key)
+  saveHosts()
+  if (!app.sel) openStart()
 }
 
 /** Drop a remote host from this app. Nothing on that host changes. */

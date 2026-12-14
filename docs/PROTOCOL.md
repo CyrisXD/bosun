@@ -360,6 +360,19 @@ the folder. A link is never written through.
   `changed {topic: "devices"}` on every change.
 - The terminal socket takes the same tokens (`{"token": …}` first, or a bearer header).
 
+## Servers over SSH (owner-only)
+Only this Mac's own app and CLI may call these (a paired device or a non-loopback socket gets
+`-32010`). `changed {topic: "servers"}` on job progress (at most every 250 ms) and list changes.
+- `server.targets` → `{ssh_hosts, tailscale: [{name, host, os, online}]}`.
+- `server.check {target, port?, bind_all?}` → `ServerCheck`: `os`, `arch`, `docker`
+  (`ok|denied|missing`), `disk_free_mb`, `address`, `listen_ip`, `running` (`""|ours|other`),
+  `plan` (`macos|docker|systemd|pair|none`), `steps`, `blockers`, `warnings`. SSH failures answer
+  `-32010` with what to run.
+- `server.install {target, port?, bind_all?}` → `ServerJob {id, state, steps, log, error, server,
+  link_ready}`; `server.job {id}` reads it again. `server.take_link {id}` → `{link}` once.
+- `server.list` → `Server[] {id, target, method, address, port, host_id, name}`.
+  `server.remove {id, delete_data?}`.
+
 ## Cards from the host itself (M15)
 - Claude Code's folder trust is not a card any more. The daemon marks a project's repository as
   trusted in the Claude Code account's config when the project is added (`project.add`), when

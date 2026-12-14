@@ -42,6 +42,7 @@ pub mod routines;
 pub mod rpc;
 pub mod sandbox;
 pub mod screens;
+pub mod servers;
 pub mod shells;
 pub mod side;
 pub mod signin;
@@ -119,6 +120,8 @@ pub struct Daemon {
     pub sims: simulators::Sims,
     /// The listener for other devices, on an address the owner picked.
     pub network: network::Network,
+    /// Servers being installed over SSH (`servers.rs`).
+    pub servers: servers::Servers,
     pub addr: std::sync::OnceLock<SocketAddr>,
     pub shutdown: CancellationToken,
 }
@@ -261,6 +264,7 @@ pub async fn start(config: Config) -> anyhow::Result<Handle> {
         localtools: localtools::LocalTools::default(),
         sims: simulators::Sims::default(),
         network: network::Network::default(),
+        servers: servers::Servers::default(),
         addr: std::sync::OnceLock::new(),
         shutdown: CancellationToken::new(),
     });

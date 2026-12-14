@@ -61,12 +61,17 @@ fn program(d: &Daemon, name: &str) -> Option<PathBuf> {
             }),
             "route" => Some(PathBuf::from("/sbin/route")).filter(|p| p.is_file()),
             "ipconfig" => Some(PathBuf::from("/usr/sbin/ipconfig")).filter(|p| p.is_file()),
+            // Linux (a server added over SSH): `ip route get` names the source address.
+            "ip" => ["/usr/sbin/ip", "/sbin/ip", "/usr/bin/ip", "/bin/ip"]
+                .iter()
+                .map(PathBuf::from)
+                .find(|p| p.is_file()),
             _ => None,
         },
     }
 }
 
-async fn output(d: &Daemon, name: &str, args: &[&str]) -> Option<String> {
+pub(crate) async fn output(d: &Daemon, name: &str, args: &[&str]) -> Option<String> {
     let mut cmd = Command::new(program(d, name)?);
     cmd.args(args).stdin(std::process::Stdio::null()).kill_on_drop(true);
     let out = tokio::time::timeout(Duration::from_secs(5), cmd.output()).await.ok()?.ok()?;
@@ -113,13 +118,23 @@ fn tailscale_range(ip: IpAddr) -> bool {
 
 /// This Mac's address on the network its default route uses (Wi-Fi or Ethernet).
 async fn lan(d: &Daemon) -> Option<IpAddr> {
-    let route = output(d, "route", &["-n", "get", "default"]).await?;
-    let iface = route.lines().find_map(|l| l.trim().strip_prefix("interface:"))?.trim().to_string();
-    let ip: IpAddr = output(d, "ipconfig", &["getifaddr", &iface]).await?.trim().parse().ok()?;
+    let ip = match output(d, "route", &["-n", "get", "default"]).await {
+        Some(route) => {
+            let iface = route.lines().find_map(|l| l.trim().strip_prefix("interface:"))?.trim().to_string();
+            output(d, "ipconfig", &["getifaddr", &iface]).await?.trim().parse().ok()?
+        }
+        None => linux_src(&output(d, "ip", &["-4", "route", "get", "1.1.1.1"]).await?)?,
+    };
     match ip {
         IpAddr::V4(v4) if v4.is_private() => Some(ip),
         _ => None,
     }
+}
+
+/// The `src` address in `ip route get` output.
+fn linux_src(out: &str) -> Option<IpAddr> {
+    let words: Vec<&str> = out.split_whitespace().collect();
+    words.windows(2).find(|w| w[0] == "src").and_then(|w| w[1].parse().ok())
 }
 
 impl Daemon {
@@ -242,7 +257,7 @@ impl Daemon {
 
 #[cfg(test)]
 mod tests {
-    use super::local_only;
+    use super::{linux_src, local_only};
 
     #[test]
     fn local_routes_stay_off_the_network() {
@@ -252,6 +267,13 @@ mod tests {
         assert!(local_only("/proxy/main/v1/messages"));
         assert!(!local_only("/rpc"));
         assert!(!local_only("/term/w1"));
+    }
+
+    #[test]
+    fn linux_names_its_source_address() {
+        let out = "1.1.1.1 via 10.0.0.1 dev eth0 src 10.0.0.9 uid 1000\n    cache\n";
+        assert_eq!(linux_src(out), Some("10.0.0.9".parse().unwrap()));
+        assert_eq!(linux_src("garbage"), None);
     }
 
     #[test]

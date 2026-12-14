@@ -1277,6 +1277,99 @@ proto! {
         pub phone: bool,
     }
 
+    /// Machines the owner could add as a server: SSH config aliases and Tailscale peers.
+    pub struct ServerTargets {
+        /// `Host` aliases from `~/.ssh/config` (no wildcards).
+        pub ssh_hosts: Vec<String>,
+        pub tailscale: Vec<TailscalePeer>,
+    }
+
+    /// A computer on the owner's tailnet.
+    pub struct TailscalePeer {
+        /// Its name as Tailscale shows it.
+        pub name: String,
+        /// What to SSH to: its MagicDNS name, else its address.
+        pub host: String,
+        /// "linux", "macOS"…
+        pub os: String,
+        pub online: bool,
+    }
+
+    /// What Bosun found on a machine over SSH, and what installing there would do.
+    pub struct ServerCheck {
+        pub target: String,
+        /// "Darwin" or "Linux" (from `uname -s`).
+        pub os: String,
+        pub os_version: String,
+        /// "arm64" or "amd64".
+        pub arch: String,
+        pub user: String,
+        pub hostname: String,
+        /// "ok" (usable without sudo), "denied" (there but not usable by this user) or "missing".
+        pub docker: String,
+        pub disk_free_mb: u64,
+        /// Its Tailscale name, when Tailscale runs there.
+        pub tailscale: Option<String>,
+        /// What the pairing link will name: its Tailscale name, else its address on the network.
+        pub address: String,
+        /// The one address the daemon listens on for other devices; "all" when the owner chose
+        /// every interface.
+        pub listen_ip: String,
+        pub port: u16,
+        /// "" (nothing), "ours" (a server Bosun installed) or "other" (a bosund Bosun did not install).
+        pub running: String,
+        /// The version of a server Bosun installed there earlier.
+        pub installed_version: Option<String>,
+        /// "macos", "docker", "systemd", "pair" (already installed: pair only) or "none".
+        pub plan: String,
+        /// What installing will do, in order, in words.
+        pub steps: Vec<String>,
+        /// Why it cannot be installed now, each with what to do.
+        pub blockers: Vec<String>,
+        pub warnings: Vec<String>,
+    }
+
+    /// An install or a removal running on the owner's Mac.
+    pub struct ServerJob {
+        pub id: String,
+        pub target: String,
+        /// "running", "done" or "failed".
+        pub state: String,
+        pub steps: Vec<ServerStep>,
+        /// The last lines of output (pairing links are never in it).
+        pub log: Vec<String>,
+        pub error: String,
+        /// The server, once it is installed.
+        pub server: Option<Server>,
+        /// A pairing link waits for `server.take_link`.
+        pub link_ready: bool,
+        pub started_at: i64,
+        pub finished_at: Option<i64>,
+    }
+
+    pub struct ServerStep {
+        pub key: String,
+        pub label: String,
+        /// "waiting", "running", "done", "skipped" or "failed".
+        pub state: String,
+    }
+
+    /// A server Bosun installed over SSH, so it can be stopped and removed again.
+    pub struct Server {
+        pub id: String,
+        /// The SSH target it was installed through.
+        pub target: String,
+        /// "launchd", "docker" or "systemd".
+        pub method: String,
+        /// What the pairing link named.
+        pub address: String,
+        pub port: u16,
+        /// The id of the host there (`host.info`), to match it with the app's hosts.
+        pub host_id: String,
+        pub name: String,
+        pub added_at: i64,
+    }
+
     /// A client paired with this host: another machine's app, a phone, a CLI.
     pub struct Device {
         pub id: String,

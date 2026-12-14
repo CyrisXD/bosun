@@ -1,0 +1,12 @@
+#!/bin/sh
+# A stand-in CLI for the fake remote: status, rpc host.listen and pair.
+[ "$1" = --home ] && shift 2
+case "$1" in
+  status)
+    f="$HOME/.fake/bosund.pid"
+    [ -f "$f" ] && kill -0 "$(cat "$f")" 2>/dev/null || { echo "bosun: no daemon" >&2; exit 1; }
+    echo "{\"id\":\"host_fake1\",\"name\":\"$FAKE_HOST\",\"tag\":\"\",\"version\":\"0.1.0\",\"protocol\":1}"
+    ;;
+  rpc) echo "$2 $3" >> "$HOME/.fake/rpc.log"; echo "{}" ;;
+  pair) echo "bosun://pair/$2?code=2222222222222222222222222222222222222222222222222222222222222222" ;;
+esac

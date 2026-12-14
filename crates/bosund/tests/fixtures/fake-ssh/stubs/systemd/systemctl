@@ -1,0 +1,15 @@
+#!/bin/sh
+echo "systemctl $*" >> "$HOME/.fake/systemctl.log"
+pidf="$HOME/.fake/bosund.pid"
+unit="$HOME/.config/systemd/user/bosund.service"
+case "$2" in
+  restart)
+    [ -f "$pidf" ] && kill "$(cat "$pidf")" 2>/dev/null
+    prog=$(sed -n 's/^ExecStart=//p' "$unit")
+    envs=$(sed -n 's/^Environment=//p' "$unit")
+    # shellcheck disable=SC2086
+    (env $envs "$prog" >> "$HOME/.fake/bosund.log" 2>&1 & echo $! > "$pidf")
+    ;;
+  disable) [ -f "$pidf" ] && kill "$(cat "$pidf")" 2>/dev/null; rm -f "$pidf" ;;
+esac
+exit 0

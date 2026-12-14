@@ -57,7 +57,8 @@ watch(
     harness.value = ''
     mode.value = 'ask'
     error.value = ''
-    hostKey.value = app.sel?.host ?? app.hosts[0]?.key ?? 'local'
+    hostKey.value = (app.createHost && app.hosts.some((h) => h.key === app.createHost) ? app.createHost : '') || (app.sel?.host ?? app.hosts[0]?.key ?? 'local')
+    app.createHost = ''
     // Start on a colour no bot on this host uses yet.
     const used = new Set(app.hosts.flatMap((h) => h.bots.map((b) => b.colour)))
     colour.value = BOT_COLORS.find((c) => !used.has(c.hex))?.hex ?? BOT_COLORS[0].hex

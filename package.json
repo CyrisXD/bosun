@@ -1,6 +1,7 @@
 {
   "name": "bosun",
   "private": true,
+  "license": "AGPL-3.0-only",
   "packageManager": "pnpm@12.26.0",
   "scripts": {
     "check": "sh scripts/check.sh",

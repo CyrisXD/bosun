@@ -46,6 +46,8 @@ pnpm dev
 
 ## License
 
-No license yet: all rights reserved.
+Bosun is free software under the [GNU Affero General Public License v3.0](LICENSE)
+(AGPL-3.0-only). If you share a changed version, or run one as a service for others, you must
+share its source under the same license.
 
 A [Sudolabs](https://sudolabs.nz) project.

@@ -2040,3 +2040,11 @@ that fails to load as "Picture no longer available", so they read the same.
   list and must keep editing.
 - New worktrees clone the installed `node_modules` copy-on-write, only when the lock files are
   byte-equal, so a worker never starts on packages from another lock file.
+
+## 2026-12-16 License: AGPL-3.0-only
+- Choice: the whole repo is under the GNU AGPL v3.0, "only" (not "or later").
+- Why: it is OSI-approved open source (needed for programs like Codex for OSS), and anyone who
+  ships a changed Bosun or runs one as a service must share their changes, so nobody can take it
+  closed. The owner holds all the copyright and can still offer other licenses.
+- Follow-up: outside contributions need a contributor agreement before they are merged, or the
+  owner can no longer relicense alone.

@@ -2451,7 +2451,7 @@ mod tests {
 
     #[test]
     fn targets_are_checked() {
-        for ok in ["mini", "me@mini", "mini.tail9d6074.ts.net", "me@100.64.1.2", "box-1_a", "fe80::1"] {
+        for ok in ["mini", "me@mini", "mini.tail1234.ts.net", "me@100.64.1.2", "box-1_a", "fe80::1"] {
             assert!(valid_target(ok), "{ok}");
         }
         for bad in [
@@ -2618,23 +2618,23 @@ mod tests {
         // The owner's case: `Host m1` (HostName m1-pro, User m1pro) and the peer m1-pro.
         let peers = vec![
             (
-                peer("m1-pro", "m1-pro.tail9d6074.ts.net", "100.64.0.9", "macOS", true),
-                resolved("me", "m1-pro.tail9d6074.ts.net"),
+                peer("m1-pro", "m1-pro.tail1234.ts.net", "100.64.0.9", "macOS", true),
+                resolved("me", "m1-pro.tail1234.ts.net"),
             ),
             (
-                peer("nas", "nas.tail9d6074.ts.net", "100.64.0.5", "linux", false),
-                resolved("me", "nas.tail9d6074.ts.net"),
+                peer("nas", "nas.tail1234.ts.net", "100.64.0.5", "linux", false),
+                resolved("me", "nas.tail1234.ts.net"),
             ),
             (
-                peer("pi", "pi.tail9d6074.ts.net", "100.64.0.6", "linux", true),
-                resolved("me", "pi.tail9d6074.ts.net"),
+                peer("pi", "pi.tail1234.ts.net", "100.64.0.6", "linux", true),
+                resolved("me", "pi.tail1234.ts.net"),
             ),
             (peer("box", "", "100.64.0.8", "linux", true), resolved("root", "100.64.0.8")),
         ];
         let aliases = vec![
             ("m1".to_string(), resolved("m1pro", "M1-PRO")),
             // By MagicDNS name and by Tailscale address.
-            ("storage".to_string(), resolved("admin", "nas.tail9d6074.ts.net.")),
+            ("storage".to_string(), resolved("admin", "nas.tail1234.ts.net.")),
             ("raspi".to_string(), resolved("pi", "100.64.0.6")),
             ("work".to_string(), resolved("me", "work.example.com")),
         ];
@@ -2648,10 +2648,10 @@ mod tests {
             [
                 // Online first, by name; then SSH-only; then offline.
                 ("100.64.0.8", "", "root", "", Some(true)),
-                ("m1", "m1", "m1pro", "m1-pro.tail9d6074.ts.net", Some(true)),
-                ("raspi", "raspi", "pi", "pi.tail9d6074.ts.net", Some(true)),
+                ("m1", "m1", "m1pro", "m1-pro.tail1234.ts.net", Some(true)),
+                ("raspi", "raspi", "pi", "pi.tail1234.ts.net", Some(true)),
                 ("work", "work", "me", "", None),
-                ("storage", "storage", "admin", "nas.tail9d6074.ts.net", Some(false)),
+                ("storage", "storage", "admin", "nas.tail1234.ts.net", Some(false)),
             ]
         );
         let m1 = &rows[1];
@@ -2666,7 +2666,7 @@ mod tests {
     #[test]
     fn a_refused_target_offers_the_aliases_that_reach_the_same_machine() {
         let peers = vec![(
-            peer("m1-pro", "m1-pro.tail9d6074.ts.net", "100.64.0.9", "macOS", true),
+            peer("m1-pro", "m1-pro.tail1234.ts.net", "100.64.0.9", "macOS", true),
             resolved("me", "x"),
         )];
         let aliases = vec![
@@ -2678,7 +2678,7 @@ mod tests {
         let names = |v: Vec<ServerMachine>| v.into_iter().map(|m| m.alias).collect::<Vec<_>>();
         // The peer's MagicDNS name, typed or picked before: the alias m1 reaches it.
         assert_eq!(
-            names(alternatives("m1-pro.tail9d6074.ts.net", "m1-pro.tail9d6074.ts.net", &rows)),
+            names(alternatives("m1-pro.tail1234.ts.net", "m1-pro.tail1234.ts.net", &rows)),
             ["m1"]
         );
         assert_eq!(names(alternatives("me@100.64.0.9", "100.64.0.9", &rows)), ["m1"]);

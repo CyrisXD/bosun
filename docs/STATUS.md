@@ -26,6 +26,10 @@ Updated 2026-12-15.
 
 The computer work that was not committed when phase 2 started is on `main`: `8aebffa` (desktops with a live screen, seats and control leases) and `b1fd87d` (M8 follow-up: shell and desktop in separate containers). There is no `wip/computers` branch. Nothing was pushed; the repo has no remote.
 
+## Full model names in the model list (2026-12-15)
+- Each row in the model list shows the whole id (wrapped when long) with its note underneath, so
+  `openrouter/deepseek/…` models that differ only at the end can be told apart.
+
 ## Who does the work, and faster workers (2026-12-15)
 - A project manager's Workers card has a three-way switch, "Who does the work": **Auto** (default:
   small changes itself, workers for larger or parallel work), **Model** (no worker tools at all) and

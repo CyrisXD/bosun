@@ -533,6 +533,12 @@ test('app settings are a page with a grouped nav; models are searched in a list;
     await expect(list.locator('[data-model="deep fake"]')).toContainText('Use this name')
     const found = await list.locator('[data-model]').evaluateAll((els) => els.map((e) => e.getAttribute('data-model') ?? ''))
     expect(found).toEqual(['fake-deep', 'deep fake'])
+    // A long name is shown whole, wrapped rather than cut off.
+    const long = 'openrouter/deepseek/deepseek-chat-v3.1-terminus-extended'
+    await field.fill(long)
+    const name = list.locator(`[data-model="${long}"] [data-testid="model-name"]`)
+    await expect(name).toHaveText(long)
+    expect(await name.evaluate((e) => e.scrollWidth <= e.clientWidth)).toBe(true)
     await field.fill('haiku')
     await list.locator('[data-model="haiku"]').click()
     await expect(field).toHaveValue('haiku')

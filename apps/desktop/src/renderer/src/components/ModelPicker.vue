@@ -114,15 +114,18 @@ function onKey(e: KeyboardEvent): void {
     </PopoverAnchor>
     <PopoverPortal>
       <PopoverContent
-        align="start" :side-offset="4" class="no-drag z-[60] w-(--reka-popover-trigger-width) min-w-56 rounded-xl border border-border bg-popover p-1 text-[13px] outline-none"
+        align="start" :side-offset="4" class="no-drag z-[60] w-(--reka-popover-trigger-width) min-w-72 rounded-xl border border-border bg-popover p-1 text-[13px] outline-none"
         data-testid="model-list" @open-auto-focus.prevent @close-auto-focus.prevent @interact-outside="(e) => (anchor?.contains(e.target as Node) ? e.preventDefault() : hide())">
         <div ref="list" class="scroll max-h-64 overflow-y-auto" role="listbox" :aria-label="label" @mousedown.prevent>
           <!-- mousedown is held back so the field keeps the focus and the click lands. -->
           <button
             v-for="(r, i) in rows" :key="`${r.id}:${r.note}`" type="button" role="option" :aria-selected="r.id === model" :data-at="i === at ? 1 : undefined" :data-model="r.id" tabindex="-1"
             class="flex min-h-8 w-full items-center gap-2 rounded-lg px-2.5 py-1 text-left" :class="i === at && 'bg-accent'" @mousedown.prevent @mousemove="at = i" @click="pick(r.id)">
-            <span class="min-w-0 flex-1 truncate" :class="!r.id && 'text-muted-foreground'">{{ r.label }}</span>
-            <span v-if="r.note" class="shrink-0 text-xs text-faint-foreground">{{ r.note }}</span>
+            <!-- The whole id, wrapped if long: names like openrouter/deepseek/… differ only at the end. -->
+            <span class="flex min-w-0 flex-1 flex-col">
+              <span class="break-all" :class="!r.id && 'text-muted-foreground'" data-testid="model-name">{{ r.label }}</span>
+              <span v-if="r.note" class="text-xs text-faint-foreground">{{ r.note }}</span>
+            </span>
             <Check v-if="r.id === model" :size="14" class="shrink-0 text-muted-foreground" />
           </button>
           <p v-if="!rows.length" class="px-2.5 py-2 text-muted-foreground">No models.</p>

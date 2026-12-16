@@ -26,6 +26,15 @@ Updated 2026-12-15.
 
 The computer work that was not committed when phase 2 started is on `main`: `8aebffa` (desktops with a live screen, seats and control leases) and `b1fd87d` (M8 follow-up: shell and desktop in separate containers). There is no `wip/computers` branch. Nothing was pushed; the repo has no remote.
 
+## Browser pane reads frames (2026-12-16)
+- `browser_open` and `browser_read` also return the text of frames inside the page, each under its
+  address, so a bot can read an embedded document such as a claude.ai artifact (it lives in a frame
+  from another site). The app's main process reads each frame (`bosun:pane-frames`); the daemon asks
+  for it with a new pane request kind, `frames`, tied to the checked site like `eval`. Frames on the
+  owner's own computer are left out, as such a page is. An older app that has no `frames` gives the
+  page's own text as before. Clicking and typing still reach only the top page.
+- Tests: `tests/pane.rs` and `e2e/browser.spec.ts` (a frame from another port is read).
+
 ## Full model names in the model list (2026-12-15)
 - Each row in the model list shows the whole id (wrapped when long) with its note underneath, so
   `openrouter/deepseek/…` models that differ only at the end can be told apart.

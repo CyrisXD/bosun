@@ -68,7 +68,7 @@ fn fake_app(h: &Handle, on: Arc<AtomicBool>) -> tokio::task::JoinHandle<()> {
                 // A script comes with the address it may run at.
                 let asked: Value = serde_json::from_str(r["arg"].as_str().unwrap_or("")).unwrap_or_default();
                 let arg = asked["script"].as_str().unwrap_or("");
-                if matches!(r["kind"].as_str(), Some("eval" | "shot")) {
+                if matches!(r["kind"].as_str(), Some("eval" | "shot" | "frames")) {
                     assert_eq!(asked["at"], json!(here), "the script is tied to the page that was checked");
                 }
                 let value = match r["kind"].as_str().unwrap_or("") {
@@ -83,6 +83,7 @@ fn fake_app(h: &Handle, on: Arc<AtomicBool>) -> tokio::task::JoinHandle<()> {
                         )
                     }
                     "eval" => json!(arg.contains("Save") || arg.contains("#name")),
+                    "frames" => json!("--- Frame: https://embed.invalid/ ---\nRead from a frame"),
                     // The smallest thing that starts like a PNG.
                     "shot" => json!("iVBORw0KGgo="),
                     _ => Value::Null,
@@ -233,6 +234,7 @@ async fn a_project_bot_drives_the_pane_and_asks_before_another_site() {
     // Read, click, type and a picture, all in that page.
     let text = text_of(&say(&c, chat, "[[show:browser_read {}]]").await);
     assert!(text.contains("Demo (index.html)") && text.contains("Read from the page"), "{text}");
+    assert!(text.contains("Read from a frame"), "a frame inside the page is read too: {text}");
     let text = text_of(&say(&c, chat, r#"[[show:browser_click {"target":"Save"}]]"#).await);
     assert!(text.contains("Clicked Save."), "{text}");
     let text = text_of(&say(&c, chat, r##"[[show:browser_type {"selector":"#name","text":"Ada"}]]"##).await);

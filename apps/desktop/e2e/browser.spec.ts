@@ -1,6 +1,7 @@
 import { expect, test } from '@playwright/test'
 import { execFileSync } from 'node:child_process'
 import { mkdtempSync, rmSync, writeFileSync } from 'node:fs'
+import { createServer as httpServer } from 'node:http'
 import { createServer } from 'node:net'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -24,14 +25,19 @@ const PAGE = `<!doctype html><title>Harbor demo</title>
 <input id="name" placeholder="Name" oninput="document.getElementById('hello').textContent='Hello, '+this.value">
 <p id="hello"></p>
 <p id="iso"></p><script>document.getElementById('iso').textContent = 'node:' + typeof require + ' process:' + typeof process + ' shell:' + typeof window.bosunShell</script>
-<a href="about.html">About</a>`
+<a href="about.html">About</a>
+<iframe src="EMBED" width="300" height="80"></iframe>`
 
 test('the browser pane: the owner and the bot open pages in it, and the project runs from the panel', async () => {
   const tmp = mkdtempSync(join(tmpdir(), 'bosun-e2e-browser-'))
   const repo = join(tmp, 'harbor')
   const port = await freePort()
   execFileSync('git', ['init', '-q', '-b', 'main', repo])
-  writeFileSync(join(repo, 'index.html'), PAGE)
+  // A document from another site inside the page, as claude.ai shows an artifact.
+  const embed = httpServer((_req, res) => res.writeHead(200, { 'content-type': 'text/html' }).end('<p>Drawn inside the frame</p>'))
+  await new Promise<void>((done) => embed.listen(0, '127.0.0.1', done))
+  const embedUrl = `http://127.0.0.1:${(embed.address() as { port: number }).port}/`
+  writeFileSync(join(repo, 'index.html'), PAGE.replace('EMBED', embedUrl))
   writeFileSync(join(repo, 'about.html'), '<!doctype html><title>About Harbor</title><h1>About this demo</h1><script>console.error("about is unfinished")</script>')
   writeFileSync(join(repo, '.env'), 'SECRET=hunter2\n')
   writeFileSync(join(repo, 'package.json'), JSON.stringify({ name: 'harbor', scripts: { dev: 'node server.mjs' } }))
@@ -79,6 +85,8 @@ createServer((req, res) => {
     await expect(lastReply).toContainText('Harbor is afloat')
     // The page is a stranger: nothing of the app or of Node is in it.
     await expect(lastReply).toContainText('node:undefined process:undefined shell:undefined')
+    // A frame from another site inside it is read too.
+    await expect(lastReply).toContainText('Drawn inside the frame')
     await say(page, '[[do:browser_click {"target":"Count"}]] [[do:browser_type {"selector":"#name","text":"Mira"}]] [[show:browser_read {}]]')
     await expect(lastReply).toContainText('Clicked 1 times')
     await expect(lastReply).toContainText('Hello, Mira')
@@ -207,6 +215,7 @@ createServer((req, res) => {
     await shot(page, 'browser-pane-light.png')
     rpc('command.stop', { project_id: added.project.id, name: 'dev' })
   } finally {
+    embed.close()
     await t.close()
     rmSync(tmp, { recursive: true, force: true })
   }

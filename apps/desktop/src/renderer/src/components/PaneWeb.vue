@@ -117,6 +117,16 @@ const on: Record<string, (e: WebEvent) => void> = {
   },
 }
 
+/** The text of the frames inside the page (an embedded document, such as a claude.ai artifact),
+ * each under its address. A frame on this computer is left out, as the page itself would be. */
+async function frameText(w: Web): Promise<string> {
+  const frames = await window.bosunShell.paneFrames(w.getWebContentsId()).catch(() => [])
+  return frames
+    .filter((f) => !originOf(toHost(props.host, f.url)).includes(APP_DEVICE))
+    .map((f) => `--- Frame: ${toHost(props.host, f.url)} ---\n${f.text.trim()}`)
+    .join('\n\n')
+}
+
 /** What a bot's tool asked of this page. */
 async function carryOut(r: PaneRequest): Promise<unknown> {
   const w = web.value
@@ -129,7 +139,9 @@ async function carryOut(r: PaneRequest): Promise<unknown> {
     await sleep(300)
     // A page on this computer is not the host's to read (see paneUrl): only where it is, is told.
     const mine = (): boolean => originOf(toHost(props.host, w.getURL())).includes(APP_DEVICE)
-    const text = e.failed || mine() ? '' : await w.executeJavaScript("document.body ? document.body.innerText : ''").catch(() => '')
+    const top = e.failed || mine() ? '' : String(await w.executeJavaScript("document.body ? document.body.innerText : ''").catch(() => ''))
+    const frames = e.failed || mine() ? '' : await frameText(w)
+    const text = [top.trim(), frames].filter(Boolean).join('\n\n')
     if (mine()) return { url: toHost(props.host, w.getURL()), title: '', text: '', failed: '', errors: [] }
     return { url: toHost(props.host, w.getURL()), title: w.getTitle(), text, failed: e.failed, errors: [...e.errors] }
   }
@@ -147,6 +159,12 @@ async function carryOut(r: PaneRequest): Promise<unknown> {
       const out = (await w.executeJavaScript(guarded, true)) as { moved?: boolean; value?: unknown }
       if (!out || out.moved) throw gone()
       return out.value ?? null
+    }
+    case 'frames': {
+      if (originOf(w.getURL()) !== site) throw gone()
+      const text = await frameText(w)
+      if (originOf(w.getURL()) !== site) throw gone()
+      return text
     }
     case 'shot': {
       if (originOf(w.getURL()) !== site) throw gone()

@@ -33,6 +33,8 @@ const shell = {
   openExternal: (url: string) => ipcRenderer.invoke('bosun:open-external', url) as Promise<void>,
   /** A picture of a browser pane's page (base64 PNG), by its web contents id. */
   paneShot: (id: number) => ipcRenderer.invoke('bosun:pane-shot', id) as Promise<string | null>,
+  /** The text of the frames inside a browser pane's page, by its web contents id. */
+  paneFrames: (id: number) => ipcRenderer.invoke('bosun:pane-frames', id) as Promise<{ url: string; text: string }[]>,
   /** Forget the browser pane's cookies, storage and cache. */
   paneClear: () => ipcRenderer.invoke('bosun:pane-clear') as Promise<void>,
   /** The number on the Dock icon: chats that need the owner or have replies not yet read. 0 clears it. */

@@ -690,12 +690,26 @@ impl Daemon {
         let script = "JSON.stringify({ url: location.href, title: document.title, text: document.body ? document.body.innerText : '' })";
         let v = self.pane_eval(&bot.id, &here, script.into()).await?;
         let v: Value = serde_json::from_str(v.as_str().unwrap_or("{}")).unwrap_or_default();
+        // Frames inside the page (an embedded document, such as a claude.ai artifact) are pages
+        // of their own, which the script above cannot read: the app reads them. An app from
+        // before this could not, and the page's own text is still worth giving.
+        let arg = json!({ "at": here }).to_string();
+        let frames = match self.pane_ask(&bot.id, "frames", arg, DONE_WITHIN).await {
+            Ok(f) => f.as_str().unwrap_or("").trim().to_string(),
+            Err(PaneErr::Failed(e)) if e.starts_with("moved:") => return Err(moved(e)),
+            Err(_) => String::new(),
+        };
+        let text = [v["text"].as_str().unwrap_or("").trim(), &frames]
+            .into_iter()
+            .filter(|t| !t.is_empty())
+            .collect::<Vec<_>>()
+            .join("\n\n");
         let shown = self.pane_of(&bot.id).url;
         Ok(format!(
             "{} ({})\n\n{}",
             v["title"].as_str().unwrap_or(""),
             if shown.is_empty() { v["url"].as_str().unwrap_or("") } else { &shown },
-            cut(v["text"].as_str().unwrap_or("").trim(), MAX_PAGE_CHARS)
+            cut(&text, MAX_PAGE_CHARS)
         ))
     }
 

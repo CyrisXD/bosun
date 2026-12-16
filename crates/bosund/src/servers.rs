@@ -2677,10 +2677,7 @@ mod tests {
         let rows = merge_targets(&aliases, &peers);
         let names = |v: Vec<ServerMachine>| v.into_iter().map(|m| m.alias).collect::<Vec<_>>();
         // The peer's MagicDNS name, typed or picked before: the alias m1 reaches it.
-        assert_eq!(
-            names(alternatives("m1-pro.tail1234.ts.net", "m1-pro.tail1234.ts.net", &rows)),
-            ["m1"]
-        );
+        assert_eq!(names(alternatives("m1-pro.tail1234.ts.net", "m1-pro.tail1234.ts.net", &rows)), ["m1"]);
         assert_eq!(names(alternatives("me@100.64.0.9", "100.64.0.9", &rows)), ["m1"]);
         // A LAN alias is matched by its host name.
         assert_eq!(names(alternatives("192.168.1.20", "192.168.1.20", &rows)), ["m1-lan"]);

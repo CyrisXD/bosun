@@ -223,6 +223,25 @@ ipcMain.handle('bosun:pane-shot', async (e, id: unknown) => {
     if (guest.debugger.isAttached()) guest.debugger.detach()
   }
 })
+// The text of the frames inside a pane's page (an embedded document, such as a claude.ai
+// artifact, is a page of its own that the page's script cannot read). Only for a pane of the
+// window that asks.
+ipcMain.handle('bosun:pane-frames', async (e, id: unknown) => {
+  const guest = typeof id === 'number' ? webContents.fromId(id) : undefined
+  if (!guest || guest.getType() !== 'webview' || guest.hostWebContents !== e.sender) return []
+  const late = new Promise<string>((done) => setTimeout(() => done(''), 2000))
+  const frames = guest.mainFrame.framesInSubtree.filter((f) => f !== guest.mainFrame).slice(0, 20)
+  const read = await Promise.all(
+    frames.map(async (f) => {
+      const text = await Promise.race([
+        f.executeJavaScript("document.body ? document.body.innerText : ''").then(String, () => ''),
+        late,
+      ])
+      return { url: f.url, text }
+    }),
+  )
+  return read.filter((f) => f.text.trim())
+})
 ipcMain.handle('bosun:pane-clear', async () => {
   const pane = session.fromPartition(PANE_PARTITION)
   await pane.clearStorageData()

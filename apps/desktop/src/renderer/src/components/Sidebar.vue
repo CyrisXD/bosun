@@ -611,9 +611,10 @@ const ICON_BUTTON = 'grid size-8 shrink-0 place-items-center rounded-lg text-mut
       :aria-valuenow="sidebarWidth" :aria-valuemin="SIDEBAR_MIN" :aria-valuemax="SIDEBAR_MAX" tabindex="0" data-testid="sidebar-resize" @pointerdown.prevent="startResize" @keydown="nudge" />
 
     <!-- The sections rail: a tile a section, the one on screen lit; + makes another. -->
-    <div v-if="app.rail" class="flex shrink-0 flex-col border-r border-border" :style="{ width: `${RAIL}px` }" data-testid="section-rail" @dragend="endDrag">
+    <div v-if="app.rail" class="flex shrink-0 flex-col" :style="{ width: `${RAIL}px` }" data-testid="section-rail" @dragend="endDrag">
       <div class="drag h-11 shrink-0" />
-      <div ref="rail" class="scroll flex min-h-0 flex-1 flex-col items-center gap-1 px-2 pt-1 pb-2">
+      <!-- The divider starts below the title bar: the window buttons sit across it. -->
+      <div ref="rail" class="scroll flex min-h-0 flex-1 flex-col items-center gap-1 border-r border-border px-2 pt-1 pb-2">
         <div role="tablist" aria-orientation="vertical" aria-label="Sections" class="flex w-full flex-col items-center gap-1">
         <template v-for="h in hosts" :key="h.key">
           <div v-if="many" class="mt-1 flex w-full items-center justify-center gap-1 text-[10px] text-faint-foreground" :title="h.host.state === 'open' ? 'Online' : 'Offline'" aria-hidden="true" data-testid="rail-host">

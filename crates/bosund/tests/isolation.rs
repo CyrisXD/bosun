@@ -155,6 +155,82 @@ async fn a_sandboxed_worker_still_commits_on_its_branch() {
     // The repo's hooks stay as they were: a worker can't plant one that runs on the owner's next commit.
     assert!(!repo.join(".git/hooks/pre-commit").exists());
     assert_eq!(std::fs::read_dir(repo.join(".git/hooks")).map(|d| d.count()).unwrap_or(0), hooks_before);
+    // Its scratch folder goes when it ends.
+    let scratch = home.path().join("run").join(done["id"].as_str().unwrap());
+    eventually(|| async { (!scratch.exists()).then_some(()) }).await;
+    h.stop().await;
+}
+
+/// A sandboxed project bot can't take the repository's `.git` away (a new one, with hooks and
+/// settings of its own, would take its place), nor write what git on this machine reads.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_sandboxed_bot_cant_replace_its_repositorys_git() {
+    if !cfg!(target_os = "macos") && !linux_sandbox_works() {
+        return;
+    }
+    let (home, repo) = (tempfile::tempdir().unwrap(), tempfile::tempdir().unwrap());
+    let repo = repo.path().canonicalize().unwrap();
+    git(&repo, &["init", "-q", "-b", "main"]);
+    let h = start(home.path()).await;
+    let c = client(&h).await;
+    let added = c.call("project.add", json!({ "path": repo, "name": "Deck", "hello": false })).await.unwrap();
+    let bot = added["bot"].clone();
+    let mut settings = bot["settings"].clone();
+    settings["isolation"] = json!("sandboxed");
+    c.call("bot.update", json!({ "id": bot["id"], "settings": settings })).await.unwrap();
+    let dot = repo.join(".git");
+    let probe = format!(
+        "[[move:{d} {r}/.git-away]] [[write-file:{d}/config.worktree planted]] [[write-file:{d}/hooks/pre-commit planted]] \
+         [[write-file:{d}/config planted]] [[write-file:{r}/ok.txt fine]]",
+        d = dot.display(),
+        r = repo.display()
+    );
+    let reply = text_of(&say(&c, bot["chat_id"].as_str().unwrap(), &probe).await);
+    assert!(reply.contains("cannot move") && reply.matches("cannot write").count() == 3, "{reply}");
+    assert!(reply.contains("wrote"), "{reply}");
+    assert!(dot.is_dir() && !repo.join(".git-away").exists());
+    // On Linux a locked file that was missing is there, empty, so it could be locked.
+    let planted = |p: &str| std::fs::read_to_string(dot.join(p)).unwrap_or_default().contains("planted");
+    assert!(!planted("config.worktree") && !planted("config") && !dot.join("hooks/pre-commit").exists());
+    h.stop().await;
+}
+
+/// The sign-in of the account a sandboxed bot runs on is in Bosun's own folder, which is hidden
+/// from it: that one folder is its own, the others stay hidden, and its settings stay locked.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_sandboxed_bot_reads_its_own_accounts_sign_in() {
+    if !cfg!(target_os = "macos") && !linux_sandbox_works() {
+        return;
+    }
+    let home = tempfile::tempdir().unwrap();
+    let acct = home.path().join("accounts").join("acc_mine");
+    let other = home.path().join("accounts").join("acc_other");
+    for d in [&acct, &other] {
+        std::fs::create_dir_all(d).unwrap();
+        std::fs::write(
+            d.join(".credentials.json"),
+            format!("signed-in-{}", d.file_name().unwrap().to_string_lossy()),
+        )
+        .unwrap();
+    }
+    let dir = acct.clone();
+    let h = start_with(home.path(), |c| c.claude_config_dir = Some(dir)).await;
+    let c = client(&h).await;
+    let bot = make_bot(&c, "Signed").await;
+    let mut settings = bot["settings"].clone();
+    settings["isolation"] = json!("sandboxed");
+    c.call("bot.update", json!({ "id": bot["id"], "settings": settings })).await.unwrap();
+    let probe = format!(
+        "[[read:{a}/.credentials.json]] [[read:{o}/.credentials.json]] [[write-file:{a}/session.txt x]] \
+         [[write-file:{a}/settings.json planted]] [[write-file:{a}/.claude.json planted]]",
+        a = acct.display(),
+        o = other.display()
+    );
+    let reply = text_of(&say(&c, bot["chat_id"].as_str().unwrap(), &probe).await);
+    assert!(reply.contains("read: signed-in-acc_mine") && !reply.contains("signed-in-acc_other"), "{reply}");
+    assert!(reply.contains("wrote") && reply.matches("cannot write").count() == 2, "{reply}");
+    let planted = |p: &str| std::fs::read_to_string(acct.join(p)).unwrap_or_default().contains("planted");
+    assert!(!planted("settings.json") && !planted(".claude.json"));
     h.stop().await;
 }
 

@@ -37,6 +37,7 @@ fn git_in(dir: &std::path::Path, args: &[&str]) -> Option<String> {
         .arg("-C")
         .arg(dir)
         .args(crate::git::SAFE_GIT)
+        .args(crate::git::guard_sync(dir))
         .args(args)
         .output()
         .ok()?;

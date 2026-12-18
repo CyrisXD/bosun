@@ -234,6 +234,7 @@ pub async fn start(config: Config) -> anyhow::Result<Handle> {
     let db = db::Db::open(&config.db_path()).context("open database")?;
     db.close_stale_messages()?;
     workers::close_stale_workers(&db, config.clock.now_ms())?;
+    workers::clear_worker_scratch(&config.home);
     let token = load_or_create_token(&config)?;
     let name = config.host_name.clone().unwrap_or_else(machine_name);
     let (id, name, tag) = db.local_host(&name, config.clock.now_ms())?;

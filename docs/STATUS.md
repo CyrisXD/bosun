@@ -1,6 +1,6 @@
 # Bosun status
 
-Updated 2026-12-18.
+Updated 2026-12-19.
 
 | Milestone | Status | Notes |
 |---|---|---|
@@ -46,16 +46,57 @@ Three read-through reviews (daemon core, daemon edges, app); fixed:
   `resource` to the server's own site, and a server URL with a query keeps it. Android deep links
   and app ids are quoted for the device shell. `bosun watch` exits when the daemon goes away. A
   local model app started by Bosun is reaped.
-- Not fixed yet (bigger, need the owner's call): a VM agent has `.git` (hooks and config) writable,
-  and a sandboxed one can point a worktree's `.git` file elsewhere, so git run on the host can still
-  read config the agent wrote (filters, diff drivers); `~/.claude.json`, `~/.pi` and missing lock
-  paths on Linux are writable from the sandbox; one bot's network gate can be used by another (no
-  token on the gate; `/tmp` relay sockets on Linux); Seatbelt allows all `mach-lookup` (`open` may
-  start apps outside); a sandboxed agent on a Bosun-made account can't read its own sign-in; VM
-  set-up has no timeouts and one lock for all VMs; the project setup script runs unsandboxed; the
-  gate's plain-HTTP path checks only the first request; secrets split across two streamed chunks
-  show live until the turn ends (the stored copy is redacted); worker scratch dirs are left behind.
+- Not fixed in that pass, still open: the project setup script runs unsandboxed; secrets split
+  across two streamed chunks show live until the turn ends (the stored copy is redacted). The
+  isolation items are closed below.
 
+## Isolation gaps closed (2026-12-19)
+- Git: every git the daemon runs on this machine takes away the programs a repo's own config names
+  (`.git/config`, `config.worktree` and what they include): filters, merge drivers, credential
+  helpers, gpg programs, `core.askPass`, a remote's upload or receive pack, trailer commands. The
+  owner's own value (global or system) is kept, and so is Git LFS's standard filter. Diffs, shown
+  commits and logs run with `--no-ext-diff --no-textconv`; submodules are not checked for edits
+  (`diff.ignoreSubmodules=dirty`), which would run git with the submodule's settings.
+- Git: a worktree whose `.git` file (or `commondir`) leads anywhere but the project's own `.git`
+  is refused before any git runs there (Source control, Overview, a worker's files).
+- VM: a repository's `.git` is a mount of its own (it can't be moved away and replaced), with
+  `hooks` and `config` read only. Existing VMs are rebuilt once (about a minute). An agent's
+  `git push -u` in a VM can't record its upstream.
+- Sandboxed: `.git` can't be moved or replaced (it could, on macOS, before); a worktree's links
+  (`commondir`, `gitdir`) and `config.worktree` are locked. `~/.claude.json` and an account's
+  `.claude.json` are locked (Claude Code was checked to start with it read-only), and so are Pi's
+  settings, models, MCP servers, extensions, skills, prompts, themes and its own program (`bin`,
+  `install`), an npm install of Claude Code (`local`), and more of Codex's (hooks, rules, prompts,
+  skills). On Linux what is to be locked but missing is made first, empty, so it can be.
+- Sandboxed: a run on a Bosun-made account reads and writes that account's own folder (it was
+  hidden with the rest of Bosun's); the lock list follows the harness whose folder it is.
+- Network gate: each gate has a token, sent as the proxy's password (`http://bosun:TOKEN@…`) and
+  checked in `Proxy-Authorization`; without it, 407. curl, Bun (Claude Code), Node, git, npm and
+  reqwest (Codex) all send it. Plain `http://` goes on with `Connection: close` and the `Host` the
+  gate checked; another `Host` is refused. Linux relay sockets are in `~/.bosun/net/<run>` (0700),
+  hidden from other sandboxes, not in `/tmp`.
+- macOS: `open` and Apple events can't start a program outside the sandbox: `lsopen`,
+  `appleevent-send` and the LaunchServices and Apple-event Mach services are denied (xcodebuild,
+  simctl, swift, node and the keychain still work). `osascript` aimed at an app now waits instead
+  of answering. launchd already refused sandboxed jobs.
+- VM set-up: every `msb` step has a limit (60 s, `create` 10 min, installs 15 min) and is killed
+  when given up; one set-up at a time per VM (only `msb create` waits for other VMs).
+- Worker scratch folders (`~/.bosun/run/wrk_*`) are removed when the worker ends, and at start.
+- Tests: `git::tests` (overrides, a repo whose config names programs, worktree links),
+  `egress::tests` (token, Host, `Connection: close`), `isolation::tests` (pins, `.claude.json`,
+  `open` and `osascript`, account folders, placeholders), `vm::tests` (mounts, limits, locks),
+  `tests/isolation.rs` (a sandboxed bot can't replace `.git`; reads its own account's sign-in;
+  worker scratch removed). Linux (bubblewrap) ran in a Docker container.
+- Open: a sandboxed agent may still write the rest of its agent's folders (`~/.claude`,
+  `~/.codex`, `~/.pi`), and they hold more than settings: the owner's running host Claude Code
+  sessions source `~/.claude/shell-snapshots/*.sh` before every shell command, so a sandboxed
+  agent could add commands there. Locking the folder breaks nothing known but may break the
+  sandboxed agent's own shell snapshots (not tried: it needs a real turn). The sound fix is a
+  folder of its own per sandboxed bot, as Bosun-made accounts already have (owner's call).
+- Open: on macOS one sandboxed process can still read another's environment (`kern.procargs2`;
+  Seatbelt's `sysctl-name` rules don't match it), so a determined agent could read another run's
+  gate token or turn token. Linux runs in its own process namespace. Fixing it on macOS needs the
+  gate to know its caller another way (for example ports reserved per run).
 ## Chat look: text size, width, roomy lines (2026-12-18)
 - Settings, Appearance, Chat: Text size (Small, Normal, Large, Larger), Chat width (Narrow, Normal,
   Wide, Full) and Roomy lines. They apply to the messages, the find and needs bars, the queue and the

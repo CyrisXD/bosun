@@ -17,11 +17,194 @@ use crate::{Daemon, gitlog, gitparse, lock};
 
 /// Settings every git Bosun runs on the owner's Mac gets. An agent can write in its folder, and in a
 /// VM or a worktree also in git's own files: none of these lets what it wrote there run here, as a
-/// file-system monitor git starts by itself or an `ext::` remote.
-pub const SAFE_GIT: [&str; 4] = ["-c", "core.fsmonitor=false", "-c", "protocol.ext.allow=never"];
+/// file-system monitor git starts by itself, an `ext::` remote, or a dirty-check of a submodule
+/// (which runs git again with the submodule's own settings).
+pub const SAFE_GIT: [&str; 6] =
+    ["-c", "core.fsmonitor=false", "-c", "protocol.ext.allow=never", "-c", "diff.ignoreSubmodules=dirty"];
 
 /// Also no hooks: for git that Bosun runs by itself (a worker's worktree), not on the owner's word.
 pub const NO_HOOKS: [&str; 2] = ["-c", "core.hooksPath=/dev/null"];
+
+/// Git Lfs's own filter, as `git lfs install --local` writes it: kept when a repo sets it.
+const LFS_FILTER: [(&str, &str); 3] = [
+    ("filter.lfs.clean", "git-lfs clean -- %f"),
+    ("filter.lfs.smudge", "git-lfs smudge -- %f"),
+    ("filter.lfs.process", "git-lfs filter-process"),
+];
+
+/// What to run instead when the repo's own settings name a program for `key`: `Some(default)`
+/// for a setting with one value, `None` for one git keeps a list of (a credential helper).
+/// Diff drivers (`diff.*.textconv`, `diff.*.command`, `diff.external`) are not here: an empty
+/// one breaks a diff, so diffs run with `--no-ext-diff --no-textconv` instead.
+fn runs_program(key: &str) -> Option<Option<&'static str>> {
+    let (section, rest) = key.split_once('.')?;
+    let var = rest.rsplit('.').next().unwrap_or(rest);
+    let sub = rest.rsplit_once('.').map(|(s, _)| s);
+    let section = section.to_ascii_lowercase();
+    let var = var.to_ascii_lowercase();
+    Some(match (section.as_str(), var.as_str()) {
+        ("filter", "clean" | "smudge" | "process") => Some(""),
+        // A driver that always fails leaves git's own conflict.
+        ("merge", "driver") => Some("false"),
+        ("credential", "helper") => None,
+        ("gpg", "program") => Some(match sub.map(str::to_ascii_lowercase).as_deref() {
+            Some("x509") => "gpgsm",
+            Some("ssh") => "ssh-keygen",
+            _ => "gpg",
+        }),
+        ("gpg", "defaultkeycommand") => Some(""),
+        ("core", "askpass") => Some(""),
+        ("remote", "uploadpack") if sub.is_some() => Some("git-upload-pack"),
+        ("remote", "receivepack") if sub.is_some() => Some("git-receive-pack"),
+        ("trailer", "command" | "cmd") => Some(""),
+        _ => return None,
+    })
+}
+
+/// The `-c` settings that take away every program a repo's own config (`.git/config`, a
+/// worktree's `config.worktree` and what they include) names, from `git config --list
+/// --show-scope -z`. The owner's own value for the same setting (global or system) is kept.
+pub fn untrusted_overrides(listed: &str) -> Vec<String> {
+    let mut entries: Vec<(&str, &str, &str)> = vec![];
+    let mut it = listed.split('\0');
+    while let (Some(scope), Some(kv)) = (it.next(), it.next()) {
+        let (k, v) = kv.split_once('\n').unwrap_or((kv, ""));
+        entries.push((scope, k, v));
+    }
+    let untrusted = |scope: &str| scope == "local" || scope == "worktree";
+    let mut out: Vec<String> = vec![];
+    let mut done: Vec<String> = vec![];
+    for (scope, key, value) in &entries {
+        if !untrusted(scope) || done.iter().any(|d| d.eq_ignore_ascii_case(key)) {
+            continue;
+        }
+        let Some(kind) = runs_program(key) else { continue };
+        if LFS_FILTER.iter().any(|(k, v)| k.eq_ignore_ascii_case(key) && v == value) {
+            continue;
+        }
+        done.push(key.to_string());
+        let owners: Vec<&str> = entries
+            .iter()
+            .filter(|(s, k, _)| !untrusted(s) && k.eq_ignore_ascii_case(key))
+            .map(|(_, _, v)| *v)
+            .collect();
+        match kind {
+            // A list: empty it, then the owner's own back.
+            None => {
+                out.extend(["-c".into(), format!("{key}=")]);
+                for v in owners {
+                    out.extend(["-c".into(), format!("{key}={v}")]);
+                }
+            }
+            Some(default) => {
+                let v = owners.last().copied().unwrap_or(default);
+                out.extend(["-c".into(), format!("{key}={v}")]);
+                if key.to_ascii_lowercase().starts_with("filter.") && owners.is_empty() {
+                    let driver = &key[..key.rfind('.').unwrap_or(key.len())];
+                    let required = format!("{driver}.required=false");
+                    if !out.contains(&required) {
+                        out.extend(["-c".into(), required]);
+                    }
+                }
+            }
+        }
+    }
+    out
+}
+
+/// [`untrusted_overrides`] for the repo `dir` is in (nothing when it is not in one).
+pub async fn guard(dir: &Path) -> Vec<String> {
+    let out = tokio::process::Command::new("git")
+        .arg("-C")
+        .arg(dir)
+        .args(["config", "--list", "--show-scope", "-z"])
+        .stdin(std::process::Stdio::null())
+        .stderr(std::process::Stdio::null())
+        .output()
+        .await;
+    out.map(|o| untrusted_overrides(&String::from_utf8_lossy(&o.stdout))).unwrap_or_default()
+}
+
+/// [`guard`], waiting.
+pub fn guard_sync(dir: &Path) -> Vec<String> {
+    let out = std::process::Command::new("git")
+        .arg("-C")
+        .arg(dir)
+        .args(["config", "--list", "--show-scope", "-z"])
+        .stdin(std::process::Stdio::null())
+        .stderr(std::process::Stdio::null())
+        .output();
+    out.map(|o| untrusted_overrides(&String::from_utf8_lossy(&o.stdout))).unwrap_or_default()
+}
+
+/// A diff, a commit shown or a log never runs a program the repo names for a kind of file.
+pub fn no_diff_programs(args: &[&str]) -> Vec<String> {
+    let mut out: Vec<String> = args.iter().map(|a| a.to_string()).collect();
+    if let Some(cmd) = args.first()
+        && ["diff", "show", "log"].contains(cmd)
+    {
+        out.splice(1..1, ["--no-ext-diff".to_string(), "--no-textconv".to_string()]);
+    }
+    out
+}
+
+/// Whether `dir`'s `.git` leads to `repo`'s own repository: `repo` itself, or one of its
+/// worktrees, whose `.git` file names a folder in `repo`'s `.git/worktrees` that points back at
+/// `repo`'s `.git` (`commondir`). An agent can rewrite a worktree's `.git` file or `commondir`
+/// to point at a repository it made, with settings and hooks of its own: git on this machine
+/// must not follow that.
+pub fn check_git_link(dir: &Path, repo: &Path) -> Result<(), String> {
+    let refuse = |why: &str| Err(format!("{}: {why}, so Bosun runs no git there", dir.display()));
+    let canon = |p: &Path| std::fs::canonicalize(p).ok();
+    let dot = dir.join(".git");
+    let Ok(meta) = std::fs::symlink_metadata(&dot) else { return Ok(()) };
+    if meta.file_type().is_symlink() {
+        return refuse("its .git is a link");
+    }
+    let repo_git = repo.join(".git");
+    if meta.is_dir() {
+        return match (canon(dir), canon(repo)) {
+            (Some(a), Some(b)) if a == b => Ok(()),
+            _ => refuse("it has a repository of its own instead of being a worktree of the project"),
+        };
+    }
+    // The project itself may be a worktree of a repository elsewhere: that is the owner's own.
+    if canon(dir) == canon(repo) {
+        return Ok(());
+    }
+    let Some(common) = std::fs::symlink_metadata(&repo_git)
+        .ok()
+        .filter(|m| m.is_dir())
+        .and_then(|_| canon(&repo_git))
+        .or_else(|| git_common(&repo_git))
+    else {
+        return refuse("the project's own .git could not be read");
+    };
+    let text = std::fs::read_to_string(&dot).unwrap_or_default();
+    let Some(target) = text.lines().find_map(|l| l.strip_prefix("gitdir:")).map(str::trim) else {
+        return refuse("its .git file names no folder");
+    };
+    let Some(gitdir) = canon(&dir.join(target)) else {
+        return refuse("its .git file names a folder that is not there");
+    };
+    if gitdir.parent() != Some(&common.join("worktrees")) {
+        return refuse("its .git file points outside the project's repository");
+    }
+    let back = std::fs::read_to_string(gitdir.join("commondir")).unwrap_or_default();
+    if canon(&gitdir.join(back.trim())) != Some(common) {
+        return refuse("its worktree folder points at another repository");
+    }
+    Ok(())
+}
+
+/// The shared `.git` folder a worktree's `.git` file leads to.
+fn git_common(dot: &Path) -> Option<PathBuf> {
+    let text = std::fs::read_to_string(dot).ok()?;
+    let target = text.lines().find_map(|l| l.strip_prefix("gitdir:"))?.trim();
+    let gitdir = std::fs::canonicalize(dot.parent()?.join(target)).ok()?;
+    let back = std::fs::read_to_string(gitdir.join("commondir")).ok()?;
+    std::fs::canonicalize(gitdir.join(back.trim())).ok()
+}
 
 /// Run git in a folder and return what it printed, untouched. `Err` carries git's own words.
 pub async fn git_raw(dir: &Path, args: &[&str]) -> Result<String, String> {
@@ -30,11 +213,15 @@ pub async fn git_raw(dir: &Path, args: &[&str]) -> Result<String, String> {
         .arg(dir)
         .args(["-c", "core.quotepath=false"])
         .args(SAFE_GIT)
-        .args(args)
+        .args(guard(dir).await)
+        .args(no_diff_programs(args))
         // Never wait for a password or an editor.
         .env("GIT_TERMINAL_PROMPT", "0")
         .env("GIT_SSH_COMMAND", "ssh -oBatchMode=yes")
         .env("GIT_EDITOR", "true")
+        .env("GIT_SEQUENCE_EDITOR", "true")
+        .env("GIT_PAGER", "cat")
+        .env("GIT_PROXY_COMMAND", "")
         .env("GIT_OPTIONAL_LOCKS", "0")
         .stdin(std::process::Stdio::null())
         .output()
@@ -132,7 +319,7 @@ impl Daemon {
         let listed = git(dir, &["worktree", "list", "--porcelain"]).await.unwrap_or_default();
         for (path, head, wt_branch, prunable) in worktree_rows(&listed) {
             let at = Path::new(&path);
-            if prunable || !at.is_dir() {
+            if prunable || !at.is_dir() || check_git_link(at, dir).is_err() {
                 worktrees.push(Worktree {
                     stale: true,
                     path,
@@ -402,7 +589,9 @@ impl Daemon {
     pub(crate) fn git_dir(&self, scope: &GitScope) -> RpcResult<PathBuf> {
         let project = self.db.project(&scope.project_id)?;
         let Some(worker_id) = scope.worker_id.as_deref().filter(|w| !w.is_empty()) else {
-            return Ok(PathBuf::from(project.path));
+            let dir = PathBuf::from(project.path);
+            check_git_link(&dir, &dir).map_err(RpcErr::refused)?;
+            return Ok(dir);
         };
         let row = self.db.worker(worker_id)?;
         if row.w.project_id != project.id {
@@ -412,6 +601,7 @@ impl Daemon {
         if !dir.is_dir() {
             return Err(RpcErr::refused(format!("{}'s worktree is gone", row.w.name)));
         }
+        check_git_link(&dir, Path::new(&row.repo)).map_err(RpcErr::refused)?;
         Ok(dir)
     }
 
@@ -1020,5 +1210,137 @@ mod tests {
         assert!(!watched(Path::new("/repo/.git/index.lock")));
         assert!(!watched(Path::new("/repo/web/node_modules/x/index.js")));
         assert!(!watched(Path::new("/repo/target/debug/app")));
+    }
+
+    #[test]
+    fn a_repos_own_programs_are_taken_away() {
+        let listed = [
+            "global",
+            "credential.helper\nosxkeychain",
+            "global",
+            "gpg.program\n/opt/gpg2",
+            "local",
+            "core.bare\nfalse",
+            "local",
+            "filter.x.clean\ntouch pwned",
+            "local",
+            "filter.x.process\ntouch pwned",
+            "worktree",
+            "merge.x.driver\ntouch pwned",
+            "local",
+            "credential.helper\n!touch pwned",
+            "local",
+            "gpg.program\ntouch pwned",
+            "local",
+            "gpg.ssh.program\ntouch pwned",
+            "local",
+            "remote.origin.uploadpack\ntouch pwned",
+            "local",
+            "filter.lfs.clean\ngit-lfs clean -- %f",
+            "local",
+            "filter.lfs.smudge\ntouch pwned",
+            "",
+        ]
+        .join("\0");
+        let out = untrusted_overrides(&listed);
+        let pairs: Vec<&str> = out.chunks(2).map(|c| c[1].as_str()).collect();
+        assert_eq!(
+            pairs,
+            vec![
+                "filter.x.clean=",
+                "filter.x.required=false",
+                "filter.x.process=",
+                "merge.x.driver=false",
+                "credential.helper=",
+                "credential.helper=osxkeychain",
+                "gpg.program=/opt/gpg2",
+                "gpg.ssh.program=ssh-keygen",
+                "remote.origin.uploadpack=git-upload-pack",
+                "filter.lfs.smudge=",
+                "filter.lfs.required=false",
+            ]
+        );
+        assert!(out.chunks(2).all(|c| c[0] == "-c"));
+        assert!(untrusted_overrides("global\0filter.x.clean\nmine\0").is_empty());
+        assert_eq!(no_diff_programs(&["show", "x"]), vec!["show", "--no-ext-diff", "--no-textconv", "x"]);
+        assert_eq!(no_diff_programs(&["status"]), vec!["status"]);
+    }
+
+    fn sh(dir: &Path, script: &str) {
+        let ok = std::process::Command::new("sh").arg("-c").arg(script).current_dir(dir).output().unwrap();
+        assert!(ok.status.success(), "{script}: {}", String::from_utf8_lossy(&ok.stderr));
+    }
+
+    fn temp() -> PathBuf {
+        let d = std::env::temp_dir().join(format!("bosun-git-{}", uuid::Uuid::new_v4().simple()));
+        std::fs::create_dir_all(&d).unwrap();
+        std::fs::canonicalize(d).unwrap()
+    }
+
+    /// What an agent writes in `.git/config` (a filter, a diff driver, a merge driver) never runs
+    /// when Bosun reads or commits the repo.
+    #[tokio::test]
+    async fn git_on_this_machine_runs_no_program_the_repo_names() {
+        let d = temp();
+        sh(
+            &d,
+            "git init -q && git config user.email a@example.invalid && git config user.name a && \
+             echo a > f.txt && echo 'f.txt filter=x diff=x merge=x' > .gitattributes && git add -A && \
+             git -c core.hooksPath=/dev/null commit -qm one && \
+             git config filter.x.clean 'touch PWNED; cat' && git config filter.x.smudge 'touch PWNED; cat' && \
+             git config filter.x.process 'touch PWNED' && git config filter.x.required true && \
+             git config diff.x.textconv 'touch PWNED; cat' && git config diff.x.command 'touch PWNED' && \
+             git config diff.external 'touch PWNED' && git config merge.x.driver 'touch PWNED' && \
+             echo b >> f.txt",
+        );
+        let status = git(&d, &["status", "--porcelain"]).await.unwrap();
+        assert!(status.contains("f.txt"), "{status}");
+        let diff = git(&d, &["diff"]).await.unwrap();
+        assert!(diff.contains("+b"), "{diff}");
+        git(&d, &["add", "f.txt"]).await.unwrap();
+        git(&d, &["commit", "-qm", "two"]).await.unwrap();
+        git(&d, &["show", "HEAD"]).await.unwrap();
+        git(&d, &["log", "-p", "-1"]).await.unwrap();
+        assert!(!d.join("PWNED").exists());
+        let _ = std::fs::remove_dir_all(&d);
+    }
+
+    #[test]
+    fn a_worktree_link_must_lead_back_to_the_project() {
+        let d = temp();
+        let repo = d.join("repo");
+        std::fs::create_dir_all(&repo).unwrap();
+        sh(
+            &repo,
+            "git init -q && git -c user.email=a@example.invalid -c user.name=a commit -q --allow-empty -m one && \
+             git worktree add -q ../wt -b w",
+        );
+        let wt = d.join("wt");
+        assert_eq!(check_git_link(&repo, &repo), Ok(()));
+        assert_eq!(check_git_link(&wt, &repo), Ok(()));
+        // A repository the agent made, pointed at from the worktree's .git file.
+        sh(
+            &d,
+            "git init -q evil && mkdir -p evil/.git/worktrees/x && echo ../.. > evil/.git/worktrees/x/commondir",
+        );
+        std::fs::write(wt.join(".git"), format!("gitdir: {}\n", d.join("evil/.git/worktrees/x").display()))
+            .unwrap();
+        assert!(check_git_link(&wt, &repo).unwrap_err().contains("outside the project"));
+        // The real worktree folder, but its commondir pointed at the agent's repository.
+        let real = repo.join(".git/worktrees/wt");
+        std::fs::write(wt.join(".git"), format!("gitdir: {}\n", real.display())).unwrap();
+        std::fs::write(real.join("commondir"), format!("{}\n", d.join("evil/.git").display())).unwrap();
+        assert!(check_git_link(&wt, &repo).unwrap_err().contains("another repository"));
+        // A worktree that became a repository of its own.
+        std::fs::remove_file(wt.join(".git")).unwrap();
+        std::fs::create_dir(wt.join(".git")).unwrap();
+        assert!(check_git_link(&wt, &repo).is_err());
+        #[cfg(unix)]
+        {
+            std::fs::remove_dir(wt.join(".git")).unwrap();
+            std::os::unix::fs::symlink(d.join("evil/.git"), wt.join(".git")).unwrap();
+            assert!(check_git_link(&wt, &repo).unwrap_err().contains("link"));
+        }
+        let _ = std::fs::remove_dir_all(&d);
     }
 }

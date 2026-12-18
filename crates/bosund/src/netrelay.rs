@@ -34,6 +34,11 @@ impl HostRelay {
             .collect()
     }
 
+    /// The folder its sockets are in.
+    pub fn dir(&self) -> &Path {
+        &self.dir
+    }
+
     fn socket(&self, port: u16) -> PathBuf {
         self.dir.join(format!("{port}.sock"))
     }
@@ -59,6 +64,11 @@ impl std::fmt::Debug for HostRelay {
 pub async fn start(parent: &Path, ports: &[u16]) -> std::io::Result<HostRelay> {
     let dir = parent.join(format!("bosun-net-{}", &uuid::Uuid::new_v4().simple().to_string()[..12]));
     std::fs::create_dir_all(&dir)?;
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        std::fs::set_permissions(&dir, std::fs::Permissions::from_mode(0o700))?;
+    }
     let mut relay = HostRelay { dir, ports: ports.to_vec(), tasks: vec![] };
     for &port in ports {
         let listener = tokio::net::UnixListener::bind(relay.socket(port))?;

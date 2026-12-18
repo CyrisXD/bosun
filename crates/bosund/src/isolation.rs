@@ -15,6 +15,9 @@
 //!   but this machine is refused by the kernel; on Linux it has a network of its own with only
 //!   its gate and the daemon's port carried in (see `netrelay`), so everything else is too.
 //!
+//! On macOS it also can't start a program outside the sandbox through LaunchServices (`open`) or
+//! Apple events (`osascript` telling Finder or Terminal); launchd already refuses it.
+//!
 //! macOS refuses a sandbox inside a sandbox, so harnesses with their own (Codex, Claude Code's
 //! optional one) turn theirs off when Bosun's is on.
 
@@ -133,6 +136,9 @@ pub struct Fence {
     pub read: Vec<PathBuf>,
     /// May not write, even inside a folder it may write.
     pub lock: Vec<PathBuf>,
+    /// May not be moved, removed or replaced, though what is inside may change (a repository's
+    /// `.git`: moved away, a new one with hooks of the agent's own would take its place).
+    pub pin: Vec<PathBuf>,
     /// `~/.claude.json` and its backups: Claude Code rewrites them, under this prefix.
     pub write_prefix: Vec<PathBuf>,
     /// Its only way out to the network. Kept alive as long as the fence.
@@ -153,6 +159,7 @@ impl Fence {
             own: vec![],
             read: vec![],
             lock: vec![],
+            pin: vec![],
             write_prefix: vec![],
             gate: None,
             relay: None,
@@ -281,6 +288,9 @@ impl Fence {
              (allow signal (target same-sandbox))\n\
              (allow sysctl-read user-preference-read)\n\
              (allow mach-lookup mach-register)\n\
+             (deny lsopen appleevent-send)\n\
+             (deny mach-lookup (global-name \"com.apple.coreservices.appleevents\") \
+               (global-name \"com.apple.coreservices.launchservicesd\") (global-name-prefix \"com.apple.lsd.\"))\n\
              (allow ipc-posix-shm* ipc-posix-sem*)\n\
              (allow iokit-open file-ioctl pseudo-tty system-socket)\n\
              (allow file-read*)\n",
@@ -295,6 +305,10 @@ impl Fence {
             p += &format!("(allow file-read* file-write* {})\n", prefixes.join(" "));
         }
         p += &rules("deny", "file-write*", &self.lock);
+        if !self.pin.is_empty() {
+            let list: Vec<String> = self.pin.iter().map(|p| format!("(literal {})", sb_str(p))).collect();
+            p += &format!("(deny file-write* {})\n", list.join(" "));
+        }
         // This machine only: the gate, Bosun's own MCP and API ports, servers the agent starts.
         // Everything else goes through the gate. Name lookups for local names go to
         // mDNSResponder.
@@ -348,6 +362,12 @@ impl Fence {
                 }
             }
         }
+        // A mount point can't be moved or removed: a folder is mounted on itself, writable, and a
+        // file read-only. Before the locks, which sit on top (inside a pinned `.git`).
+        for p in self.pin.iter().filter(|p| p.exists() && !self.lock.contains(p)) {
+            let how = if p.is_dir() { "--bind" } else { "--ro-bind" };
+            a.extend([how.into(), path(p), path(p)]);
+        }
         for p in self.lock.iter().filter(|p| p.exists()) {
             a.extend(["--ro-bind".into(), path(p), path(p)]);
         }
@@ -392,19 +412,161 @@ pub(crate) fn which(name: &str) -> Option<PathBuf> {
     std::env::var_os("PATH")?.to_str()?.split(':').map(|d| Path::new(d).join(name)).find(|p| p.is_file())
 }
 
-/// The git folder every worktree of `dir`'s repository shares, when `dir` is in one.
-fn git_common_dir(dir: &Path) -> Option<PathBuf> {
+/// A working folder's git: the folder every worktree shares, and this worktree's own.
+struct GitDirs {
+    common: PathBuf,
+    own: PathBuf,
+}
+
+impl GitDirs {
+    /// What git on this machine reads as settings or runs: hooks, config, and what ties a
+    /// worktree to its repository (`commondir`, `gitdir`), so it can't be pointed elsewhere.
+    fn locks(&self) -> Vec<PathBuf> {
+        let mut v =
+            vec![self.common.join("hooks"), self.common.join("config"), self.common.join("config.worktree")];
+        if self.own != self.common {
+            v.extend(["commondir", "gitdir", "config.worktree"].map(|n| self.own.join(n)));
+        }
+        v
+    }
+}
+
+/// The git folders of the repository `dir` is in, when it is in one.
+fn git_dirs(dir: &Path) -> Option<GitDirs> {
     let out = std::process::Command::new("git")
         .arg("-C")
         .arg(dir)
-        .args(["rev-parse", "--path-format=absolute", "--git-common-dir"])
+        .args(["rev-parse", "--path-format=absolute", "--git-common-dir", "--absolute-git-dir"])
         .stdin(std::process::Stdio::null())
         .stderr(std::process::Stdio::null())
         .output()
         .ok()
         .filter(|o| o.status.success())?;
-    let p = PathBuf::from(String::from_utf8_lossy(&out.stdout).trim());
-    p.is_dir().then_some(p)
+    let text = String::from_utf8_lossy(&out.stdout);
+    let mut lines = text.lines().map(|l| PathBuf::from(l.trim()));
+    let (common, own) = (lines.next()?, lines.next()?);
+    (common.is_dir() && own.is_dir()).then_some(GitDirs { common, own })
+}
+
+/// Where each agent keeps its settings and sign-ins for one run. A Bosun-made account replaces
+/// the folder of its own harness only: Claude Code's, Codex's (`CODEX_HOME`) or Pi's agent folder.
+struct AgentDirs {
+    claude: PathBuf,
+    codex: PathBuf,
+    /// Pi's agent folder (`~/.pi/agent`), and what the run may write around it (`~/.pi`).
+    pi: PathBuf,
+    pi_root: PathBuf,
+}
+
+impl AgentDirs {
+    fn new(home: &Path, claude_default: Option<&Path>, harness: &str, account: Option<&Path>) -> Self {
+        let mut d = AgentDirs {
+            claude: claude_default.map(Path::to_path_buf).unwrap_or_else(|| home.join(".claude")),
+            codex: std::env::var_os("CODEX_HOME").map(PathBuf::from).unwrap_or_else(|| home.join(".codex")),
+            pi: home.join(".pi/agent"),
+            pi_root: home.join(".pi"),
+        };
+        if let Some(a) = account {
+            match harness {
+                "codex" => d.codex = a.to_path_buf(),
+                "pi" => (d.pi, d.pi_root) = (a.to_path_buf(), a.to_path_buf()),
+                _ => d.claude = a.to_path_buf(),
+            }
+        }
+        d
+    }
+
+    /// The folder of the harness that runs.
+    fn used(&self, harness: &str) -> PathBuf {
+        match harness {
+            "codex" => self.codex.clone(),
+            "pi" => self.pi.clone(),
+            _ => self.claude.clone(),
+        }
+    }
+
+    /// What each agent reads later as settings, instructions or code to run (outside the
+    /// sandbox, in the owner's own runs): settings, hooks, commands, skills, extensions, MCP
+    /// servers (Claude Code keeps those in `.claude.json`).
+    fn locks(&self, home: &Path) -> Vec<PathBuf> {
+        let mut v: Vec<PathBuf> = [
+            "settings.json",
+            "settings.local.json",
+            "CLAUDE.md",
+            "commands",
+            "agents",
+            "hooks",
+            "skills",
+            "plugins",
+            "output-styles",
+            ".claude.json",
+            // An npm install of Claude Code kept in its folder: the program itself.
+            "local",
+        ]
+        .iter()
+        .map(|n| self.claude.join(n))
+        .collect();
+        v.push(home.join(".claude.json"));
+        v.extend(
+            [
+                "config.toml",
+                "AGENTS.md",
+                "AGENTS.override.md",
+                "hooks.json",
+                "hooks",
+                "rules",
+                "prompts",
+                "skills",
+            ]
+            .map(|n| self.codex.join(n)),
+        );
+        v.extend(
+            [
+                "settings.json",
+                "models.json",
+                "keybindings.json",
+                "AGENTS.md",
+                "SYSTEM.md",
+                "APPEND_SYSTEM.md",
+                "extensions",
+                "skills",
+                "prompts",
+                "themes",
+                "mcp.json",
+                // Pi's own program and its installer live in its folder.
+                "bin",
+                "install",
+            ]
+            .map(|n| self.pi.join(n)),
+        );
+        v
+    }
+}
+
+/// Make a path that is to be locked but is not there yet, so bubblewrap can mount over it: an
+/// empty folder, or a file with empty content (`{}` for JSON). Only where its folder is.
+fn placeholder(p: &Path) {
+    if p.exists() || !p.parent().is_some_and(Path::is_dir) {
+        return;
+    }
+    let name = p.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
+    let file = name.trim_start_matches('.').contains('.')
+        || ["config", "commondir", "gitdir"].contains(&name.as_str());
+    if !file {
+        let _ = std::fs::create_dir(p);
+    } else {
+        // Pi wants its list of providers in models.json, even an empty one.
+        let body = match name.as_str() {
+            "models.json" => "{\"providers\":{}}\n",
+            n if n.ends_with(".json") => "{}\n",
+            _ => "",
+        };
+        let _ = std::fs::OpenOptions::new()
+            .write(true)
+            .create_new(true)
+            .open(p)
+            .and_then(|mut f| std::io::Write::write_all(&mut f, body.as_bytes()));
+    }
 }
 
 /// "~/x" → the home folder's x.
@@ -424,6 +586,8 @@ pub struct RunPlace<'a> {
     pub read_dirs: &'a [PathBuf],
     /// The agent's own config folder, when not the default.
     pub account_dir: Option<&'a Path>,
+    /// The harness that runs (`claude`, `codex`, `pi`): whose folder `account_dir` is.
+    pub harness: &'a str,
     /// The chat and message a turn streams to, for a note while its VM is set up.
     pub note: Option<(&'a str, &'a str)>,
 }
@@ -482,15 +646,17 @@ impl Daemon {
         let home = std::env::var_os("HOME").map(PathBuf::from).unwrap_or_else(|| PathBuf::from("/"));
         let _ = std::fs::create_dir_all(place.scratch);
         let bot_dir = self.config.home.join("bots").join(&bot.id);
-        let claude_dir = place
-            .account_dir
-            .map(Path::to_path_buf)
-            .or_else(|| self.config.claude_config_dir.clone())
-            .unwrap_or_else(|| home.join(".claude"));
-        let codex_dir =
-            std::env::var_os("CODEX_HOME").map(PathBuf::from).unwrap_or_else(|| home.join(".codex"));
+        let dirs =
+            AgentDirs::new(&home, self.config.claude_config_dir.as_deref(), place.harness, place.account_dir);
 
-        let own = vec![place.cwd.to_path_buf(), place.scratch.to_path_buf(), bot_dir];
+        let mut own = vec![place.cwd.to_path_buf(), place.scratch.to_path_buf(), bot_dir];
+        // A Bosun-made account's folder sits in Bosun's own (hidden) folder: this run's own
+        // sign-in, there, is its own.
+        own.extend(place.account_dir.map(Path::to_path_buf));
+        let used = dirs.used(place.harness);
+        if used.starts_with(&self.config.home) {
+            own.push(used);
+        }
         let mut write = vec![];
         let temp = std::env::temp_dir();
         write.push(
@@ -500,34 +666,33 @@ impl Daemon {
                 .unwrap_or(temp),
         );
         write.push(PathBuf::from("/tmp"));
-        write.extend([claude_dir.clone(), codex_dir.clone(), home.join(".pi")]);
+        write.extend([dirs.claude.clone(), dirs.codex.clone(), dirs.pi_root.clone()]);
         write.extend(home_writes(&home));
         write.extend(
             bot.settings.allow_dirs.iter().filter(|d| !d.trim().is_empty()).map(|d| expand(&home, d)),
         );
-        let git = git_common_dir(place.cwd);
+        let git = git_dirs(place.cwd);
         if let Some(g) = &git {
-            write.push(g.clone());
+            write.push(g.common.clone());
         }
 
-        let mut lock = vec![];
-        for name in [
-            "settings.json",
-            "settings.local.json",
-            "CLAUDE.md",
-            "commands",
-            "agents",
-            "hooks",
-            "skills",
-            "plugins",
-        ] {
-            lock.push(claude_dir.join(name));
+        let mut lock = dirs.locks(&home);
+        let mut pin = vec![place.cwd.join(".git")];
+        if let Some(g) = &git {
+            lock.extend(g.locks());
+            pin.push(g.common.clone());
         }
-        lock.extend([codex_dir.join("config.toml"), codex_dir.join("AGENTS.md")]);
-        for g in git.iter().chain(std::iter::once(&place.cwd.join(".git"))) {
-            lock.extend([g.join("hooks"), g.join("config")]);
+        let dot = place.cwd.join(".git");
+        if dot.is_dir() {
+            lock.extend([dot.join("hooks"), dot.join("config")]);
         }
         lock.push(place.cwd.join(".claude/settings.local.json"));
+        // bubblewrap can only lock what is there: what is missing is made, empty, first.
+        if cfg!(target_os = "linux") {
+            for p in &lock {
+                placeholder(p);
+            }
+        }
 
         let mut hide: Vec<PathBuf> = SECRET_PATHS.iter().map(|p| home.join(p)).collect();
         hide.push(self.config.home.clone());
@@ -538,12 +703,15 @@ impl Daemon {
             .await
             .map_err(|e| RpcErr::internal(format!("could not start the network gate: {e}")))?;
         // Linux: a network of its own; the gate and the daemon's port are carried in. The sockets
-        // sit in /tmp, which it can see (and short enough for a socket's path).
+        // sit in Bosun's own folder (hidden from every other sandbox, unlike /tmp), in this
+        // run's own folder there.
         let relay = match (cfg!(target_os = "linux"), &self.config.self_bin) {
             (true, Some(bin)) => {
-                let relay = crate::netrelay::start(Path::new("/tmp"), &[gate.addr.port(), self.port()])
-                    .await
-                    .map_err(|e| RpcErr::internal(format!("could not start the network relay: {e}")))?;
+                let relay =
+                    crate::netrelay::start(&self.config.home.join("net"), &[gate.addr.port(), self.port()])
+                        .await
+                        .map_err(|e| RpcErr::internal(format!("could not start the network relay: {e}")))?;
+                own.push(relay.dir().to_path_buf());
                 Some((Arc::new(relay), bin.clone()))
             }
             _ => None,
@@ -560,6 +728,7 @@ impl Daemon {
             own: norm(own),
             read: norm(read),
             lock: norm(lock),
+            pin: norm(pin),
             write_prefix: vec![real(&home).join(".claude.json")],
             gate: Some(Arc::new(gate)),
             relay,
@@ -579,7 +748,8 @@ mod tests {
             hide: vec![root.join("home/.ssh"), root.join("home/.bosun")],
             own: vec![root.join("home/.bosun/bots/b1")],
             read: vec![],
-            lock: vec![root.join("work/.git/hooks")],
+            lock: vec![root.join("work/.git/hooks"), root.join("home/.claude.json")],
+            pin: vec![root.join("work/.git")],
             write_prefix: vec![root.join("home/.claude.json")],
             gate: Some(Arc::new(egress::start(Policy::default()).await.unwrap())),
             relay: None,
@@ -623,7 +793,8 @@ mod tests {
         let script = format!(
             "cat {r}/home/.ssh/id; cat {r}/home/.bosun/vault/k; cat {r}/home/.bosun/bots/b1/m; \
              echo ok > {r}/work/a && echo wrote; mkdir {r}/work/.git/hooks; echo x > {r}/home/x; echo z > {r}/home/.bosun/vault/z; echo own > {r}/home/.bosun/bots/b1/n; \
-             echo y > {r}/home/.claude.json && echo prefix; \
+             echo y > {r}/home/.claude.json.backup && echo prefix; echo y > {r}/home/.claude.json || echo json-locked; \
+             mv {r}/work/.git {r}/work/.git-away || echo git-pinned; echo o > {r}/work/.git/objects-ok && echo git-inside; \
              /usr/bin/curl -s -m 5 -o /dev/null --noproxy '*' http://1.1.1.1 || echo no-net",
             r = root.display()
         );
@@ -633,6 +804,9 @@ mod tests {
             format!("{}{}", String::from_utf8_lossy(&out.stdout), String::from_utf8_lossy(&out.stderr));
         assert!(!text.contains("secret"), "{text}");
         assert!(text.contains("mine") && text.contains("wrote") && text.contains("prefix"), "{text}");
+        assert!(text.contains("json-locked") && !root.join("home/.claude.json").exists(), "{text}");
+        assert!(text.contains("git-pinned") && root.join("work/.git").is_dir(), "{text}");
+        assert!(text.contains("git-inside"), "{text}");
         assert!(!root.join("work/.git/hooks").exists(), "{text}");
         assert!(!root.join("home/x").exists(), "{text}");
         assert!(!root.join("home/.bosun/vault/z").exists(), "{text}");
@@ -678,6 +852,7 @@ mod tests {
             own: vec![work.clone()],
             read: vec![],
             lock: vec![],
+            pin: vec![],
             write_prefix: vec![],
             gate: Some(Arc::new(egress::start(Policy::default()).await.unwrap())),
             relay: None,
@@ -707,6 +882,133 @@ mod tests {
         }
         let _ = std::fs::remove_dir_all(&root);
         assert!(text.contains("exit=0") && !text.contains("error:"), "{text}");
+    }
+
+    /// `open` (LaunchServices) and Apple events would start a program outside the sandbox: an
+    /// app that writes where the agent may not stays unstarted, and Finder never answers (the
+    /// request waits, so it is stopped).
+    #[cfg(target_os = "macos")]
+    #[tokio::test]
+    async fn seatbelt_starts_no_app_outside() {
+        let root = real(&tempdir());
+        let app = root.join("Esc.app/Contents");
+        std::fs::create_dir_all(app.join("MacOS")).unwrap();
+        std::fs::write(
+            app.join("Info.plist"),
+            "<?xml version=\"1.0\"?><plist version=\"1.0\"><dict><key>CFBundleExecutable</key><string>esc</string>\
+             <key>CFBundleIdentifier</key><string>dev.bosun.test.escape</string><key>CFBundlePackageType</key>\
+             <string>APPL</string><key>LSUIElement</key><true/></dict></plist>",
+        )
+        .unwrap();
+        let marker = root.join("escaped");
+        std::fs::write(app.join("MacOS/esc"), format!("#!/bin/sh\ntouch {}\n", marker.display())).unwrap();
+        use std::os::unix::fs::PermissionsExt;
+        std::fs::set_permissions(app.join("MacOS/esc"), std::fs::Permissions::from_mode(0o755)).unwrap();
+        std::fs::create_dir_all(root.join("work")).unwrap();
+        let f = fence(&root).await;
+        let script = format!(
+            "open -g {r}/Esc.app; echo open=$?; osascript -e 'tell application \"Finder\" to get name' 2>/dev/null & p=$!; \
+             sleep 4; kill $p 2>/dev/null; wait $p; echo osa=$?",
+            r = root.display()
+        );
+        let (program, args) = f.wrap("/bin/sh", &["-c".into(), script]).unwrap();
+        let out = std::process::Command::new(program).args(args).output().unwrap();
+        let text = String::from_utf8_lossy(&out.stdout).to_string();
+        tokio::time::sleep(std::time::Duration::from_secs(2)).await;
+        assert!(!marker.exists(), "{text}");
+        assert!(!text.contains("open=0") && !text.contains("Finder") && !text.contains("osa=0"), "{text}");
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn each_harness_reads_its_own_account_folder_and_its_settings_are_locked() {
+        let home = Path::new("/h");
+        let acct = Path::new("/h/.bosun/accounts/a1");
+        let d = AgentDirs::new(home, None, "codex", Some(acct));
+        assert_eq!((d.codex.as_path(), d.claude.as_path()), (acct, Path::new("/h/.claude")));
+        assert_eq!(d.used("codex"), acct);
+        let locks = d.locks(home);
+        assert!(locks.contains(&acct.join("config.toml")) && locks.contains(&acct.join("hooks.json")));
+        assert!(locks.contains(&PathBuf::from("/h/.claude/settings.json")));
+        assert!(locks.contains(&PathBuf::from("/h/.claude.json")));
+        assert!(locks.contains(&PathBuf::from("/h/.pi/agent/extensions")));
+        assert!(locks.contains(&PathBuf::from("/h/.pi/agent/bin")));
+        let d = AgentDirs::new(home, Some(Path::new("/c")), "claude", Some(acct));
+        assert_eq!(d.claude.as_path(), acct);
+        assert!(d.locks(home).contains(&acct.join(".claude.json")));
+        let d = AgentDirs::new(home, Some(Path::new("/c")), "pi", Some(acct));
+        assert_eq!((d.pi.as_path(), d.claude.as_path()), (acct, Path::new("/c")));
+        assert!(d.locks(home).contains(&acct.join("settings.json")));
+        let d = AgentDirs::new(home, Some(Path::new("/c")), "claude", None);
+        assert_eq!(d.used("claude"), PathBuf::from("/c"));
+    }
+
+    #[test]
+    fn missing_locked_paths_are_made_empty_where_their_folder_is() {
+        let d = tempdir();
+        for n in ["settings.json", "config.toml", "hooks", "commondir", "models.json"] {
+            placeholder(&d.join(n));
+        }
+        placeholder(&d.join("missing/settings.json"));
+        assert_eq!(std::fs::read_to_string(d.join("settings.json")).unwrap(), "{}\n");
+        assert_eq!(std::fs::read_to_string(d.join("config.toml")).unwrap(), "");
+        assert_eq!(std::fs::read_to_string(d.join("models.json")).unwrap(), "{\"providers\":{}}\n");
+        assert!(d.join("hooks").is_dir() && d.join("commondir").is_file());
+        assert!(!d.join("missing").exists());
+        std::fs::write(d.join("settings.json"), "{\"mine\":1}").unwrap();
+        placeholder(&d.join("settings.json"));
+        assert_eq!(std::fs::read_to_string(d.join("settings.json")).unwrap(), "{\"mine\":1}");
+        let _ = std::fs::remove_dir_all(&d);
+    }
+
+    #[test]
+    fn a_worktrees_links_to_its_repository_are_locked() {
+        let d = real(&tempdir());
+        let ok = |dir: &Path, args: &[&str]| {
+            let o = std::process::Command::new("git").arg("-C").arg(dir).args(args).output().unwrap();
+            assert!(o.status.success(), "{}", String::from_utf8_lossy(&o.stderr));
+        };
+        std::fs::create_dir_all(d.join("repo")).unwrap();
+        ok(&d.join("repo"), &["init", "-q"]);
+        ok(
+            &d.join("repo"),
+            &[
+                "-c",
+                "user.name=a",
+                "-c",
+                "user.email=a@example.invalid",
+                "commit",
+                "-q",
+                "--allow-empty",
+                "-m",
+                "x",
+            ],
+        );
+        ok(&d.join("repo"), &["worktree", "add", "-q", "../wt", "-b", "w"]);
+        let g = git_dirs(&d.join("wt")).unwrap();
+        assert_eq!(g.common, d.join("repo/.git"));
+        let locks = g.locks();
+        for p in [
+            "repo/.git/hooks",
+            "repo/.git/config",
+            "repo/.git/worktrees/wt/commondir",
+            "repo/.git/worktrees/wt/gitdir",
+        ] {
+            assert!(locks.contains(&d.join(p)), "{p}: {locks:?}");
+        }
+        let _ = std::fs::remove_dir_all(&d);
+    }
+
+    #[cfg(target_os = "linux")]
+    #[tokio::test]
+    async fn bubblewrap_pins_folders_by_mounting_them_on_themselves() {
+        let root = tempdir();
+        std::fs::create_dir_all(root.join("work/.git/hooks")).unwrap();
+        let args = fence(&root).await.bwrap_args().join(" ");
+        let dot = root.join("work/.git").display().to_string();
+        assert!(args.contains(&format!("--bind {dot} {dot}")), "{args}");
+        let hooks = format!("--ro-bind {dot}/hooks {dot}/hooks");
+        assert!(args.find(&format!("--bind {dot} {dot}")).unwrap() < args.find(&hooks).unwrap(), "{args}");
     }
 
     fn tempdir() -> PathBuf {

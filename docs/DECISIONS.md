@@ -2123,3 +2123,32 @@ off (`core.hooksPath=/dev/null`) for git Bosun runs on its own (worker worktrees
 the owner asks for in Source control (commit, push, switch), as their own `git` would run them. The
 full fix (no writable `.git` config or hooks for isolated agents) is listed in STATUS as open.
 
+## Isolated agents can't make host git run their programs (2026-12-19)
+- Choice: Bosun's git ignores every program a repo's own config names (local and worktree
+  scope), using the owner's global value or a safe default instead, rather than reading only
+  repos an isolated bot touched. Hooks stay as before (on for the owner's actions).
+- Why: any agent can write a repo's config (a VM directly, a sandboxed one through a repointed
+  worktree); tracking which repos are "touched" would miss some. Cost: one `git config --list`
+  per git call, and a repo-local filter other than Git LFS's standard one is not applied by
+  Bosun's own git (the owner's terminal git is unchanged).
+- Change: if a repo needs its own filter in Bosun's views, set it in the global config.
+
+## A VM's `.git` is a mount of its own (2026-12-19)
+- Choice: mount `.git` again on itself, then `hooks` and `config` read only; on Linux sandboxes,
+  bind `.git` on itself; on macOS, a literal `deny file-write*` on `.git`.
+- Why: read-only `hooks` and `config` alone don't hold: the agent can move `.git` away and make a
+  new one. A mount point can't be moved; git's other files stay writable, so commits work.
+
+## The network gate's token is the proxy password (2026-12-19)
+- Choice: `HTTPS_PROXY=http://bosun:TOKEN@127.0.0.1:PORT`, checked as Basic `Proxy-Authorization`.
+- Why: every client tried sends it from the URL with nothing else to set up. On macOS the token
+  can be read from another process's environment; see STATUS (open).
+
+## `~/.claude.json` is locked, not copied, in the sandbox (2026-12-19)
+- Choice: deny writes to `~/.claude.json` and an account's `.claude.json`; its backups and temp
+  files stay writable.
+- Why: a copy can't be given on macOS (Seatbelt can't redirect a path, and moving Claude Code's
+  config folder changes its keychain entry, so the sign-in would be lost). Claude Code starts with
+  the file read-only (checked; no turn was run, to use no quota); folder trust is written by the
+  daemon before the run.
+

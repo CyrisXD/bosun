@@ -415,6 +415,13 @@ async fn turn(args: &Args, sid: &str, prompt: &str, context: &str) {
                     Err(e) => format!("cannot write: {e}"),
                 }
             }),
+            "move" => Some({
+                let (from, to) = body.split_once(' ').unwrap_or((body, ""));
+                match std::fs::rename(from.trim(), to.trim()) {
+                    Ok(()) => "moved".to_string(),
+                    Err(e) => format!("cannot move: {e}"),
+                }
+            }),
             "connect" => Some(
                 match std::net::TcpStream::connect_timeout(
                     &body.trim().parse().unwrap_or_else(|_| "0.0.0.0:0".parse().unwrap()),

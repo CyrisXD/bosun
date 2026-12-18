@@ -10,6 +10,9 @@
 //!   and write;
 //! - the folders the owner added, read and write;
 //! - Bosun's skill library, read only;
+//! - in each of those that is a git repository: its `.git` as a mount of its own (so it can't be
+//!   moved away and replaced), with `.git/hooks` and `.git/config` read only: git on this machine
+//!   reads them, so what an agent wrote there would run outside its VM;
 //! - `<home>/vm/<bot>/state` as `/bosun-state`: the agents' config folders (`CLAUDE_CONFIG_DIR`,
 //!   `CODEX_HOME`), so a sign-in made inside outlives a rebuild of the VM. The agents themselves
 //!   are installed on the VM's own disk: a shared folder can't run programs.
@@ -62,8 +65,22 @@ const INSTALL_VERSION: &str = "2 node";
 /// The variables `msb` itself runs with: inside the VM these are set by value.
 const MSB_OWN_ENV: &[&str] = &["PATH", "HOME", "USER", "LOGNAME", "TMPDIR", "MSB_HOME", "LANG"];
 
-/// One VM is made or rebuilt at a time.
-static ENSURE: Mutex<()> = Mutex::const_new(());
+/// One `msb create` at a time (each may pull the image), and one installer of microsandbox.
+static CREATE: Mutex<()> = Mutex::const_new(());
+static INSTALL_MSB: Mutex<()> = Mutex::const_new(());
+
+/// One set-up at a time per VM; other bots' VMs don't wait for it.
+fn vm_lock(name: &str) -> std::sync::Arc<Mutex<()>> {
+    static LOCKS: std::sync::Mutex<Option<std::collections::HashMap<String, std::sync::Arc<Mutex<()>>>>> =
+        std::sync::Mutex::new(None);
+    let mut map = LOCKS.lock().unwrap_or_else(|e| e.into_inner());
+    map.get_or_insert_with(Default::default).entry(name.to_string()).or_default().clone()
+}
+
+/// How long each step of a VM's set-up may take before it is given up (and its `msb` stopped).
+const QUICK: std::time::Duration = std::time::Duration::from_secs(60);
+const CREATE_TIME: std::time::Duration = std::time::Duration::from_secs(10 * 60);
+const INSTALL_TIME: std::time::Duration = std::time::Duration::from_secs(15 * 60);
 
 /// How one run reaches the bot's VM.
 #[derive(Debug, Clone)]
@@ -268,13 +285,27 @@ pub fn vm_unsupported(configured: Option<&Path>) -> Option<String> {
     None
 }
 
+/// Run `cmd` to its end, or stop it after `limit`.
+async fn bounded(mut cmd: Command, limit: std::time::Duration) -> Result<std::process::Output, String> {
+    cmd.stdin(std::process::Stdio::null()).kill_on_drop(true);
+    match tokio::time::timeout(limit, cmd.output()).await {
+        Ok(out) => out.map_err(|e| format!("could not run it: {e}")),
+        Err(_) => Err(format!("it took longer than {} seconds and was stopped", limit.as_secs())),
+    }
+}
+
 async fn msb(bin: &Path, args: &[String]) -> Result<String, String> {
-    let out = Command::new(bin)
-        .args(args)
-        .stdin(std::process::Stdio::null())
-        .output()
-        .await
-        .map_err(|e| format!("could not run {}: {e}", bin.display()))?;
+    let limit = match args.first().map(String::as_str) {
+        Some("create") => CREATE_TIME,
+        _ => QUICK,
+    };
+    msb_for(bin, args, limit).await
+}
+
+async fn msb_for(bin: &Path, args: &[String], limit: std::time::Duration) -> Result<String, String> {
+    let mut cmd = Command::new(bin);
+    cmd.args(args);
+    let out = bounded(cmd, limit).await?;
     if out.status.success() {
         Ok(String::from_utf8_lossy(&out.stdout).into_owned())
     } else {
@@ -298,11 +329,29 @@ pub fn vm_size(s: &bosun_proto::BotSettings) -> (u32, u32) {
     (cpus, mb)
 }
 
-/// The `msb create` arguments for a bot's VM.
+/// The repositories among a VM's folders: each folder with a `.git` folder of its own. Their
+/// hooks folder is made when it is missing, so it can be mounted read only.
+pub fn repos_in(dirs: &[PathBuf]) -> Vec<PathBuf> {
+    dirs.iter()
+        .filter(|d| {
+            let dot = d.join(".git");
+            std::fs::symlink_metadata(&dot).is_ok_and(|m| m.is_dir()) && dot.join("config").is_file()
+        })
+        .inspect(|d| {
+            let _ = std::fs::create_dir_all(d.join(".git/hooks"));
+        })
+        .cloned()
+        .collect()
+}
+
+/// The `msb create` arguments for a bot's VM. `repos`: folders among `rw` whose `.git` is kept
+/// from the agent (see the module's notes).
+#[allow(clippy::too_many_arguments)]
 pub fn create_args(
     name: &str,
     rw: &[PathBuf],
     ro: &[PathBuf],
+    repos: &[PathBuf],
     state: &Path,
     port: u16,
     sites: &[String],
@@ -333,6 +382,13 @@ pub fn create_args(
     }
     for p in ro {
         a.extend(["--mount-dir".into(), format!("{}:{}:ro", host(p), p.to_string_lossy())]);
+    }
+    // After the folder they are in: each mount sits on top of the one before.
+    for r in repos {
+        let (dot, hooks, config) = (r.join(".git"), r.join(".git/hooks"), r.join(".git/config"));
+        a.extend(["--mount-dir".into(), format!("{}:{}", host(&dot), dot.to_string_lossy())]);
+        a.extend(["--mount-dir".into(), format!("{}:{}:ro", host(&hooks), hooks.to_string_lossy())]);
+        a.extend(["--mount-file".into(), format!("{}:{}:ro", host(&config), config.to_string_lossy())]);
     }
     a.extend(["--mount-dir".into(), format!("{}:{GUEST_STATE}:uid=0,gid=0", host(state))]);
     let mut rules = vec!["allow@dns".to_string(), format!("allow@host:tcp:{port}")];
@@ -395,18 +451,21 @@ impl Daemon {
         let name = vm_name(&bot.id);
         let port = self.port();
         let size = vm_size(&bot.settings);
-        let args = create_args(&name, &rw, &ro, &state, port, &bot.settings.allow_sites, size);
+        let repos = repos_in(&rw);
+        let args = create_args(&name, &rw, &ro, &repos, &state, port, &bot.settings.allow_sites, size);
         let stamp = self.config.home.join("vm").join(&bot.id).join("made-with");
         let installed = self.config.home.join("vm").join(&bot.id).join("agents-installed");
         // The stamp leaves the size out: a new size changes the VM in place, its disk kept.
         let want =
-            create_args(&name, &rw, &ro, &state, port, &bot.settings.allow_sites, DEFAULT_SIZE).join("\n");
+            create_args(&name, &rw, &ro, &repos, &state, port, &bot.settings.allow_sites, DEFAULT_SIZE)
+                .join("\n");
         let size_file = self.config.home.join("vm").join(&bot.id).join("size");
         let size_now = format!("{} {}", size.0, size.1);
         let size_was = std::fs::read_to_string(&size_file)
             .unwrap_or_else(|_| format!("{} {}", DEFAULT_SIZE.0, DEFAULT_SIZE.1));
         {
-            let _one = ENSURE.lock().await;
+            let lock = vm_lock(&name);
+            let _one = lock.lock().await;
             let status = msb(&bin, &["status".into(), name.clone(), "--format".into(), "json".into()]).await;
             let made =
                 status.is_ok() && std::fs::read_to_string(&stamp).ok().as_deref() == Some(want.as_str());
@@ -422,6 +481,7 @@ impl Daemon {
                 if !made {
                     tracing::info!("making the VM of {}", bot.name);
                     let _ = std::fs::remove_file(&installed);
+                    let _made = CREATE.lock().await;
                     msb(&bin, &args)
                         .await
                         .map_err(|e| RpcErr::internal(format!("could not make the VM: {e}")))?;
@@ -466,7 +526,11 @@ impl Daemon {
                         claude_token: None,
                     };
                     let (p, a, e) = run.command("sh", &["-c".into(), INSTALL.into()], &[], false);
-                    let out = Command::new(p).args(a).env_clear().envs(e).output().await?;
+                    let mut cmd = Command::new(p);
+                    cmd.args(a).env_clear().envs(e);
+                    let out = bounded(cmd, INSTALL_TIME).await.map_err(|e| {
+                        RpcErr::internal(format!("could not install the harnesses in the VM: {e}"))
+                    })?;
                     if !out.status.success() {
                         return Err(RpcErr::internal(format!(
                             "could not install the harnesses in the VM: {}",
@@ -487,7 +551,11 @@ impl Daemon {
                         claude_token: None,
                     };
                     let (p, a, e) = run.command("sh", &["-c".into(), PI_INSTALL.into()], &[], false);
-                    let out = Command::new(p).args(a).env_clear().envs(e).output().await?;
+                    let mut cmd = Command::new(p);
+                    cmd.args(a).env_clear().envs(e);
+                    let out = bounded(cmd, INSTALL_TIME)
+                        .await
+                        .map_err(|e| RpcErr::internal(format!("could not install Pi in the VM: {e}")))?;
                     if !out.status.success() {
                         return Err(RpcErr::internal(format!(
                             "could not install Pi in the VM: {}",
@@ -532,13 +600,14 @@ impl Daemon {
                 Some(why) => Err(RpcErr::refused(why)),
             };
         }
-        let _one = ENSURE.lock().await;
+        let _one = INSTALL_MSB.lock().await;
         let script = std::env::var("BOSUN_MSB_INSTALL").unwrap_or_else(|_| MSB_INSTALL.into());
         tracing::info!("installing the microsandbox runtime");
-        let run = Command::new("sh").args(["-c", &script]).stdin(std::process::Stdio::null()).output();
-        let out = tokio::time::timeout(std::time::Duration::from_secs(600), run)
+        let mut run = Command::new("sh");
+        run.args(["-c", &script]);
+        let out = bounded(run, std::time::Duration::from_secs(600))
             .await
-            .map_err(|_| RpcErr::internal("the microsandbox installer took longer than 10 minutes"))??;
+            .map_err(|e| RpcErr::internal(format!("the microsandbox installer failed: {e}")))?;
         if !out.status.success() {
             let err = String::from_utf8_lossy(&out.stderr);
             let line = err.lines().rev().find(|l| !l.trim().is_empty()).unwrap_or("it failed").trim();
@@ -564,7 +633,7 @@ impl Daemon {
         let name = vm_name(bot_id);
         tokio::spawn(async move {
             if let Some(bin) = bin {
-                let _ = msb(&bin, &["remove".into(), "-f".into(), "-q".into(), name]).await;
+                let _ = msb_for(&bin, &["remove".into(), "-f".into(), "-q".into(), name], QUICK * 2).await;
             }
             let _ = std::fs::remove_dir_all(dir);
         });
@@ -889,6 +958,7 @@ mod tests {
             "bosun-b",
             &["/p/repo".into()],
             &["/h/library".into()],
+            &["/p/repo".into()],
             Path::new("/h/vm/b/state"),
             4100,
             &[],
@@ -898,10 +968,19 @@ mod tests {
         assert!(j.starts_with("create debian:trixie-slim --name bosun-b --replace -q -c 2 -m 2048 "), "{j}");
         assert!(j.contains("--mount-dir /p/repo:/p/repo "), "{j}");
         assert!(j.contains("--mount-dir /h/library:/h/library:ro"), "{j}");
+        // Its .git a mount of its own, hooks and config read only, after the repo itself.
+        assert!(
+            j.contains(
+                "--mount-dir /p/repo/.git:/p/repo/.git --mount-dir /p/repo/.git/hooks:/p/repo/.git/hooks:ro \
+                 --mount-file /p/repo/.git/config:/p/repo/.git/config:ro"
+            ),
+            "{j}"
+        );
+        assert!(j.find("/p/repo:/p/repo").unwrap() < j.find("/p/repo/.git:").unwrap(), "{j}");
         assert!(j.contains("--mount-dir /h/vm/b/state:/bosun-state:uid=0,gid=0"), "{j}");
         assert!(j.contains("--net-default-egress deny"), "{j}");
         assert!(j.ends_with("--net-rule allow@dns,allow@host:tcp:4100,allow@public"), "{j}");
-        let a = create_args("bosun-b", &[], &[], Path::new("/r"), 1, &["github.com".into()], (4, 4096));
+        let a = create_args("bosun-b", &[], &[], &[], Path::new("/r"), 1, &["github.com".into()], (4, 4096));
         assert!(a.join(" ").contains(" -c 4 -m 4096 "), "{a:?}");
         assert!(a.last().unwrap().ends_with("allow@github.com:tcp,allow@*.github.com:tcp"), "{a:?}");
     }
@@ -911,5 +990,46 @@ mod tests {
         assert_eq!(plain("\u{1b}[94m130B-UGT3Z\u{1b}[0m"), "130B-UGT3Z");
         assert_eq!(device_code("130B-UGT3Z").as_deref(), Some("130B-UGT3Z"));
         assert!(device_code("well-known").is_none() && device_code("https://x-y").is_none());
+    }
+
+    #[test]
+    fn repos_among_the_folders_are_found_and_get_a_hooks_folder() {
+        let d = std::env::temp_dir().join(format!("bosun-vm-{}", uuid::Uuid::new_v4().simple()));
+        let (repo, plain, wt) = (d.join("repo"), d.join("plain"), d.join("wt"));
+        for p in [&repo, &plain, &wt] {
+            std::fs::create_dir_all(p).unwrap();
+        }
+        std::fs::create_dir_all(repo.join(".git")).unwrap();
+        std::fs::write(repo.join(".git/config"), "[core]\n").unwrap();
+        // A worktree's .git is a file: git on this machine checks where it leads instead.
+        std::fs::write(wt.join(".git"), "gitdir: /elsewhere\n").unwrap();
+        assert_eq!(repos_in(&[repo.clone(), plain, wt]), vec![repo.clone()]);
+        assert!(repo.join(".git/hooks").is_dir());
+        let _ = std::fs::remove_dir_all(&d);
+    }
+
+    /// A step that hangs is stopped at its limit, its program killed.
+    #[tokio::test]
+    async fn a_hung_step_is_given_up_and_killed() {
+        let d = std::env::temp_dir().join(format!("bosun-vm-hang-{}", uuid::Uuid::new_v4().simple()));
+        std::fs::create_dir_all(&d).unwrap();
+        let marker = d.join("still-running");
+        let mut cmd = Command::new("sh");
+        cmd.arg("-c").arg(format!("sleep 2; touch {}", marker.display()));
+        let started = std::time::Instant::now();
+        let e = bounded(cmd, std::time::Duration::from_millis(200)).await.unwrap_err();
+        assert!(e.contains("longer than"), "{e}");
+        assert!(started.elapsed() < std::time::Duration::from_secs(1));
+        tokio::time::sleep(std::time::Duration::from_secs(3)).await;
+        assert!(!marker.exists(), "the stopped step went on");
+        let _ = std::fs::remove_dir_all(&d);
+    }
+
+    #[tokio::test]
+    async fn each_vm_has_its_own_lock() {
+        let (a, b) = (vm_lock("bosun-a"), vm_lock("bosun-b"));
+        let _held = a.lock().await;
+        assert!(b.try_lock().is_ok(), "another VM waits for this one");
+        assert!(vm_lock("bosun-a").try_lock().is_err());
     }
 }

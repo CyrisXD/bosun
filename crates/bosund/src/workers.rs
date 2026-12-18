@@ -247,7 +247,9 @@ async fn git(repo: &Path, args: &[&str]) -> Result<String, String> {
         .arg(repo)
         .args(crate::git::SAFE_GIT)
         .args(crate::git::NO_HOOKS)
+        .args(crate::git::guard(repo).await)
         .args(args)
+        .env("GIT_PROXY_COMMAND", "")
         .output()
         .await
         .map_err(|e| format!("git did not run: {e}"))?;
@@ -426,6 +428,20 @@ pub fn close_stale_workers(db: &Db, now: i64) -> RpcResult<()> {
         }
     }
     Ok(())
+}
+
+/// A worker's scratch folder (`<home>/run/<worker id>`): its sandbox's temp and relay files.
+fn scratch_dir(home: &Path, id: &str) -> PathBuf {
+    home.join("run").join(id)
+}
+
+/// Scratch folders of workers that are not running: all of them when the daemon starts.
+pub fn clear_worker_scratch(home: &Path) {
+    for e in std::fs::read_dir(home.join("run")).into_iter().flatten().flatten() {
+        if e.file_name().to_string_lossy().starts_with("wrk_") {
+            let _ = std::fs::remove_dir_all(e.path());
+        }
+    }
 }
 
 pub struct StartWorker {
@@ -682,9 +698,10 @@ impl Daemon {
                 &bot,
                 crate::isolation::RunPlace {
                     cwd: &worktree,
-                    scratch: &self.config.home.join("run").join(&id),
+                    scratch: &scratch_dir(&self.config.home, &id),
                     read_dirs: &[self.memory_dir(&bot)],
-                    account_dir: self.config.claude_config_dir.as_deref(),
+                    account_dir: self.config.claude_config_dir.as_deref().filter(|_| harness == "claude"),
+                    harness: &harness,
                     note: None,
                 },
             )
@@ -799,6 +816,7 @@ impl Daemon {
             let screen = term.text(14);
             lock(&d.terms).remove(&term.id);
             let _ = d.worker_exited(&term.id, code, &screen);
+            let _ = std::fs::remove_dir_all(scratch_dir(&d.config.home, &term.id));
         });
         Ok(row.w)
     }

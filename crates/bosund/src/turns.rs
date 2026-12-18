@@ -764,6 +764,7 @@ impl Daemon {
                                 scratch: &scratch,
                                 read_dirs: &read_dirs,
                                 account_dir: account_dir.as_deref(),
+                                harness: &bot.harness,
                                 note: Some((&spec.chat_id, &msg.id)),
                             },
                         )

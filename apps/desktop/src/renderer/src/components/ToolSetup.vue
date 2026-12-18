@@ -8,8 +8,14 @@ import { ImageIcon, LoaderCircle, Smartphone } from 'lucide-vue-next'
 import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
 import { EMPTY } from '../lib/botEdit'
 import { settingKey } from '../lib/settingsIndex'
-import { app, onChanged, selectedHost } from '../store'
+import { app, modes, onChanged, selectedHost, setView } from '../store'
 import SimSetup from './SimSetup.vue'
+
+/** Out of Settings, into the Simulator of the agent on screen. */
+function openSimulator(): void {
+  app.settingsOpen = false
+  setView('device')
+}
 
 const props = defineProps<{ tool?: string; sims?: boolean }>()
 const host = computed(() => selectedHost.value ?? app.hosts[0] ?? null)
@@ -164,12 +170,12 @@ const percent = (t: LocalTool): number => (t.job && t.job.total_bytes > 0 ? Math
         <div class="min-w-0 flex-1">
           <div class="font-medium">{{ simName(p.platform) }}</div>
           <p class="text-[13px] leading-[18px] text-muted-foreground">
-            {{ p.platform === 'ios' ? 'Run and test iPhone and iPad apps: watch them live in Devices, tap and type, and let agents drive them.' : 'Run and test Android apps the same way, without Android Studio.' }}
+            {{ p.platform === 'ios' ? 'Run and test iPhone and iPad apps: agents build, install and use them, and you watch and tap along in their panel’s Simulator.' : 'Run and test Android apps the same way, without Android Studio.' }}
           </p>
           <p v-if="p.state === 'ready'" class="mt-1 text-[13px] leading-[18px] text-muted-foreground">Ready · {{ p.devices.length }} {{ p.devices.length === 1 ? 'device' : 'devices' }}</p>
           <SimSetup v-else :host="host" :platform="p" class="mt-1" />
         </div>
-        <UiButton v-if="p.devices.length" size="sm" variant="secondary" class="shrink-0" data-testid="sim-open-devices" @click="app.devicesOpen = true">Open Devices</UiButton>
+        <UiButton v-if="p.devices.length && modes.includes('device')" size="sm" variant="secondary" class="shrink-0" data-testid="sim-open-devices" @click="openSimulator">Open Simulator</UiButton>
       </div>
     </div>
     <p v-if="error" class="text-[13px] text-destructive" data-testid="local-tool-error">{{ error }}</p>

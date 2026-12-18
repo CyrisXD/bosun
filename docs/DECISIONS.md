@@ -2088,3 +2088,12 @@ on is a "harness", so one word never means two things. Identifiers stay `bot`: r
 tool names, tables and test ids would break stored data, paired servers on older versions and every
 model's tool calls, for no one's benefit.
 
+## 2026-12-18 The simulator belongs to the agent's panel
+
+Devices were a window of their own, apart from the agent doing the work. Like Claude Desktop's
+simulator beside the chat, each agent's panel now shows the device that agent uses, and follows it.
+One device per agent (the last it used, or the owner's pick there) keeps the agent's default and
+the owner's view the same. Swift's macro sandbox is turned off only inside Bosun's own sandbox
+(through `XCODE_XCCONFIG_FILE`), because a sandbox cannot start inside another; the outer wall is
+what keeps the agent in.
+

@@ -35,7 +35,7 @@ test('the panel holds its modes, opens on the agent, and has shells in the proje
     await expect(chat.getByTestId('mode-bar')).toHaveCount(0)
     await expect(chat.getByTestId('panel-toggle')).toHaveAttribute('aria-pressed', 'true')
     const modes = panel.getByTestId('mode-bar').locator('button')
-    expect(await modes.evaluateAll((els) => els.map((e) => e.getAttribute('data-testid')))).toEqual(['mode-overview', 'mode-browser', 'mode-files', 'mode-source', 'mode-terminal'])
+    expect(await modes.evaluateAll((els) => els.map((e) => e.getAttribute('data-testid')))).toEqual(['mode-overview', 'mode-browser', 'mode-files', 'mode-source', 'mode-terminal', 'mode-device'])
     await expect(panel.getByTestId('mode-overview')).toHaveAttribute('aria-pressed', 'true')
     // The open mode's icon again changes nothing; the toggle hides the panel and brings it back
     // on the mode it was left in.
@@ -73,7 +73,7 @@ test('the panel holds its modes, opens on the agent, and has shells in the proje
 
     // Expanded, the panel still shows its modes.
     await page.getByTestId('panel-expand').click()
-    await expect(panel.getByTestId('mode-bar').locator('button')).toHaveCount(5)
+    await expect(panel.getByTestId('mode-bar').locator('button')).toHaveCount(6)
     await page.getByTestId('panel-expand').click()
 
     // ---- the header: the bot, how it stands and how its work goes ----

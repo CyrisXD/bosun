@@ -11,7 +11,6 @@ import NewProjectDialog from './components/NewProjectDialog.vue'
 import PaneLayer from './components/PaneLayer.vue'
 import RightPanel from './components/RightPanel.vue'
 import ComputersOverlay from './components/ComputersOverlay.vue'
-import DevicesView from './components/DevicesView.vue'
 import SettingsDialog from './components/SettingsDialog.vue'
 import SettingsSheet from './components/settings/SettingsSheet.vue'
 import Sidebar from './components/Sidebar.vue'
@@ -53,7 +52,7 @@ function onKey(e: KeyboardEvent): void {
   // keys: the panel's would act behind it.
   const covered =
     app.settingsOpen || app.paletteOpen || !!sheet.spec || app.createOpen || app.projectOpen || app.groupOpen || (app.findOpen && !!at?.closest('[data-testid="find-bar"]'))
-  const panelKey = key === '>' || key === '.' || (/^[1-6]$/.test(e.key) && !e.altKey)
+  const panelKey = key === '>' || key === '.' || (/^[1-7]$/.test(e.key) && !e.altKey)
   if (covered && panelKey) return
   if (key === 'k') app.paletteOpen = !app.paletteOpen
   else if (key === 'f') {
@@ -73,7 +72,7 @@ function onKey(e: KeyboardEvent): void {
   // reads otherwise. The app menu's accelerator is the main way; this is the fallback.
   else if ((e.key === '`' || e.code === 'Backquote') && !covered) shellKey()
   // ⌘1 to ⌘6: the panel's modes, in the order their icons sit.
-  else if (/^[1-6]$/.test(e.key) && !e.shiftKey && !e.altKey && modes.value[Number(e.key) - 1]) setView(modes.value[Number(e.key) - 1]!)
+  else if (/^[1-7]$/.test(e.key) && !e.shiftKey && !e.altKey && modes.value[Number(e.key) - 1]) setView(modes.value[Number(e.key) - 1]!)
   else return
   e.preventDefault()
 }
@@ -141,6 +140,5 @@ onBeforeUnmount(() => {
     <SettingsSheet />
     <ComputersOverlay />
     <UsageView />
-    <DevicesView />
   </div>
 </template>

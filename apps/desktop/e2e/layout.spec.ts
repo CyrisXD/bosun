@@ -50,7 +50,7 @@ test('the chat stays in the middle; the right panel has modes; both side columns
     // there beside every one of them.
     await page.locator('[data-testid="project-row"][data-project="Harbor"]').click()
     const modes = page.getByTestId('mode-bar').locator('button[data-testid^="mode-"]')
-    expect(await modes.evaluateAll((els) => els.map((e) => e.getAttribute('data-testid')))).toEqual(['mode-overview', 'mode-browser', 'mode-files', 'mode-source', 'mode-terminal'])
+    expect(await modes.evaluateAll((els) => els.map((e) => e.getAttribute('data-testid')))).toEqual(['mode-overview', 'mode-browser', 'mode-files', 'mode-source', 'mode-terminal', 'mode-device'])
     await expect(page.getByTestId('mode-overview')).toHaveAttribute('aria-pressed', 'true')
     await expect(panel).toHaveAttribute('data-mode', 'overview')
     for (const mode of ['browser', 'files', 'source', 'terminal', 'overview'] as const) {
@@ -82,7 +82,7 @@ test('the chat stays in the middle; the right panel has modes; both side columns
     // A bot that is not a project has Overview, Browser and Terminal; its settings are folds of the
     // Overview. Each chat opens on the mode it was left in.
     await botRow(page, 'Atlas').click()
-    expect(await modes.evaluateAll((els) => els.map((e) => e.getAttribute('data-testid')))).toEqual(['mode-overview', 'mode-browser', 'mode-terminal'])
+    expect(await modes.evaluateAll((els) => els.map((e) => e.getAttribute('data-testid')))).toEqual(['mode-overview', 'mode-browser', 'mode-terminal', 'mode-device'])
     await expect(panel).toHaveAttribute('data-mode', 'overview')
     await shot(page, 'layout-bot-overview.png')
     await page.locator('[data-testid="project-row"][data-project="Harbor"]').click()

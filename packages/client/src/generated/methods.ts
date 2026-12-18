@@ -117,6 +117,8 @@ export const METHODS = [
   'sim.swipe',
   'sim.type',
   'sim.button',
+  'sim.used',
+  'sim.use',
   'localtool.model.remove',
   'usage.summary',
   'usage.list',

@@ -26,6 +26,38 @@ Updated 2026-12-18.
 
 The computer work that was not committed when phase 2 started is on `main`: `8aebffa` (desktops with a live screen, seats and control leases) and `b1fd87d` (M8 follow-up: shell and desktop in separate containers). There is no `wip/computers` branch. Nothing was pushed; the repo has no remote.
 
+## Simulator in each agent's panel; agents really use it (2026-12-18)
+
+- **Panel mode, not a window.** The Devices view and its sidebar button are gone. Each agent's right
+  panel has a Simulator mode (phone icon, ⌘7): the device that agent last used (else the owner's
+  pick, which becomes the agent's), live, with taps, swipes, typing, Home, Back and Lock, and a
+  picker plus Start / Shut down in the panel's top row. When the agent boots, reads or touches a
+  device, the panel goes there (or the icon gets a dot), as the browser does. Hidden when the
+  agent's Simulators tools are off. Taps are measured on the picture as drawn, so a narrow panel
+  that letterboxes it still taps the right spot. Palette and Settings, Tools open it.
+- **Found and fixed for real:** iOS taps and typing only worked while the app's view had started
+  serve-sim's helper; an agent alone got "No serve-sim server running". The daemon now starts the
+  helper itself, and again when it has gone away.
+- **`sim_inspect`:** the screen as text from the accessibility tree (serve-sim `ax --refs` on iOS,
+  `uiautomator dump` on Android): `@e3 button "Sign In" at 0.50,0.42`. `sim_act` taps by ref
+  (`{"type":"tap","ref":"@e3"}`), opens URLs and deep links (`open`), and types any text (non-ASCII
+  goes through serve-sim's paste on iOS). RPCs `sim.used` / `sim.use`; signal `sim:<botId>`.
+- **Sandboxed agents build iOS and Android apps:** they may write Xcode's DerivedData, SwiftPM's,
+  Gradle's wrapper/native/daemon folders and `~/.android`; on macOS they get `XCODE_XCCONFIG_FILE`
+  with `OTHER_SWIFT_FLAGS = -disable-sandbox`, because Swift's macro plugins (SwiftUI's `@State`)
+  cannot start their own sandbox inside Bosun's.
+- **Checked for real on this Mac:** `BOSUN_SMOKE_REAL_SIM=1` (m22): setup installs serve-sim, a
+  fake-harness agent boots a real iPhone simulator, opens Settings, reads the screen, taps
+  "General" by ref and sees "About", types "wallpaper" into search, pastes " café", opens a URL,
+  takes a screenshot. `BOSUN_SMOKE_XCODE=1` (isolation): a real `xcodebuild` of `apps/ios-native`
+  for the simulator, walled as a sandboxed agent is, succeeds (and removes its DerivedData).
+  Fake-based tests cover inspect, ref taps, open, paste, Android's dump, `sim.used`/`sim.use`; e2e
+  `devices.spec.ts` drives the panel and the agent bringing it up.
+- **Gaps:** Android was not run for real (its setup is 3 GB); a VM agent cannot build iOS apps
+  (Linux) and its paths are not the Mac's, so `sim_install` from a VM needs the build copied out;
+  a remote host's devices are screenshots only in the panel; SwiftPM's `swift build` (not
+  `xcodebuild`) inside the sandbox still needs `--disable-sandbox` by hand.
+
 ## "Bot" is now "agent" in what people read (2026-12-18)
 
 - The app, the daemon's messages, the CLI's help and the bots' own prompts and tool descriptions say
@@ -613,7 +645,7 @@ Found by using the app with a real project, a real Claude Code worker and a real
     swipes, typing, Home, Back and Lock. Bots get `sim_*` tools for the same devices
     (`crates/bosund/src/simulators.rs`, `sim.*` RPCs, tests `m22_simulators.rs` with fake
     `xcrun`, serve-sim, npm, Homebrew, sdkmanager, avdmanager, adb and emulator; e2e
-    `devices.spec.ts`; `docs/screenshots/devices-ios.png`). Checked for real on this Mac: listing,
+    `devices.spec.ts`; `docs/screenshots/simulator-panel.png` now). Checked for real on this Mac: listing,
     booting and a screenshot of a real iPhone simulator through the daemon. Gaps: serve-sim was
     never installed or run for real here (taps, typing and the stream are proven against fakes
     only); the Android setup was never run for real (3 GB, needs the owner's go); no

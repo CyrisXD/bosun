@@ -53,11 +53,11 @@ export interface HostConn {
 const PAGE = 80
 
 /** What the right panel shows: one mode at a time, picked by the icons in the chat header. */
-export type PanelMode = 'overview' | 'browser' | 'files' | 'source' | 'terminal' | 'computer'
+export type PanelMode = 'overview' | 'browser' | 'files' | 'source' | 'terminal' | 'computer' | 'device'
 /** Older name of the same thing. */
 export type MainView = PanelMode
 /** Every mode in the order its icon sits (and its ⌘ number counts). */
-export const MODES: PanelMode[] = ['overview', 'browser', 'files', 'source', 'terminal', 'computer']
+export const MODES: PanelMode[] = ['overview', 'browser', 'files', 'source', 'terminal', 'computer', 'device']
 
 // Declared before the state below, which reads them as it is made.
 const PANEL_DEFAULT = 420
@@ -165,8 +165,6 @@ export const app = reactive({
   settingsOpen: false,
   /** The Usage page. */
   usageOpen: false,
-  /** The Devices view: iOS simulators and Android emulators on the host. */
-  devicesOpen: false,
   /** The Computers screen: closed (null), every running computer, or one of them large. */
   computers: null as null | { focus?: { host: string; botId: string } },
   findOpen: false,
@@ -581,7 +579,9 @@ export const modes = computed<PanelMode[]>(() => {
   const bot = selectedBot.value
   if (!bot) return []
   const project = !!selectedProject.value
-  return MODES.filter((m) => (m === 'files' || m === 'source' ? project : m === 'computer' ? bot.kind === 'automation' : true))
+  return MODES.filter((m) =>
+    m === 'files' || m === 'source' ? project : m === 'computer' ? bot.kind === 'automation' : m === 'device' ? !bot.settings.builtin_off.includes('devices') : true,
+  )
 })
 
 /** The mode on screen: the chosen one when this chat has it, else the Overview. */

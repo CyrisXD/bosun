@@ -83,6 +83,39 @@ const CACHE_PATHS: &[&str] = &[
     ".m2/repository",
 ];
 
+/// Under the home folder: where app builds keep their work (Xcode, SwiftPM, Gradle, Android's
+/// debug key), so a sandboxed agent can build an iOS or Android app.
+const BUILD_PATHS: &[&str] = &[
+    "Library/Developer/Xcode/DerivedData",
+    "Library/org.swift.swiftpm",
+    ".swiftpm",
+    ".gradle/wrapper",
+    ".gradle/native",
+    ".gradle/daemon",
+    ".android",
+];
+
+/// Under the home folder, what a sandboxed agent may write besides its own folders.
+fn home_writes(home: &Path) -> Vec<PathBuf> {
+    CACHE_PATHS.iter().chain(BUILD_PATHS).map(|p| home.join(p)).collect()
+}
+
+/// Swift runs macro plugins in a sandbox of its own, and a sandbox cannot start inside the one
+/// Bosun puts the agent in: SwiftUI's `@State` then fails to build. Xcode applies this file to
+/// every build, so the compiler leaves its inner sandbox off; the agent's own wall still holds.
+const XCODE_CONFIG: &str = "// Bosun: Swift macros cannot sandbox themselves inside the agent's sandbox.\n\
+OTHER_SWIFT_FLAGS = $(inherited) -disable-sandbox\n";
+
+/// The file above, written once into the temp folder (which the agent can read).
+fn xcode_config() -> Option<PathBuf> {
+    static FILE: std::sync::OnceLock<Option<PathBuf>> = std::sync::OnceLock::new();
+    FILE.get_or_init(|| {
+        let file = std::env::temp_dir().join("bosun-sandboxed.xcconfig");
+        std::fs::write(&file, XCODE_CONFIG).ok().map(|_| file)
+    })
+    .clone()
+}
+
 /// A program, its arguments and its whole environment.
 pub type Launch = (String, Vec<String>, Vec<(String, String)>);
 
@@ -175,6 +208,12 @@ impl Fence {
         let mut env: Vec<(String, String)> = std::env::vars()
             .filter(|(k, _)| KEEP_ENV.contains(&k.as_str()) || k.starts_with("LC_"))
             .collect();
+        if cfg!(target_os = "macos")
+            && self.vm.is_none()
+            && let Some(file) = xcode_config()
+        {
+            env.push(("XCODE_XCCONFIG_FILE".into(), file.display().to_string()));
+        }
         for (k, v) in set {
             env.retain(|(key, _)| key != k);
             env.push((k.clone(), v.clone()));
@@ -462,7 +501,7 @@ impl Daemon {
         );
         write.push(PathBuf::from("/tmp"));
         write.extend([claude_dir.clone(), codex_dir.clone(), home.join(".pi")]);
-        write.extend(CACHE_PATHS.iter().map(|p| home.join(p)));
+        write.extend(home_writes(&home));
         write.extend(
             bot.settings.allow_dirs.iter().filter(|d| !d.trim().is_empty()).map(|d| expand(&home, d)),
         );
@@ -599,6 +638,75 @@ mod tests {
         assert!(!root.join("home/.bosun/vault/z").exists(), "{text}");
         assert!(root.join("home/.bosun/bots/b1/n").exists(), "{text}");
         assert!(text.contains("no-net"), "{text}");
+    }
+
+    /// A real Xcode build of an iOS app for the simulator, walled in as a sandboxed agent is: its
+    /// project folder its own, the rest of the home read-only but for the build areas. Run with
+    /// `BOSUN_SMOKE_XCODE=1`.
+    #[cfg(target_os = "macos")]
+    #[tokio::test]
+    async fn smoke_a_sandboxed_agent_builds_an_ios_app() {
+        if std::env::var("BOSUN_SMOKE_XCODE").as_deref() != Ok("1") {
+            return;
+        }
+        let root = real(&tempdir());
+        let src = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../apps/ios-native");
+        let work = root.join("app");
+        let copied = std::process::Command::new("rsync")
+            .args([
+                "-a",
+                "--exclude",
+                "DerivedData",
+                &format!("{}/", src.display()),
+                &work.display().to_string(),
+            ])
+            .status()
+            .unwrap();
+        assert!(copied.success());
+        let home = real(&PathBuf::from(std::env::var("HOME").unwrap()));
+        let temp = std::env::temp_dir();
+        let temp = temp
+            .parent()
+            .filter(|p| p.starts_with("/var/folders") || p.starts_with("/private/var/folders"))
+            .map(Path::to_path_buf)
+            .unwrap_or(temp);
+        let mut write = vec![real(&temp), PathBuf::from("/private/tmp")];
+        write.extend(home_writes(&home).iter().map(|p| real(p)));
+        let f = Fence {
+            write,
+            hide: SECRET_PATHS.iter().map(|p| home.join(p)).collect(),
+            own: vec![work.clone()],
+            read: vec![],
+            lock: vec![],
+            write_prefix: vec![],
+            gate: Some(Arc::new(egress::start(Policy::default()).await.unwrap())),
+            relay: None,
+            vm: None,
+        };
+        // As an agent would run it: no -derivedDataPath, so Xcode's own place in the home.
+        let script = "xcodebuild -project BosunNative.xcodeproj -scheme BosunNative -configuration Debug \
+             -sdk iphonesimulator -destination 'generic/platform=iOS Simulator' \
+             CODE_SIGN_IDENTITY=- DEVELOPMENT_TEAM= -quiet build > build.log 2>&1; echo exit=$?; tail -30 build.log";
+        let (program, args) = f.wrap("/bin/sh", &["-c".into(), script.into()]).unwrap();
+        let out = std::process::Command::new(program)
+            .args(args)
+            .env_clear()
+            .envs(f.env(&[]))
+            .current_dir(&work)
+            .output()
+            .unwrap();
+        let text =
+            format!("{}{}", String::from_utf8_lossy(&out.stdout), String::from_utf8_lossy(&out.stderr));
+        // Xcode's folder for this build sits in the home: take it away again.
+        let derived = home.join("Library/Developer/Xcode/DerivedData");
+        for d in std::fs::read_dir(&derived).into_iter().flatten().flatten() {
+            let plist = std::fs::read(d.path().join("info.plist")).unwrap_or_default();
+            if String::from_utf8_lossy(&plist).contains(&*root.file_name().unwrap().to_string_lossy()) {
+                let _ = std::fs::remove_dir_all(d.path());
+            }
+        }
+        let _ = std::fs::remove_dir_all(&root);
+        assert!(text.contains("exit=0") && !text.contains("error:"), "{text}");
     }
 
     fn tempdir() -> PathBuf {

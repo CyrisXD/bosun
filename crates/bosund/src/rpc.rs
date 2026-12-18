@@ -144,6 +144,8 @@ pub const METHODS: &[&str] = &[
     "sim.swipe",
     "sim.type",
     "sim.button",
+    "sim.used",
+    "sim.use",
     "localtool.model.remove",
     "usage.summary",
     "usage.list",
@@ -900,6 +902,22 @@ pub async fn dispatch(
             }
             let platform = p::<P>(params)?.platform;
             if method == "sim.setup" { ok(d.sim_setup(&platform)?) } else { ok(d.sim_cancel(&platform)?) }
+        }
+        "sim.used" | "sim.use" => {
+            #[derive(Deserialize)]
+            struct P {
+                bot_id: String,
+                #[serde(default)]
+                id: String,
+            }
+            let a = p::<P>(params)?;
+            d.db.bot(&a.bot_id)?;
+            if method == "sim.use" {
+                d.sim_find(Some(&a.id)).await.map_err(RpcErr::invalid)?;
+                d.sim_used_by(&a.bot_id, &a.id);
+                return ok(());
+            }
+            ok(d.sim_used(&a.bot_id))
         }
         "sim.boot" | "sim.shutdown" | "sim.view" | "sim.screenshot" | "sim.tap" | "sim.swipe"
         | "sim.type" | "sim.button" => {

@@ -51,7 +51,7 @@ test('the right panel: one mode at a time, folds that say what is set, widths an
     // The widths below are for a window without the sections rail.
     await page.getByTestId('rail-toggle').click()
     await page.locator('[data-testid="bot-row"][data-bot="Atlas"]').click()
-    expect(await modes(page)).toEqual(['overview', 'browser', 'terminal'])
+    expect(await modes(page)).toEqual(['overview', 'browser', 'terminal', 'device'])
     await expect(panel).toHaveAttribute('data-mode', 'overview')
     await expect(page.getByTestId('mode-overview')).toHaveAttribute('aria-pressed', 'true')
     await expect(page.getByTestId('panel-status')).toHaveText('Renew the domain')
@@ -135,7 +135,7 @@ test('the right panel: one mode at a time, folds that say what is set, widths an
 
     // ---- an automation adds Computer; its routines are a fold ----
     await page.locator('[data-testid="bot-row"][data-bot="Nightwatch"]').click()
-    expect(await modes(page)).toEqual(['overview', 'browser', 'terminal', 'computer'])
+    expect(await modes(page)).toEqual(['overview', 'browser', 'terminal', 'computer', 'device'])
     await expect(summary('routines')).toHaveText('1 routine')
     await fold('routines').getByTestId('panel-section-toggle').click()
     await expect(fold('routines').getByTestId('routine')).toContainText('Morning builds')
@@ -146,7 +146,7 @@ test('the right panel: one mode at a time, folds that say what is set, widths an
 
     // ---- a project: every mode but Computer; the repo line, workers, pull requests, run ----
     await page.locator('[data-testid="project-row"][data-project="Harbor"]').click()
-    expect(await modes(page)).toEqual(['overview', 'browser', 'files', 'source', 'terminal'])
+    expect(await modes(page)).toEqual(['overview', 'browser', 'files', 'source', 'terminal', 'device'])
     await expect(panel).toHaveAttribute('data-mode', 'overview')
     expect(await folds()).toEqual(['overview', 'workers', 'pulls', 'commands', 'agent', 'instructions', 'memory', 'skills', 'project', 'isolation', 'approvals', 'messaging', 'vault', 'routines', 'usage', 'danger'])
     await expect(panel.getByTestId('panel-group-title')).toHaveText(['Work', 'Setup', 'Running'])

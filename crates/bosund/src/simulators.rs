@@ -36,11 +36,28 @@ pub const ANDROID_AVD: &str = "Bosun_Pixel";
 const ANDROID_BYTES: i64 = 3_000_000_000;
 const CMD_TIMEOUT: Duration = Duration::from_secs(60);
 
+/// A device's refs from its last inspect: "@e3" → its center, 0..1.
+type Refs = HashMap<String, (f64, f64)>;
+
 #[derive(Default)]
 pub struct Sims {
     jobs: Mutex<HashMap<String, (LocalToolJob, CancellationToken)>>,
     /// Live views by device id: serve-sim's stream URL.
     views: Mutex<HashMap<String, String>>,
+    /// The last `sim_inspect` of each device: ref ("@e3") → its center, 0..1.
+    refs: Mutex<HashMap<String, Refs>>,
+    /// The device each bot used last, for its panel.
+    used: Mutex<HashMap<String, String>>,
+}
+
+/// One element of a device's screen, as `sim_inspect` shows it.
+#[derive(Debug, Clone, PartialEq)]
+pub struct SimNode {
+    pub role: String,
+    pub label: String,
+    pub value: String,
+    /// Center, 0..1 from the top left.
+    pub at: (f64, f64),
 }
 
 fn lock<T>(m: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
@@ -617,22 +634,34 @@ impl Daemon {
             .ok_or_else(|| "could not read the screen size".into())
     }
 
-    async fn serve_sim(&self, args: &[&str]) -> Result<(), String> {
+    /// Run a serve-sim command for a device. Its input goes through a helper server for that
+    /// device, started here when none runs (the app's view starts one too), and started again
+    /// when it has gone away (a simulator restarted, a helper killed).
+    async fn serve_sim(&self, id: &str, args: &[&str]) -> Result<Vec<u8>, String> {
         if self.sim_program("serve-sim").is_none() {
             return Err(
                 "touch and typing on iOS need the helper: set it up in Settings, Tools, iOS Simulator".into(),
             );
         }
-        self.sim_run("serve-sim", args).await.map(|_| ())
+        self.sim_view(id).await?;
+        match self.sim_run("serve-sim", args).await {
+            Err(e) if e.contains("No serve-sim server") || e.contains("not running") => {
+                lock(&self.sims.views).remove(id);
+                self.sim_view(id).await?;
+                self.sim_run("serve-sim", args).await
+            }
+            other => other,
+        }
     }
 
     /// Tap at x, y (0..1 from the top left).
     pub async fn sim_tap(&self, id: &str, x: f64, y: f64) -> Result<(), String> {
         let (x, y) = (x.clamp(0.0, 1.0), y.clamp(0.0, 1.0));
         match split(id)? {
-            ("ios", udid) => {
-                self.serve_sim(&["tap", &format!("{x:.4}"), &format!("{y:.4}"), "-d", udid]).await
-            }
+            ("ios", udid) => self
+                .serve_sim(id, &["tap", &format!("{x:.4}"), &format!("{y:.4}"), "-d", udid])
+                .await
+                .map(|_| ()),
             (_, avd) => {
                 let serial = self.android_serial(avd).await?;
                 let (w, h) = self.android_size(&serial).await?;
@@ -655,7 +684,9 @@ impl Daemon {
                         serde_json::json!({ "type": kind, "x": c(from.0 + (to.0 - from.0) * t), "y": c(from.1 + (to.1 - from.1) * t) })
                     })
                     .collect();
-                self.serve_sim(&["gesture", &Value::Array(points).to_string(), "-d", udid]).await
+                self.serve_sim(id, &["gesture", &Value::Array(points).to_string(), "-d", udid])
+                    .await
+                    .map(|_| ())
             }
             (_, avd) => {
                 let serial = self.android_serial(avd).await?;
@@ -688,7 +719,11 @@ impl Daemon {
             return Ok(());
         }
         match split(id)? {
-            ("ios", udid) => self.serve_sim(&["type", "-d", udid, "--", text]).await,
+            // `type` knows a US keyboard only; anything else goes through the pasteboard.
+            ("ios", udid) if text.is_ascii() => {
+                self.serve_sim(id, &["type", "-d", udid, "--", text]).await.map(|_| ())
+            }
+            ("ios", udid) => self.serve_sim(id, &["paste", "-d", udid, "--", text]).await.map(|_| ()),
             (_, avd) => {
                 let serial = self.android_serial(avd).await?;
                 // `input text` goes through a shell on the device: spaces are %s, the rest quoted.
@@ -705,10 +740,12 @@ impl Daemon {
                 let button = match name {
                     "home" => "home",
                     "lock" => "side_button",
-                    "enter" => return self.serve_sim(&["type", "-d", udid, "--", "\n"]).await,
+                    "enter" => {
+                        return self.serve_sim(id, &["type", "-d", udid, "--", "\n"]).await.map(|_| ());
+                    }
                     other => other,
                 };
-                self.serve_sim(&["button", button, "-d", udid]).await
+                self.serve_sim(id, &["button", button, "-d", udid]).await.map(|_| ())
             }
             (_, avd) => {
                 let key = match name {
@@ -771,6 +808,61 @@ impl Daemon {
         }
     }
 
+    /// Open a URL or deep link on a device.
+    pub async fn sim_open(&self, id: &str, url: &str) -> Result<(), String> {
+        match split(id)? {
+            ("ios", udid) => self.sim_run("xcrun", &["simctl", "openurl", udid, url]).await.map(|_| ()),
+            (_, avd) => {
+                let serial = self.android_serial(avd).await?;
+                self.sim_run(
+                    "adb",
+                    &["-s", &serial, "shell", "am", "start", "-a", "android.intent.action.VIEW", "-d", url],
+                )
+                .await
+                .map(|_| ())
+            }
+        }
+    }
+
+    /// What is on the device's screen now, from its accessibility tree: each element with a ref
+    /// (`@e1`, `@e2`…) that `sim_tap_ref` can tap until the next inspect.
+    pub async fn sim_inspect(&self, id: &str) -> Result<Vec<SimNode>, String> {
+        let nodes = match split(id)? {
+            ("ios", udid) => parse_ios_ax(&self.serve_sim(id, &["ax", "--refs", "-d", udid]).await?)?,
+            (_, avd) => {
+                let serial = self.android_serial(avd).await?;
+                let file = "/sdcard/bosun-ui.xml";
+                self.sim_run("adb", &["-s", &serial, "shell", "uiautomator", "dump", file]).await?;
+                let xml = self.sim_run("adb", &["-s", &serial, "exec-out", "cat", file]).await?;
+                let (w, h) = self.android_size(&serial).await?;
+                parse_android_ui(&String::from_utf8_lossy(&xml), w, h)
+            }
+        };
+        let refs = nodes.iter().enumerate().map(|(i, n)| (format!("@e{}", i + 1), n.at)).collect();
+        lock(&self.sims.refs).insert(id.into(), refs);
+        Ok(nodes)
+    }
+
+    /// Tap an element by the ref the last `sim_inspect` gave it.
+    pub async fn sim_tap_ref(&self, id: &str, r: &str) -> Result<(), String> {
+        let r = if r.starts_with('@') { r.to_string() } else { format!("@{r}") };
+        let at = lock(&self.sims.refs).get(id).and_then(|m| m.get(&r).copied());
+        let (x, y) = at.ok_or_else(|| format!("no element {r}: look with sim_inspect first"))?;
+        self.sim_tap(id, x, y).await
+    }
+
+    /// A bot used this device: its panel shows it.
+    /// The panel follows on every use, not only a change of device: it shows what was done.
+    pub fn sim_used_by(&self, bot_id: &str, id: &str) {
+        lock(&self.sims.used).insert(bot_id.into(), id.into());
+        self.hub.changed(format!("sim:{bot_id}"));
+    }
+
+    /// The device a bot used last, if any.
+    pub fn sim_used(&self, bot_id: &str) -> Option<String> {
+        lock(&self.sims.used).get(bot_id).cloned()
+    }
+
     /// The device a bot means: an id, a name (exact, then contained), or the one booted device.
     pub async fn sim_find(&self, key: Option<&str>) -> Result<SimDevice, String> {
         let status = self.sim_status().await;
@@ -798,6 +890,111 @@ impl Daemon {
             .cloned()
             .ok_or_else(|| format!("no device called {:?}: sim_list shows them", key.unwrap_or_default()))
     }
+}
+
+/// serve-sim's `ax --refs`: `{screen: {width, height}, nodes: [{role, label, value, center}]}`.
+fn parse_ios_ax(out: &[u8]) -> Result<Vec<SimNode>, String> {
+    let text = String::from_utf8_lossy(out);
+    let json = text
+        .lines()
+        .rev()
+        .find_map(|l| serde_json::from_str::<Value>(l.trim()).ok())
+        .or_else(|| serde_json::from_str::<Value>(text.trim()).ok())
+        .ok_or("the accessibility tree could not be read")?;
+    let (w, h) =
+        (json["screen"]["width"].as_f64().unwrap_or(0.0), json["screen"]["height"].as_f64().unwrap_or(0.0));
+    if w <= 0.0 || h <= 0.0 {
+        return Err("the accessibility tree has no screen size".into());
+    }
+    let str_of = |v: &Value| v.as_str().unwrap_or_default().trim().to_string();
+    Ok(json["nodes"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter_map(|n| {
+            let (x, y) = (n["center"]["x"].as_f64()?, n["center"]["y"].as_f64()?);
+            Some(SimNode {
+                role: str_of(&n["role"]),
+                label: str_of(&n["label"]),
+                value: str_of(&n["value"]),
+                at: ((x / w).clamp(0.0, 1.0), (y / h).clamp(0.0, 1.0)),
+            })
+        })
+        .collect())
+}
+
+/// uiautomator's dump: `<node text=".." content-desc=".." class=".." clickable="true" bounds="[x1,y1][x2,y2]">`.
+/// Only nodes that say something or can be used.
+fn parse_android_ui(xml: &str, w: f64, h: f64) -> Vec<SimNode> {
+    let attr = |node: &str, name: &str| -> String {
+        let key = format!(" {name}=\"");
+        node.find(&key)
+            .map(|i| &node[i + key.len()..])
+            .and_then(|rest| rest.find('"').map(|j| rest[..j].to_string()))
+            .map(|v| {
+                v.replace("&quot;", "\"")
+                    .replace("&apos;", "'")
+                    .replace("&lt;", "<")
+                    .replace("&gt;", ">")
+                    .replace("&amp;", "&")
+            })
+            .unwrap_or_default()
+    };
+    let mut out = Vec::new();
+    for node in xml.split("<node").skip(1) {
+        let node = node.split('>').next().unwrap_or_default();
+        let (text, desc) = (attr(node, "text"), attr(node, "content-desc"));
+        let usable = ["clickable", "checkable", "scrollable"].iter().any(|k| attr(node, k) == "true")
+            || attr(node, "class").ends_with("EditText");
+        if text.is_empty() && desc.is_empty() && !usable {
+            continue;
+        }
+        let nums: Vec<f64> = attr(node, "bounds")
+            .split(|c: char| !c.is_ascii_digit())
+            .filter(|s| !s.is_empty())
+            .filter_map(|s| s.parse().ok())
+            .collect();
+        let [x1, y1, x2, y2] = nums[..] else { continue };
+        if x2 <= x1 || y2 <= y1 || w <= 0.0 || h <= 0.0 {
+            continue;
+        }
+        let class = attr(node, "class");
+        let role = class.rsplit('.').next().unwrap_or_default().to_string();
+        let (label, value) = if class.ends_with("EditText") {
+            (desc, text)
+        } else if text.is_empty() {
+            (desc, String::new())
+        } else {
+            (text, String::new())
+        };
+        out.push(SimNode {
+            role,
+            label,
+            value,
+            at: (((x1 + x2) / 2.0 / w).clamp(0.0, 1.0), ((y1 + y2) / 2.0 / h).clamp(0.0, 1.0)),
+        });
+    }
+    out
+}
+
+/// One line a node for a bot: `@e3 button "Sign In"`, with its value when it has one.
+pub fn node_lines(nodes: &[SimNode]) -> String {
+    nodes
+        .iter()
+        .enumerate()
+        .map(|(i, n)| {
+            let mut line = format!("@e{} {}", i + 1, if n.role.is_empty() { "element" } else { &n.role });
+            if !n.label.is_empty() {
+                line += &format!(" {:?}", n.label);
+            }
+            if !n.value.is_empty() {
+                line += &format!(" value {:?}", n.value);
+            }
+            line += &format!(" at {:.2},{:.2}", n.at.0, n.at.1);
+            line
+        })
+        .collect::<Vec<_>>()
+        .join("\n")
 }
 
 /// "ios:<udid>" → ("ios", udid).
@@ -828,6 +1025,34 @@ fn brew_jdk() -> Option<PathBuf> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_ios_tree_becomes_refs_at_0_to_1() {
+        let out = br#"{"screen":{"width":400,"height":800},"nodes":[{"ref":"@e1","role":"button","label":"Sign In","center":{"x":200,"y":400}},{"ref":"@e2","role":"search text field","value":"cats","center":{"x":100,"y":80}}]}"#;
+        let nodes = parse_ios_ax(out).unwrap();
+        assert_eq!(
+            nodes[0],
+            SimNode { role: "button".into(), label: "Sign In".into(), value: "".into(), at: (0.5, 0.5) }
+        );
+        assert_eq!(nodes[1].at, (0.25, 0.1));
+        assert_eq!(
+            node_lines(&nodes),
+            "@e1 button \"Sign In\" at 0.50,0.50\n@e2 search text field value \"cats\" at 0.25,0.10"
+        );
+    }
+
+    #[test]
+    fn the_android_dump_keeps_what_says_something_or_can_be_used() {
+        let xml = r#"<hierarchy><node index="0" text="" class="android.widget.FrameLayout" clickable="false" bounds="[0,0][1000,2000]"><node text="Sign in" class="android.widget.Button" clickable="true" bounds="[100,200][300,400]" /><node text="me@x.com" content-desc="Email" class="android.widget.EditText" clickable="true" bounds="[0,1000][1000,1200]" /><node text="Tom &amp; Jerry" class="android.widget.TextView" clickable="false" bounds="[0,0][10,10]" /></node></hierarchy>"#;
+        let nodes = parse_android_ui(xml, 1000.0, 2000.0);
+        assert_eq!(nodes.len(), 3, "{nodes:?}");
+        assert_eq!(
+            nodes[0],
+            SimNode { role: "Button".into(), label: "Sign in".into(), value: "".into(), at: (0.2, 0.15) }
+        );
+        assert_eq!((nodes[1].label.as_str(), nodes[1].value.as_str()), ("Email", "me@x.com"));
+        assert_eq!(nodes[2].label, "Tom & Jerry");
+    }
 
     #[test]
     fn device_ids_name_their_platform() {

@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed, nextTick, ref, watch } from 'vue'
-import { allBots, app, canClear, requestClear, selectBot, selectGroup, setTheme, setView, togglePanel } from '../store'
+import { allBots, app, canClear, modes, requestClear, selectBot, selectGroup, setTheme, setView, togglePanel } from '../store'
 import ModalShell from './ModalShell.vue'
 
 interface Command {
@@ -26,7 +26,7 @@ const commands = computed<Command[]>(() => [
   { label: app.theme === 'dark' ? 'Use light theme' : 'Use dark theme', run: () => setTheme(app.theme === 'dark' ? 'light' : 'dark') },
   { label: 'Computers', hint: 'Live screens', run: () => (app.computers = {}) },
   { label: 'Usage', hint: 'Cost and budgets', run: () => (app.usageOpen = true) },
-  { label: 'Devices', hint: 'iOS simulators and Android emulators', run: () => (app.devicesOpen = true) },
+  ...(modes.value.includes('device') ? [{ label: 'Simulator', hint: 'iOS and Android, in the panel', run: () => setView('device') }] : []),
   { label: 'Settings', hint: '⌘,', run: () => (app.settingsOpen = true) },
 ])
 const shown = computed(() => {

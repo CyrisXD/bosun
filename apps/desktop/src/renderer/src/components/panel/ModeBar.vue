@@ -2,7 +2,7 @@
 // The right panel's modes, as icons at the start of the panel's own top row. The open one sits on
 // the accent fill. A mode a bot opened something in while the owner was busy elsewhere carries a
 // dot until it is looked at. Hiding the panel is the chat header's toggle (or ⌘.).
-import { FolderTree, GitBranch, Globe, LayoutList, type LucideIcon, Monitor, SquareTerminal } from 'lucide-vue-next'
+import { FolderTree, GitBranch, Globe, LayoutList, type LucideIcon, Monitor, Smartphone, SquareTerminal } from 'lucide-vue-next'
 import { computed } from 'vue'
 import { type PanelMode, app, mode, modes, selKey, setView } from '../../store'
 
@@ -13,6 +13,7 @@ const ICON: Record<PanelMode, { icon: LucideIcon; label: string }> = {
   source: { icon: GitBranch, label: 'Source control' },
   terminal: { icon: SquareTerminal, label: 'Terminal' },
   computer: { icon: Monitor, label: 'Agent Browser' },
+  device: { icon: Smartphone, label: 'Simulator' },
 }
 const dots = computed(() => app.modeDots[selKey.value] ?? [])
 </script>

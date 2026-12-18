@@ -221,15 +221,21 @@ pub fn tool_defs() -> Vec<Value> {
         ),
         tool(
             "sim_screenshot",
-            "Look at a booted device's screen: you get a picture. Look before and after you act.",
+            "Look at a booted device's screen: you get a picture. Use it for how things look; sim_inspect says what is on screen and where.",
+            json!({ "device": s("Device id or name. Leave out when one device is booted.") }),
+            &[],
+        ),
+        tool(
+            "sim_inspect",
+            "What is on a booted device's screen now, as text: every element with a ref (@e1, @e2…), its role, label and value, and where it is (0..1). Tap one with sim_act {\"type\":\"tap\",\"ref\":\"@e3\"}. Refs last until the next sim_inspect. Cheaper and more exact than a screenshot.",
             json!({ "device": s("Device id or name. Leave out when one device is booted.") }),
             &[],
         ),
         tool(
             "sim_act",
-            "Use a booted device, in order. Coordinates are 0..1 from the top left of the screen (x across, y down). iOS taps and typing need the helper set up in Settings, Tools.",
+            "Use a booted device, in order. Tap an element by its ref from sim_inspect, or at coordinates 0..1 from the top left of the screen (x across, y down). iOS taps and typing need the helper set up in Settings, Tools.",
             json!({ "device": s("Device id or name. Leave out when one device is booted."),
-                "actions": { "type": "array", "description": "Up to 20 actions: {\"type\":\"tap\",\"x\":0.5,\"y\":0.5}, {\"type\":\"swipe\",\"x\":0.5,\"y\":0.8,\"x2\":0.5,\"y2\":0.2} (to scroll down the page, swipe up), {\"type\":\"type\",\"text\":\"...\"}, {\"type\":\"button\",\"name\":\"home|back|lock|enter|delete|volume_up|volume_down\"} (back is Android only), {\"type\":\"wait\",\"ms\":500}.", "items": { "type": "object" } } }),
+                "actions": { "type": "array", "description": "Up to 20 actions: {\"type\":\"tap\",\"ref\":\"@e3\"}, {\"type\":\"tap\",\"x\":0.5,\"y\":0.5}, {\"type\":\"open\",\"url\":\"myapp://path\"} (a URL or deep link), {\"type\":\"swipe\",\"x\":0.5,\"y\":0.8,\"x2\":0.5,\"y2\":0.2} (to scroll down the page, swipe up), {\"type\":\"type\",\"text\":\"...\"}, {\"type\":\"button\",\"name\":\"home|back|lock|enter|delete|volume_up|volume_down\"} (back is Android only), {\"type\":\"wait\",\"ms\":500}.", "items": { "type": "object" } } }),
             &["actions"],
         ),
         tool(
@@ -471,6 +477,7 @@ async fn answer(d: Arc<Daemon>, ctx: TurnCtx, body: Value, id: Value) -> Value {
             } else if name == "sim_screenshot" {
                 let shot = async {
                     let dev = d.sim_find(opt(&args, "device")).await?;
+                    d.sim_used_by(&ctx.bot_id, &dev.id);
                     Ok::<_, String>((dev.name.clone(), d.sim_screenshot(&dev.id).await?))
                 };
                 Ok(match shot.await {
@@ -603,6 +610,7 @@ pub async fn call_tool(d: &Arc<Daemon>, ctx: &TurnCtx, name: &str, args: Value) 
         "sim_boot" => {
             let dev = d.sim_find(Some(arg(&args, "device")?)).await?;
             d.sim_boot(&dev.id).await?;
+            d.sim_used_by(&ctx.bot_id, &dev.id);
             Ok(format!("{} is booted.", dev.name))
         }
         "sim_shutdown" => {
@@ -613,15 +621,30 @@ pub async fn call_tool(d: &Arc<Daemon>, ctx: &TurnCtx, name: &str, args: Value) 
         "sim_install" => {
             let dev = d.sim_find(opt(&args, "device")).await?;
             d.sim_install(&dev.id, arg(&args, "path")?).await?;
+            d.sim_used_by(&ctx.bot_id, &dev.id);
             Ok(format!("Installed on {}.", dev.name))
         }
         "sim_launch" => {
             let dev = d.sim_find(opt(&args, "device")).await?;
             d.sim_launch(&dev.id, arg(&args, "app")?).await?;
+            d.sim_used_by(&ctx.bot_id, &dev.id);
             Ok(format!("Opened {} on {}.", arg(&args, "app")?, dev.name))
+        }
+        "sim_inspect" => {
+            let dev = d.sim_find(opt(&args, "device")).await?;
+            let nodes = d.sim_inspect(&dev.id).await?;
+            d.sim_used_by(&ctx.bot_id, &dev.id);
+            if nodes.is_empty() {
+                return Ok(format!(
+                    "{}: nothing on screen has a label yet (still loading?). Look with sim_screenshot.",
+                    dev.name
+                ));
+            }
+            Ok(format!("{} ({} elements):\n{}", dev.name, nodes.len(), crate::simulators::node_lines(&nodes)))
         }
         "sim_act" => {
             let dev = d.sim_find(opt(&args, "device")).await?;
+            d.sim_used_by(&ctx.bot_id, &dev.id);
             let actions = args.get("actions").and_then(Value::as_array).ok_or("missing `actions`")?;
             if actions.len() > 20 {
                 return Err("at most 20 actions at once".into());
@@ -630,7 +653,11 @@ pub async fn call_tool(d: &Arc<Daemon>, ctx: &TurnCtx, name: &str, args: Value) 
                 |a: &Value, k: &str| a.get(k).and_then(Value::as_f64).ok_or_else(|| format!("missing `{k}`"));
             for (i, a) in actions.iter().enumerate() {
                 let done = match a["type"].as_str().unwrap_or_default() {
-                    "tap" => d.sim_tap(&dev.id, num(a, "x")?, num(a, "y")?).await,
+                    "tap" => match a["ref"].as_str() {
+                        Some(r) => d.sim_tap_ref(&dev.id, r).await,
+                        None => d.sim_tap(&dev.id, num(a, "x")?, num(a, "y")?).await,
+                    },
+                    "open" => d.sim_open(&dev.id, a["url"].as_str().unwrap_or_default()).await,
                     "swipe" => {
                         d.sim_swipe(&dev.id, (num(a, "x")?, num(a, "y")?), (num(a, "x2")?, num(a, "y2")?))
                             .await
@@ -646,7 +673,7 @@ pub async fn call_tool(d: &Arc<Daemon>, ctx: &TurnCtx, name: &str, args: Value) 
                 };
                 done.map_err(|e| format!("action {} failed: {e}", i + 1))?;
             }
-            Ok(format!("Done on {}. Look with sim_screenshot.", dev.name))
+            Ok(format!("Done on {}. Look with sim_inspect (or sim_screenshot).", dev.name))
         }
         "computer_act" => d.computer_act(&ctx.bot_id, args.get("actions").unwrap_or(&Value::Null)).await,
         "request_takeover" => {

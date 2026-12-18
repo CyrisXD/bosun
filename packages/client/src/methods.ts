@@ -253,6 +253,8 @@ export interface Methods {
   'sim.swipe': [{ id: string; x: number; y: number; x2: number; y2: number }, null]
   'sim.type': [{ id: string; text: string }, null]
   'sim.button': [{ id: string; name: string }, null]
+  'sim.used': [{ bot_id: string }, string | null]
+  'sim.use': [{ bot_id: string; id: string }, null]
   'localtool.select': [{ id: string; model: string }, null]
   'localtool.model.remove': [{ id: string; model: string }, null]
   'localtool.cancel': [{ id: string }, null]

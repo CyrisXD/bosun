@@ -4,7 +4,7 @@ import { createServer } from 'node:http'
 import type { AddressInfo } from 'node:net'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { launch, shot } from './helpers'
+import { launch, say, shot } from './helpers'
 
 const JPEG = join(import.meta.dirname, 'fixtures/picture.jpg')
 const UDID = 'AAAA-1111'
@@ -14,7 +14,7 @@ function script(dir: string, name: string, body: string): void {
   chmodSync(join(dir, name), 0o755)
 }
 
-test('devices: an iOS simulator boots, streams live and takes taps and typing; setup is one click', async () => {
+test('simulator: in an agent\'s panel; it boots, streams live, takes taps and typing; setup is one click; the panel follows the agent', async () => {
   test.setTimeout(60_000)
   // A stand-in for serve-sim's MJPEG stream.
   const jpeg = readFileSync(JPEG)
@@ -50,7 +50,10 @@ esac
 cat > "${dir}/serve-sim" <<'EOF'
 #!/bin/sh
 echo "serve-sim $*" >> "${dir}/log"
-case "$1" in --detach) echo '{"streamUrl":"http://127.0.0.1:${port}/stream.mjpeg"}' ;; esac
+case "$1" in
+  --detach) echo '{"streamUrl":"http://127.0.0.1:${port}/stream.mjpeg"}' ;;
+  ax) echo '{"screen":{"width":400,"height":800},"nodes":[{"ref":"@e1","role":"button","label":"Sign In","center":{"x":200,"y":400}}]}' ;;
+esac
 EOF
 chmod +x "${dir}/serve-sim"`,
   )
@@ -65,20 +68,17 @@ chmod +x "${dir}/serve-sim"`,
   const { app, page, rpc } = t
   try {
     await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0]!.setSize(1360, 900))
-    rpc('bot.create', { name: 'Tester', colour: '#44e3ff', kind: 'personal' })
+    await rpc('bot.create', { name: 'Tester', colour: '#44e3ff', kind: 'personal' })
+    await page.locator('[data-testid="bot-row"][data-bot="Tester"]').click()
+    // No Devices button in the sidebar any more: the simulator lives in each agent's panel.
+    await expect(page.getByTestId('open-devices')).toHaveCount(0)
 
-    // Before setup, the Devices view says so first: above the list, and beside the picked device.
-    await page.getByTestId('open-devices').click()
-    const view = page.getByTestId('devices')
-    const iosList = view.getByTestId('devices-ios')
-    await expect(iosList.getByTestId('sim-setup')).toBeVisible()
-    const setupY = (await iosList.getByTestId('sim-setup').boundingBox())!.y
-    const rowY = (await iosList.getByTestId('device-row').first().boundingBox())!.y
-    expect(setupY).toBeLessThan(rowY)
-    await expect(view.getByTestId('device-needs-setup')).toContainText('Set up to tap and type')
-    await shot(page, 'devices-needs-setup.png')
-    await page.keyboard.press('Escape')
-    await expect(view).toHaveCount(0)
+    // Before setup, the Simulator mode says what is needed first.
+    await page.getByTestId('mode-device').click()
+    const mode = page.getByTestId('device-mode')
+    await expect(mode).toHaveAttribute('data-device', `ios:${UDID}`)
+    await expect(mode.getByTestId('device-needs-setup')).toContainText('Set up to tap and type')
+    await shot(page, 'simulator-needs-setup.png')
 
     // Settings, Tools: iOS is one click away; Android needs the Android tools set up.
     await page.getByTestId('open-settings').click()
@@ -94,19 +94,24 @@ chmod +x "${dir}/serve-sim"`,
     await expect(ios).toContainText('Ready · 1 device')
     await ios.getByTestId('sim-open-devices').click()
 
-    // The Devices view: boot, then the live stream; a click taps, a drag swipes, the field types.
-    const devices = page.getByTestId('devices')
-    await expect(devices).toBeVisible()
-    const row = devices.locator(`[data-testid="device-row"][data-device="ios:${UDID}"]`)
-    await expect(row).toContainText('iPhone 17')
-    await expect(devices.getByTestId('device-needs-setup')).toHaveCount(0)
-    await devices.getByTestId('device-boot').click()
-    await expect(row).toHaveAttribute('data-state', 'booted')
-    const screen = devices.getByTestId('device-screen')
+    // Back in the panel: start it, then the live stream; a click taps, a drag swipes, the field types.
+    await expect(mode).toBeVisible()
+    await expect(mode.getByTestId('device-needs-setup')).toHaveCount(0)
+    await expect(page.getByTestId('device-pick')).toHaveValue(`ios:${UDID}`)
+    await page.getByTestId('device-boot').click()
+    await expect(mode).toHaveAttribute('data-state', 'booted')
+    const screen = mode.getByTestId('device-screen')
     await expect(screen).toHaveAttribute('data-mode', 'stream')
     await expect.poll(() => screen.locator('img').evaluate((i) => (i as HTMLImageElement).naturalWidth)).toBeGreaterThan(0)
-    await shot(page, 'devices-ios.png')
-    const box = (await screen.boundingBox())!
+    await shot(page, 'simulator-panel.png')
+    // The picture as drawn (a narrow panel letterboxes it): taps are measured on it, not the frame.
+    const box = await screen.locator('img').evaluate((i) => {
+      const img = i as HTMLImageElement
+      const r = img.getBoundingClientRect()
+      const k = Math.min(r.width / img.naturalWidth, r.height / img.naturalHeight)
+      const [width, height] = [img.naturalWidth * k, img.naturalHeight * k]
+      return { x: r.left + (r.width - width) / 2, y: r.top + (r.height - height) / 2, width, height }
+    })
     await page.mouse.click(box.x + box.width / 2, box.y + box.height / 4)
     await expect.poll(log).toMatch(new RegExp(`serve-sim tap 0\\.5\\d+ 0\\.2\\d+ -d ${UDID}`))
     await page.mouse.move(box.x + box.width / 2, box.y + box.height * 0.8)
@@ -114,13 +119,21 @@ chmod +x "${dir}/serve-sim"`,
     await page.mouse.move(box.x + box.width / 2, box.y + box.height * 0.3, { steps: 5 })
     await page.mouse.up()
     await expect.poll(log).toContain('serve-sim gesture [{"type":"begin"')
-    await devices.getByTestId('device-type').fill('hello')
-    await devices.getByTestId('device-type').press('Enter')
+    await mode.getByTestId('device-type').fill('hello')
+    await mode.getByTestId('device-type').press('Enter')
     await expect.poll(log).toContain(`serve-sim type -d ${UDID} -- hello`)
-    await devices.getByTestId('device-home').click()
+    await mode.getByTestId('device-home').click()
     await expect.poll(log).toContain(`serve-sim button home -d ${UDID}`)
-    await devices.getByTestId('device-shutdown').click()
-    await expect(row).toHaveAttribute('data-state', 'shutdown')
+
+    // The agent uses the device while the owner is on its Overview: the panel goes to the Simulator.
+    await page.getByTestId('mode-overview').click()
+    await say(page, '[[show:sim_inspect {}]] [[do:sim_act {"actions":[{"type":"tap","ref":"@e1"}]}]]')
+    await expect(page.getByTestId('device-mode')).toBeVisible()
+    await expect(page.getByTestId('opened-by')).toContainText('Opened by Tester')
+    await expect.poll(log).toContain(`serve-sim tap 0.5000 0.5000 -d ${UDID}`)
+
+    await page.getByTestId('device-shutdown').click()
+    await expect(mode).toHaveAttribute('data-state', 'shutdown')
   } finally {
     await t.close()
     server.close()

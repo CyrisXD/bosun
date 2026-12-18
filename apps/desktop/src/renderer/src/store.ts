@@ -256,14 +256,20 @@ export function homeHost(): HostConn | undefined {
 /** A host's name in the list of every machine's row keys (null until it has said who it is). */
 export const hostIdOf = (host: HostConn): string | null => host.info?.id ?? null
 
-/** The list of every machine: as kept, or (never arranged) each machine's own list merged. */
-export function allLayout(): SideLayout {
-  if (app.sideAll && app.sideAll.rev > 0) return app.sideAll
+/** Each machine's own list merged into one: what the list of every machine is until it is
+ * first saved, and what that first change starts from. */
+function mergedAll(): SideLayout {
   const parts = [homeHost(), ...app.hosts.filter((h) => h !== homeHost())].flatMap((h) => {
     const id = h && hostIdOf(h)
     return h && id ? [{ hostId: id, layout: h.side ?? startingLayout() }] : []
   })
-  return { ...mergeLayouts(parts), rev: app.sideAll?.rev ?? 0 }
+  return mergeLayouts(parts)
+}
+
+/** The list of every machine: as kept, or (never arranged) each machine's own list merged. */
+export function allLayout(): SideLayout {
+  if (app.sideAll && app.sideAll.rev > 0) return app.sideAll
+  return { ...mergedAll(), rev: app.sideAll?.rev ?? 0 }
 }
 
 /** The layout of a list: a host's own, or (`ALL`) every machine's. */
@@ -305,6 +311,12 @@ export function shownSections(key: string): SideSection[] {
   const l = layoutFor(key) ?? startingLayout()
   if (l.rev > 0) return l.sections
   const used = new Set(listRows(key).map((r) => placeOf(l, r.key, r.kind).section))
+  // Every machine's list, not saved yet: a section a machine's owner arranged shows even empty.
+  if (key === ALL) {
+    const named = (n: string) => n.trim().toLowerCase()
+    const arranged = new Set(app.hosts.flatMap((h) => (h.side && h.side.rev > 0 ? h.side.sections.map((s) => named(s.name)) : [])))
+    for (const s of l.sections) if (arranged.has(named(s.name))) used.add(s.id)
+  }
   const shown = l.sections.filter((s) => used.has(s.id))
   return shown.length ? shown : l.sections.slice(0, 1)
 }
@@ -378,9 +390,11 @@ function sideTarget(key: string): SideTarget | null {
     const home = homeHost()
     if (!home) return null
     const c = home.client
+    // Never saved: the machines' lists merged, never the copy on screen, which may already show
+    // the change being saved (it would be made twice).
     const read = async (): Promise<SideLayout> => {
       const l = await c.call('side.get_all')
-      return l.rev > 0 ? l : { ...allLayout(), rev: l.rev }
+      return l.rev > 0 ? l : { ...mergedAll(), rev: l.rev }
     }
     return {
       client: c,

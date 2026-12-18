@@ -26,6 +26,14 @@ Updated 2026-12-18.
 
 The computer work that was not committed when phase 2 started is on `main`: `8aebffa` (desktops with a live screen, seats and control leases) and `b1fd87d` (M8 follow-up: shell and desktop in separate containers). There is no `wip/computers` branch. Nothing was pushed; the repo has no remote.
 
+## All-together list: new sections stay, empty ones show (2026-12-18)
+- The first save of the unsaved "All together" list applied the change twice (it read the on-screen copy that already
+  held it), the save was refused, and the list fell back to the merge: a new section vanished. It now reads the merge.
+- An unsaved merge counted as "never arranged" and hid empty sections, even ones this machine's own list keeps. Those
+  now show.
+- Merged section ids that clash between machines are now the same on every redraw (`<id>-<host>`), not random.
+- Tests: `side.test.ts` (stable ids), `side-all.spec.ts` (empty sections show; a new section stays and is saved once).
+
 ## Simulator in each agent's panel; agents really use it (2026-12-18)
 
 - **Panel mode, not a window.** The Devices view and its sidebar button are gone. Each agent's right

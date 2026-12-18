@@ -42,12 +42,25 @@ test('the agent list puts every machine together, and agents of any machine shar
     await page.locator('[data-testid="side-mode"] [data-mode="all"]').click()
     await page.keyboard.press('Escape')
     await expect(page.getByTestId('rail-host')).toHaveCount(0)
+    // Not arranged yet: still every section this machine's owner arranged, even an empty one.
+    await expect(tile('Groups')).toHaveCount(1)
     await expect(tile('Automations')).toHaveCount(1)
     await tile('Automations').click()
     await expect(row('Nightly')).toBeVisible()
     await expect(row('Backup')).toBeVisible()
     await expect(row('Backup').getByTestId('row-host')).toContainText(/mini/i)
     await shot(page, 'side-all.png')
+
+    // The first change to the list of every machine: a new section shows, is saved once, and stays.
+    await page.getByTestId('rail-new').click()
+    await page.getByTestId('side-name').fill('Testers')
+    await page.getByTestId('side-submit').click()
+    await expect(tile('Testers')).toHaveCount(1)
+    await expect.poll(() => rpc<{ sections: { name: string }[] }>('side.get_all').sections.filter((s) => s.name === 'Testers').length).toBe(1)
+    await page.waitForTimeout(500)
+    await expect(tile('Testers')).toHaveCount(1)
+    await expect(tile('Groups')).toHaveCount(1)
+    await expect(page.getByTestId('side-note')).toHaveCount(0)
 
     // A bot of the other machine goes where the owner drags it, and stays there.
     await tile('Agents').click()

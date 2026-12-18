@@ -90,4 +90,15 @@ describe('the list of every machine', () => {
     expect(placeOf(all, 'group:h_mini/g1', 'group')).toEqual({ section: 's_bots', folder: null })
     expect(all.sections.flatMap((s) => s.kinds)).toEqual(['project', 'bot', 'automation', 'group'])
   })
+
+  it('gives a section whose id another machine uses for another name the same id every time', () => {
+    const a = startingLayout()
+    const b = startingLayout()
+    b.sections[1] = { ...b.sections[1]!, name: 'Testers' }
+    const parts = [{ hostId: 'h_studio', layout: a }, { hostId: 'h_mini', layout: b }]
+    const once = mergeLayouts(parts)
+    expect(mergeLayouts(parts)).toEqual(once)
+    const testers = once.sections.find((s) => s.name === 'Testers')!
+    expect(testers.id).toBe(`${b.sections[1]!.id}-h_mini`)
+  })
 })

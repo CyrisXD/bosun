@@ -2,7 +2,7 @@
 // `@bosun/ui/lib/side`); the sort is this desktop's own. Before sections, folders were kept in
 // this desktop's storage: `fromLocal` carries them to a host the first time it is read.
 import type { SideLayout } from '@bosun/client'
-import { type SideKind, type SideSort, SORTS, addFolder, clip, cloneLayout, homeOf, moveRow, newId, placeBefore, startingLayout } from '@bosun/ui/lib/side'
+import { type SideKind, type SideSort, SORTS, addFolder, clip, cloneLayout, homeOf, moveRow, placeBefore, startingLayout } from '@bosun/ui/lib/side'
 
 export * from '@bosun/ui/lib/side'
 
@@ -102,12 +102,15 @@ export function mergeLayouts(parts: { hostId: string; layout: SideLayout }[]): S
   const out: SideLayout = { rev: 0, sections: [], folders: [], places: [], order: [] }
   const same = (a: string, b: string): boolean => a.trim().toLowerCase() === b.trim().toLowerCase()
   const homed = new Set<string>()
+  // A clash of ids gets one made from the machine's id: the same every time this is worked out,
+  // so the picked section and the rows in it stay put between redraws.
+  const own = (id: string, hostId: string): string => `${id}-${hostId}`.replace(/[^A-Za-z0-9_-]/g, '').slice(0, 64)
   for (const { hostId, layout } of parts) {
     const section = new Map<string, string>()
     for (const s of layout.sections) {
       let mine = out.sections.find((x) => same(x.name, s.name))
       if (!mine) {
-        const id = out.sections.some((x) => x.id === s.id) ? newId('s') : s.id
+        const id = out.sections.some((x) => x.id === s.id) ? own(s.id, hostId) : s.id
         mine = { id, name: s.name, kinds: [], icon: s.icon }
         out.sections.push(mine)
       }
@@ -124,7 +127,7 @@ export function mergeLayouts(parts: { hostId: string; layout: SideLayout }[]): S
       if (!sec) continue
       let mine = out.folders.find((x) => x.section === sec && same(x.name, f.name))
       if (!mine) {
-        mine = { id: out.folders.some((x) => x.id === f.id) ? newId('f') : f.id, name: f.name, section: sec }
+        mine = { id: out.folders.some((x) => x.id === f.id) ? own(f.id, hostId) : f.id, name: f.name, section: sec }
         out.folders.push(mine)
       }
       folder.set(f.id, mine.id)

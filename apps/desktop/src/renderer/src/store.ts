@@ -1,5 +1,6 @@
 // App state. The daemon owns the truth; this is a cache of what the app shows, refreshed when the
 // daemon signals a change. Several hosts can be connected at once.
+import { applyChatLook } from './lib/chatLook'
 import { keepAvatars } from './lib/avatars'
 import { soundIfFinished } from './lib/sounds'
 import {
@@ -1237,6 +1238,7 @@ export async function addProject(hostKey: string, params: Methods['project.add']
 /** Connect to the local daemon (the demo daemon in demo mode). Called once at start. */
 export async function boot(): Promise<void> {
   setTheme(app.theme)
+  applyChatLook()
   const local = await window.bosunShell.local(app.demo)
   if ('error' in local) {
     app.error = local.error

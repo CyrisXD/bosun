@@ -4,6 +4,7 @@
 // for forms, up to 1100 px for the Library). Below 900 px the nav folds into a menu button.
 // A bot's or a project's settings are not here; they are in the right panel.
 import { UiButton, faceLook, faceStill, setFaceLook, setFaceStill } from '@bosun/ui'
+import { TEXT_LABELS, TEXT_SIZES, WIDTH_LABELS, WIDTHS, chatLook, setChatLines, setChatText, setChatWidth, type ChatWidth, type TextSize } from '../lib/chatLook'
 import { ArrowLeft, ArrowUpRight, Menu, Search, X } from 'lucide-vue-next'
 import { DialogContent, DialogPortal, DialogRoot, DialogTitle } from 'reka-ui'
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
@@ -241,6 +242,22 @@ const ITEM = 'flex h-8 w-full items-center gap-2.5 rounded-lg px-2 text-left'
                   </SettingsRow>
                   <SettingsRow label="Still faces" hint="Faces don't blink or move. They still show what an agent is doing.">
                     <input type="checkbox" class="switch" :checked="faceStill" aria-label="Still faces" data-testid="face-still" @change="setFaceStill(($event.target as HTMLInputElement).checked)" />
+                  </SettingsRow>
+                </div>
+                <h4 class="pt-6 pb-2 text-[13px] font-medium">Chat</h4>
+                <div :class="LIST" data-testid="chat-look">
+                  <SettingsRow label="Text size" hint="Messages and the box you type in. ⌘+ and ⌘- zoom the whole app.">
+                    <Segmented
+                      :model-value="chatLook.text" label="Text size" :options="(Object.keys(TEXT_SIZES) as TextSize[]).map((v) => ({ value: v, label: TEXT_LABELS[v], attrs: { 'data-chat-text': v } }))"
+                      @update:model-value="setChatText" />
+                  </SettingsRow>
+                  <SettingsRow label="Chat width" hint="How wide messages run in a wide window.">
+                    <Segmented
+                      :model-value="chatLook.width" label="Chat width" :options="(Object.keys(WIDTHS) as ChatWidth[]).map((v) => ({ value: v, label: WIDTH_LABELS[v], attrs: { 'data-chat-width': v } }))"
+                      @update:model-value="setChatWidth" />
+                  </SettingsRow>
+                  <SettingsRow label="Roomy lines" hint="More space between lines of a message.">
+                    <input type="checkbox" class="switch" :checked="chatLook.lines === 'relaxed'" aria-label="Roomy lines" data-testid="chat-lines" @change="setChatLines(($event.target as HTMLInputElement).checked ? 'relaxed' : 'normal')" />
                   </SettingsRow>
                 </div>
               </SettingsGroup>

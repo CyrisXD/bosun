@@ -26,6 +26,13 @@ Updated 2026-12-18.
 
 The computer work that was not committed when phase 2 started is on `main`: `8aebffa` (desktops with a live screen, seats and control leases) and `b1fd87d` (M8 follow-up: shell and desktop in separate containers). There is no `wip/computers` branch. Nothing was pushed; the repo has no remote.
 
+## Chat look: text size, width, roomy lines (2026-12-18)
+- Settings, Appearance, Chat: Text size (Small, Normal, Large, Larger), Chat width (Narrow, Normal,
+  Wide, Full) and Roomy lines. They apply to the messages, the find and needs bars, the queue and the
+  box you type in, on this device (kept in localStorage). ⌘+ and ⌘- still zoom the whole app.
+- The chat's … menu no longer has "Open terminal here" (⌘` and the panel's shell buttons still do it);
+  Clear chat has an eraser icon.
+
 ## Connectors (2026-12-18)
 - Settings, Library: "MCP servers" is now "Connectors". Add shows a catalogue: 15 services that sign
   in with one click (Linear, Notion, Jira & Confluence, Sentry, Vercel, Supabase, Stripe, Canva,

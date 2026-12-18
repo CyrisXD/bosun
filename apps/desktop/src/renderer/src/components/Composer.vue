@@ -384,7 +384,7 @@ defineExpose({
 </script>
 
 <template>
-  <div class="relative mx-auto w-full max-w-3xl px-6 pb-5">
+  <div class="chat-text relative mx-auto w-full max-w-[var(--chat-width,48rem)] px-6 pb-5">
     <SlashMenu v-if="slashShown.length" :options="slashShown" :picked="picked" @pick="pickSlash" @hover="(i) => (picked = i)" />
     <ul v-else-if="options.length" class="absolute bottom-full left-6 z-10 mb-1 w-[280px] overflow-hidden rounded-xl border border-border bg-popover p-1 shadow-lg" role="listbox" aria-label="Tag an agent or project" data-testid="mention-list">
       <li

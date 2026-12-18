@@ -170,13 +170,13 @@ test('the panel holds its modes, opens on the agent, and has shells in the proje
       item.click(undefined, BrowserWindow.getAllWindows()[0])
     })
     await expect(panel.getByTestId('shell-tab')).toHaveCount(4)
-    // The chat's menu opens one too.
+    // The chat's menu has no terminal item; Clear chat has its icon.
     await chat.getByTestId('chat-menu').click()
-    await page.locator('[data-menu="open-terminal"]').click()
-    await expect(panel.getByTestId('shell-tab')).toHaveCount(5)
+    await expect(page.locator('[data-menu="open-terminal"]')).toHaveCount(0)
+    await expect(page.locator('[data-menu="clear-chat"] svg')).toHaveCount(1)
+    await page.keyboard.press('Escape')
 
     // ---- a middle click closes a tab ----
-    await panel.getByTestId('shell-tab').nth(4).click({ button: 'middle' })
     await panel.getByTestId('shell-tab').nth(3).click({ button: 'middle' })
     await panel.getByTestId('shell-tab').nth(2).click({ button: 'middle' })
     await panel.getByTestId('shell-tab').nth(1).click({ button: 'middle' })

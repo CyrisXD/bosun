@@ -36,7 +36,7 @@ const ICON = 'flex size-7 shrink-0 items-center justify-center rounded-lg text-m
 </script>
 
 <template>
-  <div class="mx-auto w-full max-w-3xl px-6 pb-2" data-testid="queued-tray">
+  <div class="mx-auto w-full max-w-[var(--chat-width,48rem)] px-6 pb-2" data-testid="queued-tray">
     <ul class="divide-y divide-border rounded-xl border border-border bg-card text-[13px]" aria-label="Waiting to send">
       <li v-for="m in messages" :key="m.id" class="flex min-h-10 items-center gap-2.5 py-1 pr-1.5 pl-3.5" data-testid="queued-row" :data-mid="m.id">
         <Clock :size="14" :stroke-width="1.75" class="shrink-0 text-muted-foreground" aria-hidden="true" />

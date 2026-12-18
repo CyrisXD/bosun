@@ -2,7 +2,7 @@
 // The chat: header, a windowed message list, find bar and composer.
 import { limitLine } from '../lib/limit'
 import type { Message } from '@bosun/client'
-import { ChevronDown, ChevronUp, Ellipsis, PanelRight, Search, SquareTerminal, X } from 'lucide-vue-next'
+import { ChevronDown, ChevronUp, Ellipsis, Eraser, PanelRight, Search, X } from 'lucide-vue-next'
 import { DropdownMenuContent, DropdownMenuItem, DropdownMenuPortal, DropdownMenuRoot, DropdownMenuTrigger } from 'reka-ui'
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { UiButton } from '@bosun/ui'
@@ -10,7 +10,6 @@ import { RUNNING, app, canClear, clearError, selKey, togglePanel, chatKey, earli
 import Composer from './Composer.vue'
 import QueuedMessages from './QueuedMessages.vue'
 import { live } from '../lib/usage'
-import { openShell } from '../lib/shells'
 import MessageRow from './MessageRow.vue'
 import { useReadMark } from '../lib/unread'
 import ViewHeader from './ViewHeader.vue'
@@ -251,12 +250,10 @@ watch(matches, (m) => m.length && void goTo(m.length - 1))
           </DropdownMenuTrigger>
           <DropdownMenuPortal>
             <DropdownMenuContent align="end" :side-offset="4" class="no-drag z-50 w-52 rounded-xl border border-border bg-popover p-1 text-[13px] outline-none">
-              <DropdownMenuItem v-if="bot" :class="MENU_ITEM" data-menu="open-terminal" @select="openShell">
-                <SquareTerminal :size="14" :stroke-width="1.75" class="shrink-0 text-muted-foreground" />
-                <span class="flex-1">Open terminal here</span>
-                <kbd class="font-sans text-xs text-faint-foreground">⌘`</kbd>
+              <DropdownMenuItem :class="MENU_ITEM" :disabled="!canClear" data-menu="clear-chat" @select="requestClear">
+                <Eraser :size="14" :stroke-width="1.75" class="shrink-0 text-muted-foreground" />
+                <span class="flex-1">Clear chat</span>
               </DropdownMenuItem>
-              <DropdownMenuItem :class="MENU_ITEM" :disabled="!canClear" data-menu="clear-chat" @select="requestClear">Clear chat</DropdownMenuItem>
             </DropdownMenuContent>
           </DropdownMenuPortal>
         </DropdownMenuRoot>
@@ -269,7 +266,7 @@ watch(matches, (m) => m.length && void goTo(m.length - 1))
         </button>
     </ViewHeader>
 
-    <div v-if="app.findOpen" class="mx-auto flex w-full max-w-3xl items-center gap-1 px-6 pb-2" data-testid="find-bar">
+    <div v-if="app.findOpen" class="mx-auto flex w-full max-w-[var(--chat-width,48rem)] items-center gap-1 px-6 pb-2" data-testid="find-bar">
       <label class="flex h-8 flex-1 items-center gap-2 rounded-lg bg-secondary px-2.5">
         <Search :size="14" :stroke-width="1.75" class="text-muted-foreground" />
         <input
@@ -285,7 +282,7 @@ watch(matches, (m) => m.length && void goTo(m.length - 1))
     </div>
 
     <div ref="scroller" class="scroll min-h-0 flex-1" data-testid="messages" data-pictures @scroll.passive="onScroll">
-      <div ref="inner" class="mx-auto w-full max-w-3xl px-6 pt-2 pb-4">
+      <div ref="inner" class="chat-text mx-auto w-full max-w-[var(--chat-width,48rem)] px-6 pt-2 pb-4" data-testid="chat-column">
         <p v-if="selectedChat?.loaded && !messages.length" class="pt-[22vh] text-center text-muted-foreground" data-testid="chat-empty">
           {{ group ? 'Say @Name to pick who answers.' : bot?.kind === 'main' ? `Ask ${title} what is going on, or to set up a project, an agent, an automation or a group.` : `Tell ${title} its job.` }}
         </p>
@@ -306,7 +303,7 @@ watch(matches, (m) => m.length && void goTo(m.length - 1))
     </div>
 
     <!-- What needs the owner and a way to it, whenever it is not already in view. -->
-    <div v-if="barNeed && !needInView" class="mx-auto w-full max-w-3xl px-6 pb-2" data-testid="needs-bar" :data-kind="barNeed.kind">
+    <div v-if="barNeed && !needInView" class="mx-auto w-full max-w-[var(--chat-width,48rem)] px-6 pb-2" data-testid="needs-bar" :data-kind="barNeed.kind">
       <div class="flex min-h-10 items-center gap-2.5 rounded-xl border border-warning/35 bg-warning/10 py-1 pr-1.5 pl-3.5 text-[13px]">
         <i class="size-2 shrink-0 rounded-full bg-warning" />
         <span class="min-w-0 flex-1 truncate" :title="barNeed.text"><span class="font-medium text-warning">Needs you</span><span class="mx-1.5 text-faint-foreground">·</span>{{ barNeed.text }}</span>

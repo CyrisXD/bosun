@@ -186,3 +186,17 @@ input[type='checkbox'].switch:focus-visible {
     box-shadow: inset 0 0 0 2px var(--ring);
   }
 }
+
+/* The chat's own text size and line spacing (Settings, Appearance; lib/chatLook.ts). Zoom scales
+   the text with its spacing, so every size in the chat keeps its proportions. */
+.chat-text {
+  zoom: var(--chat-zoom, 1);
+}
+[data-chat-lines='relaxed'] .chat-text .md,
+[data-chat-lines='relaxed'] .chat-text .whitespace-pre-wrap {
+  line-height: 1.75;
+}
+[data-chat-lines='relaxed'] .chat-text .md p,
+[data-chat-lines='relaxed'] .chat-text .md li {
+  line-height: 1.75;
+}

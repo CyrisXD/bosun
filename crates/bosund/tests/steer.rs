@@ -96,10 +96,14 @@ async fn a_turn_waiting_on_a_card_does_not_leave_the_chat_dead() {
 
     c.call("chat.steer", json!({ "chat_id": chat, "message_id": next })).await.unwrap();
     reply_with(&c, chat, "You said: never mind").await;
-    // The card the stopped turn waited on is closed, not left asking.
-    assert!(c.call("card.pending", json!({})).await.unwrap().as_array().unwrap().is_empty());
-    let card = messages(&c, chat).await.iter().find_map(|m| block(m, "approval").cloned()).unwrap();
-    assert_eq!(card["decision"], "gone");
+    // The card the stopped turn waited on is closed, not left asking. The stopped turn closes it
+    // as it ends, which may be just after the new reply.
+    eventually(|| async {
+        let pending = c.call("card.pending", json!({})).await.unwrap();
+        let card = messages(&c, chat).await.iter().find_map(|m| block(m, "approval").cloned())?;
+        (pending.as_array().unwrap().is_empty() && card["decision"] == "gone").then_some(())
+    })
+    .await;
     h.stop().await;
 }
 

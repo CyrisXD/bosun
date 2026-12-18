@@ -234,7 +234,7 @@ async fn serve(mut conn: TcpStream, policy: &Policy, seen: &Mutex<Vec<String>>) 
 /// The one address to connect to, after every check.
 async fn resolve(policy: &Policy, host: &str, port: u16) -> Result<SocketAddr, String> {
     if !policy.allows_name(host) {
-        return Err(format!("{host} is not on this bot's list of sites"));
+        return Err(format!("{host} is not on this agent's list of sites"));
     }
     let addrs: Vec<SocketAddr> = match host.parse::<IpAddr>() {
         Ok(ip) => vec![SocketAddr::new(ip, port)],
@@ -326,8 +326,8 @@ mod tests {
     async fn the_gate_refuses_this_machine_and_names_off_the_list() {
         let gate = start(Policy::new(&["example.com".into()])).await.unwrap();
         for (req, want) in [
-            ("CONNECT 127.0.0.1:22 HTTP/1.1\r\n\r\n", "not on this bot's list"),
-            ("GET http://10.0.0.1/ HTTP/1.1\r\n\r\n", "not on this bot's list"),
+            ("CONNECT 127.0.0.1:22 HTTP/1.1\r\n\r\n", "not on this agent's list"),
+            ("GET http://10.0.0.1/ HTTP/1.1\r\n\r\n", "not on this agent's list"),
         ] {
             let mut s = TcpStream::connect(gate.addr).await.unwrap();
             s.write_all(req.as_bytes()).await.unwrap();

@@ -6,7 +6,7 @@ import { join } from 'node:path'
 import { type Launched, launch, openMode, panelTo, say, screenOf, themedShot, settle } from './helpers'
 
 /** The panel's own top row: its mode icons; the header above the Overview; the owner's shells. */
-test('the panel holds its modes, opens on the bot, and has shells in the project folder', async () => {
+test('the panel holds its modes, opens on the agent, and has shells in the project folder', async () => {
   const tmp = mkdtempSync(join(tmpdir(), 'bosun-e2e-head-'))
   const repo = join(tmp, 'harbor')
   mkdirSync(repo)

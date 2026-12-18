@@ -41,7 +41,7 @@ function sendCode(): void {
     </div>
     <p v-if="answer === null && error" class="pt-1.5 text-[13px] leading-[18px] text-destructive" role="alert" data-testid="card-error">{{ error }}</p>
     <div v-else-if="inVm" class="mt-3 grid gap-2.5 text-[13px] leading-[18px]" data-testid="signin-vm">
-      <p class="text-muted-foreground" data-testid="signin-vm-note">{{ paste && !userCode ? 'One sign-in for every bot that runs in its own computer, good for a year.' : 'This bot runs in its own computer, so it signs in there.' }}</p>
+      <p class="text-muted-foreground" data-testid="signin-vm-note">{{ paste && !userCode ? 'One sign-in for every agent that runs in its own computer, good for a year.' : 'This agent runs in its own computer, so it signs in there.' }}</p>
       <div>
         <span class="text-muted-foreground">1.</span>
         <a :href="url" target="_blank" rel="noreferrer" class="font-medium text-foreground underline underline-offset-2" data-testid="signin-vm-url">Open the sign-in page</a>
@@ -55,7 +55,7 @@ function sendCode(): void {
         <input v-model="code" class="selectable h-8 min-w-0 flex-1 rounded-lg border border-input bg-transparent px-2.5 font-mono outline-none placeholder:text-faint-foreground focus:border-ring" placeholder="Paste the code it shows" aria-label="Sign-in code" data-testid="signin-vm-code" />
         <UiButton size="sm" variant="primary" type="submit" :disabled="!code.trim() || pasted" data-testid="signin-vm-send">{{ pasted ? 'Sent' : 'Send' }}</UiButton>
       </form>
-      <p class="text-muted-foreground">The bot carries on once you're signed in.</p>
+      <p class="text-muted-foreground">The agent carries on once you're signed in.</p>
     </div>
     <div v-else-if="answer !== null" class="mt-1.5 text-[13px] text-muted-foreground" data-testid="signin-answer">{{ said }}</div>
   </div>

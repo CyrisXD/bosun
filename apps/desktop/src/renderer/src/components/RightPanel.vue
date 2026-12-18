@@ -37,7 +37,7 @@ watch([() => project.value?.id, () => host.value?.workers, mode], readGit, { imm
 </script>
 
 <template>
-  <PanelShell v-if="bot && host" :label="project ? 'Project panel' : 'Bot panel'">
+  <PanelShell v-if="bot && host" :label="project ? 'Project panel' : 'Agent panel'">
     <OverviewMode v-if="mode === 'overview'" />
     <BrowserTab v-else-if="mode === 'browser'" />
     <FilesMode v-else-if="mode === 'files'" />

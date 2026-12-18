@@ -79,7 +79,7 @@ async fn a_cron_routine_fires_once_per_period_and_survives_a_restart() {
     assert_eq!(done.len(), 1);
     assert_eq!((done[0]["status"].as_str(), done[0]["trigger"].as_str()), (Some("done"), Some("cron")));
     assert!(done[0]["summary"].as_str().unwrap().contains("[routine: Hourly] check the builds"));
-    // The chat shows what started the turn, then the bot's reply.
+    // The chat shows what started the turn, then the agent's reply.
     let msgs = messages(&c, &chat).await;
     assert_eq!(block(&msgs[0], "routine_event").unwrap()["name"], "Hourly");
     assert!(text_of(&msgs[1]).contains("check the builds"));

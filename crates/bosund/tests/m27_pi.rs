@@ -1,4 +1,4 @@
-//! Pi as a bot's agent: `pi --mode json` with Bosun's extension. The Pi here is the fake harness
+//! Pi as a agent's agent: `pi --mode json` with Bosun's extension. The Pi here is the fake harness
 //! playing Pi's JSON events; no real Pi, no network.
 
 mod common;

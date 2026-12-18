@@ -1,4 +1,4 @@
-//! M7 checks: a bot's vault request without approval gets nothing, and with approval the value is
+//! M7 checks: a agent's vault request without approval gets nothing, and with approval the value is
 //! added only on the entry's origin and never shown; approval modes (Auto, block list, unattended
 //! expiry); cookie import from a fixture cookie database made here (never a real browser's).
 
@@ -98,7 +98,7 @@ async fn a_vault_value_is_used_only_after_approval_and_only_on_its_origin() {
     assert_eq!(block(&done, "vault").unwrap()["decision"], "deny");
     assert!(seen.lock().unwrap().is_empty());
 
-    // Approved: the daemon adds the key on the entry's site, and only there. The bot's text
+    // Approved: the daemon adds the key on the entry's site, and only there. The agent's text
     // shows the answer with the key blanked out.
     let elsewhere = format!(r#"[[show:http_request {{"url":"http://{other}/me","vault":"Echo key"}}]]"#);
     c.call("chat.send", json!({ "chat_id": chat, "text": format!(r#"[[do:vault_request {{"entry":"Echo key"}}]] {use_it} {elsewhere}"#) }))

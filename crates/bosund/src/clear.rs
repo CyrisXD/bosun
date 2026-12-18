@@ -75,7 +75,7 @@ impl Daemon {
     pub async fn clear_chat(self: &Arc<Self>, chat_id: &str) -> RpcResult<Message> {
         let chat = self.db.chat(chat_id)?;
         if !matches!(chat.kind, ChatKind::Bot | ChatKind::Group) {
-            return Err(RpcErr::invalid("only a bot's chat or a group can be cleared"));
+            return Err(RpcErr::invalid("only an agent's chat or a group can be cleared"));
         }
         let chat_lock = self.chat_lock(chat_id);
         let Ok(_guard) = chat_lock.try_lock() else {
@@ -180,8 +180,11 @@ impl Daemon {
                 written.push(path.clone());
                 (title, summary, path)
             } else {
-                let (_, t, s, p) =
-                    parts.clone().into_iter().next().ok_or_else(|| RpcErr::refused("no bot in this chat"))?;
+                let (_, t, s, p) = parts
+                    .clone()
+                    .into_iter()
+                    .next()
+                    .ok_or_else(|| RpcErr::refused("no agent in this chat"))?;
                 (t, s, p)
             };
 
@@ -190,9 +193,11 @@ impl Daemon {
                 self.db.bots()?.into_iter().map(|b| (b.id, b.name)).collect();
             let who = |m: &Message| match m.role {
                 Role::User => "Owner".to_string(),
-                Role::Bot => {
-                    m.bot_id.as_ref().and_then(|id| names.get(id).cloned()).unwrap_or_else(|| "A bot".into())
-                }
+                Role::Bot => m
+                    .bot_id
+                    .as_ref()
+                    .and_then(|id| names.get(id).cloned())
+                    .unwrap_or_else(|| "An agent".into()),
                 Role::System => "Bosun".into(),
             };
             let count = self.db.archive_chat(chat_id, last.seq, self.now(), &who)?;

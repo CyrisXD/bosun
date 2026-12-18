@@ -17,7 +17,7 @@ interface BotRow {
 }
 const FAKE = join(ROOT, 'target/debug/bosun-fake-harness')
 
-test('a new bot comes from a two-step flow and says hello', async () => {
+test('a new agent comes from a two-step flow and says hello', async () => {
   const t = await launch()
   const { page, rpc } = t
   try {

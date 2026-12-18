@@ -82,11 +82,11 @@ const title = computed(() => {
   const verb = m.startsWith('new') ? 'New' : m === 'rename-section' ? 'Edit' : m.startsWith('rename') ? 'Rename' : 'Delete'
   return `${verb} ${what.value}`
 })
-const KIND_NAMES: Record<string, string> = { project: 'projects', bot: 'bots', automation: 'automations', group: 'groups' }
+const KIND_NAMES: Record<string, string> = { project: 'projects', bot: 'agents', automation: 'automations', group: 'groups' }
 const count = (n: number, one: string): string => (n ? `${n} ${one}${n === 1 ? '' : 's'}` : '')
 /** "1 folder, 3 bots and 1 group" (projects count as bots). */
 function contents(folders: number, rows: number, groups: number): string {
-  const parts = [count(folders, 'folder'), count(rows - groups, 'bot'), count(groups, 'group')].filter(Boolean)
+  const parts = [count(folders, 'folder'), count(rows - groups, 'agent'), count(groups, 'group')].filter(Boolean)
   return parts.length > 1 ? `${parts.slice(0, -1).join(', ')} and ${parts.at(-1)}` : (parts[0] ?? '')
 }
 
@@ -139,7 +139,7 @@ function submit(): void {
           class="mt-3 h-9 w-full rounded-lg border border-input bg-transparent px-2 outline-none focus-visible:border-ring">
           <option v-for="s in targets" :key="s.id" :value="s.id">{{ s.name }}</option>
         </select>
-        <p class="mt-2 text-[13px] text-faint-foreground">No bot, project or group is deleted.</p>
+        <p class="mt-2 text-[13px] text-faint-foreground">No agent, project or group is deleted.</p>
       </template>
       <p v-else-if="ask.mode === 'delete-folder'" class="mt-2 text-[13px] leading-[18px] text-muted-foreground">
         Delete “{{ ask.folder.name }}”?
@@ -151,7 +151,7 @@ function submit(): void {
           class="selectable mt-3 h-9 w-full rounded-lg border border-input bg-transparent px-2.5 outline-none placeholder:text-faint-foreground" />
         <p v-if="tried && error" class="mt-1.5 text-[13px] text-destructive" data-testid="side-error">{{ error }}</p>
         <p v-else class="mt-1.5 text-[13px] text-faint-foreground">
-          {{ (what === 'section' ? 'Sections hold folders and bots. ' : 'Folders sit in a section. ') + (ask?.host === ALL ? 'This computer keeps them for the list of every machine.' : 'Every app and phone on this host shows them.') }}
+          {{ (what === 'section' ? 'Sections hold folders and agents. ' : 'Folders sit in a section. ') + (ask?.host === ALL ? 'This computer keeps them for the list of every machine.' : 'Every app and phone on this host shows them.') }}
         </p>
         <fieldset v-if="isSection" class="mt-3">
           <legend class="text-[13px] text-muted-foreground">Icon</legend>

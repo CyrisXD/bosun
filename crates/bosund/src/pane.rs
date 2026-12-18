@@ -400,7 +400,7 @@ impl Daemon {
         let bot = self.db.bot(bot_id)?;
         let project = match (&bot.kind, &bot.project_id) {
             (BotKind::Project, Some(id)) => self.db.project(id)?,
-            _ => return Err(RpcErr::refused("only a project's bot has a browser pane")),
+            _ => return Err(RpcErr::refused("only a project's agent has a browser pane")),
         };
         Ok((bot, project))
     }
@@ -903,8 +903,9 @@ impl Daemon {
         name: &str,
         args: &Value,
     ) -> Result<String, String> {
-        let (bot, project) =
-            self.pane_owner(&ctx.bot_id).map_err(|_| "Only a project's bot has run commands.".to_string())?;
+        let (bot, project) = self
+            .pane_owner(&ctx.bot_id)
+            .map_err(|_| "Only a project's agent has run commands.".to_string())?;
         match name {
             "run_list" => {
                 let all = self.list_commands(&project.id).map_err(|e| e.message)?;

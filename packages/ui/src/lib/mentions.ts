@@ -17,7 +17,7 @@ export interface MentionOption {
 
 export type MentionBlock = Extract<Block, { type: 'mention' }>
 
-const KIND: Record<string, string> = { personal: 'Bot', automation: 'Automation', project: 'Project manager', main: 'Main bot' }
+const KIND: Record<string, string> = { personal: 'Agent', automation: 'Automation', project: 'Project manager', main: 'Main agent' }
 const squash = (name: string) => name.replace(/\s+/g, '')
 
 /**
@@ -36,7 +36,7 @@ export function mentionOptions(o: { bots: readonly Bot[]; projects: readonly Pro
   const inGroup = new Set(members.map((m) => m.id))
   for (const b of o.bots) {
     if (inGroup.has(b.id) || b.id === o.self?.id || b.kind === 'main' || b.kind === 'project') continue
-    out.push({ kind: 'bot', id: b.id, name: b.name, colour: b.colour, label: squash(b.name), detail: KIND[b.kind] ?? 'Bot' })
+    out.push({ kind: 'bot', id: b.id, name: b.name, colour: b.colour, label: squash(b.name), detail: KIND[b.kind] ?? 'Agent' })
   }
   for (const p of o.projects) {
     if (p.id === o.self?.project_id) continue

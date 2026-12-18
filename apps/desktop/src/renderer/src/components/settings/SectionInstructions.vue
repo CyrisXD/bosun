@@ -14,7 +14,7 @@ const edit = (): void => openInstructions(props.host, props.bot.id)
 
 <template>
   <div data-testid="instructions-section">
-    <EmptyState v-if="!bot.instructions.trim()" text="Nothing written yet. Say what this bot is for and what it should always do.">
+    <EmptyState v-if="!bot.instructions.trim()" text="Nothing written yet. Say what this agent is for and what it should always do.">
       <UiButton size="sm" data-testid="instructions-edit" @click="edit"><PenLine :size="13" />Write</UiButton>
     </EmptyState>
     <template v-else>

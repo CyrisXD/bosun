@@ -201,7 +201,7 @@ impl Daemon {
                 .db
                 .bot(bot)?
                 .project_id
-                .ok_or_else(|| RpcErr::refused("only a project's bot has files here"))?,
+                .ok_or_else(|| RpcErr::refused("only a project's agent has files here"))?,
             (None, None) => return Err(RpcErr::invalid("give project_id or bot_id")),
         };
         let dir = self.git_dir(&GitScope { project_id, worker_id: scope.worker_id.clone() })?;

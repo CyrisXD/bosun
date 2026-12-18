@@ -56,7 +56,7 @@ test('a picture pastes into the message box, and files dropped on the chat are a
     await chips.nth(1).getByRole('button').click()
     await expect(chips).toHaveCount(1)
 
-    // Sent: the bot's message carries the file, which the host keeps.
+    // Sent: the agent's message carries the file, which the host keeps.
     await field.fill('what is in this?')
     await page.getByTestId('send').click()
     await expect(chips).toHaveCount(0)

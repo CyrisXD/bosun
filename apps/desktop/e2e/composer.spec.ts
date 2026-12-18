@@ -24,7 +24,7 @@ test('the message box has quick controls for approvals, and one menu for agent, 
     const approval = page.getByTestId('quick-approval')
     const run = page.getByTestId('quick-run')
     await expect(approval).toHaveText('Ask')
-    await expect(run).toHaveText(/Fake agent.*Fake Deep.*Medium/)
+    await expect(run).toHaveText(/Fake harness.*Fake Deep.*Medium/)
     const field = await page.getByTestId('composer').boundingBox()
     const row = await box.boundingBox()
     expect(row!.y).toBeGreaterThanOrEqual(field!.y + field!.height - 1)
@@ -52,7 +52,7 @@ test('the message box has quick controls for approvals, and one menu for agent, 
     await expect(approval).toHaveText('Auto')
 
     // What runs it, exactly: a new bot shows the model and level its agent runs, never "Default".
-    await expect(run).toHaveText(/Fake agent.*Fake Deep.*Medium/)
+    await expect(run).toHaveText(/Fake harness.*Fake Deep.*Medium/)
     await expect(run).toHaveAttribute('data-model', 'fake-deep')
     await expect(run).toHaveAttribute('data-thinking', 'medium')
     // One menu that opens upward: agent, then model (by where it runs), then thinking.
@@ -145,7 +145,7 @@ test('the message box has quick controls for approvals, and one menu for agent, 
     // Another bot has its own values.
     await page.locator('[data-testid="bot-row"][data-bot="Juno"]').click()
     await expect(approval).toHaveText('Ask')
-    await expect(run).toHaveText(/Fake agent.*Fake Deep.*Medium/)
+    await expect(run).toHaveText(/Fake harness.*Fake Deep.*Medium/)
 
     // In a narrow message box the menu chip keeps the model; nothing spills out.
     await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0]!.setSize(980, 640))
@@ -202,7 +202,7 @@ test('a reply being made shows it is working, for how long, and (tools hidden) t
   }
 })
 
-test('a message sent while the bot is still replying waits in the tray and joins the chat when its turn starts', async () => {
+test('a message sent while the agent is still replying waits in the tray and joins the chat when its turn starts', async () => {
   const t = await launch()
   const { page, rpc } = t
   try {

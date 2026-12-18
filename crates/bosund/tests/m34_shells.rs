@@ -1,4 +1,4 @@
-//! The owner's shells: one opens in a project's folder (or a bot's own work folder), runs what is
+//! The owner's shells: one opens in a project's folder (or a agent's own work folder), runs what is
 //! typed, closes on `exit` or when asked, is capped, and goes with its bot.
 
 mod common;

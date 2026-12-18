@@ -22,7 +22,7 @@ export function startingLayout(): SideLayout {
     rev: 0,
     sections: [
       s('s_projects', 'Projects', 'project', 'folder'),
-      s('s_bots', 'Bots', 'bot', 'bot'),
+      s('s_bots', 'Agents', 'bot', 'bot'),
       s('s_automations', 'Automations', 'automation', 'clock'),
       s('s_groups', 'Groups', 'group', 'users'),
     ],

@@ -273,7 +273,7 @@ impl Daemon {
         } else {
             let a = self.account(id)?;
             if a.kind == "api" || a.harness != harness {
-                return Err(RpcErr::invalid("that is not a sign-in of this agent"));
+                return Err(RpcErr::invalid("that is not a sign-in of this harness"));
             }
             Some(a)
         };
@@ -569,7 +569,7 @@ impl Daemon {
             _ => {
                 let (ok, who) = self.claude_signed_in(harness, dir).await;
                 if !ok {
-                    return Err("the sign-in finished, but the agent still says it is signed out".into());
+                    return Err("the sign-in finished, but the harness still says it is signed out".into());
                 }
                 who
             }

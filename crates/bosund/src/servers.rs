@@ -1070,7 +1070,7 @@ pub fn plan(target: &str, facts: &Facts, local: &Local, choice: &Choice) -> Serv
                 "launchd",
                 "Background service",
                 format!(
-                    "A launchd agent: starts when {who} logs in and restarts if it stops. Bots use {host}'s own agent CLIs and sign-ins."
+                    "A launchd agent: starts when {who} logs in and restarts if it stops. Agents use {host}'s own harnesses and sign-ins."
                 ),
                 same_chip.clone().or_else(|| small(300)),
                 vec![],
@@ -1108,7 +1108,7 @@ pub fn plan(target: &str, facts: &Facts, local: &Local, choice: &Choice) -> Serv
                 method(
                     "systemd",
                     "Service",
-                    format!("A systemd user service that restarts if it stops. Bots use {host}'s own agent CLIs and sign-ins."),
+                    format!("A systemd user service that restarts if it stops. Agents use {host}'s own harnesses and sign-ins."),
                     (facts.get("systemd") != "yes")
                         .then(|| format!("{host} has no systemd."))
                         .or_else(|| linux_build.clone())
@@ -1118,7 +1118,7 @@ pub fn plan(target: &str, facts: &Facts, local: &Local, choice: &Choice) -> Serv
                 method(
                     "docker",
                     "Docker container",
-                    "Isolated, and restarts with Docker. Agents must be signed in inside the container; its data is in a Docker volume.".into(),
+                    "Isolated, and restarts with Docker. Harnesses must be signed in inside the container; its data is in a Docker volume.".into(),
                     match facts.get("docker") {
                         "ok" => None,
                         "denied" => Some(format!(

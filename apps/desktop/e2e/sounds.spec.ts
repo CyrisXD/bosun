@@ -13,7 +13,7 @@ async function general(page: Page): Promise<void> {
   await page.locator('[data-settings-tab="general"]').click()
 }
 
-test('a sound plays when a bot finishes, and can be changed or turned off', async () => {
+test('a sound plays when an agent finishes, and can be changed or turned off', async () => {
   const t = await launch()
   const { page, rpc } = t
   try {

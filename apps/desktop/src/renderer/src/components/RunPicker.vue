@@ -19,7 +19,7 @@ const emit = defineEmits<{
 
 const open = ref(false)
 defineExpose({ show: () => (open.value = true) })
-const AGENT: Record<string, string> = { claude: 'Claude Code', codex: 'Codex', pi: 'Pi', fake: 'Fake agent' }
+const AGENT: Record<string, string> = { claude: 'Claude Code', codex: 'Codex', pi: 'Pi', fake: 'Fake harness' }
 const agentName = (h: string): string => AGENT[h] ?? h
 
 // ---- what is saved ----
@@ -185,7 +185,7 @@ const ROW = 'flex min-h-8 w-full cursor-default items-center gap-2 rounded-lg px
     <PopoverTrigger
       :class="CHIP" :disabled="disabled"
       :aria-label="`Runs on ${agentName(bot.harness)}, ${chipModel}${chipSource ? ` from ${chipSource}` : ''}${chipEffort ? `, thinking ${chipEffort.toLowerCase()}` : ''}`"
-      :title="chipSource ? `Agent, model and thinking · ${chipSourceTitle}` : 'Agent, model and thinking'" :data-testid="testid" :data-agent="bot.harness" :data-model="savedRun.model" :data-thinking="savedRun.effort" :data-source="savedSource">
+      :title="chipSource ? `Harness, model and thinking · ${chipSourceTitle}` : 'Harness, model and thinking'" :data-testid="testid" :data-agent="bot.harness" :data-model="savedRun.model" :data-thinking="savedRun.effort" :data-source="savedSource">
       <BotIcon :size="14" :stroke-width="1.75" class="shrink-0" />
       <span class="shrink-0 @max-[380px]:hidden">{{ agentName(bot.harness) }}</span>
       <span class="shrink-0 text-faint-foreground @max-[380px]:hidden">·</span>
@@ -205,8 +205,8 @@ const ROW = 'flex min-h-8 w-full cursor-default items-center gap-2 rounded-lg px
         :side="side" align="start" :side-offset="6" :collision-padding="12"
         class="no-drag z-50 grid h-[min(380px,calc(100vh-120px))] w-[min(640px,calc(100vw-24px))] grid-cols-[112px_minmax(0,1fr)_128px] overflow-hidden rounded-xl border border-border bg-popover text-[13px] outline-none"
         :data-testid="`${testid}-menu`" data-quick-menu @close-auto-focus="(e: Event) => emit('closed', e)">
-        <section :class="COL" data-col="agent" aria-label="Agent">
-          <div :class="HEAD">Agent</div>
+        <section :class="COL" data-col="agent" aria-label="Harness">
+          <div :class="HEAD">Harness</div>
           <div class="scroll min-h-0 flex-1 overflow-y-auto p-1">
             <button v-for="h in agents" :key="h" type="button" :class="[ROW, h === agent && 'bg-accent text-foreground']" :data-agent="h" :aria-pressed="h === agent" @click="pickAgent(h)">
               <span class="min-w-0 flex-1 truncate">{{ agentName(h) }}</span>

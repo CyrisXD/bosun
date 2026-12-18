@@ -20,7 +20,7 @@ async fn create_bot_and_project_signals_a_second_client() {
         .unwrap();
     let (project, bot) = (&added["project"], &added["bot"]);
     assert!(wait_changed(&b, "projects").await, "second client sees the project signal");
-    assert!(wait_changed(&b, "bots").await, "second client sees the bot signal");
+    assert!(wait_changed(&b, "bots").await, "second client sees the agent signal");
 
     // The signal carries no content: the second client re-reads.
     let bots = b.call("bot.list", Value::Null).await.unwrap();

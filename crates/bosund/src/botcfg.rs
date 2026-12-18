@@ -110,7 +110,7 @@ impl Daemon {
     pub fn clean_settings(&self, mut s: BotSettings, stored: Option<&BotSettings>) -> RpcResult<BotSettings> {
         s.effort = s.effort.trim().to_lowercase();
         if !["", "low", "medium", "high"].contains(&s.effort.as_str()) {
-            return Err(RpcErr::invalid("effort is low, medium or high (or empty for the agent's own)"));
+            return Err(RpcErr::invalid("effort is low, medium or high (or empty for the harness's own)"));
         }
         s.max_workers = s.max_workers.clamp(1, 10);
         s.worker_harness = s.worker_harness.trim().to_string();

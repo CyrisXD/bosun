@@ -212,7 +212,7 @@ async fn the_owner_opens_project_files_and_the_daemon_serves_only_those() {
     let closed = c.call("pane.close", json!({ "bot_id": bot["id"] })).await.unwrap();
     assert_eq!((closed["open"].clone(), closed["rev"].as_u64().unwrap()), (json!(false), rev + 1));
 
-    // Any bot's panel has a browser for the owner; only a project's opens project files.
+    // Any agent's panel has a browser for the owner; only a project's opens project files.
     let pal = make_bot(&c, "Pal").await;
     let opened = c.call("pane.open", json!({ "bot_id": pal["id"], "url": "localhost:3000" })).await.unwrap();
     assert_eq!(opened["url"], json!("http://localhost:3000/"));
@@ -268,7 +268,7 @@ async fn a_project_bot_drives_the_pane_and_asks_before_another_site() {
     assert!(image["url"].as_str().unwrap().starts_with("bosun-shot:shot_"));
 
     // A page on the owner's own computer, as an app on another machine names it: never the
-    // bot's to read, and nothing is asked.
+    // agent's to read, and nothing is asked.
     c.call("pane.open", json!({ "bot_id": bot["id"], "url": "http://owner-device.invalid:8384/" }))
         .await
         .unwrap();
@@ -358,7 +358,7 @@ async fn a_project_bot_drives_the_pane_and_asks_before_another_site() {
 
     // A bot that is not a project's has no pane.
     let text = text_of(&say(&c, pal["chat_id"].as_str().unwrap(), "[[show:browser_close {}]]").await);
-    assert!(text.contains("only a project's bot"), "{text}");
+    assert!(text.contains("only a project's agent"), "{text}");
     app.abort();
     h.stop().await;
 }
@@ -473,6 +473,6 @@ async fn a_project_bot_adds_and_starts_run_commands_with_the_owners_say() {
     // A bot that is not a project's has no run commands.
     let pal = make_bot(&c, "Pal").await;
     let text = text_of(&say(&c, pal["chat_id"].as_str().unwrap(), "[[show:run_list {}]]").await);
-    assert!(text.contains("Only a project's bot"), "{text}");
+    assert!(text.contains("Only a project's agent"), "{text}");
     h.stop().await;
 }

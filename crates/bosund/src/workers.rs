@@ -502,7 +502,7 @@ impl Daemon {
             )),
             // Pi asks no one before a command, and a worker's terminal has no Bosun extension.
             "pi" => Err(RpcErr::invalid(
-                "Pi cannot run workers yet. Pick Claude Code or Codex as the worker agent in the bot's Workers settings.",
+                "Pi cannot run workers yet. Pick Claude Code or Codex as the worker harness in the agent's Workers settings.",
             )),
             other => Err(RpcErr::invalid(format!("no worker support for harness {other}"))),
         }
@@ -513,7 +513,7 @@ impl Daemon {
         let bot = self.db.bot(&ctx.bot_id)?;
         let project = match &bot.project_id {
             Some(id) => self.db.project(id)?,
-            None => return Err(RpcErr::refused("this bot has no project, so it cannot start workers")),
+            None => return Err(RpcErr::refused("this agent has no project, so it cannot start workers")),
         };
         let home = PathBuf::from(&project.path);
         let repo = match &p.repo {
@@ -525,7 +525,7 @@ impl Daemon {
         // The repo fence: a manager's workers stay inside its project unless the owner says otherwise.
         if repo != home && project.fence {
             return Err(RpcErr::refused(format!(
-                "workers of this bot only start inside its project ({}). The owner can allow other repos \
+                "workers of this agent only start inside its project ({}). The owner can allow other repos \
                  in the project's settings.",
                 project.path
             )));
@@ -909,7 +909,7 @@ impl Daemon {
             return Ok(None);
         }
         match self.db.approval_rule(&bot.id, &tool)?.as_deref() {
-            Some("block") => return Ok(deny(&format!("{tool} is on this bot's block list."))),
+            Some("block") => return Ok(deny(&format!("{tool} is on this agent's block list."))),
             Some("allow") => return Ok(allow()),
             _ => {}
         }

@@ -188,7 +188,7 @@ test('add a server: the whole wizard, a refused key recovered through the alias,
   }
 })
 
-test('add a server: install (hidden, cancelled, again), paired, a bot on it, checked again, removed', async () => {
+test('add a server: install (hidden, cancelled, again), paired, an agent on it, checked again, removed', async () => {
   test.setTimeout(120_000)
   const s = await setup()
   const { page, box, choice, method, port, remote, pidFile } = s
@@ -231,7 +231,7 @@ test('add a server: install (hidden, cancelled, again), paired, a bot on it, che
     await expect(page.locator('[data-testid="host-row"][data-host="mac-pro"]')).toContainText('Online')
     await expect(page.getByTestId('settings')).not.toContainText('code=')
     await expect(page.getByTestId('agents')).toContainText('On mac-pro')
-    await expect(page.getByTestId('server-create-bot')).toHaveText('Make a bot on mac-pro')
+    await expect(page.getByTestId('server-create-bot')).toHaveText('Make an agent on mac-pro')
     await themedShot(page, 'server-wizard-done')
     const plist = readFileSync(join(remote, 'mac-pro/home/Library/LaunchAgents/org.bosun.server.plist'), 'utf8')
     expect(plist).toContain('<key>BOSUN_BIND</key><string>127.0.0.1</string>')

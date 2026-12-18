@@ -231,7 +231,7 @@ watch(matches, (m) => m.length && void goTo(m.length - 1))
     <ViewHeader>
       <template #status>
         <span v-if="isClearing" class="working-shimmer truncate text-[13px] text-muted-foreground" data-testid="clearing">Saving to memory…</span>
-        <span v-else-if="group" class="text-[13px] text-muted-foreground">{{ group.bot_ids.length }} bots</span>
+        <span v-else-if="group" class="text-[13px] text-muted-foreground">{{ group.bot_ids.length }} agents</span>
         <button
           v-if="statusText === 'Needs you' && need" type="button" class="no-drag truncate rounded-md text-[13px] text-warning outline-none hover:underline focus-visible:ring-2 focus-visible:ring-ring"
           :title="need.text" data-testid="bot-status" @click="showNeed">Needs you</button>
@@ -287,7 +287,7 @@ watch(matches, (m) => m.length && void goTo(m.length - 1))
     <div ref="scroller" class="scroll min-h-0 flex-1" data-testid="messages" data-pictures @scroll.passive="onScroll">
       <div ref="inner" class="mx-auto w-full max-w-3xl px-6 pt-2 pb-4">
         <p v-if="selectedChat?.loaded && !messages.length" class="pt-[22vh] text-center text-muted-foreground" data-testid="chat-empty">
-          {{ group ? 'Say @Name to pick who answers.' : bot?.kind === 'main' ? `Ask ${title} what is going on, or to set up a project, a bot, an automation or a group.` : `Tell ${title} its job.` }}
+          {{ group ? 'Say @Name to pick who answers.' : bot?.kind === 'main' ? `Ask ${title} what is going on, or to set up a project, an agent, an automation or a group.` : `Tell ${title} its job.` }}
         </p>
         <template v-if="archived && start === 0 && !selectedChat?.more">
           <button v-if="archived.more" type="button" class="mx-auto block py-2 text-[13px] text-muted-foreground hover:text-foreground hover:underline" data-testid="archive-more" @click="loadEarlier">Show more</button>

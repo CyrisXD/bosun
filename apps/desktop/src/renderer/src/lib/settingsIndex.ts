@@ -45,14 +45,14 @@ export interface SettingEntry {
 
 export const INDEX: SettingEntry[] = [
   { page: 'general', label: 'Show tool steps in chat', words: 'tools steps' },
-  { page: 'general', label: 'Bot list', words: 'sections machines hosts combine together merge separate sidebar rail' },
-  { page: 'general', label: 'Sound when a bot finishes', words: 'sound chime audio done finished notify alert' },
+  { page: 'general', label: 'Agent list', words: 'sections machines hosts combine together merge separate sidebar rail' },
+  { page: 'general', label: 'Sound when an agent finishes', words: 'sound chime audio done finished notify alert' },
   { page: 'general', label: 'Ask before clearing a chat', words: 'clear confirm' },
   { page: 'general', label: 'Start Bosun at login', words: 'login startup service launch' },
   { page: 'general', label: 'Restart Bosun', words: 'restart reload relaunch reboot daemon core' },
   { page: 'general', label: 'Demo mode', words: 'sample' },
   { page: 'appearance', label: 'Theme', words: 'dark light colour color' },
-  { page: 'appearance', label: 'Still faces', words: 'static animation motion blink bot faces' },
+  { page: 'appearance', label: 'Still faces', words: 'static animation motion blink agent faces' },
   { page: 'skills', label: 'Import skills', words: 'claude skills folder zip github', anchor: '' },
   { page: 'mcp', label: 'Add an MCP server', words: 'mcp server paste', anchor: '' },
   { page: 'tools', label: 'Image generation', words: 'flux images pictures mflux' },

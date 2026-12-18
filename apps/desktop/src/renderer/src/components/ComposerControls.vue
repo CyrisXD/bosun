@@ -19,7 +19,7 @@ watch(() => props.bot.id, () => (error.value = ''))
 
 const MODES: { value: ApprovalMode; label: string; hint: string }[] = [
   { value: 'ask', label: 'Ask', hint: 'A card for every action that changes something.' },
-  { value: 'auto', label: 'Auto', hint: 'The agent’s own auto mode decides. What it still asks about comes to you.' },
+  { value: 'auto', label: 'Auto', hint: 'The harness’s own auto mode decides. What it still asks about comes to you.' },
   { value: 'never', label: 'Never ask', hint: 'Everything runs, except tools on the block list.' },
 ]
 const mode = computed(() => MODES.find((m) => m.value === props.bot.approval_mode) ?? MODES[0]!)

@@ -82,11 +82,11 @@ export default function (pi) {
     const m = mcpServer(name);
     // An isolated bot reaches Bosun and its own servers only, not the owner's ~/.pi/agent/mcp.json.
     if (config.isolated) {
-      if (m && !servers.has(m.server)) return { block: true, reason: "This bot only uses its own MCP servers." };
+      if (m && !servers.has(m.server)) return { block: true, reason: "This agent only uses its own MCP servers." };
       if (RESOURCES.has(name)) {
         const srv = event.input && event.input.server;
         if (!srv || !servers.has(norm(String(srv)))) {
-          return { block: true, reason: "This bot only uses its own MCP servers; name one of them." };
+          return { block: true, reason: "This agent only uses its own MCP servers; name one of them." };
         }
       }
     }

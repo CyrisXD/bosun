@@ -51,7 +51,7 @@ const SIGNIN_WAIT_MS: i64 = 24 * 3600 * 1000;
 
 pub fn agent_name(harness: &str) -> &str {
     match harness {
-        "fake" => "Fake agent",
+        "fake" => "Fake harness",
         h => AGENTS.iter().find(|a| a.0 == h).map(|a| a.1).unwrap_or(h),
     }
 }
@@ -323,7 +323,7 @@ impl Daemon {
     /// waits for a limit tries again at once.
     pub fn use_signin(self: &Arc<Self>, harness: &str, id: &str) -> RpcResult<()> {
         if !id.is_empty() && self.login_account(harness, id).is_none() {
-            return Err(RpcErr::not_found("no such sign-in for this agent"));
+            return Err(RpcErr::not_found("no such sign-in for this harness"));
         }
         let id = self.login_account(harness, id).map(|a| a.id).unwrap_or_default();
         self.db.kv_set(&format!("agent.in_use.{harness}"), &id)?;
@@ -377,11 +377,11 @@ impl Daemon {
             return match accounts.iter().find(|a| a.kind == "api" && (a.id == source || a.name == source)) {
                 Some(a) if fits(&bot.harness, &a.provider) || a.harness == bot.harness => Ok(api(a)),
                 Some(a) => Err(format!(
-                    "{} cannot run on {}. Pick another model for this bot.",
+                    "{} cannot run on {}. Pick another model for this agent.",
                     agent_name(&bot.harness),
                     source_label(a)
                 )),
-                None => Err("The model source this bot runs on is gone. Pick another model for it.".into()),
+                None => Err("The model source this agent runs on is gone. Pick another model for it.".into()),
             };
         }
         if let Some(pin) = bot.account.as_deref().filter(|a| !a.is_empty())

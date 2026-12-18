@@ -386,7 +386,7 @@ defineExpose({
 <template>
   <div class="relative mx-auto w-full max-w-3xl px-6 pb-5">
     <SlashMenu v-if="slashShown.length" :options="slashShown" :picked="picked" @pick="pickSlash" @hover="(i) => (picked = i)" />
-    <ul v-else-if="options.length" class="absolute bottom-full left-6 z-10 mb-1 w-[280px] overflow-hidden rounded-xl border border-border bg-popover p-1 shadow-lg" role="listbox" aria-label="Tag a bot or project" data-testid="mention-list">
+    <ul v-else-if="options.length" class="absolute bottom-full left-6 z-10 mb-1 w-[280px] overflow-hidden rounded-xl border border-border bg-popover p-1 shadow-lg" role="listbox" aria-label="Tag an agent or project" data-testid="mention-list">
       <li
         v-for="(o, i) in options" :key="o.kind + o.id" role="option" :aria-selected="i === picked" data-testid="mention-option" :data-label="o.label" :data-kind="o.kind"
         class="flex h-9 cursor-default items-center gap-2.5 rounded-lg px-2" :class="i === picked && 'bg-accent'" @mousedown.prevent="insert(o.label)" @mousemove="picked = i">

@@ -37,7 +37,7 @@ impl Daemon {
                     let bot = self
                         .db
                         .bot(&r.id)
-                        .map_err(|_| RpcErr::invalid(format!("no bot {:?} to tag", r.id)))?;
+                        .map_err(|_| RpcErr::invalid(format!("no agent {:?} to tag", r.id)))?;
                     let label = if label.is_empty() { bot.name.replace(' ', "") } else { label };
                     Tagged {
                         block: Block::Mention {
@@ -73,7 +73,9 @@ impl Daemon {
                     }
                 }
                 other => {
-                    return Err(RpcErr::invalid(format!("cannot tag a {other:?}: only a bot or a project")));
+                    return Err(RpcErr::invalid(format!(
+                        "cannot tag a {other:?}: only an agent or a project"
+                    )));
                 }
             };
             out.push(tagged);
@@ -94,11 +96,11 @@ pub fn mention_context(me: &Bot, tags: &[Tagged]) -> String {
         let line = match (kind.as_str(), &t.bot) {
             ("bot", Some(b)) if b.id == me.id => format!("- @{label} is you."),
             ("bot", Some(b)) if b.kind == BotKind::Main => format!(
-                "- @{label}: the bot {name} (id {id}), the owner's main bot. Only the owner talks to it: \
+                "- @{label}: the agent {name} (id {id}), the owner's main agent. Only the owner talks to it: \
                  tell the owner what to ask it."
             ),
             ("bot", Some(_)) => format!(
-                "- @{label}: the bot {name} (id {id}). Ask it with `bot_message` (to: \"{name}\") or give it \
+                "- @{label}: the agent {name} (id {id}). Ask it with `bot_message` (to: \"{name}\") or give it \
                  work with `hand_off`."
             ),
             ("project", Some(m)) if m.id == me.id => {
@@ -109,7 +111,7 @@ pub fn mention_context(me: &Bot, tags: &[Tagged]) -> String {
                     projects_for_main.push(m.name.clone());
                 }
                 format!(
-                    "- @{label}: the project {name} (id {id}, at {}). Its manager is the bot {} (id {}): ask it \
+                    "- @{label}: the project {name} (id {id}, at {}). Its manager is the agent {} (id {}): ask it \
                      with `bot_message` (to: \"{}\") or give it the work with `hand_off`.",
                     t.path.as_deref().unwrap_or("?"),
                     m.name,
@@ -117,7 +119,9 @@ pub fn mention_context(me: &Bot, tags: &[Tagged]) -> String {
                     m.name
                 )
             }
-            ("project", None) => format!("- @{label}: the project {name} (id {id}). It has no manager bot."),
+            ("project", None) => {
+                format!("- @{label}: the project {name} (id {id}). It has no manager agent.")
+            }
             _ => continue,
         };
         lines.push(line);

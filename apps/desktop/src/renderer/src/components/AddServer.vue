@@ -232,7 +232,7 @@ const H = 'pb-2 text-[13px] font-medium'
           <LoaderCircle :size="14" class="mt-0.5 shrink-0 animate-spin motion-reduce:animate-none" />
           <span>
             Connecting to {{ flow.target }} over SSH…
-            <span class="block text-muted-foreground">Reading its system, disk, Docker, network and agent CLIs (with its login shell's PATH).</span>
+            <span class="block text-muted-foreground">Reading its system, disk, Docker, network and harnesses (with its login shell's PATH).</span>
           </span>
         </div>
 
@@ -300,7 +300,7 @@ const H = 'pb-2 text-[13px] font-medium'
             <div :class="ROW" class="min-h-[40px]"><dt class="w-28 shrink-0 text-muted-foreground">Reached on</dt><dd class="selectable min-w-0 truncate" data-testid="server-address">{{ reached }}</dd></div>
             <div :class="ROW" class="min-h-[40px]"><dt class="w-28 shrink-0 text-muted-foreground">Bosun</dt><dd class="min-w-0 truncate" data-testid="server-already">{{ already }}</dd></div>
             <div :class="ROW" class="min-h-[40px] items-start py-2.5" data-testid="server-agents">
-              <dt class="w-28 shrink-0 text-muted-foreground">Agent CLIs</dt>
+              <dt class="w-28 shrink-0 text-muted-foreground">Harnesses</dt>
               <dd v-if="c.agents.length" class="flex min-w-0 flex-col gap-1">
                 <span v-for="a in c.agents" :key="a.harness" class="flex items-center gap-2" data-testid="server-agent" :data-harness="a.harness">
                   {{ a.name }}<span class="text-muted-foreground">{{ a.version }}</span>
@@ -309,7 +309,7 @@ const H = 'pb-2 text-[13px] font-medium'
                   </span>
                 </span>
               </dd>
-              <dd v-else class="min-w-0 text-muted-foreground">None found. Bots there need one; after adding it, install one from Settings › Harnesses on that host.</dd>
+              <dd v-else class="min-w-0 text-muted-foreground">None found. Agents there need one; after adding it, install one from Settings › Harnesses on that host.</dd>
             </div>
           </dl>
           <div v-for="p in c.problems" :key="p" class="mt-3 text-[13px] leading-[18px]" data-testid="server-problem">
@@ -433,7 +433,7 @@ const H = 'pb-2 text-[13px] font-medium'
       <!-- 6. Done: its agents, and a bot on it -->
       <template v-else-if="flow.stage === 'done'">
         <p class="pb-3 text-[13px] leading-[18px] text-muted-foreground" data-testid="server-done">
-          Paired. It runs on {{ shown(flow.target) }} and is in the sidebar under its name. Its agents:
+          Paired. It runs on {{ shown(flow.target) }} and is in the sidebar under its name. Its harnesses:
         </p>
         <AgentsSettings v-if="host" :host-key="host.key" compact />
       </template>
@@ -468,7 +468,7 @@ const H = 'pb-2 text-[13px] font-medium'
         </template>
       </template>
       <template v-else-if="flow.stage === 'done'">
-        <UiButton variant="primary" :disabled="!host" data-testid="server-create-bot" @click="makeBot">Make a bot on {{ hostName }}</UiButton>
+        <UiButton variant="primary" :disabled="!host" data-testid="server-create-bot" @click="makeBot">Make an agent on {{ hostName }}</UiButton>
         <UiButton data-testid="server-finish" @click="closeFlow">Done</UiButton>
       </template>
       <UiButton v-if="!['done', 'installing'].includes(flow.stage) || failed" variant="ghost" class="ml-auto" data-testid="server-cancel-flow" @click="closeFlow">Cancel</UiButton>

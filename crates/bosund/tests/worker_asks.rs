@@ -1,4 +1,4 @@
-//! What a worker needs from the owner shows in its bot's chat: a permission request is an
+//! What a worker needs from the owner shows in its agent's chat: a permission request is an
 //! approval card, a question is a decision card, anything else is a note with the way to its
 //! terminal. While one waits, the bot shows as needing the owner.
 
@@ -216,7 +216,7 @@ async fn the_bots_lists_and_approval_mode_decide_before_a_card() {
             "look [[permission:WebFetch https://example.com]] [[permission:Read /etc/hosts]] [[sleep:60000]]",
         )
         .await;
-    rig.screen_has(&id, "Permission WebFetch: deny (WebFetch is on this bot's block list.)").await;
+    rig.screen_has(&id, "Permission WebFetch: deny (WebFetch is on this agent's block list.)").await;
     rig.screen_has(&id, "Permission Read: allow").await;
     assert!(rig.pending().await.is_empty());
     assert_eq!(rig.worker_now(&id).await["status"], "working");

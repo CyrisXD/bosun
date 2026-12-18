@@ -32,9 +32,9 @@ watch(
 )
 
 const WAYS = computed(() => [
-  { value: 'connection' as const, label: 'Remove the connection only', hint: `Bosun keeps running on ${where.value}, with its bots and chats. Add it back any time.` },
-  { value: 'stop' as const, label: 'Stop Bosun and remove the connection', hint: `Bosun stops on ${where.value}. Its bots, chats and settings stay there.` },
-  { value: 'wipe' as const, label: 'Remove Bosun completely', hint: `Stops Bosun and deletes it from ${where.value}: every bot, chat, setting and file it keeps there. This can't be undone.` },
+  { value: 'connection' as const, label: 'Remove the connection only', hint: `Bosun keeps running on ${where.value}, with its agents and chats. Add it back any time.` },
+  { value: 'stop' as const, label: 'Stop Bosun and remove the connection', hint: `Bosun stops on ${where.value}. Its agents, chats and settings stay there.` },
+  { value: 'wipe' as const, label: 'Remove Bosun completely', hint: `Stops Bosun and deletes it from ${where.value}: every agent, chat, setting and file it keeps there. This can't be undone.` },
 ])
 const ready = computed(() => !busy.value && (way.value !== 'wipe' || typed.value.trim() === name.value))
 const LABEL: Record<Way, string> = { connection: 'Remove connection', stop: 'Stop and remove', wipe: 'Delete everything' }

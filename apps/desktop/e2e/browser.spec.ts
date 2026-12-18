@@ -28,7 +28,7 @@ const PAGE = `<!doctype html><title>Harbor demo</title>
 <a href="about.html">About</a>
 <iframe src="EMBED" width="300" height="80"></iframe>`
 
-test('the browser pane: the owner and the bot open pages in it, and the project runs from the panel', async () => {
+test('the browser pane: the owner and the agent open pages in it, and the project runs from the panel', async () => {
   const tmp = mkdtempSync(join(tmpdir(), 'bosun-e2e-browser-'))
   const repo = join(tmp, 'harbor')
   const port = await freePort()

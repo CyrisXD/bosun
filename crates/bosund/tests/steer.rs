@@ -124,7 +124,7 @@ async fn a_bot_asked_by_another_shows_its_card_in_its_own_chat_and_the_asker_doe
         r#"[[show:bot_message {"to":"Qwen","message":"[[permission:Bash {\"command\":\"ls\"}]]"}]]"#,
     )
     .await;
-    // The main bot's turn ends at once and says why, instead of waiting ten minutes.
+    // The main agent's turn ends at once and says why, instead of waiting ten minutes.
     let said = reply_with(&c, main_chat, "is waiting on the owner").await;
     assert!(said.contains("Qwen is waiting on the owner") && said.contains("Qwen's own chat"), "{said}");
 

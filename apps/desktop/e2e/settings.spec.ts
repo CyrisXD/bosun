@@ -106,7 +106,7 @@ test('settings: the folds of the Overview, the memory sheet, and the app pages',
   }
 })
 
-test('settings: image generation installs with one click and goes to a bot', async () => {
+test('settings: image generation installs with one click and goes to an agent', async () => {
   test.setTimeout(60_000)
   const dir = realpathSync(mkdtempSync(join(tmpdir(), 'bosun-tools-')))
   const bin = join(dir, 'bin')

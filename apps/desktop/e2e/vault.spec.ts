@@ -1,7 +1,7 @@
 import { expect, test } from '@playwright/test'
 import { launch, shot } from './helpers'
 
-test('the owner adds a key in Settings and a bot asks before using it', async () => {
+test('the owner adds a key in Settings and an agent asks before using it', async () => {
   const t = await launch()
   const { page, rpc } = t
   try {

@@ -54,7 +54,7 @@ watch(open, (o) => {
         <h2 class="text-[17px] leading-6 font-medium">{{ focus ? focus.bot!.name : 'Computers' }}</h2>
         <span v-if="focus" class="text-[13px] text-muted-foreground">{{ [focus.host.info?.tag ?? focus.host.key, focus.computer.mode === 'team' ? 'Team computer' : 'Private computer'].join(' · ') }}</span>
         <template v-if="focus">
-          <span class="ml-auto text-[13px] text-muted-foreground">{{ controlling ? 'Your mouse and keyboard drive this screen. The bot waits.' : 'Live. You are only watching.' }}</span>
+          <span class="ml-auto text-[13px] text-muted-foreground">{{ controlling ? 'Your mouse and keyboard drive this screen. The agent waits.' : 'Live. You are only watching.' }}</span>
           <UiButton v-if="!controlling" size="sm" data-testid="computers-control" @click="((error = ''), (controlling = true))">Take control</UiButton>
           <UiButton v-else size="sm" variant="primary" data-testid="computers-release" @click="release">Release</UiButton>
         </template>
@@ -63,7 +63,7 @@ watch(open, (o) => {
       <div v-if="focus" class="mx-auto w-full max-w-[calc((90vh-130px)*1.6)]">
         <ScreenView :host="focus.host" :bot-id="focus.computer.bot_id" :control="controlling" @ended="controlling = false" @refused="(m) => ((error = m), (controlling = false))" />
       </div>
-      <p v-else-if="!running.length" class="py-10 text-center text-muted-foreground" data-testid="computers-empty">No computer is running. One starts when an automation bot needs a browser or a shell.</p>
+      <p v-else-if="!running.length" class="py-10 text-center text-muted-foreground" data-testid="computers-empty">No computer is running. One starts when an automation agent needs a browser or a shell.</p>
       <div v-else class="grid grid-cols-[repeat(auto-fill,minmax(320px,1fr))] gap-4 overflow-y-auto">
         <button
           v-for="r in running" :key="`${r.host.key}:${r.computer.bot_id}`" type="button" class="rounded-xl p-2 text-left hover:bg-secondary" data-testid="computers-tile" :data-bot="r.bot!.name"

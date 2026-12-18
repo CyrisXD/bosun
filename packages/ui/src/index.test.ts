@@ -2,7 +2,7 @@ import { mount } from '@vue/test-utils'
 import { expect, test } from 'vitest'
 import { BOT_COLORS, BOT_STATES, BlockView, BotFace, DecisionCard, cardsLast, faceForStatus, ticker } from './index'
 
-test('there are eight bot colours and twelve face states', () => {
+test('there are eight agent colours and twelve face states', () => {
   expect(BOT_COLORS).toHaveLength(8)
   expect(BOT_STATES).toHaveLength(12)
 })
@@ -11,7 +11,7 @@ test('BotFace draws every state and shares one animation loop', () => {
   const faces = BOT_STATES.map((state) => mount(BotFace, { props: { state, color: '#9a6bff', size: 28 } }))
   expect(ticker.size).toBe(BOT_STATES.length)
   for (const [i, face] of faces.entries()) {
-    expect(face.find('svg').attributes('aria-label')).toBe(`Bot avatar, ${BOT_STATES[i]}`)
+    expect(face.find('svg').attributes('aria-label')).toBe(`Agent avatar, ${BOT_STATES[i]}`)
     expect(face.findAll('ellipse:not([data-sheen])')).toHaveLength(2)
   }
   faces.forEach((f) => f.unmount())

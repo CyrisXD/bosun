@@ -108,7 +108,7 @@ impl Daemon {
         if control {
             let status = lock(&self.statuses).get(bot_id).cloned().unwrap_or(BotStatus::Idle);
             if matches!(status, BotStatus::Thinking | BotStatus::Working) {
-                return Err("Stop the bot first: it is working on its screen.".into());
+                return Err("Stop the agent first: it is working on its screen.".into());
             }
             // Taking and giving back control never overlap for one bot.
             let guard = self.computer_lock(&format!("lease:{bot_id}"));

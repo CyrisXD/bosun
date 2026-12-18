@@ -96,14 +96,14 @@ impl Daemon {
         for id in bot_ids {
             // The main bot acts for the owner. It stays out of chats where other bots talk.
             if self.db.bot(id)?.kind == BotKind::Main {
-                return Err(RpcErr::refused("the main bot cannot be in a group"));
+                return Err(RpcErr::refused("the main agent cannot be in a group"));
             }
             if !ids.contains(id) {
                 ids.push(id.clone());
             }
         }
         if ids.len() < MIN_MEMBERS || ids.len() > MAX_MEMBERS {
-            return Err(RpcErr::invalid(format!("a group has {MIN_MEMBERS} to {MAX_MEMBERS} bots")));
+            return Err(RpcErr::invalid(format!("a group has {MIN_MEMBERS} to {MAX_MEMBERS} agents")));
         }
         Ok(ids)
     }
@@ -249,7 +249,7 @@ impl Daemon {
     /// (put before the prompt). `None` outside a group.
     pub fn group_turn(&self, chat_id: &str, bot: &Bot, prompt: &str) -> Option<GroupTurn> {
         let chat = self.db.chat(chat_id).ok().filter(|c| c.kind == ChatKind::Group)?;
-        let name_of = |id: &str| self.db.bot(id).map(|b| b.name).unwrap_or_else(|_| "A bot".into());
+        let name_of = |id: &str| self.db.bot(id).map(|b| b.name).unwrap_or_else(|_| "An agent".into());
         let members: Vec<String> = chat
             .bot_ids
             .iter()
@@ -288,7 +288,7 @@ impl Daemon {
             .filter_map(|m| {
                 let who = match m.role {
                     Role::User => "Owner".to_string(),
-                    Role::Bot => m.bot_id.as_deref().map(name_of).unwrap_or_else(|| "A bot".into()),
+                    Role::Bot => m.bot_id.as_deref().map(name_of).unwrap_or_else(|| "An agent".into()),
                     Role::System => return None,
                 };
                 let text = message_text(&m.blocks);
@@ -314,7 +314,7 @@ impl Daemon {
         let peer = bots
             .into_iter()
             .find(|b| b.id == key || b.name.eq_ignore_ascii_case(key))
-            .ok_or_else(|| format!("no bot called {to:?}"))?;
+            .ok_or_else(|| format!("no agent called {to:?}"))?;
         if peer.id == from.id {
             return Err("that is you".into());
         }
@@ -338,7 +338,7 @@ impl Daemon {
                 .map(|b| b.name)
                 .collect();
             return Err(if names.is_empty() {
-                "the owner has not let you message other bots; tell the owner what you need".into()
+                "the owner has not let you message other agents; tell the owner what you need".into()
             } else {
                 format!(
                     "the owner has not let you message {}; you may message {}",
@@ -361,7 +361,7 @@ impl Daemon {
         // A bot that is itself answering another bot may not ask on: no loops, no chains.
         let here = self.db.chat(&ctx.chat_id).map_err(|e| e.message)?;
         if here.kind == ChatKind::Direct {
-            return Err("you are answering another bot; put what you know in your reply instead".into());
+            return Err("you are answering another agent; put what you know in your reply instead".into());
         }
         let (from, peer) = self.find_peer(ctx, to)?;
         let (a, b) = if from.id < peer.id { (&from.id, &peer.id) } else { (&peer.id, &from.id) };
@@ -399,8 +399,8 @@ impl Daemon {
             unattended: ctx.unattended,
             approval_mode: None,
             extra_system: format!(
-                "## A bot is asking you\n{} sent you this message. Your reply goes back to it, not to the owner. \
-                 Answer in your reply; you cannot message other bots from here.",
+                "## An agent is asking you\n{} sent you this message. Your reply goes back to it, not to the owner. \
+                 Answer in your reply; you cannot message other agents from here.",
                 from.name
             ),
             run_id: ctx.run_id.clone(),
@@ -587,7 +587,7 @@ mod tests {
             "model": null, "account": null, "project_id": null, "approval_mode": "ask", "chat_id": format!("chat_{id}"),
             "status": "idle", "last_message": null, "last_message_at": null, "created_at": 0
         }))
-        .expect("a bot")
+        .expect("an agent")
     }
 
     #[test]

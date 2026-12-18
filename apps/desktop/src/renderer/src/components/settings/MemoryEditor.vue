@@ -25,7 +25,7 @@ const lines = computed(() => text.value.split('\n').map((line, i) => ({ line, i 
 const history = ref<MemoryVersion[]>([])
 const tidying = ref(false)
 const tidied = ref('')
-const SOURCE: Record<string, string> = { bot: 'by the bot', owner: 'by you', tidy: 'tidy-up', clear: 'chat cleared', restore: 'restored', start: 'before history' }
+const SOURCE: Record<string, string> = { bot: 'by the agent', owner: 'by you', tidy: 'tidy-up', clear: 'chat cleared', restore: 'restored', start: 'before history' }
 /** What a version changed from the one before it, in a few words. */
 function change(i: number): string {
   const now = history.value[i]!.text.split('\n').filter((l) => l.trim())
@@ -115,7 +115,7 @@ watch(
 
 <template>
   <div>
-    <SettingsGroup hint="The bot writes these files itself and reads them at the start of every turn.">
+    <SettingsGroup hint="The agent writes these files itself and reads them at the start of every turn.">
     <div class="flex flex-wrap items-center gap-1 pb-3" role="tablist" aria-label="Memory files">
       <button
         v-for="f in files" :key="f.name" type="button" role="tab" :aria-selected="open === f.name" data-testid="memory-file" :data-name="f.name"

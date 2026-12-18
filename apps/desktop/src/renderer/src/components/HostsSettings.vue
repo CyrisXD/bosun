@@ -127,13 +127,13 @@ async function revoke(d: Device): Promise<void> {
 
 <template>
   <div data-testid="hosts" :data-part="part">
-  <SettingsGroup v-if="part === 'hosts'" hint="Machines that run your bots. Each keeps its own bots, chats and secrets.">
+  <SettingsGroup v-if="part === 'hosts'" hint="Machines that run your agents. Each keeps its own agents, chats and secrets.">
     <div :class="LIST">
       <div v-for="h in app.hosts" :key="h.key" :class="ROW" data-testid="host-row" :data-host="h.info?.name" :data-state="h.state">
         <i class="size-1.5 shrink-0 rounded-full" :class="h.state === 'open' ? 'bg-success' : h.state === 'unauthorized' ? 'bg-destructive' : 'bg-faint-foreground'" />
         <span class="min-w-0 flex-1 truncate">{{ h.info?.name ?? h.url.replace(/^wss?:\/\/|\/rpc$/g, '') }}</span>
         <span class="shrink-0 truncate text-[13px] text-muted-foreground">{{ [h.local ? 'This Mac' : h.url.replace(/^wss?:\/\/|\/rpc$/g, ''), STATE[h.state]].join(' · ') }}</span>
-        <span v-if="managedHere(h)" class="shrink-0 text-[13px] text-success" data-testid="host-managed" title="Bosun on this Mac can manage its bots">Managed here</span>
+        <span v-if="managedHere(h)" class="shrink-0 text-[13px] text-success" data-testid="host-managed" title="Bosun on this Mac can manage its agents">Managed here</span>
         <span v-else-if="linkErrors[h.key]" class="shrink-0 cursor-help text-[13px] text-warning" data-testid="host-link-error" :title="linkErrors[h.key]">Not managed here</span>
         <button
           v-if="!h.local" type="button" data-testid="host-remove" :aria-label="`Remove ${h.info?.name ?? 'host'}`"
@@ -156,7 +156,7 @@ async function revoke(d: Device): Promise<void> {
     <RemoveHostDialog :host="removingHost" :server="serverOf(removingHost?.info?.id)" @close="removing = ''" />
   </SettingsGroup>
 
-    <SettingsGroup v-if="part === 'devices' && local" title="Devices paired with this Mac" hint="Phones and computers that can use this Mac's bots. Each has its own access.">
+    <SettingsGroup v-if="part === 'devices' && local" title="Devices paired with this Mac" hint="Phones and computers that can use this Mac's agents. Each has its own access.">
       <p v-if="!devices.length" :class="EMPTY" data-testid="devices-empty">None yet. Pair one below.</p>
       <div v-else :class="LIST" data-testid="devices">
         <div v-for="d in devices" :key="d.id" :class="ROW" data-testid="device-row" :data-device="d.name" :data-online="d.online">

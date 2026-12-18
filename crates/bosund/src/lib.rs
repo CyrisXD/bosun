@@ -279,7 +279,7 @@ pub async fn start(config: Config) -> anyhow::Result<Handle> {
     // Bots pinned to an API or local account run on it as their model source (safe to repeat).
     // A move that fails is logged and tried again next start; it never keeps the daemon down.
     if let Err(e) = daemon.migrate_agents() {
-        tracing::warn!("moving bots to model sources: {}", e.message);
+        tracing::warn!("moving agents to model sources: {}", e.message);
     }
     if let Err(e) = daemon.settle_projects() {
         tracing::warn!("settling projects: {}", e.message);

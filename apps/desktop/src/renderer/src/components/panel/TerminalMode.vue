@@ -51,7 +51,7 @@ const current = computed(
 const pickLabel = computed(() => (current.value && current.value.kind !== 'shell' ? current.value.name : workers.value.length ? 'Workers' : 'Run'))
 const shellOf = (key: string) => shells.list.find((s) => `sh:${s.id}` === key)
 /** The folder a new shell opens in, as the owner would say it. */
-const where = computed(() => selectedProject.value?.name ?? `${selectedBot.value?.name ?? 'the bot'}'s folder`)
+const where = computed(() => selectedProject.value?.name ?? `${selectedBot.value?.name ?? 'the agent'}'s folder`)
 function close(t: Term): void {
   const sh = shellOf(t.key)
   if (!sh) return

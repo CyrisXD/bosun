@@ -31,7 +31,7 @@ const ticks = computed(() => {
 })
 
 const tables = computed<{ id: string; title: string; rows: UsageBucket[] }[]>(() => [
-  { id: 'bots', title: 'By bot', rows: sum.value?.bots ?? [] },
+  { id: 'bots', title: 'By agent', rows: sum.value?.bots ?? [] },
   { id: 'projects', title: 'By project', rows: sum.value?.projects ?? [] },
   { id: 'models', title: 'By model', rows: sum.value?.models ?? [] },
   { id: 'providers', title: 'By provider', rows: sum.value?.providers ?? [] },

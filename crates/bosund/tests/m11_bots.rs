@@ -1,4 +1,4 @@
-//! M11 checks with the fake harness: a bot's settings are stored, checked and reach the agent;
+//! M11 checks with the fake harness: a agent's settings are stored, checked and reach the agent;
 //! a manager's worker settings shape its next worker; the vault allow list, skills, memory files,
 //! the cron preview, the MCP connection test, templates with a first hello, and a routine's own
 //! approval mode.
@@ -279,7 +279,7 @@ async fn templates_fill_a_new_bot_and_it_says_hello() {
     let routines = c.call("routine.list", json!({ "bot_id": made["id"] })).await.unwrap();
     assert_eq!(routines.as_array().unwrap().len(), 1);
     assert_eq!((routines[0]["name"].as_str(), routines[0]["active"].as_bool()), (Some("Check"), Some(false)));
-    // The first message in the chat is the bot's hello; the owner said nothing.
+    // The first message in the chat is the agent's hello; the owner said nothing.
     let hello = eventually(|| async {
         let all = c.call("chat.messages", json!({ "chat_id": chat })).await.unwrap();
         let all = all.as_array().cloned().unwrap();
@@ -328,7 +328,7 @@ async fn a_routine_can_carry_its_own_approval_mode() {
     assert!(text_of(&done).contains("Write allowed"), "{}", text_of(&done));
     assert!(block(&done, "approval").is_none());
 
-    // Back to the bot's own mode with null.
+    // Back to the agent's own mode with null.
     let cleared =
         c.call("routine.update", json!({ "id": routine["id"], "approval_mode": null })).await.unwrap();
     assert_eq!(cleared["approval_mode"], Value::Null);
@@ -400,7 +400,7 @@ async fn a_bot_reads_its_own_skills_without_asking() {
     let skill = home.path().join("library/skills/draw");
     assert!(args.contains(&format!("Read(/{}/**)", skill.display())), "{args}");
     assert!(!args.contains("--add-dir"), "read only: {args}");
-    // The owner's own output style is not the bot's.
+    // The owner's own output style is not the agent's.
     assert!(args.contains(r#"--settings {"outputStyle":"default"}"#), "{args}");
     h.stop().await;
 }

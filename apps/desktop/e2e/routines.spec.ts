@@ -1,7 +1,7 @@
 import { expect, test } from '@playwright/test'
 import { launch, openSection, shot } from './helpers'
 
-test('an automation bot shows its routines and run history', async () => {
+test('an automation agent shows its routines and run history', async () => {
   const t = await launch()
   const { page, rpc } = t
   try {

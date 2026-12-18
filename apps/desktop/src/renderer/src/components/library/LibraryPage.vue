@@ -98,12 +98,12 @@ async function importClaude(): Promise<void> {
   }
 }
 const HINT: Record<LibraryKind, string> = {
-  skill: 'Know-how a bot reads only when the work calls for it, so each costs little until used.',
-  mcp: 'Tools from other apps. Every bot that has one pays for its tool list each turn.',
-  tool: 'Free programs that run on this machine, given to the bots you pick.',
+  skill: 'Know-how an agent reads only when the work calls for it, so each costs little until used.',
+  mcp: 'Tools from other apps. Every agent that has one pays for its tool list each turn.',
+  tool: 'Free programs that run on this machine, given to the agents you pick.',
 }
 const EMPTY_TEXT: Record<LibraryKind, string> = {
-  skill: 'No skills yet. A skill is a SKILL.md that tells a bot how to do one kind of work.',
+  skill: 'No skills yet. A skill is a SKILL.md that tells an agent how to do one kind of work.',
   mcp: 'No MCP servers yet. Paste the setup text a server gives you to add it.',
   tool: 'No tools on this machine.',
 }
@@ -123,7 +123,7 @@ const ADD_TITLE: Record<LibraryKind, string> = { skill: 'Add a skill', mcp: 'Add
           <label class="flex h-8 shrink-0 items-center rounded-lg border border-input pl-2.5 text-[13px] text-muted-foreground focus-within:border-ring">
             Used by
             <select v-model="botFilter" aria-label="Used by" data-testid="library-bot-filter" class="h-full max-w-[140px] bg-transparent pr-7 pl-1.5 text-foreground outline-none">
-              <option value="">All bots</option>
+              <option value="">All agents</option>
               <option v-for="b in bots" :key="b.id" :value="b.id">{{ b.name }}</option>
             </select>
           </label>
@@ -140,7 +140,7 @@ const ADD_TITLE: Record<LibraryKind, string> = { skill: 'Add a skill', mcp: 'Add
         <p v-if="error" class="pt-2 text-[13px] text-destructive" data-testid="library-page-error">{{ error }}</p>
         <section v-if="kind === 'tool'" class="pt-8" data-testid="library-sims">
           <h3 class="font-medium">Simulator devices</h3>
-          <p class="pb-3 text-[13px] leading-[18px] text-muted-foreground">For app projects: bots run and test phone apps in them.</p>
+          <p class="pb-3 text-[13px] leading-[18px] text-muted-foreground">For app projects: agents run and test phone apps in them.</p>
           <ToolSetup sims />
         </section>
       </div>

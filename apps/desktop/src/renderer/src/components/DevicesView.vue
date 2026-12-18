@@ -177,7 +177,7 @@ const label = (p: SimPlatform) => (p.platform === 'ios' ? 'iOS simulators' : 'An
               <div v-else class="grid aspect-[9/19.5] h-full place-items-center text-[13px] text-white/60">Waiting for the screen…</div>
             </div>
           </div>
-          <p v-else class="my-auto text-center text-[13px] text-muted-foreground">Start it to see its screen here. It runs without a window; bots can use it too.</p>
+          <p v-else class="my-auto text-center text-[13px] text-muted-foreground">Start it to see its screen here. It runs without a window; agents can use it too.</p>
           <div v-if="booted" class="flex w-full items-center gap-1.5">
             <UiButton v-if="device.platform === 'android'" size="sm" variant="ghost" :disabled="!input" aria-label="Back" data-testid="device-back" @click="press('back')"><ChevronLeft :size="15" /></UiButton>
             <UiButton size="sm" variant="ghost" :disabled="!input" aria-label="Home" data-testid="device-home" @click="press('home')"><House :size="15" /></UiButton>

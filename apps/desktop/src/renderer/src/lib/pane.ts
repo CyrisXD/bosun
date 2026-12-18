@@ -93,7 +93,7 @@ export async function syncPane(host: HostConn, botId: string, follow = false): P
   // The bot opened a page: the panel goes there unless the owner is busy in another mode.
   if (follow && pane.open && pane.rev !== before) {
     const bot = host.bots.find((b) => b.id === botId)
-    attention('browser', `${host.key}:${botId}`, bot?.name ?? 'the bot')
+    attention('browser', `${host.key}:${botId}`, bot?.name ?? 'the agent')
   }
 }
 

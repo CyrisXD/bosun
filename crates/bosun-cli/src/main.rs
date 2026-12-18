@@ -11,8 +11,8 @@ Usage: bosun [--home DIR | --link LINK] <command>
 
 Commands:
   status                 show the host this daemon runs on
-  bots                   list bots
-  send <bot> <text>      send a message to a bot (name or id)
+  agents                 list agents
+  send <agent> <text>    send a message to an agent (name or id)
   rpc <method> [json]    call any RPC method and print the result
   watch                  print change signals and chat events as they arrive
   pair [address]         print a link that adds this host to the app on another machine
@@ -114,7 +114,7 @@ async fn run() -> anyhow::Result<()> {
     };
     match cmd {
         "status" => print(&client.call("host.info", Value::Null).await?),
-        "bots" => {
+        "agents" | "bots" => {
             let bots = client.call("bot.list", Value::Null).await?;
             for b in bots.as_array().into_iter().flatten() {
                 println!(
@@ -128,14 +128,14 @@ async fn run() -> anyhow::Result<()> {
         }
         "send" => {
             let (Some(bot), true) = (args.get(1), args.len() >= 3) else {
-                anyhow::bail!("usage: bosun send <bot> <text>");
+                anyhow::bail!("usage: bosun send <agent> <text>");
             };
             let bots = client.call("bot.list", Value::Null).await?;
             let found = bots.as_array().into_iter().flatten().find(|b| {
                 b["id"].as_str() == Some(bot)
                     || b["name"].as_str().is_some_and(|n| n.eq_ignore_ascii_case(bot))
             });
-            let Some(found) = found else { anyhow::bail!("no bot called {bot}") };
+            let Some(found) = found else { anyhow::bail!("no agent called {bot}") };
             let text = args[2..].join(" ");
             print(&client.call("chat.send", json!({ "chat_id": found["chat_id"], "text": text })).await?);
         }
@@ -216,7 +216,7 @@ async fn server(client: &Client, args: &[String]) -> anyhow::Result<()> {
                     None => "",
                 };
                 println!(
-                    "Agent: {} {}{signed}",
+                    "Harness: {} {}{signed}",
                     a["name"].as_str().unwrap_or(""),
                     a["version"].as_str().unwrap_or("")
                 );

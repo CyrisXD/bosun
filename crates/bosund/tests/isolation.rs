@@ -46,7 +46,7 @@ async fn a_sandboxed_bot_keeps_its_folder_and_loses_the_rest() {
         .unwrap_err();
     assert!(e.message.contains("change everything"), "{e:?}");
 
-    // Bosun's other data (here a stand-in for the vault) and the bot's own folder.
+    // Bosun's other data (here a stand-in for the vault) and the agent's own folder.
     let secret = home.path().join("vault-stand-in.txt");
     std::fs::write(&secret, "s3cret").unwrap();
     let own = home.path().join("bots").join(&id).join("note.txt");
@@ -259,7 +259,7 @@ async fn a_bot_in_a_vm_runs_through_msb_with_its_folders_and_the_daemons_port() 
 }
 
 /// Smoke test with the real microsandbox (`cargo test -p bosund --test isolation -- --ignored`):
-/// the daemon makes the bot's VM, installs the agents and runs Claude Code inside. Nobody is
+/// the daemon makes the agent's VM, installs the agents and runs Claude Code inside. Nobody is
 /// signed in there, so it answers "Not logged in", Bosun shows its sign-in card, and no quota
 /// is used.
 #[tokio::test(flavor = "multi_thread")]

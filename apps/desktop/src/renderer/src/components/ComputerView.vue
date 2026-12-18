@@ -91,15 +91,15 @@ async function setMode(mode: 'private' | 'team'): Promise<void> {
       <template v-if="running">
         <ScreenView v-if="!large" :host="host" :bot-id="botId" :control="controlling" @ended="controlling = false" @refused="(m) => ((error = m), (controlling = false))" />
         <p v-else class="px-2 py-6 text-center text-[13px] text-muted-foreground">Open in the large view.</p>
-        <p v-if="!large" class="px-2 pt-2 text-[13px] leading-[18px] text-muted-foreground" data-testid="computer-hint">{{ controlling ? 'Your mouse and keyboard drive this screen. The bot waits.' : 'Live. You are only watching.' }}</p>
+        <p v-if="!large" class="px-2 pt-2 text-[13px] leading-[18px] text-muted-foreground" data-testid="computer-hint">{{ controlling ? 'Your mouse and keyboard drive this screen. The agent waits.' : 'Live. You are only watching.' }}</p>
       </template>
       <template v-else-if="hasSeat">
         <SleepingScreen :busy="busy" @wake="call('computer.start')" />
-        <p class="px-2 pt-2 text-[13px] leading-[18px] text-muted-foreground">It wakes when the bot needs it, or click the screen to look at it.</p>
+        <p class="px-2 pt-2 text-[13px] leading-[18px] text-muted-foreground">It wakes when the agent needs it, or click the screen to look at it.</p>
       </template>
       <template v-else>
         <SleepingScreen fresh :busy="busy" @wake="call('computer.start')" />
-        <p class="px-2 pt-2 text-[13px] leading-[18px] text-muted-foreground">A Linux desktop with a browser. It starts when the bot needs it and sleeps when idle; its files stay.</p>
+        <p class="px-2 pt-2 text-[13px] leading-[18px] text-muted-foreground">A Linux desktop with a browser. It starts when the agent needs it and sleeps when idle; its files stay.</p>
       </template>
       <p v-if="error" class="selectable px-2 pt-2 text-[13px] text-destructive" data-testid="computer-error">{{ error }}</p>
     </div>
@@ -116,7 +116,7 @@ async function setMode(mode: 'private' | 'team'): Promise<void> {
             {{ m }}
           </button>
         </div>
-        <span class="min-w-0 flex-1 basis-[180px] leading-[18px]">{{ kind === 'team' ? 'Shares a shell and its files with your other team bots. Its screen and browser stay its own.' : 'Its own computer. No other bot can reach it.' }}</span>
+        <span class="min-w-0 flex-1 basis-[180px] leading-[18px]">{{ kind === 'team' ? 'Shares a shell and its files with your other team agents. Its screen and browser stay its own.' : 'Its own computer. No other agent can reach it.' }}</span>
       </div>
       <button
         v-if="hasSeat && !running" type="button" class="mt-3 text-[13px] text-muted-foreground hover:text-foreground" :class="confirmRemove && 'text-destructive hover:text-destructive'" :disabled="busy"

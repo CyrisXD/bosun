@@ -133,8 +133,8 @@ const CARD = 'rounded-xl border border-border px-4 py-3'
 
 <template>
   <div v-if="host">
-    <SettingsGroup title="Harnesses" :hint="`On ${host.info?.name ?? host.key}. Bots on an agent run on its sign-in marked In use.`" data-testid="agents">
-      <template #more>A bot can be pinned to another sign-in in its own Agent settings, for client work on a client's account. When a sign-in hits its usage limit, its bots wait on a card and go on by themselves after the reset.</template>
+    <SettingsGroup title="Harnesses" :hint="`On ${host.info?.name ?? host.key}. Agents on a harness run on its sign-in marked In use.`" data-testid="agents">
+      <template #more>An agent can be pinned to another sign-in in its own Harness settings, for client work on a client's account. When a sign-in hits its usage limit, its agents wait on a card and go on by themselves after the reset.</template>
       <div class="flex flex-col gap-3">
         <div v-for="a in agents" :key="a.harness" :class="CARD" data-testid="agent-card" :data-harness="a.harness" :data-state="a.state">
           <div class="flex min-h-9 items-center gap-3">
@@ -177,7 +177,7 @@ const CARD = 'rounded-xl border border-border px-4 py-3'
             <Plus :size="14" />Add another sign-in
           </button>
         </div>
-        <p v-if="!agents.length" class="text-[13px] text-muted-foreground">Looking for agents…</p>
+        <p v-if="!agents.length" class="text-[13px] text-muted-foreground">Looking for harnesses…</p>
       </div>
       <div v-if="signin" class="mt-3 flex min-h-[44px] items-center gap-2 rounded-lg border border-border px-3 py-2 text-[13px] leading-[18px]" data-testid="agent-signin-job" :data-state="signin.state">
         <template v-if="signin.state === 'waiting'">
@@ -194,7 +194,7 @@ const CARD = 'rounded-xl border border-border px-4 py-3'
         </template>
         <template v-else>
           <span class="min-w-0 flex-1" :class="signin.state === 'failed' ? 'text-destructive' : ''" data-testid="agent-signin-result">
-            <template v-if="signin.state === 'done'">{{ signin.account ? `Added ${signin.account.name}. Mark it In use, or pin a bot to it in its Agent settings.` : 'Signed in.' }}</template>
+            <template v-if="signin.state === 'done'">{{ signin.account ? `Added ${signin.account.name}. Mark it In use, or pin an agent to it in its Harness settings.` : 'Signed in.' }}</template>
             <template v-else-if="signin.state === 'failed'">Sign-in failed: {{ signin.error }}</template>
             <template v-else>Sign-in cancelled.</template>
           </span>

@@ -24,7 +24,7 @@ const rows = computed(() => {
   const shown = filterModels(all.value, typed.value ?? '')
   const text = (typed.value ?? '').trim()
   return [
-    ...(text ? [] : [{ id: '', note: 'The agent’s default', label: 'Default' }]),
+    ...(text ? [] : [{ id: '', note: 'The harness’s default', label: 'Default' }]),
     ...shown.map((m) => ({ ...m, label: m.id })),
     // A name the list does not have is still a name.
     ...(text && !all.value.some((m) => m.id === text) ? [{ id: text, note: 'Use this name', label: text }] : []),

@@ -2081,3 +2081,10 @@ that fails to load as "Picture no longer available", so they read the same.
 - **Settings › Models: Harnesses and Local engines.** "Agents" read as bots; the CLIs that run a
   bot are harnesses. Model servers on the machine are a different kind of thing from API keys.
 
+## 2026-12-18 "Agent" in words, `bot` in code
+
+The owner finds "bot" spammy. Words people (and models) read say "agent"; the program an agent runs
+on is a "harness", so one word never means two things. Identifiers stay `bot`: renaming RPC methods,
+tool names, tables and test ids would break stored data, paired servers on older versions and every
+model's tool calls, for no one's benefit.
+

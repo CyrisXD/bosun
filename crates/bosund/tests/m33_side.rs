@@ -19,7 +19,7 @@ async fn sections_are_kept_on_the_host_with_a_version() {
     assert_eq!(l["rev"], 0);
     let names: Vec<_> =
         l["sections"].as_array().unwrap().iter().map(|s| s["name"].as_str().unwrap()).collect();
-    assert_eq!(names, ["Projects", "Bots", "Automations", "Groups"]);
+    assert_eq!(names, ["Projects", "Agents", "Automations", "Groups"]);
 
     // A new section with a folder holding the bot; everyone hears of it.
     let mut next = l.clone();
@@ -44,7 +44,7 @@ async fn sections_are_kept_on_the_host_with_a_version() {
     bad["sections"][1]["name"] = json!("personal");
     assert!(c.call("side.set", bad).await.is_err());
 
-    // A deleted bot's row drops out.
+    // A deleted agent's row drops out.
     c.call("bot.delete", json!({ "id": bot["id"] })).await.unwrap();
     let l = c.call("side.get", json!({})).await.unwrap();
     assert_eq!(l["places"], json!([]));

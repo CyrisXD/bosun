@@ -24,7 +24,7 @@ describe('cost wording', () => {
     const t = { id: 'm', input_tokens: 842, output_tokens: 955, cache_tokens: 18300, cost_usd: 0.031, source: 'included', context_tokens: null }
     expect(costLine(t)).toBe('$0.03, included in a subscription · 842 in, 955 out, 18.3k cached')
     expect(costLine({ ...t, cost_usd: null, source: 'unknown', cache_tokens: 0 })).toBe('cost not known · 842 in, 955 out')
-    expect(costLine({ ...t, input_tokens: 0, output_tokens: 0, cache_tokens: 0, cost_usd: 0.9, source: 'reported_by_bot' })).toBe('$0.90, reported by the bot')
+    expect(costLine({ ...t, input_tokens: 0, output_tokens: 0, cache_tokens: 0, cost_usd: 0.9, source: 'reported_by_bot' })).toBe('$0.90, reported by the agent')
     expect(costShort(t)).toBe('$0.03')
     expect(costShort({ ...t, cost_usd: null })).toBe('20.1k tokens')
     expect(costShort(undefined)).toBe('')
@@ -43,7 +43,7 @@ describe('usage CSV', () => {
       new Map([['bot_1', 'Ada']]),
     )
     const lines = csv.trimEnd().split('\n')
-    expect(lines[0]).toBe('time,host,bot,project,harness,provider,account,model,input_tokens,output_tokens,cache_read_tokens,cache_write_tokens,cost_usd,cost_source,request_id,what,quantity,unit')
+    expect(lines[0]).toBe('time,host,agent,project,harness,provider,account,model,input_tokens,output_tokens,cache_read_tokens,cache_write_tokens,cost_usd,cost_source,request_id,what,quantity,unit')
     expect(lines[1]).toBe('2026-12-12T10:00:00.000Z,Studio,Ada,,claude,anthropic,,claude-test-1,10,5,0,0,0.5,reported,,,,')
     expect(lines[2]).toBe('2026-12-12T11:00:00.000Z,Studio,Ada,,claude,anthropic,,claude-test-1,10,5,0,0,,unknown,,"speech, ""fast""",,')
     expect(lines).toHaveLength(3)

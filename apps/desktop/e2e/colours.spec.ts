@@ -14,7 +14,7 @@ const painted = (face: Locator) => expect.poll(() => face.locator('radialGradien
 const pickCustom = (scope: Locator | Page, hex: string) => scope.getByTestId('colour-custom-input').fill(hex)
 
 // That the daemon keeps a colour across a restart is m11_bots.rs (any_hex_colour_is_kept…).
-test('a custom colour is picked, shown on the bot and saved', async () => {
+test('a custom colour is picked, shown on the agent and saved', async () => {
   test.setTimeout(90_000)
   const t = await launch()
   const { page, rpc } = t
@@ -53,7 +53,7 @@ test('a custom colour is picked, shown on the bot and saved', async () => {
     await pickCustom(page, '#e0457b')
     await expect.poll(() => rpc<Row[]>('bot.list').find((b) => b.name === 'Ember')?.colour).toBe('#e0457b')
 
-    // Saved: the bot's row, drawn from the daemon's list, wears it.
+    // Saved: the agent's row, drawn from the daemon's list, wears it.
     await painted(page.locator('[data-testid="bot-row"][data-bot="Ember"] svg').first()).toBe('rgb(224,69,123)')
     await page.getByTestId('hero-edit-done').click()
 

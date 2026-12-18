@@ -131,7 +131,7 @@ async fn a_project_bot_runs_a_worker_in_its_own_worktree() {
     })
     .await;
 
-    // A project bot's memory and chat index live in the repo.
+    // A project agent's memory and chat index live in the repo.
     // (Worker reports are turns too, so wait for the file rather than for the next reply.)
     c.call(
         "chat.send",

@@ -23,10 +23,10 @@ function toggle(id: string, on: boolean): void {
 
 <template>
   <div>
-    <SettingsGroup hint="Keys, logins and cookies the bot may ask to use. It never sees a value.">
-      <template #more>The bot asks, you approve, and Bosun uses the entry only on the site it belongs to.</template>
+    <SettingsGroup hint="Keys, logins and cookies the agent may ask to use. It never sees a value.">
+      <template #more>The agent asks, you approve, and Bosun uses the entry only on the site it belongs to.</template>
     <div :class="LIST">
-      <SettingsRow label="This bot may ask for">
+      <SettingsRow label="This agent may ask for">
         <Segmented
           :model-value="allow === null ? 'any' : 'some'" label="Vault access"
           :options="[{ value: 'any', label: 'Any entry', attrs: { 'data-testid': 'vault-any' } }, { value: 'some', label: 'Only these', attrs: { 'data-testid': 'vault-some' } }]"

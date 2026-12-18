@@ -26,10 +26,10 @@ function pick(m: 'all' | 'some' | 'none'): void {
   <div data-testid="used-by-editor">
     <Segmented
       :model-value="mode" label="Used by"
-      :options="[{ value: 'all', label: 'All bots', attrs: { 'data-assign': 'all' } }, { value: 'some', label: 'Some', attrs: { 'data-assign': 'some' } }, { value: 'none', label: 'None', attrs: { 'data-assign': 'none' } }]"
+      :options="[{ value: 'all', label: 'All agents', attrs: { 'data-assign': 'all' } }, { value: 'some', label: 'Some', attrs: { 'data-assign': 'some' } }, { value: 'none', label: 'None', attrs: { 'data-assign': 'none' } }]"
       @update:model-value="pick" />
-    <p v-if="mode === 'all'" class="pt-2 text-[13px] leading-[18px] text-muted-foreground">Every bot has it, and every bot made from now on.</p>
-    <p v-else-if="mode === 'none'" class="pt-2 text-[13px] leading-[18px] text-muted-foreground">No bot has it.</p>
+    <p v-if="mode === 'all'" class="pt-2 text-[13px] leading-[18px] text-muted-foreground">Every agent has it, and every agent made from now on.</p>
+    <p v-else-if="mode === 'none'" class="pt-2 text-[13px] leading-[18px] text-muted-foreground">No agent has it.</p>
     <div v-else class="pt-3">
       <div v-for="g in groups" :key="g.label" class="pb-3">
         <h4 class="pb-1 text-xs text-muted-foreground">{{ g.label }}</h4>

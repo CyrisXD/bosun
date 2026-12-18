@@ -10,7 +10,7 @@ export const SECTION_ICONS: { id: string; label: string; icon: Component }[] = [
   { id: 'folder', label: 'Folder', icon: Folder },
   { id: 'briefcase', label: 'Work', icon: Briefcase },
   { id: 'house', label: 'Home', icon: House },
-  { id: 'bot', label: 'Bot', icon: Bot },
+  { id: 'bot', label: 'Agent', icon: Bot },
   { id: 'clock', label: 'Clock', icon: Clock },
   { id: 'users', label: 'People', icon: Users },
   { id: 'layout-grid', label: 'Grid', icon: LayoutGrid },

@@ -135,7 +135,7 @@ test('the app Settings shell: grouped nav, the page beside it, search that jumps
   }
 })
 
-test('a bot\'s long editors open in a sheet over the chat, and folds have one-line summaries to show', async () => {
+test('an agent\'s long editors open in a sheet over the chat, and folds have one-line summaries to show', async () => {
   const t = await launch()
   const { app, page, rpc } = t
   try {

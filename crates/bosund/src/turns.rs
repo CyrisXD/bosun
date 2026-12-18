@@ -941,7 +941,7 @@ impl Daemon {
                             break;
                         }
                         Err(e) => {
-                            error = Some(format!("the agent task failed: {e}"));
+                            error = Some(format!("the harness task failed: {e}"));
                             break;
                         }
                     }
@@ -1067,7 +1067,7 @@ impl Daemon {
             return None;
         }
         let why = if moved {
-            "You now run on another account or agent, so this is a new session"
+            "You now run on another account or harness, so this is a new session"
         } else {
             "This is a new session"
         };
@@ -1219,7 +1219,7 @@ impl Daemon {
         if let Some(name) = skill {
             for bot_id in &responders {
                 if !self.bot_skills(bot_id).iter().any(|s| s.name == name) {
-                    let who = self.db.bot(bot_id).map(|b| b.name).unwrap_or_else(|_| "This bot".into());
+                    let who = self.db.bot(bot_id).map(|b| b.name).unwrap_or_else(|_| "This agent".into());
                     return Err(crate::error::RpcErr::invalid(format!(
                         "{who} has no skill called {name:?}."
                     )));
@@ -1328,7 +1328,7 @@ impl Daemon {
             self.responders(&chat, &text).into_iter().filter(|b| !answered.contains(b)).collect();
         let specs = self.owner_specs(&msg.chat_id, responders, &text, &paths, &tags, skill.as_deref());
         if specs.is_empty() {
-            return Err(crate::error::RpcErr::invalid("no bot answers in that chat"));
+            return Err(crate::error::RpcErr::invalid("no agent answers in that chat"));
         }
         self.enqueue(&msg.chat_id, &msg.id, specs, !answered.is_empty());
         Ok(())
@@ -1518,7 +1518,7 @@ impl Daemon {
             })?;
             if q[at].started {
                 return Err(crate::error::RpcErr::invalid(
-                    "some bots have answered that message already; the rest answer in turn",
+                    "some agents have answered that message already; the rest answer in turn",
                 ));
             }
             q.remove(at);

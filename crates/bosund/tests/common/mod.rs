@@ -43,7 +43,7 @@ pub async fn wait_changed(c: &Client, topic: &str) -> bool {
     c.wait_note(WAIT, |m, p| m == "changed" && p["topic"] == topic).await.is_some()
 }
 
-/// Send a message and wait for the bot's finished reply (the `done` event's message).
+/// Send a message and wait for the agent's finished reply (the `done` event's message).
 pub async fn say(c: &Client, chat_id: &str, text: &str) -> Value {
     c.call("chat.subscribe", json!({ "chat_id": chat_id })).await.unwrap();
     c.call("chat.send", json!({ "chat_id": chat_id, "text": text })).await.unwrap();

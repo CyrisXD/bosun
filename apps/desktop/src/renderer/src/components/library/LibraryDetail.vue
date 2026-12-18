@@ -79,7 +79,7 @@ const H = 'pb-2 text-[13px] font-medium'
       </template>
       <McpForm v-else-if="item.kind === 'mcp'" :host="host" :item="item" @saved="(i) => emit('changed', i)" />
       <div v-else-if="item.source === 'builtin'" data-testid="builtin-setup">
-        <p class="text-[13px] leading-[18px] text-muted-foreground">Part of Bosun. Switch it off for bots that don't need it: their next turn carries fewer tools and fewer tokens.</p>
+        <p class="text-[13px] leading-[18px] text-muted-foreground">Part of Bosun. Switch it off for agents that don't need it: their next turn carries fewer tools and fewer tokens.</p>
         <ul v-if="detail?.files.length" class="pt-3 text-[13px]" data-testid="builtin-tools">
           <li v-for="t in detail.files" :key="t" class="flex h-7 items-center font-mono text-muted-foreground">{{ t }}</li>
         </ul>
@@ -92,7 +92,7 @@ const H = 'pb-2 text-[13px] font-medium'
     <section v-if="item.kind !== 'tool'" class="border-t border-border pt-4">
       <ConfirmDelete
         :key="item.id" testid="library-delete" :label="`Delete ${item.kind === 'skill' ? 'skill' : 'server'}`"
-        :question="`Delete ${item.name}? ${item.kind === 'skill' ? (item.source === 'project' ? 'Its folder is removed from the project.' : 'Its folder is removed.') : 'Bots lose its tools.'}`"
+        :question="`Delete ${item.name}? ${item.kind === 'skill' ? (item.source === 'project' ? 'Its folder is removed from the project.' : 'Its folder is removed.') : 'Agents lose its tools.'}`"
         @confirm="remove" />
     </section>
   </div>

@@ -134,7 +134,7 @@ async function save(): Promise<void> {
       <SettingsRow label="Name">
         <input v-model="name" :class="FIELD" placeholder="Morning report" aria-label="Routine name" data-testid="routine-name" />
       </SettingsRow>
-      <SettingsRow label="What to do" hint="The bot gets this as its task each time the routine starts." stacked>
+      <SettingsRow label="What to do" hint="The agent gets this as its task each time the routine starts." stacked>
         <textarea v-model="prompt" rows="4" :class="AREA" placeholder="Check the build and tell me only if it is red." aria-label="What to do" data-testid="routine-prompt" />
       </SettingsRow>
       <SettingsRow label="Starts">
@@ -195,7 +195,7 @@ async function save(): Promise<void> {
       </SettingsRow>
       <SettingsRow label="Approvals for its runs" hint="Nobody is watching a routine, so unanswered cards expire.">
         <select v-model="mode" :class="FIELD" aria-label="Approvals for its runs" data-testid="routine-approval">
-          <option value="">Same as the bot</option>
+          <option value="">Same as the agent</option>
           <option value="ask">Ask</option>
           <option value="auto">Auto</option>
           <option value="never">Never ask</option>
@@ -205,7 +205,7 @@ async function save(): Promise<void> {
         <input v-model="inChat" type="checkbox" class="size-4 accent-[var(--foreground)]" aria-label="Post results in the chat" />
       </SettingsRow>
     </div>
-    <p v-if="rest.length" class="pt-2 text-[13px] text-muted-foreground">This routine has {{ rest.length }} more {{ rest.length === 1 ? 'trigger' : 'triggers' }} set by the bot. They are kept.</p>
+    <p v-if="rest.length" class="pt-2 text-[13px] text-muted-foreground">This routine has {{ rest.length }} more {{ rest.length === 1 ? 'trigger' : 'triggers' }} set by the agent. They are kept.</p>
     <p v-if="error" class="pt-2 text-[13px] text-destructive" data-testid="routine-error">{{ error }}</p>
     <div class="flex gap-2 pt-4">
       <UiButton variant="primary" type="submit" data-testid="routine-save" :disabled="saving || !name.trim() || !prompt.trim()">{{ routine ? 'Save' : 'Create routine' }}</UiButton>

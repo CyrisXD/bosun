@@ -641,7 +641,7 @@ impl Db {
             if e.message.contains("bots.project_id") {
                 RpcErr::refused("that project already has its project manager")
             } else if e.message.contains("bots.kind") {
-                RpcErr::refused("this computer has its main bot already")
+                RpcErr::refused("this computer has its main agent already")
             } else {
                 e
             }

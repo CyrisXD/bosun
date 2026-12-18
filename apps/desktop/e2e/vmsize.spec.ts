@@ -3,11 +3,11 @@ import { join } from 'node:path'
 import { ROOT, launch, openSection, shot } from './helpers'
 
 // Isolated VM: its computer's size. Picking the VM level shows memory and processors; the
-// choice is kept in the bot's settings (the daemon resizes the VM in place on its next message).
+// choice is kept in the agent's settings (the daemon resizes the VM in place on its next message).
 
 type Bot = { id: string; settings: { vm_memory_mb: number; vm_cpus: number } }
 
-test('an isolated bot gets the memory and processors the owner picks', async () => {
+test('an isolated agent gets the memory and processors the owner picks', async () => {
   // The stand-in msb: enough for Isolated VM to be offered; no VM is made in this test.
   const t = await launch({ BOSUN_MSB: join(ROOT, 'crates/bosund/tests/fixtures/fake-msb') })
   const { page, rpc } = t

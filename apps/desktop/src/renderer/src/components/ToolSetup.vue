@@ -150,12 +150,12 @@ const percent = (t: LocalTool): number => (t.job && t.job.total_bytes > 0 ? Math
 
 
       <div v-if="!t.unsupported && !t.job && (t.state !== 'missing' || t.bots.length) && (t.managed || t.bots.length)" class="flex items-center justify-end gap-1.5 border-t border-border px-4 py-2">
-        <span v-if="removing === t.id" class="mr-auto self-center text-[13px] text-muted-foreground">{{ t.managed ? 'Remove the program and its model?' : 'Take it from every bot?' }}</span>
+        <span v-if="removing === t.id" class="mr-auto self-center text-[13px] text-muted-foreground">{{ t.managed ? 'Remove the program and its model?' : 'Take it from every agent?' }}</span>
         <UiButton v-if="removing === t.id" size="xs" variant="ghost" @click="removing = ''">Cancel</UiButton>
         <UiButton v-if="removing === t.id" size="xs" variant="destructive" data-testid="local-tool-remove-confirm" @click="remove(t.id)">
-          {{ t.managed ? 'Remove, with its model' : 'Take it from every bot' }}
+          {{ t.managed ? 'Remove, with its model' : 'Take it from every agent' }}
         </UiButton>
-        <UiButton v-else size="xs" variant="ghost" data-testid="local-tool-remove" @click="remove(t.id)">{{ t.managed ? 'Remove' : 'Take from bots' }}</UiButton>
+        <UiButton v-else size="xs" variant="ghost" data-testid="local-tool-remove" @click="remove(t.id)">{{ t.managed ? 'Remove' : 'Take from agents' }}</UiButton>
       </div>
     </div>
     <div v-for="p in simList" :key="p.platform" class="rounded-xl border border-border" :data-setting="settingKey(simName(p.platform))" data-testid="sim-tool" :data-platform="p.platform" :data-state="p.job?.state ?? p.state">
@@ -164,7 +164,7 @@ const percent = (t: LocalTool): number => (t.job && t.job.total_bytes > 0 ? Math
         <div class="min-w-0 flex-1">
           <div class="font-medium">{{ simName(p.platform) }}</div>
           <p class="text-[13px] leading-[18px] text-muted-foreground">
-            {{ p.platform === 'ios' ? 'Run and test iPhone and iPad apps: watch them live in Devices, tap and type, and let bots drive them.' : 'Run and test Android apps the same way, without Android Studio.' }}
+            {{ p.platform === 'ios' ? 'Run and test iPhone and iPad apps: watch them live in Devices, tap and type, and let agents drive them.' : 'Run and test Android apps the same way, without Android Studio.' }}
           </p>
           <p v-if="p.state === 'ready'" class="mt-1 text-[13px] leading-[18px] text-muted-foreground">Ready · {{ p.devices.length }} {{ p.devices.length === 1 ? 'device' : 'devices' }}</p>
           <SimSetup v-else :host="host" :platform="p" class="mt-1" />

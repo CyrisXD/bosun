@@ -1,7 +1,7 @@
 import { expect, test } from '@playwright/test'
 import { launch, say, shot, settle } from './helpers'
 
-test('a bot that needs you says what for and takes you to it', async () => {
+test('an agent that needs you says what for and takes you to it', async () => {
   const t = await launch()
   const { page, rpc } = t
   try {
@@ -99,7 +99,7 @@ test('a bot that needs you says what for and takes you to it', async () => {
     await expect(page.locator('[data-testid="side-row"][data-needs="true"]')).toHaveCount(0)
     await expect(status).toHaveCount(0)
 
-    // Asked in a group chat: the bot's own chat points at it, and Show goes to the group chat.
+    // Asked in a group chat: the agent's own chat points at it, and Show goes to the group chat.
     const juno = rpc<{ id: string }>('bot.create', { name: 'Juno', colour: '#ffb347', kind: 'personal' })
     const atlas = rpc<{ id: string; name: string }[]>('bot.list').find((b) => b.name === 'Atlas')!
     rpc('group.create', { name: 'Crew', bot_ids: [atlas.id, juno.id] })
@@ -127,7 +127,7 @@ test('a bot that needs you says what for and takes you to it', async () => {
   }
 })
 
-test('a bot asked by another bot asks the owner in its own chat, where Show finds it', async () => {
+test('an agent asked by another agent asks the owner in its own chat, where Show finds it', async () => {
   const t = await launch()
   const { page, rpc } = t
   try {

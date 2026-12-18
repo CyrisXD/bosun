@@ -42,7 +42,7 @@ async fn a_message_that_mentions_two_bots_gets_two_replies_in_order() {
     // Mention order decides, not member order.
     send(&c, &chat, "@Beta and @Alpha: what is left?").await;
     let r = replies(&c, &chat, 2).await;
-    assert_eq!(r.len(), 2, "only the mentioned bots answer");
+    assert_eq!(r.len(), 2, "only the mentioned agents answer");
     assert_eq!(r[0]["bot_id"], beta["id"]);
     assert_eq!(r[1]["bot_id"], alpha["id"]);
     assert!(r[0]["seq"].as_i64() < r[1]["seq"].as_i64());
@@ -126,12 +126,12 @@ async fn one_bot_asks_another_and_the_answer_reaches_its_turn() {
     )
     .await;
     let r = replies(&c, &chat, 2).await;
-    assert!(text_of(&r[1]).contains("you are answering another bot"), "{}", text_of(&r[1]));
+    assert!(text_of(&r[1]).contains("you are answering another agent"), "{}", text_of(&r[1]));
 
     // Unknown bots and yourself are refused.
     send(&c, &chat, r#"@Alpha [[show:bot_message {"to":"Nobody","message":"hi"}]]"#).await;
     let r = replies(&c, &chat, 3).await;
-    assert!(text_of(&r[2]).contains("no bot called"));
+    assert!(text_of(&r[2]).contains("no agent called"));
     h.stop().await;
 }
 
@@ -168,7 +168,7 @@ async fn who_a_bot_may_message_is_the_owners_choice() {
     c.call("bot.update", json!({ "id": alpha["id"], "settings": settings })).await.unwrap();
     send(&c, &chat, r#"@Alpha [[show:bot_message {"to":"Beta","message":"hi"}]]"#).await;
     let r = replies(&c, &chat, 5).await;
-    assert!(text_of(&r[4]).contains("has not let you message other bots"), "{}", text_of(&r[4]));
+    assert!(text_of(&r[4]).contains("has not let you message other agents"), "{}", text_of(&r[4]));
     h.stop().await;
 }
 
@@ -194,7 +194,7 @@ async fn group_memory_is_shared_and_a_task_can_be_handed_off() {
         "Deploys go out on Fridays."
     );
 
-    // Each bot's own memory stays its own.
+    // Each agent's own memory stays its own.
     send(&c, &chat, r#"@Alpha [[do:memory_write {"text":"Alpha only."}]]"#).await;
     replies(&c, &chat, 3).await;
     assert_eq!(c.call("memory.read", json!({ "bot_id": beta["id"] })).await.unwrap(), "");

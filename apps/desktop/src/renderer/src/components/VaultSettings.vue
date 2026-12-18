@@ -98,7 +98,7 @@ const field = 'selectable h-8 min-w-0 flex-1 basis-[160px] rounded-lg border bor
 </script>
 
 <template>
-  <SettingsGroup v-if="host" :hint="`Secrets on ${host.info?.name ?? host.key}. Bots ask before using one and never see its value.`" data-testid="vault">
+  <SettingsGroup v-if="host" :hint="`Secrets on ${host.info?.name ?? host.key}. Agents ask before using one and never see its value.`" data-testid="vault">
     <div v-if="host.vault.length" :class="LIST">
       <div v-for="e in host.vault" :key="e.id" :class="ROW" class="flex-wrap" data-testid="vault-entry">
         <template v-if="asking !== e.id">
@@ -109,7 +109,7 @@ const field = 'selectable h-8 min-w-0 flex-1 basis-[160px] rounded-lg border bor
           <button v-if="e.kind === 'login'" type="button" class="h-7 shrink-0 rounded-lg px-2 text-[13px] text-muted-foreground hover:bg-accent hover:text-foreground" :aria-label="`One-time codes for ${e.name}`" :aria-expanded="codesFor === e.id" data-testid="vault-codes" @click="openCodes(e.id)">2FA</button>
         </template>
         <ConfirmDelete
-          :asking="asking === e.id" icon :label="`Delete ${e.name}`" :question="`Delete ${e.name}? Bots can no longer use it.`" testid="vault-delete"
+          :asking="asking === e.id" icon :label="`Delete ${e.name}`" :question="`Delete ${e.name}? Agents can no longer use it.`" testid="vault-delete"
           @update:asking="(a) => (asking = a ? e.id : '')" @confirm="remove(e.id)" />
       </div>
     </div>

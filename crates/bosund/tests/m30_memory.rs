@@ -1,6 +1,6 @@
 //! Clear chat and memory in three layers, with the fake agent: line tools for memory (dedupe,
 //! where a line came from, the soft cap), history and restore, the memory note that keeps the
-//! system prompt stable, clearing a bot's chat and a group, the archive and `chat_search`, the
+//! system prompt stable, clearing a agent's chat and a group, the archive and `chat_search`, the
 //! journal, the tidy-up and the catch-up after a move to another account.
 
 mod common;
@@ -119,7 +119,7 @@ async fn a_memory_change_reaches_a_resumed_session_as_a_note_and_the_system_prom
     assert!(args.contains("## Your memory\n(empty)"), "{args}");
     assert!(!args.contains("green tea"), "{args}");
 
-    // Told once: the next turn has no note. Nor after the bot's own write.
+    // Told once: the next turn has no note. Nor after the agent's own write.
     let done = say(&c, chat, "[[context]]").await;
     assert!(!text_of(&done).contains("Memory changed"), "{}", text_of(&done));
     say(&c, chat, r#"[[do:memory_add {"fact":"ships on Thursdays"}]]"#).await;
@@ -356,7 +356,7 @@ async fn a_bot_moved_to_another_account_gets_a_catch_up() {
     c.call("bot.update", json!({ "id": bot["id"], "account": "spare" })).await.unwrap();
     let done = say(&c, chat, "[[context]]").await;
     let text = text_of(&done);
-    assert!(text.contains("another account or agent"), "{text}");
+    assert!(text.contains("another account or harness"), "{text}");
     assert!(text.contains("Owner: the deploy key lives in the vault"), "{text}");
     // Once: the new session has it now.
     let done = say(&c, chat, "[[context]]").await;
@@ -375,7 +375,7 @@ async fn the_ask_before_clearing_setting_is_kept_by_the_daemon() {
     h.stop().await;
 }
 
-/// A project bot's chat summaries and journal are its own (`.bosun/memory/<bot>/`), a project's
+/// A project agent's chat summaries and journal are its own (`.bosun/memory/<bot>/`), a project's
 /// older shared folder moves in, and the journal stays out of git.
 #[tokio::test]
 async fn a_project_bot_keeps_its_summaries_in_its_own_folder() {
@@ -402,7 +402,7 @@ async fn a_project_bot_keeps_its_summaries_in_its_own_folder() {
     let bot = h.daemon.db.bot(pm["id"].as_str().unwrap()).unwrap();
     let own = h.daemon.memory_dir(&bot);
     assert!(own.parent().unwrap().ends_with(".bosun/memory") && own != own.parent().unwrap(), "{own:?}");
-    // The old summary moved in and is in this bot's index, not another bot's.
+    // The old summary moved in and is in this agent's index, not another agent's.
     assert!(own.join("chats/2026-01-01-old-plans.md").is_file());
     assert!(!repo.join(".bosun/memory/chats").exists());
     let text = text_of(&say(&c, pm["chat_id"].as_str().unwrap(), "[[args]]").await);
@@ -446,7 +446,7 @@ async fn idle_compaction_goes_by_the_last_calls_context() {
     assert!(!h.daemon.compact_waiting(chat, id), "a many-call turn with a small context");
     say(&c, chat, "[[call-context:20000]] [[call-context:160000]]").await;
     assert!(h.daemon.compact_waiting(chat, id), "the session is big now");
-    // The bot's next turn calls it off.
+    // The agent's next turn calls it off.
     say(&c, chat, "[[call-context:1000]]").await;
     assert!(!h.daemon.compact_waiting(chat, id));
     // In a group each bot has its own: Beta talking doesn't call off Alpha's.

@@ -100,7 +100,7 @@ impl Daemon {
     pub fn create_bot(self: &std::sync::Arc<Self>, p: BotCreate) -> RpcResult<Bot> {
         let name = p.name.trim().to_string();
         if name.is_empty() {
-            return Err(RpcErr::invalid("a bot needs a name"));
+            return Err(RpcErr::invalid("an agent needs a name"));
         }
         // One project, one manager, made together with it.
         if p.kind == BotKind::Project || p.project_id.as_ref().is_some_and(|id| !id.is_empty()) {
@@ -110,7 +110,7 @@ impl Daemon {
         }
         // One main bot a host.
         if p.kind == BotKind::Main && self.main_bot().is_some() {
-            return Err(RpcErr::refused("this computer has its main bot already"));
+            return Err(RpcErr::refused("this computer has its main agent already"));
         }
         let colour = colour_in(Some(p.colour))?.unwrap_or_default();
         let template = match p.kind {
@@ -502,7 +502,7 @@ impl Daemon {
                 let _ = std::fs::copy(&old, &new);
             }
             tracing::info!(
-                "{} is a personal bot now: {} already had an older bot as its project manager",
+                "{} is a personal agent now: {} already had an older agent as its project manager",
                 bot.name,
                 project.name
             );
@@ -511,7 +511,7 @@ impl Daemon {
             if self.db.project_bot(&project.id)?.is_none() {
                 let bot = self.manager_for(&project);
                 self.db.add_project_bot(&bot)?;
-                tracing::info!("{} had no bot: made its project manager", project.name);
+                tracing::info!("{} had no agent: made its project manager", project.name);
             }
             if project.default_branch.is_empty() {
                 let mut p = project.clone();

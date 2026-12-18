@@ -42,7 +42,7 @@ pub const BUILTINS: &[(&str, &str, &str)] = &[
     ("computer", "Dockerized Computer", "Run commands on its own Linux computer and use its screen."),
     ("workers", "Workers", "Start coding agents in worktrees and follow what they do."),
     ("vault", "Vault requests", "Ask the owner for a secret and make web requests that use one."),
-    ("messaging", "Messaging other bots", "Ask another bot something and hand work over to it."),
+    ("messaging", "Messaging other agents", "Ask another agent something and hand work over to it."),
     (
         "run",
         "Run commands",
@@ -1289,7 +1289,7 @@ impl Daemon {
     pub fn library_delete(&self, id: &str) -> RpcResult<()> {
         let item = self.library_item(id)?;
         if item.source == "builtin" {
-            return Err(RpcErr::refused("Bosun's own tools are switched off per bot, not deleted"));
+            return Err(RpcErr::refused("Bosun's own tools are switched off per agent, not deleted"));
         }
         match item.kind.as_str() {
             "tool" => return Err(RpcErr::refused("a tool is removed in its setup (Remove uninstalls it)")),
@@ -1343,7 +1343,7 @@ impl Daemon {
         let want = serde_json::json!({
             "name": PLUGIN_NAME,
             "version": "1.0.0",
-            "description": "Skills the owner gave this bot in Bosun's library.",
+            "description": "Skills the owner gave this agent in Bosun's library.",
             "author": { "name": "Bosun" },
         })
         .to_string();
@@ -1447,7 +1447,7 @@ impl Daemon {
                 // own and keeps working as it did (`bot_mcp`), rather than being lost.
                 Err(e) => {
                     tracing::warn!(
-                        "MCP server {} of {} stays the bot's own: {}",
+                        "MCP server {} of {} stays the agent's own: {}",
                         m.name,
                         bot.name,
                         e.message
@@ -1554,7 +1554,7 @@ impl Daemon {
             });
         }
         if !images_bots.is_empty() {
-            step("images-bots".into(), "the image tool's bots", &mut || {
+            step("images-bots".into(), "the image tool's agents", &mut || {
                 self.tool_bots("images").and_then(|mut list| {
                     list.extend(images_bots.iter().cloned());
                     list.sort();

@@ -54,7 +54,7 @@ async fn a_codex_turn_streams_resumes_and_carries_the_bots_setup() {
     let done = say(&c, &chat, "again").await;
     assert_eq!(text_of(&done), "pong: again (resumed)");
 
-    // The app-server is started with Bosun's MCP server for this turn, and as the bot's account.
+    // The app-server is started with Bosun's MCP server for this turn, and as the agent's account.
     let account = home.path().join("codex-work");
     c.call("account.add", json!({ "name": "Work", "harness": "codex", "config_dir": account }))
         .await
@@ -75,7 +75,7 @@ async fn a_codex_turn_streams_resumes_and_carries_the_bots_setup() {
     assert!(text.contains(r#"export NOTES_TOKEN=\"$BOSUN_MCP_NOTES_0\"; true"#), "{text}");
     let item = c.call("library.list", json!({ "kind": "mcp" })).await.unwrap()[0].clone();
     c.call("library.delete", json!({ "id": item["id"] })).await.unwrap();
-    // A new thread (new account) gets the bot's instructions as developer instructions.
+    // A new thread (new account) gets the agent's instructions as developer instructions.
     let text = text_of(&say(&c, &chat, "[[system]]").await);
     assert!(text.starts_with("system: ") && text.len() > "system: ".len(), "{text}");
     // Approvals go to the owner, unless the bot is in Auto: then Codex's own auto review decides.
@@ -142,7 +142,7 @@ async fn codex_approval_requests_become_cards() {
     answer(&c, &card, "deny").await;
     assert!(text_of(&wait_done(&c, &chat).await).starts_with("patch declined: /etc/hosts"));
 
-    // "Always allow" grows the bot's allow list: the next command needs no card.
+    // "Always allow" grows the agent's allow list: the next command needs no card.
     let card = card_after(&c, &chat, "[[approve:git fetch]]").await;
     answer(&c, &card, "always").await;
     assert!(text_of(&wait_done(&c, &chat).await).starts_with("ran: git fetch"));

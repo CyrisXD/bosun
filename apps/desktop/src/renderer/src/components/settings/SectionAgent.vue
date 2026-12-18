@@ -35,12 +35,12 @@ const label = (s: { name: string; email: string }): string => (s.email && !s.nam
 <template>
   <div>
     <div :class="LIST">
-      <SettingsRow label="Runs on" hint="The agent, the model (and where it runs) and how hard it thinks." stacked>
+      <SettingsRow label="Runs on" hint="The harness, the model (and where it runs) and how hard it thinks." stacked>
         <div class="@container -ml-2 w-full"><RunPicker :host="host" :bot="bot" side="bottom" testid="bot-run" @save="saveRun" /></div>
       </SettingsRow>
       <SettingsRow
         v-if="signins.length && !onSource" label="Use a specific sign-in"
-        :hint="pinned ? 'This bot always runs on this sign-in.' : `Off: it uses the sign-in in use for ${agent?.name ?? 'its agent'}${inUse ? ` (${inUse.name})` : ''}.`">
+        :hint="pinned ? 'This agent always runs on this sign-in.' : `Off: it uses the sign-in in use for ${agent?.name ?? 'its harness'}${inUse ? ` (${inUse.name})` : ''}.`">
         <div class="flex items-center gap-2">
           <select
             v-if="pinned" :value="pinned" aria-label="Sign-in" data-testid="bot-signin-pin-select"

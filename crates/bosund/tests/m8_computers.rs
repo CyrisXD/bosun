@@ -32,7 +32,7 @@ fn computer(bot: &Value) -> String {
     format!("bosun-{}", bot["id"].as_str().unwrap().replace('_', "-"))
 }
 
-/// The sandbox with the bot's screen and browser.
+/// The sandbox with the agent's screen and browser.
 fn desk(bot: &Value) -> String {
     format!("{}-desk", computer(bot))
 }
@@ -43,7 +43,7 @@ fn id(bot: &Value) -> &str {
 
 async fn row(c: &bosun_cli::Client, bot: &Value) -> Value {
     let list = c.call("computer.list", json!({})).await.unwrap();
-    list.as_array().unwrap().iter().find(|r| r["bot_id"] == bot["id"]).cloned().expect("a row for the bot")
+    list.as_array().unwrap().iter().find(|r| r["bot_id"] == bot["id"]).cloned().expect("a row for the agent")
 }
 
 /// Open a screen address. `Err` when the daemon refuses the socket.
@@ -84,7 +84,7 @@ async fn computers_start_on_demand_stop_when_idle_and_belong_to_one_bot() {
     // No computer until the bot needs one. Then a shell and a desktop are made and started: two
     // sandboxes, each with a disk of its own. The command runs in the shell, away from the screen.
     let list = c.call("computer.list", json!({})).await.unwrap();
-    assert_eq!(list.as_array().unwrap().len(), 2, "a row per automation bot");
+    assert_eq!(list.as_array().unwrap().len(), 2, "a row per automation agent");
     assert!(list.as_array().unwrap().iter().all(|r| r["status"] == "none" && r["mode"] == "private"));
     assert!(log().is_empty());
     let done =
@@ -106,7 +106,7 @@ async fn computers_start_on_demand_stop_when_idle_and_belong_to_one_bot() {
     let mine = row(&c, &robo).await;
     assert_eq!((mine["status"].as_str(), mine["computer"].as_str()), (Some("running"), Some(name.as_str())));
 
-    // A bot without a computer cannot use one, and no tool takes another bot's computer.
+    // A bot without a computer cannot use one, and no tool takes another agent's computer.
     let done = say(
         &c,
         plain["chat_id"].as_str().unwrap(),
@@ -209,7 +209,7 @@ async fn team_bots_share_a_shell_and_keep_their_own_desktops() {
     // The choice is fixed while the seat exists.
     let err =
         c.call("computer.set_mode", json!({ "bot_id": ada["id"], "mode": "private" })).await.unwrap_err();
-    assert!(err.message.contains("Remove this bot's computer first"), "{}", err.message);
+    assert!(err.message.contains("Remove this agent's computer first"), "{}", err.message);
 
     // Stopping one bot stops its desktop only; the shared shell stops with the last one.
     c.call("computer.stop", json!({ "bot_id": ada["id"] })).await.unwrap();
@@ -267,7 +267,7 @@ async fn the_owner_watches_a_screen_and_only_one_side_drives_it() {
     let chat = robo["chat_id"].as_str().unwrap();
     let name = desk(&robo);
     let log = || boxes.log.lock().unwrap().clone();
-    // What ran on the bot's desktop.
+    // What ran on the agent's desktop.
     let ran = |what: &str| log().iter().filter(|l| **l == format!("run [{what}] {name}")).count();
 
     // No screen before there is a computer.
@@ -302,11 +302,11 @@ async fn the_owner_watches_a_screen_and_only_one_side_drives_it() {
     })
     .await;
     let err = c.call("computer.screen", json!({ "bot_id": robo["id"], "control": true })).await.unwrap_err();
-    assert!(err.message.contains("Stop the bot first"), "{}", err.message);
+    assert!(err.message.contains("Stop the agent first"), "{}", err.message);
     assert_eq!(ran("desktop-control 1 on"), 0);
     wait_done(&c, chat).await;
 
-    // Once it is idle: control. The bot's shell still works, but it may neither act on the screen
+    // Once it is idle: control. The agent's shell still works, but it may neither act on the screen
     // nor look at it: what the owner types there is theirs.
     let screen = c.call("computer.screen", json!({ "bot_id": robo["id"], "control": true })).await.unwrap();
     assert_eq!(ran("desktop-control 1 on"), 1);
@@ -559,7 +559,7 @@ async fn a_real_desktop_is_watched_driven_and_shared() {
     let png = c.call("shot.get", json!({ "id": shot })).await.unwrap();
     assert!(png.as_str().unwrap().starts_with("iVBORw0KGgo"), "a PNG");
 
-    // With the browser running, the bot's shell still sees nothing of the desktop: no screen
+    // With the browser running, the agent's shell still sees nothing of the desktop: no screen
     // sockets, no DevTools port, no browser profile, no browser process.
     let done = say(
         &c,
@@ -613,7 +613,7 @@ async fn a_real_desktop_is_watched_driven_and_shared() {
     eventually(|| async { (page_title().await == "A").then_some(()) }).await;
     assert!(
         title(&robo).await.contains("Your owner is using your screen"),
-        "the bot cannot read the page now"
+        "the agent cannot read the page now"
     );
     let act = format!(
         r#"[[show:computer_act {{"actions":[{{"type":"click","x":{},"y":{}}}]}}]]"#,
@@ -623,7 +623,7 @@ async fn a_real_desktop_is_watched_driven_and_shared() {
     assert!(text_of(&done).contains("Your owner is using your screen"), "{}", text_of(&done));
     assert_eq!(page_title().await, "A");
 
-    // Released: the control socket is gone from the desktop and the bot's own click lands.
+    // Released: the control socket is gone from the desktop and the agent's own click lands.
     c.call("computer.release", json!({ "bot_id": robo["id"] })).await.unwrap();
     let sockets = h
         .daemon
@@ -828,7 +828,7 @@ async fn sign_in_codes_are_filled_without_the_bot_seeing_them() {
     let done = say(&c, chat, r#"[[show:browser_fill_code {"vault":"Authed"}]]"#).await;
     assert!(text_of(&done).contains("Not approved"), "{}", text_of(&done));
 
-    // With a code secret, Bosun makes the code and fills it. The bot's chat never holds it.
+    // With a code secret, Bosun makes the code and fills it. The agent's chat never holds it.
     c.call("chat.send", json!({ "chat_id": chat, "text": r#"[[do:vault_request {"entry":"Authed"}]] [[show:browser_fill_code {"vault":"Authed"}]]"# })).await.unwrap();
     let (_, p) =
         c.wait_note(WAIT, |m, p| m == "chat.event" && p["event"]["block"]["type"] == "vault").await.unwrap();

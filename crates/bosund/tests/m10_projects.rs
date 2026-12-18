@@ -107,7 +107,7 @@ async fn data_from_before_m10_gets_one_manager_per_project() {
 
     let projects = c.call("project.list", Value::Null).await.unwrap();
     let shared_p = projects.as_array().unwrap().iter().find(|p| p["id"] == "proj_shared").unwrap();
-    assert_eq!(shared_p["fence"], false, "the first bot's open fence moved to the project");
+    assert_eq!(shared_p["fence"], false, "the first agent's open fence moved to the project");
     assert_eq!(shared_p["colour"], "#ff9d5c");
     assert_eq!(shared_p["default_branch"], "trunk");
     assert_eq!(projects[1]["fence"], true);
@@ -122,7 +122,7 @@ async fn data_from_before_m10_gets_one_manager_per_project() {
     h.stop().await;
     let db = rusqlite::Connection::open(home.path().join("bosun.db")).unwrap();
     let second = db.execute("UPDATE bots SET project_id = 'proj_shared' WHERE id = 'second'", []);
-    assert!(second.unwrap_err().to_string().contains("UNIQUE"), "one bot per project");
+    assert!(second.unwrap_err().to_string().contains("UNIQUE"), "one agent per project");
 }
 
 #[tokio::test]
@@ -162,7 +162,7 @@ async fn a_project_is_added_with_exactly_one_manager() {
     })
     .await;
     let bots = c.call("bot.list", Value::Null).await.unwrap();
-    assert_eq!(bots.as_array().unwrap().len(), 1, "exactly one bot came with the project");
+    assert_eq!(bots.as_array().unwrap().len(), 1, "exactly one agent came with the project");
     assert_eq!(c.call("project.get", json!({ "id": project["id"] })).await.unwrap()["path"], project["path"]);
     assert!(c.call("project.check", json!({ "path": repo })).await.unwrap()["taken"].as_bool().unwrap());
 

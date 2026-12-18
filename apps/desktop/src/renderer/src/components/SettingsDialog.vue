@@ -186,14 +186,14 @@ const ITEM = 'flex h-8 w-full items-center gap-2.5 rounded-lg px-2 text-left'
                   <SettingsRow label="Show tool steps in chat" hint="One folded line per reply, like 4 tools · 12s.">
                     <input type="checkbox" class="switch" :checked="app.showTools" aria-label="Show tool steps in chat" data-testid="show-tools" @change="setShowTools(($event.target as HTMLInputElement).checked)" />
                   </SettingsRow>
-                  <SettingsRow label="Bot list" hint="With several machines: a set of sections each, or every machine's bots in one set you arrange (this computer keeps it).">
+                  <SettingsRow label="Agent list" hint="With several machines: a set of sections each, or every machine's agents in one set you arrange (this computer keeps it).">
                     <Segmented
-                      :model-value="app.sideMode" label="Bot list" data-testid="side-mode"
+                      :model-value="app.sideMode" label="Agent list" data-testid="side-mode"
                       :options="[{ value: 'machine', label: 'By machine', attrs: { 'data-mode': 'machine' } }, { value: 'all', label: 'All together', attrs: { 'data-mode': 'all' } }]"
                       @update:model-value="(v) => setSideMode(v as 'all' | 'machine')" />
                   </SettingsRow>
-                  <SettingsRow label="Sound when a bot finishes" hint="Plays when a bot is done with a reply.">
-                    <input type="checkbox" class="switch" :checked="finishSoundOn" aria-label="Sound when a bot finishes" data-testid="finish-sound-on" @change="setFinishSoundOn(($event.target as HTMLInputElement).checked)" />
+                  <SettingsRow label="Sound when an agent finishes" hint="Plays when an agent is done with a reply.">
+                    <input type="checkbox" class="switch" :checked="finishSoundOn" aria-label="Sound when an agent finishes" data-testid="finish-sound-on" @change="setFinishSoundOn(($event.target as HTMLInputElement).checked)" />
                   </SettingsRow>
                   <SettingsRow v-if="finishSoundOn" label="Sound" hint="Pick one to hear it.">
                     <div class="flex items-center gap-1.5">
@@ -208,7 +208,7 @@ const ITEM = 'flex h-8 w-full items-center gap-2.5 rounded-lg px-2 text-left'
                       type="checkbox" class="switch" :checked="confirmClear" aria-label="Ask before clearing a chat" data-testid="confirm-clear"
                       @change="setConfirmClear(($event.target as HTMLInputElement).checked)" />
                   </SettingsRow>
-                  <SettingsRow label="Start Bosun at login" :hint="service || 'Bots keep working while the window is closed.'">
+                  <SettingsRow label="Start Bosun at login" :hint="service || 'Agents keep working while the window is closed.'">
                     <UiButton size="sm" @click="install">Install</UiButton>
                   </SettingsRow>
                   <SettingsRow label="Demo mode" hint="Sample projects and chats. Yours are not touched.">
@@ -234,12 +234,12 @@ const ITEM = 'flex h-8 w-full items-center gap-2.5 rounded-lg px-2 text-left'
                       :model-value="app.theme" label="Theme" :options="(['dark', 'light'] as const).map((t) => ({ value: t, label: t === 'dark' ? 'Dark' : 'Light', attrs: { 'data-theme-choice': t } }))"
                       @update:model-value="setTheme" />
                   </SettingsRow>
-                  <SettingsRow label="Bot faces">
+                  <SettingsRow label="Agent faces">
                     <Segmented
-                      :model-value="faceLook" label="Bot faces" :options="(['classic', 'glass'] as const).map((l) => ({ value: l, label: l === 'classic' ? 'Classic' : 'Glass', attrs: { 'data-face-look': l } }))"
+                      :model-value="faceLook" label="Agent faces" :options="(['classic', 'glass'] as const).map((l) => ({ value: l, label: l === 'classic' ? 'Classic' : 'Glass', attrs: { 'data-face-look': l } }))"
                       @update:model-value="setFaceLook" />
                   </SettingsRow>
-                  <SettingsRow label="Still faces" hint="Faces don't blink or move. They still show what a bot is doing.">
+                  <SettingsRow label="Still faces" hint="Faces don't blink or move. They still show what an agent is doing.">
                     <input type="checkbox" class="switch" :checked="faceStill" aria-label="Still faces" data-testid="face-still" @change="setFaceStill(($event.target as HTMLInputElement).checked)" />
                   </SettingsRow>
                 </div>

@@ -70,7 +70,7 @@ test('the Library: skills written, imported and given; MCP servers pasted, kept 
     // The bot filter shows what one bot has.
     await page.getByTestId('library-bot-filter').selectOption({ label: 'Atlas' })
     await expect(page.getByTestId('library-row')).toHaveCount(1)
-    await page.getByTestId('library-bot-filter').selectOption({ label: 'All bots' })
+    await page.getByTestId('library-bot-filter').selectOption({ label: 'All agents' })
 
     // Narrow: the open item covers the list, with Back.
     await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0]!.setSize(1000, 820))
@@ -165,7 +165,7 @@ test('the Library: skills written, imported and given; MCP servers pasted, kept 
     await shot(page, 'library-builtin.png')
     await page.getByTestId('settings-close').click()
 
-    // A bot's own section: switches for what it has, and more from the Library.
+    // A agent's own section: switches for what it has, and more from the Library.
     await page.locator('[data-testid="bot-row"][data-bot="Atlas"]').click()
     await openSection(page, 'skills')
     await expect(page.getByTestId('bot-library-item')).toHaveCount(2)

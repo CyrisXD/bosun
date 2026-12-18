@@ -361,7 +361,7 @@ async fn a_budget_warns_at_80_percent_and_holds_at_100() {
     };
     let done = say(&c, chat, &spend(0.85)).await;
     assert!(text_of(&done).contains("Recorded: speech from speechco, $0.8500."), "{}", text_of(&done));
-    let row = rows(&c).await.into_iter().find(|r| r["source"] == "reported_by_bot").expect("the bot's row");
+    let row = rows(&c).await.into_iter().find(|r| r["source"] == "reported_by_bot").expect("the agent's row");
     assert_eq!(
         (row["what"].as_str(), row["unit"].as_str(), row["quantity"].as_f64()),
         (Some("speech"), Some("characters"), Some(1200.0))

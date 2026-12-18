@@ -20,7 +20,7 @@ test.afterAll(async () => {
   await t.close()
 })
 
-test('create a bot, chat, answer a card, see an item', async () => {
+test('create an agent, chat, answer a card, see an item', async () => {
   const { page } = t
   await expect(page.getByTestId('empty')).toBeVisible()
   await shot(page, 'm3-empty.png')

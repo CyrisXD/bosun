@@ -35,7 +35,7 @@ const LEVELS: { value: Level; title: string; line: string; can: string[]; cannot
   {
     value: 'vm',
     title: 'In its own computer',
-    line: 'A small separate computer just for this bot. The safest choice.',
+    line: 'A small separate computer just for this agent. The safest choice.',
     can: ['Its project and its own folder', 'Websites on the internet'],
     cannot: ['Anything else on this computer', 'Mac-only tools like Xcode'],
   },
@@ -92,15 +92,15 @@ async function addSite(): Promise<void> {
 
 <template>
   <div data-testid="isolation">
-    <SettingsGroup hint="Choose how much of this computer the bot can reach.">
+    <SettingsGroup hint="Choose how much of this computer the agent can reach.">
       <template #more>
-        <p>Think of the bot as a helper you've hired to work in your home.</p>
+        <p>Think of the agent as a helper you've hired to work in your home.</p>
         <p class="mt-2"><strong class="font-medium text-foreground">On this computer</strong> gives them a key to the whole house. They can open any drawer, use your accounts and get things done fast. Fine for someone you trust with your own work.</p>
         <p class="mt-2"><strong class="font-medium text-foreground">In a sandbox</strong> gives them one room. They can use everything in it and phone out, but the rest of the house is locked: your files, passwords and saved logins stay out of reach, and so do the other devices at home.</p>
         <p class="mt-2"><strong class="font-medium text-foreground">In its own computer</strong> gives them a shed in the garden with its own tools. Nothing they do there can touch the house. Safest, but they can't use the Mac-only tools inside.</p>
-        <p class="mt-2">You can change this any time. It takes effect on the bot's next message.</p>
+        <p class="mt-2">You can change this any time. It takes effect on the agent's next message.</p>
       </template>
-      <div class="grid gap-2" role="radiogroup" aria-label="Where the bot runs">
+      <div class="grid gap-2" role="radiogroup" aria-label="Where the agent runs">
         <button
           v-for="l in LEVELS" :key="l.value" type="button" role="radio" :aria-checked="level === l.value" :aria-disabled="!!why(l.value)"
           data-testid="isolation-level" :data-level="l.value || 'host'"
@@ -130,7 +130,7 @@ async function addSite(): Promise<void> {
       v-if="level === 'vm'" title="Its computer's size"
       hint="The most it may use. Memory it isn't using goes back to this Mac. A change applies on its next message, with a quick restart.">
       <template #more>
-        <p>About 1 GB is plenty for a bot that chats and runs small scripts. Give it 2 GB if it uses a browser, and 4 GB or more to build and run big projects.</p>
+        <p>About 1 GB is plenty for an agent that chats and runs small scripts. Give it 2 GB if it uses a browser, and 4 GB or more to build and run big projects.</p>
       </template>
       <div :class="LIST">
         <div :class="ROW">

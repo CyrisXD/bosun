@@ -438,7 +438,7 @@ impl Daemon {
             other => return Err(RpcErr::invalid(format!("unknown isolation {other:?}"))),
         }
         if let Some(why) = self.isolation_support().sandboxed {
-            return Err(RpcErr::refused(format!("This bot is set to Sandboxed, but {why}")));
+            return Err(RpcErr::refused(format!("This agent is set to Sandboxed, but {why}")));
         }
         let home = std::env::var_os("HOME").map(PathBuf::from).unwrap_or_else(|| PathBuf::from("/"));
         let _ = std::fs::create_dir_all(place.scratch);

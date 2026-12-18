@@ -31,7 +31,7 @@ pub fn starting_layout() -> SideLayout {
         rev: 0,
         sections: vec![
             section("s_projects", "Projects", "project", "folder"),
-            section("s_bots", "Bots", "bot", "bot"),
+            section("s_bots", "Agents", "bot", "bot"),
             section("s_automations", "Automations", "automation", "clock"),
             section("s_groups", "Groups", "group", "users"),
         ],
@@ -157,7 +157,7 @@ impl Daemon {
             .and_then(|s| {
                 serde_json::from_str(&s)
                     .inspect_err(|e| {
-                        tracing::warn!("the bot list's layout could not be read, so it starts over: {e}")
+                        tracing::warn!("the agent list's layout could not be read, so it starts over: {e}")
                     })
                     .ok()
             })

@@ -151,7 +151,7 @@ function openInLibrary(item?: LibraryItem): void {
             <span class="shrink-0 text-xs text-faint-foreground">{{ costText(i.item) }}</span>
           </button>
         </div>
-        <p v-else class="px-2 pt-2 text-[13px] text-muted-foreground">{{ query ? 'Nothing matches.' : 'This bot has everything in the Library.' }}</p>
+        <p v-else class="px-2 pt-2 text-[13px] text-muted-foreground">{{ query ? 'Nothing matches.' : 'This agent has everything in the Library.' }}</p>
       </div>
       <div class="pt-2">
         <UiButton size="sm" variant="ghost" data-testid="library-picker-open" @click="((picking = !picking), (query = ''))"><Plus :size="14" />Add from Library…</UiButton>

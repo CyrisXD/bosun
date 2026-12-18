@@ -34,8 +34,8 @@ function setOne(id: string, on: boolean): Promise<void> {
 <template>
   <div data-testid="panel-messaging">
     <label class="flex h-10 cursor-pointer items-center gap-2.5">
-      <span class="min-w-0 flex-1 text-[13px]">Any bot, new ones too</span>
-      <input type="checkbox" class="switch" :checked="allow == null" :aria-label="`${bot.name} may message any bot`" data-testid="panel-messaging-any" @change="setAny(($event.target as HTMLInputElement).checked)" />
+      <span class="min-w-0 flex-1 text-[13px]">Any agent, new ones too</span>
+      <input type="checkbox" class="switch" :checked="allow == null" :aria-label="`${bot.name} may message any agent`" data-testid="panel-messaging-any" @change="setAny(($event.target as HTMLInputElement).checked)" />
     </label>
     <template v-if="allow != null">
       <label v-for="t in targets" :key="t.id" class="flex h-9 cursor-pointer items-center gap-2.5 pl-1" data-testid="panel-messaging-target" :data-bot="t.name">
@@ -43,7 +43,7 @@ function setOne(id: string, on: boolean): Promise<void> {
         <BotFace :color="t.colour" :image="avatarOf(t)" :size="18" still />
         <span class="min-w-0 flex-1 truncate text-[13px]">{{ t.name }}</span>
       </label>
-      <p v-if="!targets.length" class="pb-1 text-xs text-muted-foreground">There are no other bots yet.</p>
+      <p v-if="!targets.length" class="pb-1 text-xs text-muted-foreground">There are no other agents yet.</p>
     </template>
     <p v-if="error" class="pt-2 text-[13px] text-destructive">{{ error }}</p>
   </div>

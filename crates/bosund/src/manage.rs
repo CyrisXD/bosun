@@ -260,18 +260,18 @@ const SOURCE_ARG: &str = "Where the model runs, as model_list names it: signin, 
 pub fn tool_defs() -> Vec<Value> {
     let colour =
         s("cyan, teal, blue, violet, lavender, pink, indigo or coral, or a hex colour like #ff8800.");
-    let names = json!({ "type": "array", "items": { "type": "string" }, "description": "Bot names or ids, 2 to 10." });
+    let names = json!({ "type": "array", "items": { "type": "string" }, "description": "Agent names or ids, 2 to 10." });
     vec![
         tool(
             "fleet_list",
-            "List everything in Bosun on this computer: projects with their managers and workers, bots, automations \
+            "List everything in Bosun on this computer: projects with their managers and workers, agents, automations \
              and groups, with ids, status and what needs the owner. Call it before you change anything; never guess a name.",
             json!({}),
             &[],
         ),
         tool(
             "project_add",
-            "Add a folder on this computer as a project. It gets a project manager bot of its own. Always asks the owner \
+            "Add a folder on this computer as a project. It gets a project manager agent of its own. Always asks the owner \
              with a card first: call it, then end your turn; what happened arrives as a new message.",
             json!({ "path": s("The folder's full path (~ is fine)."), "name": s("Project name. Defaults to the folder's name."),
                 "init_git": { "type": "boolean", "description": "Start a git repo there if it is not one yet." } }),
@@ -292,10 +292,10 @@ pub fn tool_defs() -> Vec<Value> {
         ),
         tool(
             "bot_create",
-            "Create a bot: `personal` (a general assistant) or `automation` (runs routines on schedules and events, has a \
+            "Create an agent: `personal` (a general assistant) or `automation` (runs routines on schedules and events, has a \
              computer of its own). Give an automation its routines with bot_routine_add.",
-            json!({ "name": s("The bot's name."), "kind": { "type": "string", "enum": ["personal", "automation"] },
-                "instructions": s("What the bot is for and how it should work, in full."),
+            json!({ "name": s("The agent's name."), "kind": { "type": "string", "enum": ["personal", "automation"] },
+                "instructions": s("What the agent is for and how it should work, in full."),
                 "template": s("Instead of instructions: researcher, assistant, watcher or daily-report."),
                 "harness": s("claude, codex or pi. Defaults to the owner's default."),
                 "model": s("Model id as model_list shows it. Leave out for the default."),
@@ -305,28 +305,28 @@ pub fn tool_defs() -> Vec<Value> {
         ),
         tool(
             "bot_update",
-            "Change a bot's name, instructions, colour, agent, model, thinking effort, account or approval mode. Works on \
-             project managers too. Not on yourself. Asks the owner first when it changes what a bot does and that bot acts \
+            "Change an agent's name, instructions, colour, harness, model, thinking effort, account or approval mode. Works on \
+             project managers too. Not on yourself. Asks the owner first when it changes what an agent does and that agent acts \
              without asking; a new account or approval mode always asks with a card.",
-            json!({ "bot": s("Bot name or id."), "name": s("New name."), "instructions": s("The whole new instructions."),
+            json!({ "bot": s("Agent name or id."), "name": s("New name."), "instructions": s("The whole new instructions."),
                 "colour": colour, "harness": s("claude, codex or pi."), "model": s("Model id as model_list shows it; empty for the default."),
                 "source": s(SOURCE_ARG),
                 "effort": { "type": "string", "enum": ["", "low", "medium", "high"], "description": "Thinking effort; empty for the default." },
                 "account": s("Account name (see account_limits); empty for the default sign-in."),
                 "approval_mode": { "type": "string", "enum": ["ask", "auto", "never"],
-                    "description": "ask: every tool call asks the owner. auto: the agent's own auto mode decides. never: it never asks." } }),
+                    "description": "ask: every tool call asks the owner. auto: the harness's own auto mode decides. never: it never asks." } }),
             &["bot"],
         ),
         tool(
             "bot_delete",
-            "Delete a personal or automation bot with its chat, memory, items and routines. Always asks the owner with a \
+            "Delete a personal or automation agent with its chat, memory, items and routines. Always asks the owner with a \
              card first: call it, then end your turn; what happened arrives as a new message.",
-            json!({ "bot": s("Bot name or id.") }),
+            json!({ "bot": s("Agent name or id.") }),
             &["bot"],
         ),
         tool(
             "group_create",
-            "Create a group chat of several bots.",
+            "Create a group chat of several agents.",
             json!({ "name": s("The group's name."), "members": names }),
             &["name", "members"],
         ),
@@ -338,17 +338,17 @@ pub fn tool_defs() -> Vec<Value> {
         ),
         tool(
             "group_delete",
-            "Delete a group chat and its shared memory. The bots stay. Always asks the owner with a card first: call it, \
+            "Delete a group chat and its shared memory. The agents stay. Always asks the owner with a card first: call it, \
              then end your turn; what happened arrives as a new message.",
             json!({ "group": s("Group name or id.") }),
             &["group"],
         ),
         tool(
             "bot_routine_add",
-            "Give another bot a routine: a prompt it gets whenever a trigger fires. Triggers are objects with a `type`: \
+            "Give another agent a routine: a prompt it gets whenever a trigger fires. Triggers are objects with a `type`: \
              cron {expr} (five fields), at {at} (ms since 1970), deadline {at}, github {repo, events}. No watch, no webhook: \
-             the owner adds those. Asks the owner first when that bot acts without asking.",
-            json!({ "bot": s("Bot name or id."), "name": s("Short name."), "prompt": s("What the bot should do when it fires."),
+             the owner adds those. Asks the owner first when that agent acts without asking.",
+            json!({ "bot": s("Agent name or id."), "name": s("Short name."), "prompt": s("What the agent should do when it fires."),
                 "triggers": { "type": "array", "items": { "type": "object" } },
                 "filters": { "type": "array", "items": { "type": "string" } },
                 "in_chat": { "type": "boolean" }, "remember_items": { "type": "boolean" },
@@ -364,9 +364,9 @@ pub fn tool_defs() -> Vec<Value> {
         ),
         tool(
             "server_message",
-            "Send work or a question to a bot on another server, as a message in its chat. It answers there; the owner \
-             sees it in the app. Asks the owner first when that bot acts without asking.",
-            json!({ "bot": s("Bot name or id on that server."), "text": s("The whole message.") }),
+            "Send work or a question to an agent on another server, as a message in its chat. It answers there; the owner \
+             sees it in the app. Asks the owner first when that agent acts without asking.",
+            json!({ "bot": s("Agent name or id on that server."), "text": s("The whole message.") }),
             &["server", "bot", "text"],
         ),
     ]
@@ -502,7 +502,7 @@ impl Daemon {
     }
 
     fn find_bot(&self, key: &str) -> Result<Bot, String> {
-        pick("bot", key, self.db.bots().map_err(msg)?, |b| &b.id, |b| &b.name)
+        pick("agent", key, self.db.bots().map_err(msg)?, |b| &b.id, |b| &b.name)
     }
 
     fn find_group(&self, key: &str) -> Result<Group, String> {
@@ -511,7 +511,7 @@ impl Daemon {
 
     fn member_ids(&self, args: &Value) -> Result<Vec<String>, String> {
         let names: Vec<String> = serde_json::from_value(args.get("members").cloned().unwrap_or(Value::Null))
-            .map_err(|_| "`members` must be a list of bot names".to_string())?;
+            .map_err(|_| "`members` must be a list of agent names".to_string())?;
         names.iter().map(|n| self.find_bot(n).map(|b| b.id)).collect()
     }
 
@@ -536,7 +536,7 @@ impl Daemon {
     ) -> Result<String, String> {
         let me = self.db.bot(&ctx.bot_id).map_err(msg)?;
         if me.kind != BotKind::Main {
-            return Err("only the owner's main bot has this tool".into());
+            return Err("only the owner's main agent has this tool".into());
         }
         if ctx.chat_id != me.chat_id {
             return Err("this works only in your own chat with the owner".into());
@@ -550,7 +550,7 @@ impl Daemon {
             "server_list" => return Ok(self.server_list().await),
             "server_message" => {
                 return Err(
-                    "server_message is for a bot on another server: give `server`. Here, use bot_message."
+                    "server_message is for an agent on another server: give `server`. Here, use bot_message."
                         .into(),
                 );
             }
@@ -640,7 +640,7 @@ impl Daemon {
         if name == "server_message" {
             let bot = self.find_bot(&text_arg(args, "bot")?)?;
             if bot.kind == BotKind::Main {
-                return Err("the main bot takes messages from the owner only".into());
+                return Err("the main agent takes messages from the owner only".into());
             }
             let text = text_arg(args, "text")?;
             let from = if from.is_empty() { String::new() } else { format!("[from Bosun on {from}] ") };
@@ -669,7 +669,7 @@ impl Daemon {
         if let Some(m) = change.get("message") {
             let bot = self.db.bot(m["bot_id"].as_str().unwrap_or_default()).map_err(msg)?;
             if bot.kind == BotKind::Main {
-                return Err("the main bot takes messages from the owner only".into());
+                return Err("the main agent takes messages from the owner only".into());
             }
             let text = m["text"].as_str().unwrap_or_default();
             self.user_message(&bot.chat_id, text, Vec::new(), &[], None).map_err(msg)?;
@@ -770,7 +770,7 @@ impl Daemon {
     fn runs_on(&self, bot: &Bot) -> String {
         format!(
             "It runs {} from {}.",
-            bot.model.as_deref().filter(|m| !m.is_empty()).unwrap_or("its agent's default model"),
+            bot.model.as_deref().filter(|m| !m.is_empty()).unwrap_or("its harness's default model"),
             self.source_name(&bot.harness, bot.source.as_deref())
         )
     }
@@ -915,14 +915,14 @@ impl Daemon {
         };
         let harness_ok = |h: &Option<String>| match h {
             Some(h) if !self.harness_names().contains(&h.as_str()) => {
-                Err(format!("no agent called {h:?}; use one of: {}", self.harness_names().join(", ")))
+                Err(format!("no harness called {h:?}; use one of: {}", self.harness_names().join(", ")))
             }
             _ => Ok(()),
         };
         match op {
             Op::BotCreate { kind, harness, instructions, template, .. } => {
                 if !matches!(kind, BotKind::Personal | BotKind::Automation) {
-                    return Err("you can create personal and automation bots only".into());
+                    return Err("you can create personal and automation agents only".into());
                 }
                 if template
                     .as_ref()
@@ -978,7 +978,7 @@ impl Daemon {
                     .any(|t| matches!(t, Trigger::Watch { .. } | Trigger::Webhook { .. }))
                 {
                     return Err("you can give cron, at, deadline and github triggers only; the owner adds \
-                                a watch or a webhook in that bot's Settings tab"
+                                a watch or a webhook in that agent's Settings tab"
                         .into());
                 }
                 if routine.prompt.len() > MAX_INSTRUCTIONS {
@@ -1003,13 +1003,13 @@ impl Daemon {
         let kind = |b: &Bot| match b.kind {
             BotKind::Project => "project manager",
             BotKind::Automation => "automation",
-            BotKind::Personal => "personal bot",
-            BotKind::Main => "main bot",
+            BotKind::Personal => "personal agent",
+            BotKind::Main => "main agent",
         };
         let mode = |b: &Bot| match (&b.approval_mode, self.acts_unasked(&b.id)) {
             (ApprovalMode::Ask, false) => String::new(),
-            (ApprovalMode::Ask, true) => "\nThis bot uses some tools without asking you first.".to_string(),
-            _ => "\nThis bot acts without asking you first.".to_string(),
+            (ApprovalMode::Ask, true) => "\nThis agent uses some tools without asking you first.".to_string(),
+            _ => "\nThis agent acts without asking you first.".to_string(),
         };
         let who = |b: &Bot| format!("{} ({}, {})", shown(&b.name), kind(b), b.id);
         let who_id = |id: &str| -> Result<String, String> {
@@ -1080,7 +1080,7 @@ impl Daemon {
             }
             Op::BotCreate { name, kind, instructions, template, harness, model, source, .. } => {
                 lines.extend(line("Template", template));
-                lines.extend(line("Agent", harness));
+                lines.extend(line("Harness", harness));
                 lines.extend(line("Model", model));
                 if let Some(s) = source {
                     let h = harness.clone().unwrap_or_else(|| self.default_harness());
@@ -1090,7 +1090,7 @@ impl Daemon {
                     }
                 }
                 lines.extend(line("Instructions", instructions));
-                let kind = if *kind == BotKind::Automation { "automation" } else { "bot" };
+                let kind = if *kind == BotKind::Automation { "automation" } else { "agent" };
                 (format!("Create the {kind} {name}"), lines.join("\n"))
             }
             Op::BotUpdate {
@@ -1109,7 +1109,7 @@ impl Daemon {
                 lines.push(format!("{}{}", who(&b), mode(&b)));
                 lines.extend(line("New name", name));
                 lines.extend(line("Colour", colour));
-                lines.extend(line("Agent", harness));
+                lines.extend(line("Harness", harness));
                 lines.extend(match effort.as_deref() {
                     Some("") => Some("Thinking effort: the default".to_string()),
                     _ => line("Thinking effort", effort),
@@ -1121,7 +1121,9 @@ impl Daemon {
                 lines.extend(approval_mode.as_ref().map(|m| {
                     match m {
                         ApprovalMode::Ask => "Approvals: ask you before every tool call",
-                        ApprovalMode::Auto => "Approvals: Auto, the agent's own auto mode decides what runs",
+                        ApprovalMode::Auto => {
+                            "Approvals: Auto, the harness's own auto mode decides what runs"
+                        }
                         ApprovalMode::Never => "Approvals: never ask, it runs everything not blocked",
                     }
                     .to_string()
@@ -1141,12 +1143,12 @@ impl Daemon {
                     Some("") => Some("New instructions: none (this clears them)".to_string()),
                     _ => line("New instructions", instructions),
                 });
-                (format!("Change the bot {}", shown(&b.name)), lines.join("\n"))
+                (format!("Change the agent {}", shown(&b.name)), lines.join("\n"))
             }
             Op::BotDelete { id } => {
                 let b = bot(id)?;
                 (
-                    format!("Delete the bot {}", shown(&b.name)),
+                    format!("Delete the agent {}", shown(&b.name)),
                     format!(
                         "{}\nIts chat, memory, items and routines are deleted, and its computer if it has one. \
                          This cannot be undone.",
@@ -1171,7 +1173,7 @@ impl Daemon {
                 (
                     format!("Delete the group {}", shown(&g.name)),
                     format!(
-                        "Group {} ({}) of:\n{}\nThe group's chat and its shared memory are deleted. The bots in it \
+                        "Group {} ({}) of:\n{}\nThe group's chat and its shared memory are deleted. The agents in it \
                          stay. This cannot be undone.",
                         shown(&g.name),
                         g.id,
@@ -1254,7 +1256,7 @@ impl Daemon {
                     })
                     .map_err(msg)?;
                 Ok(format!(
-                    "Added the project {} ({}) at {}. Its manager is the bot {} ({}).",
+                    "Added the project {} ({}) at {}. Its manager is the agent {} ({}).",
                     added.project.name, added.project.id, added.project.path, added.bot.name, added.bot.id
                 ))
             }
@@ -1297,7 +1299,7 @@ impl Daemon {
                         hello: Some(false),
                     })
                     .map_err(msg)?;
-                Ok(format!("Created the bot {} ({}). {}", bot.name, bot.id, self.runs_on(&bot)))
+                Ok(format!("Created the agent {} ({}). {}", bot.name, bot.id, self.runs_on(&bot)))
             }
             Op::BotUpdate {
                 id,
@@ -1334,12 +1336,12 @@ impl Daemon {
                         settings,
                     })
                     .map_err(msg)?;
-                Ok(format!("The bot {} is changed. {}", bot.name, self.runs_on(&bot)))
+                Ok(format!("The agent {} is changed. {}", bot.name, self.runs_on(&bot)))
             }
             Op::BotDelete { id } => {
                 let name = self.db.bot(&id).map_err(msg)?.name;
                 self.delete_bot_whole(&id).await.map_err(msg)?;
-                Ok(format!("Deleted the bot {name}."))
+                Ok(format!("Deleted the agent {name}."))
             }
             Op::GroupCreate { name, bot_ids } => {
                 let g = self.create_group(&name, &bot_ids).map_err(msg)?;
@@ -1497,7 +1499,7 @@ impl Daemon {
                 .filter(|b| b.kind == kind)
                 .map(|b| {
                     format!(
-                        "- {} ({}) [{}], agent {}{}{}",
+                        "- {} ({}) [{}], harness {}{}{}",
                         b.name,
                         b.id,
                         status(b),
@@ -1508,7 +1510,7 @@ impl Daemon {
                 })
                 .collect()
         };
-        section("Bots", of_kind(BotKind::Personal));
+        section("Agents", of_kind(BotKind::Personal));
         let servers: Vec<String> = self
             .peers()
             .iter()

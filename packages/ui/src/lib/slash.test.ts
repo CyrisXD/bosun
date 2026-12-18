@@ -8,7 +8,7 @@ const skills = [
 ]
 const all = slashOptions({ skills: [{ skills }], commands: ['clear', 'compact', 'remember', 'stop', 'usage'] })
 
-test('/ offers the bot’s skills, then the commands this app runs, in a fixed order', () => {
+test('/ offers the agent’s skills, then the commands this app runs, in a fixed order', () => {
   expect(all.map((o) => `${o.kind}:${o.name}`)).toEqual(['skill:deploy', 'skill:pdf-tools', 'command:clear', 'command:compact', 'command:remember', 'command:usage', 'command:stop'])
   expect(all.find((o) => o.name === 'remember')?.arg).toBe('fact')
 })

@@ -1,6 +1,6 @@
 //! The library: skills, MCP servers and tools in one place, given to bots by id (all, some or
 //! none); the move from bots' own skill files and servers on first start; where each agent finds
-//! a bot's skills; importing skills safely; and the main bot adding and giving items.
+//! a agent's skills; importing skills safely; and the main bot adding and giving items.
 
 mod common;
 
@@ -68,7 +68,7 @@ async fn items_go_to_all_some_or_no_bots_and_turns_get_exactly_those() {
         .unwrap_err();
     assert!(e.message.contains("already"), "{e:?}");
 
-    // None: no bot's turn has it.
+    // None: no agent's turn has it.
     let mcp_of = |chat: Value| {
         let c = &c;
         async move { text_of(&say(c, chat.as_str().unwrap(), "[[mcp]]").await) }
@@ -86,7 +86,7 @@ async fn items_go_to_all_some_or_no_bots_and_turns_get_exactly_those() {
     assert_eq!(item["assign"], "some");
     assert_eq!(item["bot_ids"].as_array().unwrap().len(), 2);
     assert!(mcp_of(a["chat_id"].clone()).await.ends_with("bosun"));
-    // A bot's side: what it has, and what that costs.
+    // A agent's side: what it has, and what that costs.
     let mine = c.call("bot.library", json!({ "bot_id": b["id"] })).await.unwrap();
     let on: Vec<&str> = mine["items"]
         .as_array()
@@ -231,7 +231,7 @@ async fn first_start_moves_bots_skills_and_servers_into_the_library_once() {
     assert!(skills(&a).join("deploy.md").is_file());
     let got = c.call("bot.get", json!({ "id": id(&a) })).await.unwrap();
     assert_eq!(got["settings"]["mcp_servers"], json!([]));
-    // What could not move stays the bot's own and still reaches its turns.
+    // What could not move stays the agent's own and still reaches its turns.
     let got = c.call("bot.get", json!({ "id": id(&b) })).await.unwrap();
     let kept: Vec<&str> = got["settings"]["mcp_servers"]
         .as_array()
@@ -257,7 +257,7 @@ async fn first_start_moves_bots_skills_and_servers_into_the_library_once() {
     let mut bad = got["settings"].clone();
     bad["mcp_servers"][0]["command"] = json!("other");
     assert!(c.call("bot.update", json!({ "id": id(&b), "settings": bad })).await.is_err());
-    // The bot's fold lists them with why; Remove is a save without one.
+    // The agent's fold lists them with why; Remove is a save without one.
     let lib = c.call("bot.library", json!({ "bot_id": id(&b) })).await.unwrap();
     let kept: Vec<(&str, bool)> = lib["kept"]
         .as_array()
@@ -313,7 +313,7 @@ async fn each_agent_finds_a_bots_skills_its_own_way() {
     assert_eq!(detail["files"], json!(["scripts/run.sh"]));
     c.call("library.toggle", json!({ "id": draw["id"], "bot_id": pm["id"], "on": true })).await.unwrap();
 
-    // Claude Code: one plugin folder of the bot's own, with a link to each skill folder and a
+    // Claude Code: one plugin folder of the agent's own, with a link to each skill folder and a
     // SKILL.md made from a project's old file.
     let args = text_of(&say(&c, pm["chat_id"].as_str().unwrap(), "[[args]]").await);
     let root = home.path().join("bots").join(pm["id"].as_str().unwrap()).join("agent-skills");
@@ -469,7 +469,7 @@ async fn skills_are_imported_from_folders_zips_github_and_claude_but_nothing_esc
     h.stop().await;
 }
 
-/// Send a message and wait for the bot's reply to it (not a reply a card's answer started).
+/// Send a message and wait for the agent's reply to it (not a reply a card's answer started).
 async fn ask(c: &Client, chat: &str, text: &str) -> String {
     let count = |v: &Value| v.as_array().map(Vec::len).unwrap_or(0);
     let before = count(&c.call("chat.messages", json!({ "chat_id": chat })).await.unwrap());
@@ -676,7 +676,7 @@ async fn built_in_tools_are_switched_per_bot() {
     let listed = text_of(&say(&c, chat, "[[tools]]").await);
     assert!(!listed.contains("browser_") && listed.contains("worker_start"), "{listed}");
     let called = text_of(&say(&c, chat, r#"[[show:browser_read {}]]"#).await);
-    assert!(called.contains("switched off this bot's browser tools"), "{called}");
+    assert!(called.contains("switched off this agent's browser tools"), "{called}");
     // Its prompt says what is off, so it doesn't plan on it.
     let args = text_of(&say(&c, chat, "[[args]]").await);
     assert!(args.contains("switched these Bosun tools off for you: Agent Browser."), "{args}");

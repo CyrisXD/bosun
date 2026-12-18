@@ -163,8 +163,8 @@ const LABEL = 'w-[92px] shrink-0 text-[13px] text-muted-foreground'
       </div>
       <div class="flex items-center gap-2">
         <span :class="LABEL">Manager</span>
-        <select v-model="harness" :class="FIELD" aria-label="Project manager's agent" data-testid="new-project-harness">
-          <option value="">Default agent</option>
+        <select v-model="harness" :class="FIELD" aria-label="Project manager's harness" data-testid="new-project-harness">
+          <option value="">Default harness</option>
           <option v-for="h in host?.harnesses ?? []" :key="h" :value="h">{{ h }}</option>
         </select>
         <ModelPicker v-model="model" :host="host" :harness="harness || host?.harnesses[0] || ''" placeholder="Default model" label="Model" testid="new-project-model" />

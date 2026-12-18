@@ -155,7 +155,7 @@ const SPARKS = [[20, 22, 1], [82, 20, 1.2], [14, 62, 0.8], [86, 64, 0.9]] as con
 </script>
 
 <template>
-  <svg :width="size" :height="size" viewBox="0 0 100 100" role="img" :aria-label="`Bot avatar, ${state}`" :data-state="state" :data-look="glass ? 'glass' : 'classic'" :data-still="still ? '1' : undefined" class="shrink-0">
+  <svg :width="size" :height="size" viewBox="0 0 100 100" role="img" :aria-label="`Agent avatar, ${state}`" :data-state="state" :data-look="glass ? 'glass' : 'classic'" :data-still="still ? '1' : undefined" class="shrink-0">
     <defs>
       <linearGradient :id="id + 't'" x1="0" y1="0" x2="0" y2="1"><stop offset="0" :stop-color="glass ? '#16191e' : '#1d2732'" /><stop offset="1" :stop-color="glass ? '#040506' : '#0c1117'" /></linearGradient>
       <template v-if="glass">

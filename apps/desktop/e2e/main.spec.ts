@@ -7,7 +7,7 @@ interface BotRow {
   kind: string
 }
 
-test('the main bot sits at the top, is made on first open, and manages the rest with cards for what cannot be undone', async () => {
+test('the main agent sits at the top, is made on first open, and manages the rest with cards for what cannot be undone', async () => {
   const t = await launch()
   const { page, rpc } = t
   try {
@@ -22,21 +22,21 @@ test('the main bot sits at the top, is made on first open, and manages the rest 
     // It sits at the top of the left column, above the search, and is not in the list below.
     await expect(row).toHaveAttribute('data-started', 'true')
     const top = await row.boundingBox()
-    const search = await page.getByLabel('Search projects and bots').boundingBox()
+    const search = await page.getByLabel('Search projects and agents').boundingBox()
     expect(top!.y + top!.height).toBeLessThanOrEqual(search!.y)
     await expect(page.getByTestId('bot-row')).toHaveCount(0)
     // With nothing else yet, the list is simply empty: it does not claim a search found nothing.
     await expect(page.getByTestId('no-match')).toHaveCount(0)
-    await page.getByLabel('Search projects and bots').fill('zzz')
+    await page.getByLabel('Search projects and agents').fill('zzz')
     await expect(page.getByTestId('no-match')).toBeVisible()
-    await page.getByLabel('Search projects and bots').fill('')
+    await page.getByLabel('Search projects and agents').fill('')
     // Clicking again opens it; there is still one.
     await row.click()
     expect(rpc<BotRow[]>('bot.list')).toHaveLength(1)
 
     // It makes an automation and a bot: they show up in the list at once, with no card.
     await say(page, '[[show:bot_create {"name":"Scout","kind":"automation","instructions":"Watch the builds."}]]')
-    await expect(page.locator('[data-role="bot"]').last()).toContainText('Created the bot Scout')
+    await expect(page.locator('[data-role="bot"]').last()).toContainText('Created the agent Scout')
     await say(page, '[[show:bot_create {"name":"Pal","kind":"personal"}]]')
     await expect(page.getByTestId('bot-row')).toHaveCount(2)
     await expect(page.locator('[data-block="approval"]')).toHaveCount(0)
@@ -53,11 +53,11 @@ test('the main bot sits at the top, is made on first open, and manages the rest 
     // Deleting asks. The card says what goes, offers Allow or Deny only, and the row shows it needs the owner.
     await say(page, '[[show:bot_delete {"bot":"Pal"}]][[say:I have asked you to confirm deleting Pal.]]')
     const card = page.locator('[data-block="approval"]').last()
-    await expect(card).toContainText('Delete the bot Pal')
+    await expect(card).toContainText('Delete the agent Pal')
     await expect(card).toContainText('cannot be undone')
     await expect(card.getByRole('button')).toHaveText(['Allow', 'Deny'])
     await expect(row).toHaveAttribute('data-needs', 'true')
-    await expect(page.getByTestId('main-line')).toHaveText('Delete the bot Pal')
+    await expect(page.getByTestId('main-line')).toHaveText('Delete the agent Pal')
     expect(rpc<BotRow[]>('bot.list')).toHaveLength(3)
     await card.scrollIntoViewIfNeeded()
     if (process.env.BOSUN_SHOTS) await page.waitForTimeout(600)

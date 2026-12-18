@@ -9,7 +9,7 @@ interface Msg {
   blocks: { type: string; kind?: string; id?: string; name?: string; label?: string; text?: string }[]
 }
 
-test('@ in a bot chat tags another bot or a project; the tag is a chip and reaches the daemon', async () => {
+test('@ in an agent chat tags another agent or a project; the tag is a chip and reaches the daemon', async () => {
   const repo = mkdtempSync(join(tmpdir(), 'bosun-e2e-tag-'))
   const t = await launch()
   const { page, rpc } = t
@@ -26,7 +26,7 @@ test('@ in a bot chat tags another bot or a project; the tag is a chip and reach
     const names = page.getByTestId('mention-name')
     await composer.pressSequentially('Ask @')
     await expect(names).toHaveText(['Researcher', 'Harbor'])
-    await expect(page.getByTestId('mention-detail')).toHaveText(['Bot', 'Project'])
+    await expect(page.getByTestId('mention-detail')).toHaveText(['Agent', 'Project'])
     await expect(options.nth(1)).toHaveAttribute('data-kind', 'project')
 
     // Typing narrows it; Enter picks.

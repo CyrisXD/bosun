@@ -63,7 +63,7 @@ async fn files_are_listed_read_written_and_found() {
     let src = c.call("file.tree", scope(json!({ "path": "src" }))).await.unwrap();
     assert_eq!(names(&src), ["deep", "app.ts"]);
     assert_eq!(src[1]["path"], json!("src/app.ts"));
-    // The bot's id names the same folder.
+    // The agent's id names the same folder.
     let by_bot =
         c.call("file.tree", json!({ "bot_id": added["bot"]["id"], "path": "src/deep" })).await.unwrap();
     assert_eq!(names(&by_bot), ["util.rs"]);
@@ -102,7 +102,7 @@ async fn files_are_listed_read_written_and_found() {
     // An edit made outside the app (a bot, a worker, another editor) is heard too.
     tokio::time::sleep(std::time::Duration::from_millis(400)).await;
     let fresh = client(&h).await;
-    std::fs::write(repo.join("README.md"), "# changed by a bot\n").unwrap();
+    std::fs::write(repo.join("README.md"), "# changed by an agent\n").unwrap();
     assert!(wait_changed(&fresh, &topic).await, "files signal for an outside edit");
 
     // Finding by name, best first, ignored files left out.

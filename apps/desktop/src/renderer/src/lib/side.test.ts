@@ -36,7 +36,7 @@ describe('carrying old folders to a host', () => {
     const l = fromLocal(local, 'local', null, kindOf)!
     const where = (id: string): string => l.sections.find((s) => s.id === l.folders.find((f) => f.name === id)!.section)!.name
     expect(l.folders.map((f) => f.name).sort()).toEqual(['Empty', 'Home', 'Work'])
-    expect([where('Work'), where('Home'), where('Empty')]).toEqual(['Projects', 'Bots', 'Projects'])
+    expect([where('Work'), where('Home'), where('Empty')]).toEqual(['Projects', 'Agents', 'Projects'])
     const work = l.folders.find((f) => f.name === 'Work')!.id
     expect(placeOf(l, 'bot:b1', 'bot')).toEqual({ section: 's_projects', folder: work })
     expect(l.places.some((p) => p.key === 'bot:gone')).toBe(false)
@@ -83,7 +83,7 @@ describe('the list of every machine', () => {
     moveRow(mini, 'bot:b2', 's_automations', f.id)
     moveRow(mini, 'group:g1', 's_bots', null)
     const all = mergeLayouts([{ hostId: 'h_studio', layout: studio }, { hostId: 'h_mini', layout: mini }])
-    expect(all.sections.map((s) => s.name)).toEqual(['Projects', 'Bots', 'Automations', 'Groups'])
+    expect(all.sections.map((s) => s.name)).toEqual(['Projects', 'Agents', 'Automations', 'Groups'])
     expect(all.folders).toHaveLength(1)
     expect(placeOf(all, 'bot:h_studio/b1', 'automation')).toEqual({ section: 's_automations', folder: work.id })
     expect(placeOf(all, 'bot:h_mini/b2', 'automation')).toEqual({ section: 's_automations', folder: work.id })

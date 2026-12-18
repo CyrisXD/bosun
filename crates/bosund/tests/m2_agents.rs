@@ -171,8 +171,8 @@ async fn a_reply_below_a_question_closes_it() {
     assert_eq!(c.call("card.pending", json!({})).await.unwrap().as_array().unwrap().len(), 1);
 
     // The owner writes their own answer instead of pressing a button.
-    let reply = say(&c, chat, "Just our current bots").await;
-    assert!(text_of(&reply).contains("Just our current bots"));
+    let reply = say(&c, chat, "Just our current agents").await;
+    assert!(text_of(&reply).contains("Just our current agents"));
     let msgs = c.call("chat.messages", json!({ "chat_id": chat })).await.unwrap();
     let stored = msgs.as_array().unwrap().iter().find(|m| m["id"] == done["id"]).unwrap();
     assert_eq!(block(stored, "decision").unwrap()["answer"], "skipped");

@@ -143,7 +143,7 @@ pub fn pick_in(groups: &[ModelGroup], model: Option<&str>, source: Option<&str>)
         }
         0 => {
             let all: Vec<&ModelGroup> = groups.iter().collect();
-            Err(format!("no model source of this agent has a model called {m:?}.{}", near(&all, m)))
+            Err(format!("no model source of this harness has a model called {m:?}.{}", near(&all, m)))
         }
         1 => {
             let (g, ms) = hits.remove(0);

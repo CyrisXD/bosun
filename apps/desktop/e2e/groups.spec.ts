@@ -48,13 +48,13 @@ test('a group chat routes by mention and shares a memory', async () => {
     await expect(composer).toHaveValue('@Juno ')
     await composer.pressSequentially('and @')
     await expect(page.getByTestId('mention-name')).toHaveText(['Atlas', 'Juno', 'Everyone', 'Vega'])
-    await expect(page.getByTestId('mention-detail')).toHaveText(['In this group', 'In this group', 'Every member', 'Bot'])
+    await expect(page.getByTestId('mention-detail')).toHaveText(['In this group', 'In this group', 'Every member', 'Agent'])
     await composer.press('ArrowDown')
     await composer.press('Tab')
     await expect(composer).toHaveValue('@Juno and @Juno ')
     await composer.fill('')
 
-    // Two mentions, two replies, in the order they were named. Each reply carries its bot's name.
+    // Two mentions, two replies, in the order they were named. Each reply carries its agent's name.
     const box = page.getByRole('textbox', { name: /Message Launch/ })
     await box.fill('@Juno and @Atlas: are we ready? [[say:Ready on my side.]]')
     await box.press('Enter')

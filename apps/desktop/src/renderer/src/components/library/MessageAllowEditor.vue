@@ -20,9 +20,9 @@ const targets = (b: Bot): Bot[] => props.bots.filter((x) => x.id !== b.id && x.k
 
 function summary(b: Bot): string {
   const allow = b.settings.message_allow
-  if (allow == null) return 'Any bot'
+  if (allow == null) return 'Any agent'
   const names = targets(b).filter((x) => allow.includes(x.id)).map((x) => x.name)
-  return names.length ? names.join(', ') : 'No bots'
+  return names.length ? names.join(', ') : 'No agents'
 }
 
 async function save(b: Bot, allow: string[] | null): Promise<void> {
@@ -45,7 +45,7 @@ function setOne(b: Bot, id: string, on: boolean): void {
 
 <template>
   <div data-testid="message-allow">
-    <p v-if="!senders.length" class="text-[13px] leading-[18px] text-muted-foreground">No bot has this tool.</p>
+    <p v-if="!senders.length" class="text-[13px] leading-[18px] text-muted-foreground">No agent has this tool.</p>
     <div v-else class="divide-y divide-border rounded-xl border border-border">
       <div v-for="b in senders" :key="b.id" data-testid="message-allow-bot" :data-bot="b.name">
         <button
@@ -58,8 +58,8 @@ function setOne(b: Bot, id: string, on: boolean): void {
         </button>
         <div v-if="open === b.id" class="border-t border-border bg-secondary/40 px-3 pt-1 pb-2">
           <label class="flex h-10 cursor-pointer items-center gap-2.5">
-            <span class="min-w-0 flex-1 text-[13px]">Any bot, new ones too</span>
-            <input type="checkbox" class="switch" :checked="b.settings.message_allow == null" :aria-label="`${b.name} may message any bot`" data-testid="message-allow-any" @change="setAny(b, ($event.target as HTMLInputElement).checked)" />
+            <span class="min-w-0 flex-1 text-[13px]">Any agent, new ones too</span>
+            <input type="checkbox" class="switch" :checked="b.settings.message_allow == null" :aria-label="`${b.name} may message any agent`" data-testid="message-allow-any" @change="setAny(b, ($event.target as HTMLInputElement).checked)" />
           </label>
           <template v-if="b.settings.message_allow != null">
             <label v-for="t in targets(b)" :key="t.id" class="flex h-9 cursor-pointer items-center gap-2.5 pl-1" data-testid="message-allow-target" :data-bot="t.name">
@@ -67,7 +67,7 @@ function setOne(b: Bot, id: string, on: boolean): void {
               <BotFace :color="t.colour" :image="avatarOf(t)" :size="18" still />
               <span class="min-w-0 flex-1 truncate text-[13px]">{{ t.name }}</span>
             </label>
-            <p v-if="!targets(b).length" class="pb-1 text-xs text-muted-foreground">There are no other bots yet.</p>
+            <p v-if="!targets(b).length" class="pb-1 text-xs text-muted-foreground">There are no other agents yet.</p>
           </template>
         </div>
       </div>

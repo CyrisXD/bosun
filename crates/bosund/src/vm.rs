@@ -354,7 +354,7 @@ impl Daemon {
     pub(crate) async fn vm_fence(&self, bot: &Bot, place: &RunPlace<'_>) -> RpcResult<Fence> {
         if let Some(why) = vm_unsupported(self.config.msb_bin.as_deref()) {
             return Err(RpcErr::refused(format!(
-                "This bot is set to Isolated VM, but {}",
+                "This agent is set to Isolated VM, but {}",
                 lower_first(&why)
             )));
         }
@@ -456,7 +456,7 @@ impl Daemon {
                         .map_err(|e| RpcErr::internal(format!("could not start the VM: {e}")))?;
                 }
                 if !made || !current {
-                    tracing::info!("installing the agents in the VM of {}", bot.name);
+                    tracing::info!("installing the harnesses in the VM of {}", bot.name);
                     let run = VmRun {
                         msb: bin.clone(),
                         name: name.clone(),
@@ -469,7 +469,7 @@ impl Daemon {
                     let out = Command::new(p).args(a).env_clear().envs(e).output().await?;
                     if !out.status.success() {
                         return Err(RpcErr::internal(format!(
-                            "could not install the agents in the VM: {}",
+                            "could not install the harnesses in the VM: {}",
                             String::from_utf8_lossy(&out.stderr).trim()
                         )));
                     }
@@ -625,7 +625,7 @@ fn device_code(line: &str) -> Option<String> {
 
 /// How long a sign-in in a VM may wait for the owner.
 /// Shown in a VM bot's reply while its VM is made and the agents installed.
-const SETUP_NOTE: &str = "Setting up this bot's own computer. The first time takes a minute or two…";
+const SETUP_NOTE: &str = "Setting up this agent's own computer. The first time takes a minute or two…";
 
 const SIGNIN_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(15 * 60);
 

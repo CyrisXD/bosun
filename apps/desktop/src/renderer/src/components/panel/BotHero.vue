@@ -145,7 +145,7 @@ const colour = useColourDraft(() => ({ id: props.bot.id, colour: props.bot.colou
 
       <div class="min-w-0 flex-1">
         <input
-          v-if="editing" ref="nameEl" v-model="name" aria-label="Bot name" data-testid="bot-settings-name" maxlength="60"
+          v-if="editing" ref="nameEl" v-model="name" aria-label="Agent name" data-testid="bot-settings-name" maxlength="60"
           class="selectable -ml-2 h-8 w-[calc(100%+8px)] rounded-lg border border-input bg-background px-2 text-[17px] leading-6 font-semibold outline-none focus:border-ring"
           @change="saveName" @keydown.enter.prevent="done" @keydown.esc.prevent="cancel" />
         <div v-else class="flex min-w-0 items-baseline gap-2">

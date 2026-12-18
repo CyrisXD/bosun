@@ -17,7 +17,7 @@ const commands = computed<Command[]>(() => [
   ...allBots.value.map(({ host, bot }) => ({ label: bot.name, hint: host.info?.tag, run: () => void selectBot(host.key, bot.id) })),
   ...app.hosts.flatMap((host) => host.groups.map((g) => ({ label: g.name, hint: 'Group', run: () => void selectGroup(host.key, g.id) }))),
   { label: 'New project', run: () => (app.projectOpen = true) },
-  { label: 'New bot', run: () => (app.createOpen = true) },
+  { label: 'New agent', run: () => (app.createOpen = true) },
   ...(allBots.value.length > 1 ? [{ label: 'New group', run: () => (app.groupOpen = true) }] : []),
   { label: 'Find in chat', hint: '⌘F', run: () => (app.findOpen = true) },
   ...(canClear.value ? [{ label: 'Clear chat', hint: 'Save what matters to memory', run: requestClear }] : []),
@@ -66,7 +66,7 @@ function onKey(e: KeyboardEvent): void {
   <ModalShell v-model:open="app.paletteOpen" title="Command palette" width="520px" top="14%">
     <div data-testid="palette">
       <input
-        ref="input" v-model="query" placeholder="Jump to a bot or run a command" aria-label="Command"
+        ref="input" v-model="query" placeholder="Jump to an agent or run a command" aria-label="Command"
         class="selectable h-12 w-full border-b border-border bg-transparent px-4 text-[15px] outline-none placeholder:text-faint-foreground" @keydown="onKey" />
       <ul class="scroll max-h-[320px] p-1.5" role="listbox">
         <li

@@ -25,7 +25,7 @@ async function appearance(page: Page, pick: string): Promise<void> {
 const tile = (page: Page, name: string) => page.locator(`[data-testid="section-tile"][data-section="${name}"]`)
 const looks = (page: Page) => page.locator('svg[data-look]').evaluateAll((els) => [...new Set(els.map((e) => e.getAttribute('data-look')))])
 
-test('bot faces switch between classic and glass, and stay switched', async () => {
+test('agent faces switch between classic and glass, and stay switched', async () => {
   test.setTimeout(180_000)
   const t = await launch()
   const { page, rpc } = t

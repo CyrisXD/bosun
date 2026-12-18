@@ -25,9 +25,9 @@ export function usersOf(item: LibraryItem, bots: Bot[]): Bot[] {
 }
 
 export function usedByText(item: LibraryItem, bots: Bot[]): string {
-  if (item.assign === 'all') return 'All bots'
+  if (item.assign === 'all') return 'All agents'
   const n = usersOf(item, bots).length
-  return n === 0 ? 'None' : n === 1 ? (usersOf(item, bots)[0]?.name ?? '1 bot') : `${n} bots`
+  return n === 0 ? 'None' : n === 1 ? (usersOf(item, bots)[0]?.name ?? '1 agent') : `${n} agents`
 }
 
 export function has(item: LibraryItem, botId: string): boolean {
@@ -58,7 +58,7 @@ export function healthOf(item: LibraryItem): { dot: string; label: string } | nu
 export function botGroups(bots: Bot[]): { label: string; bots: Bot[] }[] {
   const groups = [
     { label: 'Projects', bots: bots.filter((b) => b.kind === 'project') },
-    { label: 'Bots', bots: bots.filter((b) => b.kind === 'personal' || b.kind === 'main') },
+    { label: 'Agents', bots: bots.filter((b) => b.kind === 'personal' || b.kind === 'main') },
     { label: 'Automations', bots: bots.filter((b) => b.kind === 'automation') },
   ]
   return groups.filter((g) => g.bots.length)

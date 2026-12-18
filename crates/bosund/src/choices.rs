@@ -654,7 +654,7 @@ mod tests {
         ];
         list[2].default = true;
         settle("claude", &mut list, None);
-        assert!(list[2].default && !list[0].default, "the agent's own mark stands");
+        assert!(list[2].default && !list[0].default, "the harness's own mark stands");
         assert_eq!(list[0].default_effort, "high", "Claude Code thinks hard unless told");
         assert_eq!(list[2].default_effort, "max", "else the middle level");
         assert_eq!(list[1].default_effort, "");

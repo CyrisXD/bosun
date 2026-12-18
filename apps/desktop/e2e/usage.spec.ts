@@ -110,7 +110,7 @@ test('usage and cost: the Usage page, a budget bar and the over-budget card', as
     const today = panel.locator('[data-testid="budget-section"][data-scope="bot"] [data-testid="budget-spent"][data-period="Today"]')
     await expect(today).toHaveText('$0.00')
 
-    // ---- a budget, set in the bot's settings ----
+    // ---- a budget, set in the agent's settings ----
     await page.locator('[data-testid="bot-row"][data-bot="Penny"]').click()
     await openSection(page, 'usage')
     await expect(page.getByTestId('budget-section')).toHaveAttribute('data-state', 'ok')
@@ -231,7 +231,7 @@ test('usage and cost: the Usage page, a budget bar and the over-budget card', as
     const file = readdirSync(saved).find((f) => /^bosun-usage-\d{4}-\d{2}-\d{2}\.csv$/.test(f))
     expect(file).toBeTruthy()
     const lines = readFileSync(join(saved, file!), 'utf8').trimEnd().split('\n')
-    expect(lines[0]).toMatch(/^time,host,bot,project,harness,provider,account,model,/)
+    expect(lines[0]).toMatch(/^time,host,agent,project,harness,provider,account,model,/)
     const cells = lines.slice(1).map((l) => l.split(','))
     expect(cells.filter((c) => c[1] === 'Mini').map((c) => [c[2], c[12], c[13]])).toEqual([['Brook', '2', 'reported']])
     expect(cells.filter((c) => c[3] === 'Harbor')).toHaveLength(9)

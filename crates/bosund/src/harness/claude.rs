@@ -328,7 +328,7 @@ impl Harness for ClaudeHarness {
                 let err = stderr_task.await.unwrap_or_default();
                 let msg = tail(&err, 6);
                 Err(HarnessError::classify(if msg.is_empty() {
-                    "the agent stopped without a result".to_string()
+                    "Claude Code stopped without a result".to_string()
                 } else {
                     msg
                 }))

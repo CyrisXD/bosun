@@ -192,7 +192,7 @@ async function save(): Promise<void> {
         <span class="text-muted-foreground">Behind see-through parts</span>
         <Segmented
           v-model="fill" label="Behind see-through parts"
-          :options="[{ value: 'none', label: 'Dark', attrs: { 'data-fill': 'none' } }, { value: 'colour', label: 'Bot colour', attrs: { 'data-fill': 'colour' } }]" />
+          :options="[{ value: 'none', label: 'Dark', attrs: { 'data-fill': 'none' } }, { value: 'colour', label: 'Agent colour', attrs: { 'data-fill': 'colour' } }]" />
       </div>
       <p v-if="error" class="text-[13px] leading-[18px] text-destructive" data-testid="avatar-error">{{ error }}</p>
       <div class="flex items-center justify-end gap-2 pt-1">

@@ -25,7 +25,7 @@ describe('folded section summaries', () => {
     expect(instructionsSummary('x'.repeat(60), 10)).toBe(`${'x'.repeat(9)}…`)
   })
 
-  it('counts what a bot has from the Library and its token cost', () => {
+  it('counts what an agent has from the Library and its token cost', () => {
     expect(skillsSummary({ items: [item('skill'), item('skill'), item('skill'), item('skill'), item('mcp'), item('mcp'), item('skill', false)], tokens: 6100 })).toBe('4 skills · 2 MCP · ~6.1k tokens')
     expect(skillsSummary({ items: [item('tool'), item('mcp', false)], tokens: 9 })).toBe('1 tool · ~9 tokens')
     expect(skillsSummary({ items: [], tokens: 0 })).toBe('None')
@@ -48,7 +48,7 @@ describe('folded section summaries', () => {
     expect(routinesSummary([{ active: true }, { active: false }])).toBe('2 routines · 1 paused')
     expect(routinesSummary([])).toBe('None')
     expect(workersSummary({ settings: settings({ worker_harness: 'codex', worker_model: 'gpt-5' }) }, [{ harness: 'codex', name: 'Codex' }])).toBe('Codex · gpt-5 · 3 at once')
-    expect(workersSummary({ settings: settings() })).toBe('Same agent · 3 at once')
+    expect(workersSummary({ settings: settings() })).toBe('Same harness · 3 at once')
     expect(profileSummary({ kind: 'automation' })).toBe('Automation')
     expect(projectSummary({ default_branch: 'main', run_commands: [{ name: 'dev', command: 'pnpm dev' }] })).toBe('main · 1 run command')
   })

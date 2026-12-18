@@ -576,7 +576,7 @@ impl Daemon {
                 }
             };
             let keys = [
-                (r.bot_id.clone(), named(&r.bot_id, &bots, "No bot", "A removed bot")),
+                (r.bot_id.clone(), named(&r.bot_id, &bots, "No agent", "A removed agent")),
                 (r.project_id.clone(), named(&r.project_id, &projects, "No project", "A removed project")),
                 // Something a bot reported has no model: it is listed by what it was.
                 match (r.model.is_empty(), r.what.is_empty()) {

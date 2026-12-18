@@ -9,7 +9,7 @@ import ModalShell from './ModalShell.vue'
 import ModelPicker from './ModelPicker.vue'
 
 const KINDS = [
-  { value: 'personal' as BotKind, label: 'Personal', icon: Bot, line: 'A bot of your own for questions, research and errands. You talk, it works.' },
+  { value: 'personal' as BotKind, label: 'Personal', icon: Bot, line: 'An agent of your own for questions, research and errands. You talk, it works.' },
   { value: 'automation' as BotKind, label: 'Automation', icon: CalendarClock, line: 'Works by itself on a schedule or when something happens, in its own computer.' },
 ]
 const TEMPLATES: Record<string, { value: string; label: string; line: string }[]> = {
@@ -103,10 +103,10 @@ const SEG = 'h-7 flex-1 rounded-md px-2 text-[13px] whitespace-nowrap'
 </script>
 
 <template>
-  <ModalShell v-model:open="app.createOpen" title="New bot" width="460px" top="9%" max-height="86vh">
+  <ModalShell v-model:open="app.createOpen" title="New agent" width="460px" top="9%" max-height="86vh">
     <div v-if="step === 1" class="p-6" data-testid="create-bot-kind">
-      <h2 class="text-[17px] leading-6 font-medium">New bot</h2>
-      <p class="pb-4 text-muted-foreground">What kind of bot do you want?</p>
+      <h2 class="text-[17px] leading-6 font-medium">New agent</h2>
+      <p class="pb-4 text-muted-foreground">What kind of agent do you want?</p>
       <div class="flex flex-col gap-2">
         <button
           v-for="k in KINDS" :key="k.value" type="button" :data-kind="k.value"
@@ -119,19 +119,19 @@ const SEG = 'h-7 flex-1 rounded-md px-2 text-[13px] whitespace-nowrap'
         </button>
       </div>
       <button type="button" data-testid="open-new-project" class="mt-4 text-[13px] text-muted-foreground hover:text-foreground" @click="((app.createOpen = false), (app.projectOpen = true))">
-        Want a bot for a codebase? Add a project
+        Want an agent for a codebase? Add a project
       </button>
     </div>
 
     <form v-else class="scroll flex max-h-[86vh] flex-col gap-4 p-6" data-testid="create-bot" :data-kind="kind" @submit.prevent="create">
       <div class="flex items-center gap-2">
         <button type="button" class="-ml-1.5 grid size-7 place-items-center rounded-lg text-muted-foreground hover:bg-accent hover:text-foreground" aria-label="Back" data-testid="create-bot-back" @click="step = 1"><ArrowLeft :size="15" /></button>
-        <h2 class="font-medium">New {{ kind === 'automation' ? 'automation' : 'personal bot' }}</h2>
+        <h2 class="font-medium">New {{ kind === 'automation' ? 'automation' : 'personal agent' }}</h2>
       </div>
       <div class="flex items-center gap-4">
         <BotFace :state="name.trim() ? 'listening' : 'idle'" :color="colour" :size="72" data-testid="create-bot-face" />
         <div class="flex min-w-0 flex-1 flex-col gap-2.5">
-          <input ref="input" v-model="name" placeholder="Name" aria-label="Bot name" data-testid="bot-name" :class="FIELD" class="!h-9 text-[15px]" />
+          <input ref="input" v-model="name" placeholder="Name" aria-label="Agent name" data-testid="bot-name" :class="FIELD" class="!h-9 text-[15px]" />
           <ColourSwatches v-model="colour" />
         </div>
       </div>
@@ -151,8 +151,8 @@ const SEG = 'h-7 flex-1 rounded-md px-2 text-[13px] whitespace-nowrap'
       <div class="grid grid-cols-2 gap-x-3 gap-y-3">
         <label class="flex flex-col gap-1.5 text-[13px] text-muted-foreground">
           Agent
-          <select v-model="harness" aria-label="Agent" data-testid="create-bot-harness" :class="FIELD" class="text-sm text-foreground">
-            <option value="">Best ready agent</option>
+          <select v-model="harness" aria-label="Harness" data-testid="create-bot-harness" :class="FIELD" class="text-sm text-foreground">
+            <option value="">Best ready harness</option>
             <option v-for="h in host?.harnesses ?? []" :key="h" :value="h">{{ agentName(h) }}</option>
           </select>
         </label>

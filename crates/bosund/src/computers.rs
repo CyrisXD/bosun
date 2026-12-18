@@ -248,7 +248,7 @@ impl Daemon {
     fn computer_owner(&self, bot_id: &str) -> Result<Bot, String> {
         let bot = self.db.bot(bot_id).map_err(|e| e.message)?;
         if bot.kind != BotKind::Automation {
-            return Err("You have no computer. Only automation bots get one.".into());
+            return Err("You have no computer. Only automation agents get one.".into());
         }
         Ok(bot)
     }
@@ -272,7 +272,7 @@ impl Daemon {
             return Err("the mode is \"private\" or \"team\"".into());
         }
         if self.db.sandbox_for(bot_id).map_err(|e| e.message)?.is_some() {
-            return Err("Remove this bot's computer first. Its files and browser logins go with it.".into());
+            return Err("Remove this agent's computer first. Its files and browser logins go with it.".into());
         }
         self.db.kv_set(&format!("computer_mode:{bot_id}"), mode).map_err(|e| e.message)?;
         self.hub.changed("computers");
@@ -892,7 +892,10 @@ impl Daemon {
         self.push_block(
             &ctx.chat_id,
             &ctx.message_id,
-            Block::Image { url: format!("{SHOT_SCHEME}{id}"), alt: "Screenshot of the bot's browser".into() },
+            Block::Image {
+                url: format!("{SHOT_SCHEME}{id}"),
+                alt: "Screenshot of the agent's browser".into(),
+            },
         )
         .map_err(|e| e.message)?;
         Ok(format!("Screenshot {id} is in the chat."))

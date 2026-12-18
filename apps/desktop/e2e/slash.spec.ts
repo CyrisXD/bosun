@@ -9,7 +9,7 @@ interface Msg {
 
 const SKILL = (name: string, desc: string) => `---\nname: ${name}\ndescription: ${desc}\n---\n# ${name}\n`
 
-test('/ offers the bot’s skills and Bosun’s commands; a picked skill is a chip the agent is asked to run', async () => {
+test('/ offers the agent’s skills and Bosun’s commands; a picked skill is a chip the agent is asked to run', async () => {
   const t = await launch()
   const { page, rpc } = t
   try {
@@ -100,7 +100,7 @@ test('/remember, /usage, /stop, /clear and /model run in Bosun with no model cal
     expect(rpc<Msg[]>('chat.messages', { chat_id: ada.chat_id })).toEqual([])
     await themedShot(page, 'slash-remember')
 
-    // /usage: the bot's spend, inline.
+    // /usage: the agent's spend, inline.
     await say(page, '/usage')
     await expect(note).toHaveText('Ada has spent $0.00 today and $0.00 this month.')
 

@@ -1,6 +1,6 @@
 //! Tags in the owner's messages, with the fake agent: a tagged bot or project is kept in the
-//! message as a `mention` block and reaches the answering bot's turn context with its id and
-//! name; in the main bot's chat a tagged project points the main bot at its manager; group
+//! message as a `mention` block and reaches the answering agent's turn context with its id and
+//! name; in the main agent's chat a tagged project points the main bot at its manager; group
 //! members a message names still pick who answers; unknown tags are refused.
 
 mod common;
@@ -9,7 +9,7 @@ use bosun_cli::Client;
 use common::*;
 use serde_json::{Value, json};
 
-/// Send a message with tags and wait for the bot's finished reply.
+/// Send a message with tags and wait for the agent's finished reply.
 async fn say_tagged(c: &Client, chat: &str, text: &str, mentions: Value) -> (Value, Value) {
     c.call("chat.subscribe", json!({ "chat_id": chat })).await.unwrap();
     let sent =
@@ -36,7 +36,7 @@ async fn a_tagged_bot_reaches_the_turn_context() {
     );
     let args = text_of(&reply);
     assert!(args.contains("## Tagged in the owner's message"), "{args}");
-    assert!(args.contains(&format!("the bot Researcher (id {rid})")), "{args}");
+    assert!(args.contains(&format!("the agent Researcher (id {rid})")), "{args}");
     assert!(args.contains("`bot_message`"), "{args}");
 
     // Stored, so the app draws the chip after a reload too.
@@ -80,7 +80,7 @@ async fn a_tagged_project_goes_to_its_manager_from_the_main_bot() {
     let args = text_of(&reply);
     assert!(args.contains(&format!("the project Harbor (id {pid}")), "{args}");
     assert!(
-        args.contains(&format!("Its manager is the bot Harbor (id {})", pm["id"].as_str().unwrap())),
+        args.contains(&format!("Its manager is the agent Harbor (id {})", pm["id"].as_str().unwrap())),
         "{args}"
     );
     assert!(args.contains("this goes to its manager (Harbor)"), "{args}");
@@ -119,6 +119,6 @@ async fn in_a_group_members_still_pick_who_answers_and_others_are_context() {
     assert_eq!(reply["bot_id"], j["id"], "the named member answers");
     let args = text_of(&reply);
     assert!(args.contains("- @Juno is you."), "{args}");
-    assert!(args.contains("the bot Researcher"), "{args}");
+    assert!(args.contains("the agent Researcher"), "{args}");
     h.stop().await;
 }

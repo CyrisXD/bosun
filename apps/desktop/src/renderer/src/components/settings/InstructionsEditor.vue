@@ -26,7 +26,7 @@ onBeforeUnmount(save)
 <template>
   <div class="flex min-h-0 flex-col">
     <div class="flex items-center gap-3 pb-3">
-      <p class="min-w-0 flex-1 text-[13px] leading-[18px] text-muted-foreground">The bot reads this at the start of every turn.</p>
+      <p class="min-w-0 flex-1 text-[13px] leading-[18px] text-muted-foreground">The agent reads this at the start of every turn.</p>
       <div class="flex shrink-0 rounded-lg bg-secondary p-0.5" role="radiogroup" aria-label="View">
         <button type="button" role="radio" :aria-checked="!preview" class="h-7 rounded-md px-3 text-[13px]" :class="!preview ? 'bg-popover text-foreground' : 'text-muted-foreground'" data-testid="instructions-write" @click="preview = false">Write</button>
         <button type="button" role="radio" :aria-checked="preview" class="h-7 rounded-md px-3 text-[13px]" :class="preview ? 'bg-popover text-foreground' : 'text-muted-foreground'" data-testid="instructions-show" @click="(save(), (preview = true))">Preview</button>
@@ -37,7 +37,7 @@ onBeforeUnmount(save)
       <p v-else class="text-muted-foreground">Nothing written yet.</p>
     </div>
     <textarea
-      v-else v-model="text" data-testid="bot-instructions" aria-label="Instructions" placeholder="What is this bot for? What should it always do, and never do?"
+      v-else v-model="text" data-testid="bot-instructions" aria-label="Instructions" placeholder="What is this agent for? What should it always do, and never do?"
       :class="AREA" class="min-h-[52vh] font-mono text-[13px] leading-5" @change="save" />
     <p v-if="error" class="mt-2 text-[13px] text-destructive">{{ error }}</p>
   </div>

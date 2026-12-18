@@ -158,7 +158,7 @@ test('add a project, meet its manager, use each tab, change settings and remove 
     await expect.poll(() => rpc<{ instructions: string; approval_mode: string }[]>('bot.list').find((b) => b.instructions === 'Keep STATUS.md true.')?.approval_mode).toBe('auto')
     await expect(page.getByTestId('bot-delete')).toHaveCount(0)
 
-    // A personal bot's settings are folds of its Overview, beside its chat; it has no Source control.
+    // A personal agent's settings are folds of its Overview, beside its chat; it has no Source control.
     await page.locator('[data-testid="bot-row"][data-bot="Atlas"]').click()
     await openSection(page, 'danger')
     await expect(page.getByTestId('bot-delete')).toBeVisible()

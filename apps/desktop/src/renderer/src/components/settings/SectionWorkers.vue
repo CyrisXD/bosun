@@ -40,8 +40,8 @@ const HINTS: Record<string, string> = {
         <Segmented :model-value="bot.settings.work_mode" label="Who does the work" :options="MODES" @update:model-value="(v) => set({ work_mode: v })" />
       </SettingsRow>
       <template v-if="bot.settings.work_mode !== 'self'">
-      <SettingsRow label="Worker agent" hint="The coding agent new workers run.">
-        <select :class="FIELD" :value="bot.settings.worker_harness" aria-label="Worker agent" data-testid="worker-harness" @change="set({ worker_harness: ($event.target as HTMLSelectElement).value })">
+      <SettingsRow label="Worker harness" hint="The harness new workers run.">
+        <select :class="FIELD" :value="bot.settings.worker_harness" aria-label="Worker harness" data-testid="worker-harness" @change="set({ worker_harness: ($event.target as HTMLSelectElement).value })">
           <option value="">Same as the manager ({{ bot.harness }})</option>
           <option v-for="h in host.harnesses.filter((h) => h !== 'pi')" :key="h" :value="h">{{ h }}</option>
         </select>

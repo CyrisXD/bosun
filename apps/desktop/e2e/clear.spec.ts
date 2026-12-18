@@ -53,7 +53,7 @@ test('clear chat asks first, saves to memory, leaves a divider and keeps the old
     await say(page, 'one more')
     await expect(page.locator('[data-role="bot"][data-status="done"]').last()).toContainText('You said: one more')
     await page.keyboard.press('Meta+k')
-    await page.getByTestId('palette').getByPlaceholder('Jump to a bot or run a command').fill('clear chat')
+    await page.getByTestId('palette').getByPlaceholder('Jump to an agent or run a command').fill('clear chat')
     await page.keyboard.press('Enter')
     await expect(page.getByTestId('clear-dialog')).toHaveCount(0)
     await expect(page.locator('[data-role="user"]')).toHaveCount(0)

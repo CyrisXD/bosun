@@ -94,7 +94,7 @@ impl Daemon {
                 self.db.bots().ok()?.into_iter().find(|b| b.id != me.id && ids.contains(b.id.as_str()))
             })
             .map(|b| b.name)
-            .unwrap_or_else(|| "Another bot".into());
+            .unwrap_or_else(|| "Another agent".into());
         Some((me.chat_id, asker))
     }
 
@@ -473,7 +473,7 @@ impl Daemon {
                 let Some(tx) = waiter else {
                     self.set_card_block(&card, "gone")?;
                     self.refresh_waiting(&card.bot_id);
-                    return Err(RpcErr::refused("the bot no longer waits for this code"));
+                    return Err(RpcErr::refused("the agent no longer waits for this code"));
                 };
                 self.set_card_block(&card, shown)?;
                 self.refresh_waiting(&card.bot_id);
@@ -530,7 +530,7 @@ impl Daemon {
     ) -> RpcResult<(bool, String)> {
         let bot = self.db.bot(&ctx.bot_id)?;
         match self.db.approval_rule(&bot.id, tool)?.as_deref() {
-            Some("block") => return Ok((false, format!("{tool} is on this bot's block list."))),
+            Some("block") => return Ok((false, format!("{tool} is on this agent's block list."))),
             Some("allow") => return Ok((true, String::new())),
             _ => {}
         }

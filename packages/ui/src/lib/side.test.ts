@@ -12,7 +12,7 @@ describe('where rows land', () => {
   it('starts with one section a kind, as the list always looked', () => {
     const l = startingLayout()
     const tree = names(l, [row('bot:p', 'project'), row('bot:b'), row('bot:a', 'automation'), row('group:g', 'group')])
-    expect(tree).toEqual([['Projects', 'bot:p'], ['Bots', 'bot:b'], ['Automations', 'bot:a'], ['Groups', 'group:g']])
+    expect(tree).toEqual([['Projects', 'bot:p'], ['Agents', 'bot:b'], ['Automations', 'bot:a'], ['Groups', 'group:g']])
   })
 
   it('a new row lands loose in its kind’s home; a place to a folder or section that is gone falls back there', () => {
@@ -27,15 +27,15 @@ describe('sections', () => {
   it('names are needed and new, whatever their case', () => {
     const l = startingLayout()
     expect(sectionNameError(l, ' ')).not.toBe('')
-    expect(sectionNameError(l, 'bots')).not.toBe('')
-    expect(sectionNameError(l, 'Bots', 's_bots')).toBe('')
+    expect(sectionNameError(l, 'agents')).not.toBe('')
+    expect(sectionNameError(l, 'Agents', 's_bots')).toBe('')
     expect(sectionNameError(l, 'Work')).toBe('')
   })
 
   it('are made after the one asked from, and move by drag', () => {
     const l = startingLayout()
     const work = addSection(l, ' Work ', 's_projects')
-    expect(l.sections.map((s) => s.name)).toEqual(['Projects', 'Work', 'Bots', 'Automations', 'Groups'])
+    expect(l.sections.map((s) => s.name)).toEqual(['Projects', 'Work', 'Agents', 'Automations', 'Groups'])
     expect(work.name).toBe('Work')
     moveSection(l, work.id, null)
     expect(l.sections.at(-1)!.id).toBe(work.id)
@@ -106,9 +106,9 @@ describe('sorts', () => {
   it('Recent, Name and Activity order rows inside a section; sections keep the owner’s order', () => {
     const l = startingLayout()
     moveSection(l, 's_bots', 's_projects')
-    expect(names(l, entries, 'recent')[0]).toEqual(['Bots', 'bot:b', 'bot:c', 'bot:a'])
-    expect(names(l, entries, 'name')[0]).toEqual(['Bots', 'bot:b', 'bot:c', 'bot:a'])
-    expect(names(l, entries, 'activity')[0]).toEqual(['Bots', 'bot:c', 'bot:b', 'bot:a'])
+    expect(names(l, entries, 'recent')[0]).toEqual(['Agents', 'bot:b', 'bot:c', 'bot:a'])
+    expect(names(l, entries, 'name')[0]).toEqual(['Agents', 'bot:b', 'bot:c', 'bot:a'])
+    expect(names(l, entries, 'activity')[0]).toEqual(['Agents', 'bot:c', 'bot:b', 'bot:a'])
   })
 
   it('Manual mixes folders and rows where they were dropped; other sorts put folders first', () => {
@@ -117,8 +117,8 @@ describe('sorts', () => {
     const shown = ['folder:' + f.id, 'bot:a', 'bot:b', 'bot:c']
     placeBefore(l, shown, `folder:${f.id}`, null)
     placeBefore(l, l.order, 'bot:c', 'bot:a')
-    expect(names(l, entries)[1]).toEqual(['Bots', 'bot:c', 'bot:a', 'bot:b', `>Home()`])
-    expect(names(l, entries, 'recent')[1]).toEqual(['Bots', '>Home()', 'bot:b', 'bot:c', 'bot:a'])
+    expect(names(l, entries)[1]).toEqual(['Agents', 'bot:c', 'bot:a', 'bot:b', `>Home()`])
+    expect(names(l, entries, 'recent')[1]).toEqual(['Agents', '>Home()', 'bot:b', 'bot:c', 'bot:a'])
   })
 
   it('a row never placed comes after the placed ones', () => {

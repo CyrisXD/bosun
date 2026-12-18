@@ -24,7 +24,7 @@ async function tint(screen: Locator): Promise<string> {
 }
 const PAGE_BLUE = '207,232,255'
 
-test('the owner watches a bot work on its desktop and takes control', async () => {
+test('the owner watches an agent work on its desktop and takes control', async () => {
   test.setTimeout(240_000)
   const t = await launch()
   const { page, rpc } = t
@@ -50,7 +50,7 @@ test('the owner watches a bot work on its desktop and takes control', async () =
     await expect.poll(() => tint(screen), { timeout: 20_000 }).toBe(PAGE_BLUE)
     await shot(page, 'm8-computer.png')
 
-    // Watching only: a click on the screen does nothing on the bot's desktop.
+    // Watching only: a click on the screen does nothing on the agent's desktop.
     const box = (await screen.boundingBox())!
     await page.mouse.click(box.x + box.width / 2, box.y + box.height / 2)
     await say(page, '[[show:browser_read {}]]')

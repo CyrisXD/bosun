@@ -9,7 +9,7 @@ import { ROOT, launch, reopen, say, shot, settle } from './helpers'
 const PICTURE = join(ROOT, 'docs/screenshots/needs-bar.png')
 const JPEG = join(import.meta.dirname, 'fixtures/picture.jpg')
 
-test("a bot's pictures from its own computer show in the chat, and stay", async () => {
+test("a agent's pictures from its own computer show in the chat, and stay", async () => {
   const t = await launch()
   const { page, rpc } = t
   // A preview server like the one a bot starts for its work.

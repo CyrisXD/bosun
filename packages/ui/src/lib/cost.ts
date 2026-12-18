@@ -21,7 +21,7 @@ export const SOURCE: Record<string, string> = {
   estimated: 'estimated from list prices',
   included: 'included in a subscription',
   local: 'a model on this machine',
-  reported_by_bot: 'reported by the bot',
+  reported_by_bot: 'reported by the agent',
   unknown: 'cost not known',
   mixed: 'from more than one source',
 }
@@ -46,7 +46,7 @@ function field(v: string | number | null | undefined): string {
 }
 
 export const CSV_COLUMNS = [
-  'time', 'host', 'bot', 'project', 'harness', 'provider', 'account', 'model', 'input_tokens', 'output_tokens',
+  'time', 'host', 'agent', 'project', 'harness', 'provider', 'account', 'model', 'input_tokens', 'output_tokens',
   'cache_read_tokens', 'cache_write_tokens', 'cost_usd', 'cost_source', 'request_id', 'what', 'quantity', 'unit',
 ] as const
 

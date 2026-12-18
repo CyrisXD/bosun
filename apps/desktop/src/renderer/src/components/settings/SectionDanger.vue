@@ -39,7 +39,7 @@ async function remove(): Promise<void> {
       <div class="flex shrink-0 gap-1.5">
         <UiButton v-if="confirm" variant="ghost" size="sm" data-testid="danger-cancel" @click="confirm = false">Cancel</UiButton>
         <UiButton v-if="project" variant="destructive" size="sm" data-testid="project-delete" @click="remove">{{ confirm ? 'Delete project and manager' : 'Delete project' }}</UiButton>
-        <UiButton v-else variant="destructive" size="sm" data-testid="bot-delete" @click="remove">{{ confirm ? 'Delete this bot and its chat' : 'Delete bot' }}</UiButton>
+        <UiButton v-else variant="destructive" size="sm" data-testid="bot-delete" @click="remove">{{ confirm ? 'Delete this agent and its chat' : 'Delete agent' }}</UiButton>
       </div>
     </div>
     <p v-if="error" class="mt-2 text-[13px] text-destructive">{{ error }}</p>

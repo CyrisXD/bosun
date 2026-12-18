@@ -8,7 +8,7 @@ use serde_json::{Value, json};
 
 async fn unread(c: &Client, bot_id: &Value) -> u64 {
     let bots = c.call("bot.list", Value::Null).await.unwrap();
-    let bot = bots.as_array().unwrap().iter().find(|b| b["id"] == *bot_id).expect("the bot").clone();
+    let bot = bots.as_array().unwrap().iter().find(|b| b["id"] == *bot_id).expect("the agent").clone();
     bot["unread"].as_u64().expect("an unread count")
 }
 

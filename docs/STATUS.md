@@ -26,6 +26,16 @@ Updated 2026-12-18.
 
 The computer work that was not committed when phase 2 started is on `main`: `8aebffa` (desktops with a live screen, seats and control leases) and `b1fd87d` (M8 follow-up: shell and desktop in separate containers). There is no `wip/computers` branch. Nothing was pushed; the repo has no remote.
 
+## "Bot" is now "agent" in what people read (2026-12-18)
+
+- The app, the daemon's messages, the CLI's help and the bots' own prompts and tool descriptions say
+  "agent" for what Bosun runs. Default section "Bots" is "Agents" for new layouts (stored layouts keep
+  their names). The CLI command is `bosun agents` (`bosun bots` still works).
+- What "agent" used to mean, the program a bot runs on (Claude Code, Codex, Pi), is now "harness"
+  everywhere: the panel's Harness fold, the run picker, Default harness, Worker harness, Harnesses.
+- Code names stay: `bot_*` tools and params, `bot.*` RPC, `data-testid`s, tables, `bot:<id>` keys.
+- Checked: `pnpm check`, full e2e.
+
 ## Bot list: by machine or all together (2026-12-18)
 - Settings › General › **Bot list**: *By machine* (each machine's sections under its name, as
   before) or *All together*: one set of sections with every machine's bots, arranged by drag and

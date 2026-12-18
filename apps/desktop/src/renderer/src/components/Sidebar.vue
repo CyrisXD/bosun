@@ -174,7 +174,7 @@ const many = computed(() => app.hosts.length > 1 && app.sideMode !== ALL)
 const mixed = computed(() => app.hosts.length > 1 && app.sideMode === ALL)
 const groupable = computed(() => app.hosts.some((h) => h.bots.filter((b) => b.kind !== 'main').length > 1))
 const selected = (r: Row): boolean => app.sel?.host === r.host.key && (r.bot ? app.sel.botId === r.bot.id : app.sel.groupId === r.group?.id)
-const sub = (r: Row): string => (r.bot ? (r.needs ? needsLine(r.host, r.bot) : r.bot.last_message || 'No messages yet') : r.group!.last_message || `${r.group!.bot_ids.length} bots`)
+const sub = (r: Row): string => (r.bot ? (r.needs ? needsLine(r.host, r.bot) : r.bot.last_message || 'No messages yet') : r.group!.last_message || `${r.group!.bot_ids.length} agents`)
 const unreadTitle = (n: number): string => (n === 1 ? '1 unread reply' : `${n} unread replies`)
 const openRow = (r: Row): Promise<void> => (r.bot ? selectBot(r.host.key, r.bot.id) : selectGroup(r.host.key, r.group!.id))
 
@@ -221,7 +221,7 @@ function mainLine(m: Main): string {
 const mainCount = (m: Main): number => (m.bot ? m.host.items.filter((i) => i.bot_id === m.bot!.id && i.status === 'needs_you').length : 0)
 function mainMenu(m: Main): MenuEntry[] {
   const bot = m.bot
-  if (!bot) return [{ label: 'Start the main bot', id: 'main-start', run: () => void openMain(m) }]
+  if (!bot) return [{ label: 'Start the main agent', id: 'main-start', run: () => void openMain(m) }]
   const go = (then?: () => void): void => void selectBot(m.host.key, bot.id).then(then)
   return [
     { label: 'Open chat', id: 'open', run: () => go() },
@@ -230,7 +230,7 @@ function mainMenu(m: Main): MenuEntry[] {
     SEP,
     { label: 'Copy name', id: 'copy-name', run: () => copyText(bot.name) },
     SEP,
-    { label: 'Delete bot…', id: 'remove', danger: true, run: () => go(() => openSection('danger')) },
+    { label: 'Delete agent…', id: 'remove', danger: true, run: () => go(() => openSection('danger')) },
   ]
 }
 
@@ -517,7 +517,7 @@ function rowMenu(line: Extract<Line, { t: 'row' }>): MenuEntry[] {
     { label: 'Copy name', id: 'copy-name', run: () => copyText(r.name) },
     ...(r.project ? [{ label: 'Copy folder path', id: 'copy-path', run: () => copyText(r.project!.path) }] : []),
     SEP,
-    { label: r.project ? 'Remove project…' : 'Delete bot…', id: 'remove', danger: true, run: () => void open(r, () => openSection('danger')) },
+    { label: r.project ? 'Remove project…' : 'Delete agent…', id: 'remove', danger: true, run: () => void open(r, () => openSection('danger')) },
   ]
 }
 /** "Mark as read" while a chat has replies the owner has not seen, else "Mark as unread". */
@@ -568,7 +568,7 @@ function sectionMenu(h: HostView, t: Tile): MenuEntry[] {
 }
 const listMenu = computed<MenuEntry[]>(() => [
   { label: 'New project', id: 'new-project', run: () => (app.projectOpen = true) },
-  { label: 'New bot', id: 'new-bot', run: () => (app.createOpen = true) },
+  { label: 'New agent', id: 'new-bot', run: () => (app.createOpen = true) },
   ...(groupable.value ? [{ label: 'New group', id: 'new-group', run: () => (app.groupOpen = true) }] : []),
   SEP,
   { label: 'New folder…', id: 'new-folder', run: () => newFolderHere() },
@@ -699,7 +699,7 @@ const ICON_BUTTON = 'grid size-8 shrink-0 place-items-center rounded-lg text-mut
       <div class="flex items-center gap-1 px-3 pb-2">
         <label class="flex h-8 min-w-0 flex-1 items-center gap-2 rounded-lg bg-secondary px-2.5 text-muted-foreground focus-within:text-foreground">
           <Search :size="14" :stroke-width="1.75" class="shrink-0" />
-          <input v-model="filter" placeholder="Search all sections" aria-label="Search projects and bots in every section" data-testid="side-search" class="selectable min-w-0 flex-1 border-0 bg-transparent outline-none placeholder:text-faint-foreground" />
+          <input v-model="filter" placeholder="Search all sections" aria-label="Search projects and agents in every section" data-testid="side-search" class="selectable min-w-0 flex-1 border-0 bg-transparent outline-none placeholder:text-faint-foreground" />
         </label>
         <DropdownMenuRoot>
           <DropdownMenuTrigger data-testid="sort-menu" :class="ICON_BUTTON" aria-label="Sort" title="Sort">
@@ -757,7 +757,7 @@ const ICON_BUTTON = 'grid size-8 shrink-0 place-items-center rounded-lg text-mut
             <DropdownMenuPortal>
               <DropdownMenuContent align="end" :side-offset="4" :class="MENU_BOX">
                 <DropdownMenuItem :class="MENU_ITEM" data-testid="new-project" @select="app.projectOpen = true">New project</DropdownMenuItem>
-                <DropdownMenuItem :class="MENU_ITEM" data-testid="new-bot" @select="app.createOpen = true">New bot</DropdownMenuItem>
+                <DropdownMenuItem :class="MENU_ITEM" data-testid="new-bot" @select="app.createOpen = true">New agent</DropdownMenuItem>
                 <DropdownMenuItem v-if="groupable" :class="MENU_ITEM" data-testid="new-group" @select="app.groupOpen = true">New group</DropdownMenuItem>
                 <DropdownMenuSeparator class="mx-1 my-1 h-px bg-border" />
                 <DropdownMenuItem :class="MENU_ITEM" data-testid="new-folder" @select="newFolderHere()">New folder…</DropdownMenuItem>
@@ -805,7 +805,7 @@ const ICON_BUTTON = 'grid size-8 shrink-0 place-items-center rounded-lg text-mut
               v-else-if="line.t === 'empty' && line.folder" class="ml-3 flex h-8 items-center rounded-lg border border-dashed pl-[34px] text-[13px]"
               :class="!drag ? 'border-transparent text-faint-foreground' : marked(line.h.key, line.id, 'fill') ? 'border-foreground text-foreground' : 'border-input text-muted-foreground'"
               data-testid="folder-empty" @dragover="hover($event, line)" @dragleave="leave(line.h.key, line.id)" @drop.prevent.stop="drop(line)">
-              {{ drag ? 'Drop here' : 'Empty. Drag a bot or project here.' }}
+              {{ drag ? 'Drop here' : 'Empty. Drag an agent or project here.' }}
             </div>
             <div
               v-else-if="line.t === 'empty'" class="mt-1 rounded-xl border border-dashed px-3 py-6 text-center text-[13px] leading-[18px]"
@@ -814,7 +814,7 @@ const ICON_BUTTON = 'grid size-8 shrink-0 place-items-center rounded-lg text-mut
               <template v-if="drag">Drop here</template>
               <template v-else>
                 Nothing in {{ hereTile?.section.name }} yet.<br />
-                <span class="text-faint-foreground">{{ app.rail ? 'Use + above, or drag a bot onto its tile.' : 'Use + above, or “Move to” on a bot.' }}</span>
+                <span class="text-faint-foreground">{{ app.rail ? 'Use + above, or drag an agent onto its tile.' : 'Use + above, or “Move to” on an agent.' }}</span>
               </template>
             </div>
 

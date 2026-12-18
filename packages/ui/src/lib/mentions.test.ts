@@ -9,10 +9,10 @@ const project = (id: string, name: string) => ({ id, name, colour: '#3d8bff', ic
 const bots = [bot('m', 'Bosun', 'main'), bot('r', 'Researcher'), bot('h', 'Harbor', 'project', 'p1'), bot('w', 'Watch Dog', 'automation'), bot('me', 'Helper')]
 const projects = [project('p1', 'Harbor'), project('p2', 'Night Owl')]
 
-test('@ offers other bots and projects, never the main bot, a manager or this chat’s own bot', () => {
+test('@ offers other agents and projects, never the main agent, a manager or this chat’s own agent', () => {
   const all = mentionOptions({ bots, projects, self: bots[4] })
   expect(all.map((o) => [o.kind, o.label, o.detail])).toEqual([
-    ['bot', 'Researcher', 'Bot'],
+    ['bot', 'Researcher', 'Agent'],
     ['bot', 'WatchDog', 'Automation'],
     ['project', 'Harbor', 'Project'],
     ['project', 'NightOwl', 'Project'],

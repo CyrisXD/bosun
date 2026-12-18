@@ -7,7 +7,7 @@ import { app, clearChat, selectedBot, selectedGroup, setConfirmClear } from '../
 import ModalShell from './ModalShell.vue'
 
 const never = ref(false)
-const whose = computed(() => (selectedGroup.value ? "each bot's" : `${selectedBot.value?.name ?? 'the bot'}'s`))
+const whose = computed(() => (selectedGroup.value ? "each agent's" : `${selectedBot.value?.name ?? 'the agent'}'s`))
 watch(
   () => app.clearOpen,
   (open) => {

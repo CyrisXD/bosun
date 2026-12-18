@@ -73,7 +73,7 @@ async fn the_main_bot_manages_bots_on_a_linked_server() {
     // Make a bot there, in the owner's own turn: at once, there and not here.
     let done =
         ask(&ca, &chat, r#"[[show:bot_create {"server":"lab","name":"Scout","kind":"personal"}]]"#).await;
-    assert!(done.contains("On lab") && done.contains("Created the bot Scout"), "{done}");
+    assert!(done.contains("On lab") && done.contains("Created the agent Scout"), "{done}");
     assert!(bot_named(&cb, "Scout").await.is_some());
     assert!(bot_named(&ca, "Scout").await.is_none());
     let shown = ask(&ca, &chat, r#"[[show:fleet_list {"server":"lab"}]]"#).await;

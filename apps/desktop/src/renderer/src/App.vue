@@ -118,13 +118,13 @@ onBeforeUnmount(() => {
       <main v-else class="drag grid flex-1 place-items-center" data-testid="empty">
         <div class="no-drag flex flex-col items-center">
           <BotFace state="sleeping" :size="96" />
-          <p class="mt-6 text-[17px] leading-6 font-medium">No bots yet</p>
-          <p class="mt-1 text-muted-foreground">Add a project to get its project manager, or make a bot of your own.</p>
+          <p class="mt-6 text-[17px] leading-6 font-medium">No agents yet</p>
+          <p class="mt-1 text-muted-foreground">Add a project to get its project manager, or make an agent of your own.</p>
           <div class="mt-5 flex gap-2">
             <UiButton variant="primary" size="lg" data-testid="empty-new-project" @click="app.projectOpen = true">New project</UiButton>
-            <UiButton size="lg" data-testid="empty-new-bot" @click="app.createOpen = true">New bot</UiButton>
+            <UiButton size="lg" data-testid="empty-new-bot" @click="app.createOpen = true">New agent</UiButton>
           </div>
-          <p class="mt-6 text-[13px] text-muted-foreground">Or let the main bot set things up for you.</p>
+          <p class="mt-6 text-[13px] text-muted-foreground">Or let the main agent set things up for you.</p>
           <UiButton class="mt-2" variant="outline" :disabled="mainBusy" data-testid="empty-main" @click="beginWithMain">Start with {{ MAIN_BOT.name }}</UiButton>
           <p v-if="mainWrong" class="mt-1 text-[13px] text-warning" data-testid="empty-main-error">{{ mainWrong }}</p>
         </div>

@@ -24,7 +24,7 @@ const site = props.origin.replace(/^https:\/\//, '')
 <template>
   <div data-block="code" :data-card="cardId" tabindex="-1" :data-answered="answer !== null" :data-sent="sent ?? undefined" class="max-w-[min(28rem,100%)] rounded-xl border border-border bg-card px-4 py-3 outline-none">
     <div class="font-medium">Sign-in code for {{ site }}</div>
-    <div class="mt-0.5 text-[13px] leading-[18px] text-muted-foreground">For {{ entry }}. Bosun types it in; the bot never sees it.</div>
+    <div class="mt-0.5 text-[13px] leading-[18px] text-muted-foreground">For {{ entry }}. Bosun types it in; the agent never sees it.</div>
     <div v-if="page" class="mt-1 truncate font-mono text-xs text-muted-foreground" :title="page" data-testid="code-page">{{ page }}</div>
     <p v-if="answer === null" class="mt-2 text-[13px] leading-[18px] text-muted-foreground">Only give a code from a message about signing in. A code for a payment or a change to the account would approve that instead.</p>
     <form v-if="answer === null" class="mt-3 space-y-1.5" @submit.prevent="code.trim() && send('fill')">

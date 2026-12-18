@@ -2,14 +2,14 @@ import { expect, test } from '@playwright/test'
 import { join } from 'node:path'
 import { ROOT, launch, openMode, shot } from './helpers'
 
-// A bot's own picture: from its edit panel the owner picks an image, frames it (drag, zoom,
+// A agent's own picture: from its edit panel the owner picks an image, frames it (drag, zoom,
 // turn, flip, fill) and saves it. Every face of that bot shows it, it stays after a reload, and
 // "Use the face" brings the drawn face back.
 
 const PICTURE = join(ROOT, 'apps/desktop/resources/icon.png')
 type Bot = { id: string; avatar: string | null }
 
-test('a bot gets a framed picture, shown everywhere, and can go back to its face', async () => {
+test('an agent gets a framed picture, shown everywhere, and can go back to its face', async () => {
   const t = await launch()
   const { page, rpc } = t
   try {

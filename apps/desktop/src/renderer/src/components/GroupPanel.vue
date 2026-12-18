@@ -105,7 +105,7 @@ async function remove(): Promise<void> {
               class="selectable -ml-2 h-8 w-[calc(100%+8px)] rounded-lg border border-input bg-background px-2 text-[17px] leading-6 font-semibold outline-none focus:border-ring"
               @change="rename" @keydown.enter.prevent="($event.target as HTMLInputElement).blur(), (editing = false)" @keydown.esc.prevent="(name = group.name), (editing = false)" @blur="editing = false" />
             <h2 v-else class="truncate text-[17px] leading-6 font-semibold tracking-[-0.01em]" data-testid="hero-name" @dblclick="startEdit">{{ group.name }}</h2>
-            <div class="mt-1 truncate text-[13px] leading-[18px]" data-testid="panel-status">{{ members.length }} bots<span class="text-muted-foreground"> · {{ openItems ? `${openItems} open ${openItems === 1 ? 'item' : 'items'}` : 'Nothing tracked' }}</span></div>
+            <div class="mt-1 truncate text-[13px] leading-[18px]" data-testid="panel-status">{{ members.length }} agents<span class="text-muted-foreground"> · {{ openItems ? `${openItems} open ${openItems === 1 ? 'item' : 'items'}` : 'Nothing tracked' }}</span></div>
             <div class="mt-1 truncate text-xs leading-4 text-muted-foreground">Say @Name in the chat to pick who answers<template v-if="app.hosts.length > 1"> · {{ host.info?.name ?? host.key }}</template></div>
           </div>
         </div>

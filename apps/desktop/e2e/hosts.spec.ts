@@ -60,7 +60,7 @@ test('a second host is added with a pairing link and both hosts chat', async () 
     await expect(page.getByTestId('rail-host').first()).toContainText(/studio/i)
     await expect(page.getByTestId('rail-host').last()).toContainText(/mini/i)
     const studioTile = page.locator('[data-testid="section-tile"][data-section="All"]')
-    const miniTile = page.locator('[data-testid="section-tile"][data-section="Bots"]')
+    const miniTile = page.locator('[data-testid="section-tile"][data-section="Agents"]')
     await expect(page.locator('[data-testid="bot-row"][data-bot="Ada"]')).toBeVisible()
     await miniTile.click()
     await expect(page.getByTestId('section-head')).toContainText(/mini/i)
@@ -230,7 +230,7 @@ test('a device pairs with this Mac from the QR code, and revoking it drops its c
 
 // One Bosun across servers: a server added to the app is linked to this Mac's daemon, its own main
 // bot leaves the list, and this Mac's main bot makes a bot there. Removing the server unlinks it.
-test('this Mac’s main bot looks after a server the app adds', async () => {
+test('this Mac’s main agent looks after a server the app adds', async () => {
   const t = await launch()
   const mini = await secondDaemon('Mini')
   const { app, page, rpc } = t
@@ -253,7 +253,7 @@ test('this Mac’s main bot looks after a server the app adds', async () => {
     await expect(page.getByTestId('main-row')).toHaveCount(1)
     await page.getByTestId('main-row').click()
     await say(page, '[[show:bot_create {"server":"Mini","name":"Scout","kind":"personal"}]]')
-    await expect(page.locator('[data-role="bot"]').last()).toContainText('On Mini: Created the bot Scout')
+    await expect(page.locator('[data-role="bot"]').last()).toContainText('On Mini: Created the agent Scout')
     await expect.poll(() => mini.rpc<{ name: string }[]>('bot.list').some((b) => b.name === 'Scout')).toBe(true)
     expect(rpc<{ name: string }[]>('bot.list').some((b) => b.name === 'Scout')).toBe(false)
 

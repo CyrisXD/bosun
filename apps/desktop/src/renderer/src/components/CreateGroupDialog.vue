@@ -62,7 +62,7 @@ async function create(): Promise<void> {
       </div>
       <p v-if="error" class="text-[13px] text-destructive">{{ error }}</p>
       <UiButton variant="primary" size="lg" block type="submit" data-testid="create-group-submit" :disabled="!ready">
-        {{ picked.length < 2 ? 'Pick two or more bots' : 'Create group' }}
+        {{ picked.length < 2 ? 'Pick two or more agents' : 'Create group' }}
       </UiButton>
     </form>
   </ModalShell>

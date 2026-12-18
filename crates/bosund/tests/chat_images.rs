@@ -134,7 +134,7 @@ async fn an_automation_is_told_its_files_are_in_its_computer() {
     h.stop().await;
 }
 
-/// A message saved before pictures were copied still names the bot's computer. At start the
+/// A message saved before pictures were copied still names the agent's computer. At start the
 /// daemon copies each one it can still reach into a shot, and empties the URL of one that is gone.
 #[tokio::test]
 async fn old_messages_get_their_pictures_back() {

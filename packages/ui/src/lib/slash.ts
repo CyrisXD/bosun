@@ -19,12 +19,12 @@ export interface SlashOption {
 export const COMMANDS: { name: SlashCommand; description: string; arg?: string }[] = [
   { name: 'clear', description: 'Clear the chat; what matters goes to memory' },
   { name: 'compact', description: 'Shrink what the agent carries now' },
-  { name: 'model', description: 'Change the agent and model' },
+  { name: 'model', description: 'Change the harness and model' },
   { name: 'thinking', description: 'Change how hard it thinks' },
   { name: 'approvals', description: 'Change when it asks before acting' },
   { name: 'remember', description: 'Add a line to memory', arg: 'fact' },
   { name: 'forget', description: 'Open memory to take a line out' },
-  { name: 'usage', description: 'What this bot has spent' },
+  { name: 'usage', description: 'What this agent has spent' },
   { name: 'stop', description: 'Stop the reply that is running' },
 ]
 const NAMES = new Set<string>(COMMANDS.map((c) => c.name))

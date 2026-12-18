@@ -6,7 +6,7 @@ import { launch, openMode, shot } from './helpers'
 
 type Bot = { id: string; name: string; settings: { message_allow?: string[] | null } }
 
-test('the owner picks which bots each bot may message', async () => {
+test('the owner picks which agents each agent may message', async () => {
   const t = await launch()
   const { page, rpc } = t
   try {
@@ -17,9 +17,9 @@ test('the owner picks which bots each bot may message', async () => {
 
     await page.getByTestId('open-settings').click()
     await page.locator('[data-settings-tab="tools"]').click()
-    await page.locator('[data-testid="library-row"][data-name="Messaging other bots"]').click()
+    await page.locator('[data-testid="library-row"][data-name="Messaging other agents"]').click()
     const atlas = page.locator('[data-testid="message-allow-bot"][data-bot="Atlas"]')
-    await expect(atlas.getByTestId('message-allow-summary')).toHaveText('Any bot')
+    await expect(atlas.getByTestId('message-allow-summary')).toHaveText('Any agent')
     await atlas.locator('button').first().click()
     await atlas.getByTestId('message-allow-any').uncheck()
     await expect.poll(() => allow(a.id)?.length).toBe(2)
@@ -31,13 +31,13 @@ test('the owner picks which bots each bot may message', async () => {
     await expect(atlas.locator('[data-testid="message-allow-target"][data-bot="Bosun"]')).toHaveCount(0)
     await atlas.getByTestId('message-allow-any').check()
     await expect.poll(() => allow(a.id)).toBeNull()
-    await expect(atlas.getByTestId('message-allow-summary')).toHaveText('Any bot')
+    await expect(atlas.getByTestId('message-allow-summary')).toHaveText('Any agent')
   } finally {
     await t.close()
   }
 })
 
-test('a bot with the messaging tool has a "Who it can message" fold in its panel', async () => {
+test('an agent with the messaging tool has a "Who it can message" fold in its panel', async () => {
   const t = await launch()
   const { page, rpc } = t
   try {
@@ -49,7 +49,7 @@ test('a bot with the messaging tool has a "Who it can message" fold in its panel
     await page.locator('[data-testid="bot-row"][data-bot="Atlas"]').click()
     await openMode(page, 'overview')
     const fold = page.locator('[data-testid="panel-section"][data-section="messaging"]')
-    await expect(fold).toContainText('Any bot')
+    await expect(fold).toContainText('Any agent')
     await fold.getByTestId('panel-section-toggle').click()
     await fold.getByTestId('panel-messaging-any').uncheck()
     await expect.poll(() => allow(a.id)?.length).toBe(2)

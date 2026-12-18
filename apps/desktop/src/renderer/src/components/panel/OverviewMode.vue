@@ -119,9 +119,9 @@ const messages = computed(() => !!library.value?.items.some((i) => i.item.id ===
 const messagingSummary = computed(() => {
   const b = bot.value
   const allow = b?.settings.message_allow
-  if (!b || !host.value || allow == null) return 'Any bot'
+  if (!b || !host.value || allow == null) return 'Any agent'
   const names = host.value.bots.filter((x) => x.id !== b.id && allow.includes(x.id)).map((x) => x.name)
-  return names.length ? names.join(', ') : 'No bots'
+  return names.length ? names.join(', ') : 'No agents'
 })
 
 // ⌘F with focus in the panel: a field that filters the folds by their titles and summaries.
@@ -196,7 +196,7 @@ const memorySummary = computed(() => (memoryText.value === null ? '' : memoryLin
       </PanelGroup>
 
       <PanelGroup id="setup" title="Setup">
-        <PanelSection id="agent" title="Agent" :icon="Cpu" :summary="agentSummary" :open-by-default="!tracking">
+        <PanelSection id="agent" title="Harness" :icon="Cpu" :summary="agentSummary" :open-by-default="!tracking">
           <div class="px-2"><SectionAgent :host="host" :bot="bot" /></div>
         </PanelSection>
         <PanelSection id="instructions" title="Instructions" :icon="FileText" :summary="instructionsSummary(bot.instructions)">

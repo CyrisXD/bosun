@@ -303,14 +303,14 @@ pub fn tool_defs() -> Vec<Value> {
         ),
         tool(
             "bot_message",
-            "Ask another bot something. Its answer comes back as this tool's result. Use it for a question, not for giving work away.",
-            json!({ "to": s("The bot's name."), "message": s("What to ask, with everything it needs to answer.") }),
+            "Ask another agent something. Its answer comes back as this tool's result. Use it for a question, not for giving work away.",
+            json!({ "to": s("The agent's name."), "message": s("What to ask, with everything it needs to answer.") }),
             &["to", "message"],
         ),
         tool(
             "hand_off",
-            "Give a task to another bot. It gets an item for it and starts at once. Does not block; you do not get its result.",
-            json!({ "to": s("The bot's name."), "task": s("The task, in full."), "item": s("One of your items to pass on (id or exact title). Leave out to make a new one.") }),
+            "Give a task to another agent. It gets an item for it and starts at once. Does not block; you do not get its result.",
+            json!({ "to": s("The agent's name."), "task": s("The task, in full."), "item": s("One of your items to pass on (id or exact title). Leave out to make a new one.") }),
             &["to", "task"],
         ),
         tool(
@@ -450,7 +450,7 @@ async fn answer(d: Arc<Daemon>, ctx: TurnCtx, body: Value, id: Value) -> Value {
                 .filter(|g| d.db.bot(&ctx.bot_id).is_ok_and(|b| !crate::library::has_builtin(&b, g)));
             if let Some(g) = off {
                 let text = format!(
-                    "The owner switched off this bot's {g} tools (Settings, Tools). Tell them if you need them."
+                    "The owner switched off this agent's {g} tools (Settings, Tools). Tell them if you need them."
                 );
                 Ok(json!({ "content": [{ "type": "text", "text": text }], "isError": true }))
             } else if name == "browser_screenshot" && d.has_pane(&ctx.bot_id) {

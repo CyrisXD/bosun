@@ -70,11 +70,11 @@ export function routinesSummary(routines: Pick<Routine, 'active'>[]): string {
 /** "Same as manager · 3 at once", or "Codex · gpt-5 · 3 at once". */
 export function workersSummary(bot: Pick<Bot, 'settings'>, agents: Pick<AgentStatus, 'harness' | 'name'>[] = []): string {
   const s = bot.settings
-  const agent = s.worker_harness ? (agents.find((a) => a.harness === s.worker_harness)?.name ?? s.worker_harness) : 'Same agent'
+  const agent = s.worker_harness ? (agents.find((a) => a.harness === s.worker_harness)?.name ?? s.worker_harness) : 'Same harness'
   return [agent, s.worker_model, `${s.max_workers} at once`].filter(Boolean).join(' · ')
 }
 
-const KIND: Record<string, string> = { project: 'Project manager', personal: 'Personal', automation: 'Automation', main: 'Main bot' }
+const KIND: Record<string, string> = { project: 'Project manager', personal: 'Personal', automation: 'Automation', main: 'Main agent' }
 /** "Personal", "Automation"… */
 export function profileSummary(bot: Pick<Bot, 'kind'>): string {
   return KIND[bot.kind] ?? bot.kind

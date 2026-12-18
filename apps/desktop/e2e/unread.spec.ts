@@ -18,7 +18,7 @@ test('a reply in a chat the owner is not looking at is unread until it is opened
     const unread = (id: string): number => rpc<Bot[]>('bot.list').find((b) => b.id === id)!.unread
     const groupUnread = (): number => rpc<Group[]>('group.list').find((g) => g.id === crew.id)!.unread
 
-    await tile(page, 'Bots').click()
+    await tile(page, 'Agents').click()
     await botRow(page, 'Atlas').click()
     await expect(page.getByTestId('composer')).toBeVisible()
 
@@ -52,7 +52,7 @@ test('a reply in a chat the owner is not looking at is unread until it is opened
     await expect.poll(groupUnread).toBe(1)
     await expect(tile(page, 'Groups').getByTestId('tile-unread')).toBeVisible()
     await expect(tile(page, 'Groups')).toHaveAttribute('title', /1 unread/)
-    await expect(tile(page, 'Bots').getByTestId('tile-unread')).toHaveCount(0)
+    await expect(tile(page, 'Agents').getByTestId('tile-unread')).toHaveCount(0)
     await shot(page, 'unread-tile.png')
     await page.evaluate(() => document.documentElement.setAttribute('data-theme', 'light'))
     await shot(page, 'unread-tile-light.png')
@@ -65,7 +65,7 @@ test('a reply in a chat the owner is not looking at is unread until it is opened
     await expect(tile(page, 'Groups').getByTestId('tile-unread')).toHaveCount(0)
 
     // "Mark as unread" from the row's menu brings the last reply back; "Mark as read" clears it.
-    await tile(page, 'Bots').click()
+    await tile(page, 'Agents').click()
     await botRow(page, 'Beta').click({ button: 'right' })
     await page.locator('[data-menu="mark-unread"]').click()
     await expect.poll(() => unread(beta.id)).toBe(1)

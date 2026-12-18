@@ -4,7 +4,7 @@ import { launch, secondDaemon, shot } from './helpers'
 // Pairing links go through the one system clipboard: one test at a time.
 test.describe.configure({ mode: 'serial' })
 
-test('the bot list puts every machine together, and bots of any machine share its sections', async () => {
+test('the agent list puts every machine together, and agents of any machine share its sections', async () => {
   const t = await launch()
   const mini = await secondDaemon('Mini')
   const { app, page, rpc } = t
@@ -15,14 +15,14 @@ test('the bot list puts every machine together, and bots of any machine share it
     const kinds = (id: string, name: string, kind: string, icon: string) => ({ id, name, kinds: [kind], icon })
     rpc('side.set', {
       rev: rpc<{ rev: number }>('side.get').rev,
-      sections: [kinds('s_projects', 'Projects', 'project', 'folder'), kinds('s_bots', 'Bots', 'bot', 'bot'), kinds('s_automations', 'Automations', 'automation', 'clock'), kinds('s_groups', 'Groups', 'group', 'users')],
+      sections: [kinds('s_projects', 'Projects', 'project', 'folder'), kinds('s_bots', 'Agents', 'bot', 'bot'), kinds('s_automations', 'Automations', 'automation', 'clock'), kinds('s_groups', 'Groups', 'group', 'users')],
       folders: [], places: [], order: [],
     })
     rpc('bot.create', { name: 'Ada', colour: '#44e3ff', kind: 'personal' })
     rpc('bot.create', { name: 'Nightly', colour: '#a78bfa', kind: 'automation' })
     mini.rpc('bot.create', { name: 'Brook', colour: '#ffb86b', kind: 'personal' })
     mini.rpc('bot.create', { name: 'Backup', colour: '#2fd9c4', kind: 'automation' })
-    await tile('Bots').click()
+    await tile('Agents').click()
     await expect(row('Ada')).toBeVisible()
 
     await app.evaluate(({ clipboard }, text) => clipboard.writeText(text), mini.link())
@@ -50,7 +50,7 @@ test('the bot list puts every machine together, and bots of any machine share it
     await shot(page, 'side-all.png')
 
     // A bot of the other machine goes where the owner drags it, and stays there.
-    await tile('Bots').click()
+    await tile('Agents').click()
     await expect(row('Brook')).toBeVisible()
     await row('Brook').dragTo(tile('Automations'))
     await expect(row('Brook')).toHaveCount(0)

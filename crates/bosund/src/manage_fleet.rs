@@ -46,29 +46,29 @@ pub(super) const CHANGE_TOOLS: [&str; 11] = [
 ];
 
 pub(super) fn tool_defs() -> Vec<Value> {
-    let bot = || s("Bot name or id.");
-    let bots = || json!({ "type": "array", "items": { "type": "string" }, "description": "Bot names or ids to give it to." });
+    let bot = || s("Agent name or id.");
+    let bots = || json!({ "type": "array", "items": { "type": "string" }, "description": "Agent names or ids to give it to." });
     vec![
         tool(
             "library_list",
-            "The library: skills, MCP servers and local tools, with who has each (all bots, some, none) and what \
-             each adds to a turn in tokens. Give `bot` for one bot's items, or `item` to read a skill in full.",
-            json!({ "kind": { "type": "string", "enum": ["skill", "mcp", "tool"] }, "bot": s("Only what this bot has."),
+            "The library: skills, MCP servers and local tools, with who has each (all agents, some, none) and what \
+             each adds to a turn in tokens. Give `bot` for one agent's items, or `item` to read a skill in full.",
+            json!({ "kind": { "type": "string", "enum": ["skill", "mcp", "tool"] }, "bot": s("Only what this agent has."),
                 "item": s("A skill's name or id: read its SKILL.md.") }),
             &[],
         ),
         tool(
             "library_skill_add",
-            "Add a skill to the library and give it to bots: know-how as a SKILL.md (front matter with name and \
+            "Add a skill to the library and give it to agents: know-how as a SKILL.md (front matter with name and \
              description, then the text; added if left out). A skill with the same text is reused, never copied; one \
-             with this name gets the new text (every bot that has it gets the change). Asks the owner first when a bot \
+             with this name gets the new text (every agent that has it gets the change). Asks the owner first when an agent \
              that has it or gets it acts without asking.",
             json!({ "name": s("Short name: lower case letters, digits and -."), "text": s("The whole SKILL.md."), "bots": bots() }),
             &["name", "text"],
         ),
         tool(
             "library_mcp_add",
-            "Add an MCP server to the library (a command to start on this computer, or a URL) and give it to bots. \
+            "Add an MCP server to the library (a command to start on this computer, or a URL) and give it to agents. \
              One set up the same way is reused. Always asks the owner with a card first. Never put a token here: \
              the owner adds secrets in Settings, Library, MCP servers, where they go in the vault.",
             json!({ "name": s("Short name: letters, digits, - and _."), "command": s("Command that starts the server."),
@@ -77,20 +77,20 @@ pub(super) fn tool_defs() -> Vec<Value> {
         ),
         tool(
             "library_give",
-            "Give a bot a library item (on) or take it away (off). Giving an MCP server always asks the owner with a \
-             card; giving a skill or tool asks first when that bot acts without asking. Taking away runs at once.",
+            "Give an agent a library item (on) or take it away (off). Giving an MCP server always asks the owner with a \
+             card; giving a skill or tool asks first when that agent acts without asking. Taking away runs at once.",
             json!({ "item": s("The item's name or id (from library_list)."), "bot": bot(), "on": { "type": "boolean" } }),
             &["item", "bot", "on"],
         ),
         tool(
             "library_delete",
-            "Delete a skill or MCP server from the library, for every bot that has it. Always asks the owner with a card first.",
+            "Delete a skill or MCP server from the library, for every agent that has it. Always asks the owner with a card first.",
             json!({ "item": s("The item's name or id.") }),
             &["item"],
         ),
         tool(
             "bot_tool_rule",
-            "Set a bot's rule for one tool: block (never use it), allow (use it without asking) or clear. \
+            "Set an agent's rule for one tool: block (never use it), allow (use it without asking) or clear. \
              Allow and clear always ask the owner with a card first; block runs at once.",
             json!({ "bot": bot(), "tool": s("Tool name, as in Bash or Bash(npm test*)."),
                 "rule": { "type": "string", "enum": ["allow", "block", "clear"] } }),
@@ -98,14 +98,14 @@ pub(super) fn tool_defs() -> Vec<Value> {
         ),
         tool(
             "bot_routines",
-            "List routines with ids, the bot each belongs to, triggers, and whether each is paused.",
-            json!({ "bot": s("Only this bot's. Leave out for all.") }),
+            "List routines with ids, the agent each belongs to, triggers, and whether each is paused.",
+            json!({ "bot": s("Only this agent's. Leave out for all.") }),
             &[],
         ),
         tool(
             "routine_update",
             "Change a routine: name, prompt, triggers (cron, at, deadline, github only), or pause and resume it (active). \
-             Asks the owner first when it changes what a bot that acts without asking is told.",
+             Asks the owner first when it changes what an agent that acts without asking is told.",
             json!({ "routine": s("Routine id (from bot_routines)."), "name": s("New name."), "prompt": s("The whole new prompt."),
                 "triggers": { "type": "array", "items": { "type": "object" } }, "active": { "type": "boolean" } }),
             &["routine"],
@@ -124,42 +124,42 @@ pub(super) fn tool_defs() -> Vec<Value> {
         ),
         tool(
             "usage_report",
-            "What the fleet used and spent: totals, by bot, by project and by model.",
+            "What the fleet used and spent: totals, by agent, by project and by model.",
             json!({ "days": { "type": "integer", "description": "How many days back, 1 to 90. Default 7." } }),
             &[],
         ),
         tool(
             "budget_get",
-            "A bot's or project's budget: its daily and monthly caps and what is spent so far.",
-            json!({ "bot": s("Bot name or id."), "project": s("Or a project name or id.") }),
+            "An agent's or project's budget: its daily and monthly caps and what is spent so far.",
+            json!({ "bot": s("Agent name or id."), "project": s("Or a project name or id.") }),
             &[],
         ),
         tool(
             "budget_set",
-            "Set a bot's or project's daily and monthly caps in US dollars (0 or leave out for no cap). \
+            "Set an agent's or project's daily and monthly caps in US dollars (0 or leave out for no cap). \
              Always asks the owner with a card first.",
-            json!({ "bot": s("Bot name or id."), "project": s("Or a project name or id."),
+            json!({ "bot": s("Agent name or id."), "project": s("Or a project name or id."),
                 "daily_usd": { "type": "number" }, "monthly_usd": { "type": "number" } }),
             &[],
         ),
         tool(
             "model_list",
             "Where an agent's models run (its sign-in, OpenRouter, servers on this Mac, API keys) and the models each \
-             has. Look here before you give a bot a model, and pass the place as `source` to bot_create or bot_update.",
+             has. Look here before you give an agent a model, and pass the place as `source` to bot_create or bot_update.",
             json!({ "harness": s("claude, codex or pi. Defaults to the owner's default."),
                 "search": s("Only models whose id has this, e.g. qwen.") }),
             &[],
         ),
         tool(
             "account_limits",
-            "The agent accounts on this computer, which bots use each, and how close each is to its usage limit.",
+            "The harness accounts on this computer, which agents use each, and how close each is to its usage limit.",
             json!({}),
             &[],
         ),
         tool(
             "fleet_workers",
-            "Workers of every project manager (or one bot's): status, branch, task and pull request.",
-            json!({ "bot": s("Only this bot's workers."), "all": { "type": "boolean", "description": "Include finished ones." } }),
+            "Workers of every project manager (or one agent's): status, branch, task and pull request.",
+            json!({ "bot": s("Only this agent's workers."), "all": { "type": "boolean", "description": "Include finished ones." } }),
             &[],
         ),
         tool(
@@ -170,20 +170,20 @@ pub(super) fn tool_defs() -> Vec<Value> {
         ),
         tool(
             "cards_pending",
-            "Every card waiting for the owner, in every chat: what it asks and which bot asks. You cannot answer them.",
+            "Every card waiting for the owner, in every chat: what it asks and which agent asks. You cannot answer them.",
             json!({}),
             &[],
         ),
         tool(
             "bot_memory_read",
-            "Read another bot's memory: its main memory, or one of its other memory files.",
+            "Read another agent's memory: its main memory, or one of its other memory files.",
             json!({ "bot": bot(), "file": s("A memory file name. Leave out for the main memory; `list` lists them.") }),
             &["bot"],
         ),
         tool(
             "bot_memory_write",
-            "Replace another bot's memory (or one memory file), to tidy or correct it. Asks the owner first when \
-             that bot acts without asking.",
+            "Replace another agent's memory (or one memory file), to tidy or correct it. Asks the owner first when \
+             that agent acts without asking.",
             json!({ "bot": bot(), "file": s("A memory file name. Leave out for the main memory."), "text": s("The whole new text.") }),
             &["bot", "text"],
         ),
@@ -252,7 +252,7 @@ impl Daemon {
                 let p = self.find_project(&p)?;
                 Ok(("project".into(), p.id, p.name))
             }
-            _ => Err("name a bot or a project (one of them)".into()),
+            _ => Err("name an agent or a project (one of them)".into()),
         }
     }
 
@@ -304,11 +304,11 @@ impl Daemon {
                     .iter()
                     .map(|i| {
                         let who = match i.assign.as_str() {
-                            "all" => "all bots".to_string(),
+                            "all" => "all agents".to_string(),
                             "some" if !i.bot_ids.is_empty() => {
                                 i.bot_ids.iter().map(|b| bot_name(b)).collect::<Vec<_>>().join(", ")
                             }
-                            _ => "no bot".to_string(),
+                            _ => "no agent".to_string(),
                         };
                         format!(
                             "- {} {} ({}){}: {}; given to {who}; about {} tokens a turn{}",
@@ -386,7 +386,7 @@ impl Daemon {
                     money(sum.total.included_usd),
                     sum.total.calls,
                     sum.total.unknown_calls,
-                    rows("By bot", &sum.bots),
+                    rows("By agent", &sum.bots),
                     rows("By project", &sum.projects),
                     rows("By model", &sum.models)
                 ))
@@ -427,7 +427,7 @@ impl Daemon {
                             a.name,
                             a.harness,
                             if a.kind.is_empty() { "login" } else { &a.kind },
-                            if users.is_empty() { "no bot".to_string() } else { users.join(", ") }
+                            if users.is_empty() { "no agent".to_string() } else { users.join(", ") }
                         )
                     })
                     .collect();
@@ -712,7 +712,7 @@ impl Daemon {
                 "project" => {
                     self.db.project(scope_id).map_err(msg)?;
                 }
-                _ => return Err("a budget is for a bot or a project".into()),
+                _ => return Err("a budget is for an agent or a project".into()),
             },
             Op::WorkerStop { id } => {
                 self.list_workers(None)
@@ -747,7 +747,7 @@ impl Daemon {
                     let users = self.library_item(id).and_then(|i| self.item_bots(&i)).map_err(msg)?;
                     if !users.is_empty() {
                         lines.push(format!(
-                            "Every bot that has it gets the new text:\n{}",
+                            "Every agent that has it gets the new text:\n{}",
                             names_of(&users, who)?
                         ));
                     }
@@ -789,7 +789,7 @@ impl Daemon {
                     },
                     if server.url.is_empty() {
                         format!(
-                            "Runs this command on this computer whenever a bot that has it works:\n{}",
+                            "Runs this command on this computer whenever an agent that has it works:\n{}",
                             server.command
                         )
                     } else {
@@ -806,7 +806,10 @@ impl Daemon {
                 };
                 let extra = match (&item.mcp, on) {
                     (Some(m), true) if m.url.is_empty() => {
-                        format!("\nRuns this command on this computer whenever the bot works:\n{}", m.command)
+                        format!(
+                            "\nRuns this command on this computer whenever the agent works:\n{}",
+                            m.command
+                        )
                     }
                     (Some(m), true) => format!("\nConnects to: {}", m.url),
                     _ => String::new(),
@@ -826,7 +829,7 @@ impl Daemon {
                 (
                     format!("Delete {} from the library", item.name),
                     format!(
-                        "{} {} ({}){}\nEvery bot that has it loses it. This cannot be undone.",
+                        "{} {} ({}){}\nEvery agent that has it loses it. This cannot be undone.",
                         if item.kind == "mcp" { "MCP server" } else { "Skill" },
                         item.name,
                         item.id,
@@ -1050,7 +1053,7 @@ impl Daemon {
         let names: Vec<String> = match args.get("bots") {
             None | Some(Value::Null) => vec![],
             Some(v) => serde_json::from_value(v.clone())
-                .map_err(|_| "`bots` must be a list of bot names".to_string())?,
+                .map_err(|_| "`bots` must be a list of agent names".to_string())?,
         };
         let mut ids: Vec<String> = vec![];
         for n in names {

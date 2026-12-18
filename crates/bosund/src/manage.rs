@@ -96,6 +96,9 @@ pub enum Op {
         #[serde(default)]
         source: Option<String>,
         colour: Option<String>,
+        /// How it is walled in: "" (host), "sandboxed" or "vm".
+        #[serde(default)]
+        isolation: Option<String>,
     },
     BotUpdate {
         id: String,
@@ -115,6 +118,9 @@ pub enum Op {
         account: Option<String>,
         #[serde(default)]
         approval_mode: Option<ApprovalMode>,
+        /// As for `BotCreate`.
+        #[serde(default)]
+        isolation: Option<String>,
     },
     BotDelete {
         id: String,
@@ -252,6 +258,35 @@ fn s(desc: &str) -> Value {
 }
 
 /// How the main bot names where a model runs.
+static ISOLATION_ARG: std::sync::LazyLock<Value> = std::sync::LazyLock::new(|| {
+    json!({ "type": "string", "enum": ["host", "sandboxed", "vm"],
+        "description": "How the agent is walled in. host: runs as the owner on this computer (the default). sandboxed: an OS \
+            sandbox here; it changes only its own folders and reaches only the public internet. vm: its own small virtual \
+            machine. When the owner asks for one, set it here: saying it in the instructions does not wall it in." })
+});
+
+/// "host", "sandboxed" or "vm" as the stored level ("" for host).
+fn isolation_of(args: &Value) -> Result<Option<String>, String> {
+    let Some(v) = text_opt(args, "isolation", true) else { return Ok(None) };
+    Ok(Some(match v.to_lowercase().as_str() {
+        "" | "host" | "none" | "local" => String::new(),
+        "sandboxed" | "sandbox" => crate::isolation::SANDBOXED.to_string(),
+        "vm" | "isolated vm" => crate::isolation::VM.to_string(),
+        other => return Err(format!("no isolation {other:?}; use host, sandboxed or vm")),
+    }))
+}
+
+fn isolation_line(level: &str) -> String {
+    format!(
+        "Isolation: {}",
+        match level {
+            crate::isolation::SANDBOXED => "Sandboxed",
+            crate::isolation::VM => "Isolated VM",
+            _ => "none, runs on this computer as you",
+        }
+    )
+}
+
 const SOURCE_ARG: &str = "Where the model runs, as model_list names it: signin, openrouter, a server on this Mac \
      (ollama, splash, lmstudio) or a key source's id. Give it whenever the owner named a place. A model that runs \
      from several places needs it: ask the owner which, never guess.";
@@ -300,21 +335,23 @@ pub fn tool_defs() -> Vec<Value> {
                 "harness": s("claude, codex or pi. Defaults to the owner's default."),
                 "model": s("Model id as model_list shows it. Leave out for the default."),
                 "source": s(SOURCE_ARG),
-                "colour": colour }),
+                "colour": colour,
+                "isolation": ISOLATION_ARG.clone() }),
             &["name", "kind"],
         ),
         tool(
             "bot_update",
-            "Change an agent's name, instructions, colour, harness, model, thinking effort, account or approval mode. Works on \
-             project managers too. Not on yourself. Asks the owner first when it changes what an agent does and that agent acts \
-             without asking; a new account or approval mode always asks with a card.",
+            "Change an agent's name, instructions, colour, harness, model, thinking effort, account, approval mode or isolation. \
+             Works on project managers too. Not on yourself. Asks the owner first when it changes what an agent does and that \
+             agent acts without asking; a new account or approval mode, or a weaker isolation, always asks with a card.",
             json!({ "bot": s("Agent name or id."), "name": s("New name."), "instructions": s("The whole new instructions."),
                 "colour": colour, "harness": s("claude, codex or pi."), "model": s("Model id as model_list shows it; empty for the default."),
                 "source": s(SOURCE_ARG),
                 "effort": { "type": "string", "enum": ["", "low", "medium", "high"], "description": "Thinking effort; empty for the default." },
                 "account": s("Account name (see account_limits); empty for the default sign-in."),
                 "approval_mode": { "type": "string", "enum": ["ask", "auto", "never"],
-                    "description": "ask: every tool call asks the owner. auto: the harness's own auto mode decides. never: it never asks." } }),
+                    "description": "ask: every tool call asks the owner. auto: the harness's own auto mode decides. never: it never asks." },
+                "isolation": ISOLATION_ARG.clone() }),
             &["bot"],
         ),
         tool(
@@ -657,7 +694,12 @@ impl Daemon {
         let op = self.manage_op(name, args)?;
         self.check_op(&op)?;
         let op = self.settle_model(op).await?;
-        if op.always_asks() || self.moves_onto_a_key(&op) || !from_owner || self.steers_a_free_bot(&op) {
+        if op.always_asks()
+            || self.weakens_a_wall(&op)
+            || self.moves_onto_a_key(&op)
+            || !from_owner
+            || self.steers_a_free_bot(&op)
+        {
             let (intent, details) = self.describe_op(&op)?;
             return Ok(Decided::Ask { intent, details, change: json!({ "op": op }) });
         }
@@ -684,9 +726,17 @@ impl Daemon {
     /// model several places serve is never put on one of them silently.
     async fn settle_model(&self, op: Op) -> Result<Op, String> {
         Ok(match op {
-            Op::BotCreate { name, kind, instructions, template, harness, model, source, colour }
-                if model.is_some() || source.is_some() =>
-            {
+            Op::BotCreate {
+                name,
+                kind,
+                instructions,
+                template,
+                harness,
+                model,
+                source,
+                colour,
+                isolation,
+            } if model.is_some() || source.is_some() => {
                 let h = harness.clone().unwrap_or_else(|| self.default_harness());
                 let p = self.pick_model(&h, model.as_deref(), source.as_deref()).await?;
                 Op::BotCreate {
@@ -698,6 +748,7 @@ impl Daemon {
                     model: p.model,
                     source: Some(p.source),
                     colour,
+                    isolation,
                 }
             }
             Op::BotUpdate {
@@ -711,6 +762,7 @@ impl Daemon {
                 effort,
                 account,
                 approval_mode,
+                isolation,
             } if account.as_deref().is_none_or(str::is_empty)
                 && (model.as_deref().is_some_and(|m| !m.is_empty()) || source.is_some()) =>
             {
@@ -733,10 +785,32 @@ impl Daemon {
                     effort,
                     account,
                     approval_mode,
+                    isolation,
                 }
             }
             op => op,
         })
+    }
+
+    /// Moving an agent to a weaker isolation level widens what it may do: the owner says so.
+    fn weakens_a_wall(&self, op: &Op) -> bool {
+        let Op::BotUpdate { id, isolation: Some(to), .. } = op else { return false };
+        let rank = |l: &str| crate::isolation::LEVELS.iter().position(|x| *x == l).unwrap_or(0);
+        self.db.bot(id).is_ok_and(|b| rank(to) < rank(&b.settings.isolation))
+    }
+
+    /// A level this machine can't run is refused before any card or agent is made.
+    fn isolation_ok(&self, level: &Option<String>) -> Result<(), String> {
+        let support = self.isolation_support();
+        let why = match level.as_deref() {
+            Some(crate::isolation::SANDBOXED) => support.sandboxed.map(|w| ("Sandboxed", w)),
+            Some(crate::isolation::VM) => support.vm.map(|w| ("Isolated VM", w)),
+            _ => None,
+        };
+        match why {
+            Some((name, why)) => Err(format!("{name} can't run here: {why}")),
+            None => Ok(()),
+        }
     }
 
     /// Is this source an API key the owner pays for per use? Not the sign-in (""), not a server on
@@ -852,6 +926,7 @@ impl Daemon {
                 model: text_opt(args, "model", false),
                 source: text_opt(args, "source", false),
                 colour: colour_of(args)?,
+                isolation: isolation_of(args)?,
             },
             "bot_update" => Op::BotUpdate {
                 id: self.find_bot(&text_arg(args, "bot")?)?.id,
@@ -870,6 +945,7 @@ impl Daemon {
                     ),
                     None => None,
                 },
+                isolation: isolation_of(args)?,
             },
             "bot_delete" => Op::BotDelete { id: self.find_bot(&text_arg(args, "bot")?)?.id },
             "group_create" => {
@@ -920,7 +996,8 @@ impl Daemon {
             _ => Ok(()),
         };
         match op {
-            Op::BotCreate { kind, harness, instructions, template, .. } => {
+            Op::BotCreate { kind, harness, instructions, template, isolation, .. } => {
+                self.isolation_ok(isolation)?;
                 if !matches!(kind, BotKind::Personal | BotKind::Automation) {
                     return Err("you can create personal and automation agents only".into());
                 }
@@ -935,8 +1012,9 @@ impl Daemon {
                 }
                 harness_ok(harness)
             }
-            Op::BotUpdate { id, harness, instructions, effort, account, .. } => {
+            Op::BotUpdate { id, harness, instructions, effort, account, isolation, .. } => {
                 not_main(id, "change")?;
+                self.isolation_ok(isolation)?;
                 if instructions.as_ref().is_some_and(|i| i.len() > MAX_INSTRUCTIONS) {
                     return Err("those instructions are too long".into());
                 }
@@ -1078,7 +1156,10 @@ impl Daemon {
                     ),
                 )
             }
-            Op::BotCreate { name, kind, instructions, template, harness, model, source, .. } => {
+            Op::BotCreate {
+                name, kind, instructions, template, harness, model, source, isolation, ..
+            } => {
+                lines.extend(isolation.as_deref().map(isolation_line));
                 lines.extend(line("Template", template));
                 lines.extend(line("Harness", harness));
                 lines.extend(line("Model", model));
@@ -1104,10 +1185,12 @@ impl Daemon {
                 effort,
                 account,
                 approval_mode,
+                isolation,
             } => {
                 let b = bot(id)?;
                 lines.push(format!("{}{}", who(&b), mode(&b)));
                 lines.extend(line("New name", name));
+                lines.extend(isolation.as_deref().map(isolation_line));
                 lines.extend(line("Colour", colour));
                 lines.extend(line("Harness", harness));
                 lines.extend(match effort.as_deref() {
@@ -1282,7 +1365,17 @@ impl Daemon {
                 self.remove_project_whole(&id).await.map_err(msg)?;
                 Ok(format!("Removed the project {}. Its files in {} are untouched.", p.name, p.path))
             }
-            Op::BotCreate { name, kind, instructions, template, harness, model, source, colour } => {
+            Op::BotCreate {
+                name,
+                kind,
+                instructions,
+                template,
+                harness,
+                model,
+                source,
+                colour,
+                isolation,
+            } => {
                 let bot = self
                     .create_bot(BotCreate {
                         name,
@@ -1299,6 +1392,33 @@ impl Daemon {
                         hello: Some(false),
                     })
                     .map_err(msg)?;
+                // Walled in before it ever runs; if that fails, the half-made agent goes again.
+                let bot = match isolation.filter(|i| !i.is_empty()) {
+                    Some(i) => {
+                        let settings = BotSettings { isolation: i, ..bot.settings.clone() };
+                        let wall = BotUpdate {
+                            id: bot.id.clone(),
+                            name: None,
+                            colour: None,
+                            instructions: None,
+                            harness: None,
+                            model: None,
+                            account: None,
+                            source: None,
+                            project_id: None,
+                            approval_mode: None,
+                            settings: Some(settings),
+                        };
+                        match self.update_bot(wall) {
+                            Ok(b) => b,
+                            Err(e) => {
+                                let _ = self.delete_bot(&bot.id);
+                                return Err(msg(e));
+                            }
+                        }
+                    }
+                    None => bot,
+                };
                 Ok(format!("Created the agent {} ({}). {}", bot.name, bot.id, self.runs_on(&bot)))
             }
             Op::BotUpdate {
@@ -1312,14 +1432,19 @@ impl Daemon {
                 effort,
                 account,
                 approval_mode,
+                isolation,
             } => {
-                let settings = match effort {
-                    Some(e) => {
-                        let mut s = self.db.bot(&id).map_err(msg)?.settings;
+                let settings = if effort.is_some() || isolation.is_some() {
+                    let mut s = self.db.bot(&id).map_err(msg)?.settings;
+                    if let Some(e) = effort {
                         s.effort = e;
-                        Some(s)
                     }
-                    None => None,
+                    if let Some(i) = isolation {
+                        s.isolation = i;
+                    }
+                    Some(s)
+                } else {
+                    None
                 };
                 let bot = self
                     .update_bot(BotUpdate {

@@ -722,3 +722,52 @@ async fn the_main_bot_manages_skills_settings_routines_budgets_and_oversees_the_
     assert!(run(show("bot_memory_read", json!({ "bot": "Ada" }))).await.contains("Reports go out at 9."));
     h.stop().await;
 }
+
+#[tokio::test(flavor = "multi_thread")]
+async fn the_main_bot_sets_how_an_agent_is_walled_in() {
+    let home = tempfile::tempdir().unwrap();
+    let h = start(home.path()).await;
+    let c = client(&h).await;
+    let (_, chat) = main_bot(&c).await;
+    let support = c.call("host.isolation", json!({})).await.unwrap();
+    let iso = |b: &Value| b["settings"]["isolation"].as_str().unwrap_or("").to_string();
+
+    // Asked for, it is set on the agent, not only in its words.
+    let said = text_of(
+        &ask(&c, &chat, r#"[[show:bot_create {"name":"Plain","kind":"personal","isolation":"host"}]]"#).await,
+    );
+    assert!(said.contains("Created the agent Plain"), "{said}");
+    assert_eq!(iso(&bot_named(&c, "Plain").await.unwrap()), "");
+    for (name, level) in [("Boxed", "sandboxed"), ("Far", "vm")] {
+        let call =
+            format!(r#"[[show:bot_create {{"name":"{name}","kind":"personal","isolation":"{level}"}}]]"#);
+        let said = text_of(&ask(&c, &chat, &call).await);
+        if support[level].is_null() {
+            assert!(said.contains(&format!("Created the agent {name}")), "{said}");
+            assert_eq!(iso(&bot_named(&c, name).await.unwrap()), level);
+        } else {
+            // A level this machine can't run is refused, and no agent is half made.
+            assert!(said.contains("can't run here"), "{said}");
+            assert!(bot_named(&c, name).await.is_none());
+        }
+    }
+    let said = text_of(
+        &ask(&c, &chat, r#"[[show:bot_create {"name":"Odd","kind":"personal","isolation":"jail"}]]"#).await,
+    );
+    assert!(said.contains("use host, sandboxed or vm"), "{said}");
+    assert!(bot_named(&c, "Odd").await.is_none());
+
+    if support["sandboxed"].is_null() {
+        // A stronger wall is set at once; a weaker one asks the owner first.
+        let said =
+            text_of(&ask(&c, &chat, r#"[[show:bot_update {"bot":"Plain","isolation":"sandboxed"}]]"#).await);
+        assert!(said.contains("is changed"), "{said}");
+        assert_eq!(iso(&bot_named(&c, "Plain").await.unwrap()), "sandboxed");
+        ask(&c, &chat, r#"[[show:bot_update {"bot":"Plain","isolation":"host"}]]"#).await;
+        let card = the_card(&c).await;
+        assert!(card["block"]["preview"].as_str().unwrap_or("").contains("Isolation: none"), "{card}");
+        assert_eq!(iso(&bot_named(&c, "Plain").await.unwrap()), "sandboxed");
+        answer(&c, &card, "allow").await;
+        eventually(|| async { iso(&bot_named(&c, "Plain").await.unwrap()).is_empty().then_some(()) }).await;
+    }
+}

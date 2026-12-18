@@ -26,6 +26,13 @@ Updated 2026-12-18.
 
 The computer work that was not committed when phase 2 started is on `main`: `8aebffa` (desktops with a live screen, seats and control leases) and `b1fd87d` (M8 follow-up: shell and desktop in separate containers). There is no `wip/computers` branch. Nothing was pushed; the repo has no remote.
 
+## Bosun sets an agent's isolation (2026-12-18)
+- `bot_create` and `bot_update` take `isolation` (host, sandboxed or vm). Before, Bosun had no way to set it: asked for
+  a sandboxed and a VM tester, it made both on the host and only wrote "you run in a VM" into their instructions.
+- A level this machine can't run is refused before any card or agent is made; if walling a new agent in fails, it is
+  deleted again. Moving an agent to a weaker level always asks the owner with a card; a stronger one does not.
+- Test: `m19_main::the_main_bot_sets_how_an_agent_is_walled_in`.
+
 ## All-together list: new sections stay, empty ones show (2026-12-18)
 - The first save of the unsaved "All together" list applied the change twice (it read the on-screen copy that already
   held it), the save was refused, and the list fell back to the merge: a new section vanished. It now reads the merge.

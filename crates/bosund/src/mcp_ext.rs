@@ -174,6 +174,22 @@ impl Daemon {
     }
 }
 
+/// Servers on this machine, for a run that has only the daemon's port of it (a Linux sandbox):
+/// they are reached through `/mcp-ext` on this daemon instead.
+pub fn local_through(list: Vec<McpServer>, daemon: &str, token: &str) -> Vec<McpServer> {
+    list.into_iter()
+        .map(|mut m| {
+            let local = reqwest::Url::parse(&m.url)
+                .ok()
+                .is_some_and(|u| matches!(u.host_str(), Some("127.0.0.1" | "localhost" | "[::1]" | "::1")));
+            if local && !m.url.contains("/mcp-ext/") {
+                m.url = format!("http://{daemon}/mcp-ext/{token}/{}", m.name);
+            }
+            m
+        })
+        .collect()
+}
+
 fn refuse(status: StatusCode, message: &str) -> Response {
     (status, message.to_string()).into_response()
 }

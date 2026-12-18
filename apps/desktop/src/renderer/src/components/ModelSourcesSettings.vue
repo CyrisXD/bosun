@@ -123,7 +123,8 @@ const field = 'h-8 min-w-0 rounded-lg border border-input bg-transparent px-2 te
   <SettingsGroup
     :title="part === 'local' ? undefined : 'Model providers'"
     :hint="part === 'local' ? `Model servers on ${host.local ? 'this Mac' : host.info?.name ?? 'this host'}, found by themselves. A bot picks one with its model.` : 'OpenRouter and API keys: other places a model can run. A bot picks one with its model.'"
-    data-testid="model-sources" :data-part="part">
+    data-testid="model-sources" :data-part="part"
+    v-bind="part === 'local' ? { 'data-setting': 'local-engines' } : {}">
     <template #action>
       <button type="button" :class="ICON" aria-label="Check again" data-testid="model-sources-refresh" @click="load">
         <RotateCw :size="14" :class="loading && 'animate-spin motion-reduce:animate-none'" />

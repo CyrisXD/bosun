@@ -34,7 +34,7 @@ use crate::{Daemon, lock};
 const AGENTS: &[(&str, &str, &str, &str)] = &[
     ("claude", "Claude Code", "@anthropic-ai/claude-code", "2.0.0"),
     ("codex", "Codex", "@openai/codex", "0.40.0"),
-    ("pi", "Pi", "@mariozechner/pi-coding-agent", "0.10.0"),
+    ("pi", "Pi", "@earendil-works/pi-coding-agent", "1.8.0"),
 ];
 
 /// The order a new bot gets its agent in: the first that is ready.

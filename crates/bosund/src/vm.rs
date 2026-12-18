@@ -55,7 +55,7 @@ const INSTALL: &str = "set -e; export DEBIAN_FRONTEND=noninteractive; \
     claude --version; codex --version; node --version; npx --version; \
     mkdir -p /bosun-state/claude /bosun-state/codex";
 /// Pi, for a VM bot on Pi only: an npm package (Node is there for it).
-const PI_INSTALL: &str = "set -e; npm install -g --no-fund --no-audit --loglevel=error @mariozechner/pi-coding-agent >/dev/null; pi --version; mkdir -p /bosun-state/pi";
+const PI_INSTALL: &str = "set -e; npm install -g --no-fund --no-audit --loglevel=error @earendil-works/pi-coding-agent >/dev/null; pi --version; mkdir -p /bosun-state/pi";
 /// Written to `agents-installed`: a VM installed by an older script is installed again.
 const INSTALL_VERSION: &str = "2 node";
 

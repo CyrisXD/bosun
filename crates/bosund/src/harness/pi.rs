@@ -38,6 +38,8 @@ pub struct PiApi {
     pub context: Option<i64>,
     /// The turn's token, the key Pi sends to the proxy.
     pub token: String,
+    /// The model thinks: false for a local model whose server says it does not.
+    pub reasoning: bool,
     /// The model takes pictures.
     pub images: bool,
 }
@@ -221,7 +223,7 @@ impl Harness for PiHarness {
             .collect();
         let provider = req.pi_api.as_ref().map(|a| {
             let base = if a.api.starts_with("openai") { format!("{}/v1", a.base) } else { a.base.clone() };
-            json!({ "base_url": base, "api": a.api, "model": a.model, "context": a.context, "token": a.token, "images": a.images })
+            json!({ "base_url": base, "api": a.api, "model": a.model, "context": a.context, "token": a.token, "images": a.images, "reasoning": a.reasoning })
         });
         let config = json!({
             "mcp_url": req.mcp_url,

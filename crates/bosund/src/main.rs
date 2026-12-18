@@ -6,6 +6,11 @@ fn main() -> anyhow::Result<()> {
             println!("bosund {}", bosund::VERSION);
             return Ok(());
         }
+        // Inside a Linux sandbox: carries its few allowed ports out (see `netrelay`).
+        Some("net-relay") => {
+            let args: Vec<String> = std::env::args().skip(2).collect();
+            std::process::exit(bosund::netrelay::run_inside(&args));
+        }
         Some("--help" | "-h") => {
             println!(
                 "bosund {}\n\nRuns the Bosun daemon.\n\nEnvironment:\n  BOSUN_HOME   data dir (default ~/.bosun)\n  BOSUN_PORT   port (default {})\n  BOSUN_BIND   address (default 127.0.0.1)",

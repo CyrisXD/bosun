@@ -2060,6 +2060,13 @@ that fails to load as "Picture no longer available", so they read the same.
 - **A VM gets only the MCP servers that work there.** A broken server costs a bot its turn and
   makes it complain; a server that controls the owner's computer (Desktop Commander) has no
   meaning in a VM. Node is installed so npx servers do work.
+- **Linux Sandboxed: own network plus a relay, not Landlock or seccomp.** bubblewrap's
+  `--unshare-net` leaves only loopback, as Seatbelt's rule does on macOS. The ports a run needs
+  (gate, daemon) cross by unix sockets with `bosund net-relay` inside, so the agent keeps the same
+  `127.0.0.1` addresses as everywhere else and no per-harness change was needed. Landlock's
+  network rules cover TCP bind/connect by port only, and need a newer kernel.
+- **Codex's provider goes in `-c` arguments too.** Its config file sits in a host folder a VM
+  does not have; the arguments already pass through the VM's address rewrite.
 - **Settings › Models: Harnesses and Local engines.** "Agents" read as bots; the CLIs that run a
   bot are harnesses. Model servers on the machine are a different kind of thing from API keys.
 

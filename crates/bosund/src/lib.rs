@@ -35,6 +35,7 @@ pub mod mcp_ext;
 pub mod memory;
 pub mod mentions;
 pub mod model_pick;
+pub mod netrelay;
 pub mod network;
 pub mod openrouter;
 pub mod ops;

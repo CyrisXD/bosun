@@ -120,6 +120,9 @@ pub struct Config {
     pub docker_bin: PathBuf,
     /// microsandbox's `msb`, when not found by itself (`BOSUN_MSB`).
     pub msb_bin: Option<PathBuf>,
+    /// `bosund` itself, for the relay inside a Linux sandbox (`bosund net-relay`). `None` (tests
+    /// that set no other): Sandboxed is refused on Linux.
+    pub self_bin: Option<PathBuf>,
     /// A running computer nobody has used for this long is stopped.
     pub computer_idle_ms: i64,
     /// Tests: a sandbox provider to use instead of Docker.
@@ -187,6 +190,7 @@ impl Config {
             docker_bin: PathBuf::from("docker"),
             // Tests never find the owner's microsandbox: a VM test points this at a fake.
             msb_bin: None,
+            self_bin: None,
             computer_idle_ms: 10 * 60 * 1000,
             sandbox: None,
             browser_root: std::env::var_os("HOME")
@@ -213,6 +217,7 @@ impl Config {
             c.bind = bind;
         }
         c.fake_harness = std::env::var_os("BOSUN_FAKE_HARNESS").map(PathBuf::from);
+        c.self_bin = std::env::current_exe().ok();
         c.host_name = std::env::var("BOSUN_HOST_NAME").ok();
         if let Some(docker) = std::env::var_os("BOSUN_DOCKER") {
             c.docker_bin = PathBuf::from(docker);
@@ -256,6 +261,11 @@ impl Config {
             std::env::var_os("CLAUDE_CONFIG_DIR").filter(|d| !d.is_empty()).map(PathBuf::from);
         c.codex_home = std::env::var_os("CODEX_HOME").filter(|d| !d.is_empty()).map(PathBuf::from);
         c.uv_bin = std::env::var_os("BOSUN_UV").filter(|v| !v.is_empty()).map(PathBuf::from);
+        // Tests only: the free disk a model download sees, not this machine's own.
+        #[cfg(debug_assertions)]
+        if let Some(n) = std::env::var("BOSUN_FREE_DISK").ok().and_then(|v| v.parse().ok()) {
+            c.free_disk = Some(n);
+        }
         c.sim_bin = std::env::var_os("BOSUN_SIM_BIN").filter(|v| !v.is_empty()).map(PathBuf::from);
         c.local_models = None;
         // Stand-ins for finding addresses are for tests only: a release build always asks the real ones.

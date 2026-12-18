@@ -12,8 +12,8 @@
 //!   or Bosun's own data (other bots, the vault), except its own folders;
 //! - starts with a clean environment (no `GITHUB_TOKEN`, `AWS_*` and the like from the daemon);
 //! - reaches the network only through its egress gate (see `egress`): on macOS everything else
-//!   but this machine is refused by the kernel. On Linux the gate is set as the proxy but not yet
-//!   enforced (see docs/SANDBOXING.md).
+//!   but this machine is refused by the kernel; on Linux it has a network of its own with only
+//!   its gate and the daemon's port carried in (see `netrelay`), so everything else is too.
 //!
 //! macOS refuses a sandbox inside a sandbox, so harnesses with their own (Codex, Claude Code's
 //! optional one) turn theirs off when Bosun's is on.
@@ -104,6 +104,9 @@ pub struct Fence {
     pub write_prefix: Vec<PathBuf>,
     /// Its only way out to the network. Kept alive as long as the fence.
     pub gate: Option<Arc<Gate>>,
+    /// Linux: the network of its own, with only these ports of this machine carried in, by
+    /// `bosund` (the program) as the relay inside.
+    pub relay: Option<(Arc<crate::netrelay::HostRelay>, PathBuf)>,
     /// Isolated VM: the run goes into the bot's VM instead, and none of the above applies.
     pub vm: Option<crate::vm::VmRun>,
 }
@@ -119,6 +122,7 @@ impl Fence {
             lock: vec![],
             write_prefix: vec![],
             gate: None,
+            relay: None,
             vm: Some(run),
         }
     }
@@ -151,6 +155,12 @@ impl Fence {
             )?;
             let mut out = self.bwrap_args();
             out.push("--".into());
+            if let Some((relay, bin)) = &self.relay {
+                out.push(bin.to_string_lossy().into());
+                out.push("net-relay".into());
+                out.extend(relay.args());
+                out.push("--".into());
+            }
             out.push(program.to_string());
             out.extend(args.iter().cloned());
             Ok((bwrap.to_string_lossy().into(), out))
@@ -264,14 +274,11 @@ impl Fence {
             "--unshare-ipc",
             "--unshare-uts",
             "--unshare-cgroup-try",
-            "--ro-bind",
-            "/",
-            "/",
-            "--dev",
-            "/dev",
-            "--proc",
-            "/proc",
         ]);
+        if self.relay.is_some() {
+            a.push("--unshare-net".into());
+        }
+        a.extend(s(&["--ro-bind", "/", "/", "--dev", "/dev", "--proc", "/proc"]));
         let path = |p: &PathBuf| p.to_string_lossy().to_string();
         // Later mounts sit on top: broad areas, hidden ones over them, then its own.
         for p in self.write.iter().filter(|p| p.exists()) {
@@ -304,6 +311,11 @@ impl Fence {
         }
         for p in self.lock.iter().filter(|p| p.exists()) {
             a.extend(["--ro-bind".into(), path(p), path(p)]);
+        }
+        // A hidden folder is an empty one that cannot be written either (not a scratch area
+        // whose writes vanish). Not recursive: its own folders mounted inside stay writable.
+        for p in self.hide.iter().filter(|p| p.is_dir()) {
+            a.extend(["--remount-ro".into(), path(p)]);
         }
         a
     }
@@ -386,9 +398,12 @@ impl Daemon {
         } else if cfg!(target_os = "linux") {
             match which("bwrap") {
                 None => Some("Install the `bubblewrap` package on this machine first.".into()),
+                Some(_) if self.config.self_bin.is_none() => {
+                    Some("this daemon does not know where its own program is.".into())
+                }
                 Some(b) => {
                     let ok = std::process::Command::new(b)
-                        .args(["--ro-bind", "/", "/", "--unshare-pid", "true"])
+                        .args(["--ro-bind", "/", "/", "--unshare-pid", "--unshare-net", "true"])
                         .stdin(std::process::Stdio::null())
                         .stdout(std::process::Stdio::null())
                         .stderr(std::process::Stdio::null())
@@ -483,6 +498,17 @@ impl Daemon {
         let gate = egress::start(Policy::new(&bot.settings.allow_sites))
             .await
             .map_err(|e| RpcErr::internal(format!("could not start the network gate: {e}")))?;
+        // Linux: a network of its own; the gate and the daemon's port are carried in. The sockets
+        // sit in /tmp, which it can see (and short enough for a socket's path).
+        let relay = match (cfg!(target_os = "linux"), &self.config.self_bin) {
+            (true, Some(bin)) => {
+                let relay = crate::netrelay::start(Path::new("/tmp"), &[gate.addr.port(), self.port()])
+                    .await
+                    .map_err(|e| RpcErr::internal(format!("could not start the network relay: {e}")))?;
+                Some((Arc::new(relay), bin.clone()))
+            }
+            _ => None,
+        };
         let norm = |v: Vec<PathBuf>| {
             let mut v: Vec<PathBuf> = v.iter().map(|p| real(p)).collect();
             v.sort();
@@ -497,6 +523,7 @@ impl Daemon {
             lock: norm(lock),
             write_prefix: vec![real(&home).join(".claude.json")],
             gate: Some(Arc::new(gate)),
+            relay,
             vm: None,
         }))
     }
@@ -516,6 +543,7 @@ mod tests {
             lock: vec![root.join("work/.git/hooks")],
             write_prefix: vec![root.join("home/.claude.json")],
             gate: Some(Arc::new(egress::start(Policy::default()).await.unwrap())),
+            relay: None,
             vm: None,
         }
     }

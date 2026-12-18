@@ -53,16 +53,35 @@ The computer work that was not committed when phase 2 started is on `main`: `8ae
   connectors either. What is left out is logged.
 - **Pi in a VM**: no longer refused. Pi is installed with npm in the VM the first time a Pi bot
   runs there; its config's addresses point at the host name the VM uses; its agent dir is
-  `/bosun-state/pi`. Not run with a real model in a VM yet.
+  `/bosun-state/pi`. The npm package moved: it is now `@earendil-works/pi-coding-agent` (the old
+  `@mariozechner/…` stopped at 0.73 and lacks the flags Bosun uses); the agent list follows.
 - **Set up microsandbox**: when the runtime is all a VM lacks, "In its own computer" shows
   **Set up**, which runs microsandbox's own installer (`host.vm_setup`; `vm_setup` in
-  `host.isolation`). Not clicked for real here (msb was already installed).
+  `host.isolation`). `BOSUN_SMOKE_REAL_INSTALL=1 cargo test -p bosund --test vm_setup` runs the
+  real installer into a temp folder: passed (6 s).
 - **No values in `msb` arguments**: every variable a VM run gets goes as `-e NAME`, its value in
   `msb`'s own environment, so API keys and tokens never show in the process list.
 - Test fix: `m21_localtools` failed when this Mac had under 35 GB free; the daemon takes a
   `free_disk` from tests.
-- Gaps: Pi in a VM and Codex with an API key in a VM were not run with real models; the Set up
-  button's real install was not run; browser tabs are not kept across restarts.
+- **Real runs in a VM on a local model** (Ollama, qwen2.5:0.5b; ignored tests in
+  `tests/isolation.rs`, `smoke_real_vm_*_on_a_local_model`): Pi, Codex and Claude Code each
+  answered from inside a real microsandbox VM (50–90 s each, a fresh VM). Fixed on the way:
+  - Codex in a VM ignored an API or local account and called OpenAI: its `CODEX_HOME` (where
+    Bosun writes the provider) is not in the VM. The provider now also goes as `-c` arguments
+    (`codex_config_for`), which pass through the VM's address rewrite.
+  - Pi asked a local model that cannot think to think (Ollama: "does not support thinking"). A
+    local model whose server says it has no thinking is registered with `reasoning: false` and
+    gets no effort.
+- **Linux Sandboxed: the network is walled by the kernel now.** bubblewrap gives the run its own
+  network (`--unshare-net`); `bosund net-relay` inside carries just the gate's port and the
+  daemon's port to sockets the daemon serves (`netrelay.rs`), so a tool that ignores the proxy
+  variables reaches nothing. Local URL MCP servers go through the daemon's `/mcp-ext`. A hidden
+  folder is also read-only now (before, writes landed in a throwaway tmpfs). Checked for real in
+  a privileged Debian trixie container with bubblewrap: `tests/isolation.rs` (direct connect
+  refused, private address blocked by the gate, Bosun's MCP tools listed, worker commits).
+  Trade-off: a server the agent starts inside is not reachable from the host's browser pane.
+- Gaps: browser tabs are not kept across restarts; Linux Sandboxed was checked in a container,
+  not on a Linux desktop.
 
 ## Browser pane reads frames (2026-12-16)
 - `browser_open` and `browser_read` also return the text of frames inside the page, each under its
@@ -1357,8 +1376,7 @@ Gaps: no confirmation email, so anyone can add someone else's address.
   hook), unit tests in `egress.rs` and `isolation.rs` (a real Seatbelt run), `settings.spec.ts`.
 - Fixed on the way: a worker's `--model` went before the last argument, which split a one-shot
   Claude Code worker's `-p task`.
-- Gaps: Linux network is only the proxy variables (no namespace or Landlock yet, so a tool that
-  ignores the proxy can reach the network); the subscription key swap (agent holds a placeholder,
+- Gaps: (Linux network walled since 2026-12-18, see above); the subscription key swap (agent holds a placeholder,
   the gate swaps the real token) is not built; moving computers to microsandbox is next; never run with a real agent; blockers for running bots elsewhere are listed
   in `docs/SANDBOXING.md`.
 

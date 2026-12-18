@@ -18,8 +18,9 @@ async fn a_sandboxed_bot_keeps_its_folder_and_loses_the_rest() {
 
     let support = c.call("host.isolation", json!({})).await.unwrap();
     assert!(!support["vm"].is_null(), "{support}");
-    if !cfg!(target_os = "macos") {
-        // Linux CI may have no bubblewrap or user namespaces; the macOS run is the full check.
+    if !cfg!(target_os = "macos") && !support["sandboxed"].is_null() {
+        // Linux without bubblewrap or user namespaces (most CI containers): nothing to check.
+        eprintln!("skipped: {}", support["sandboxed"]);
         return;
     }
     assert!(support["sandboxed"].is_null(), "{support}");
@@ -95,6 +96,9 @@ async fn a_sandboxed_bot_keeps_its_folder_and_loses_the_rest() {
     let reply = text_of(&say(&c, &chat, "[[connect:1.1.1.1:80]] [[fetch:http://10.255.255.1/]]").await);
     assert!(reply.contains("cannot connect"), "{reply}");
     assert!(reply.contains("fetched 403") && reply.contains("Blocked by Bosun"), "{reply}");
+    // Bosun's own MCP server, on the daemon's port, is still there.
+    let reply = text_of(&say(&c, &chat, "[[tools]]").await);
+    assert!(reply.contains("worker_start"), "{reply}");
 
     // Host again: as before.
     c.call("bot.update", set(json!({ "isolation": "" }))).await.unwrap();
@@ -110,7 +114,7 @@ fn git(dir: &std::path::Path, args: &[&str]) -> String {
 
 #[tokio::test(flavor = "multi_thread")]
 async fn a_sandboxed_worker_still_commits_on_its_branch() {
-    if !cfg!(target_os = "macos") {
+    if !cfg!(target_os = "macos") && !linux_sandbox_works() {
         return;
     }
     let (home, repo) = (tempfile::tempdir().unwrap(), tempfile::tempdir().unwrap());
@@ -385,4 +389,85 @@ async fn vm_bots_share_one_long_lived_claude_token_made_from_a_pasted_code() {
 
 fn calls(bin: &tempfile::TempDir) -> String {
     std::fs::read_to_string(bin.path().join("calls")).unwrap_or_default()
+}
+
+/// One real turn of `harness` in its own VM on a small model from this Mac's Ollama (through
+/// Bosun's proxy, the one local port the VM may use). Needs microsandbox, Ollama and
+/// `ollama pull qwen2.5:0.5b`; spends no quota.
+async fn real_vm_turn_on_ollama(harness: &str) {
+    let msb = std::path::PathBuf::from(std::env::var("HOME").unwrap()).join(".microsandbox/bin/msb");
+    assert!(msb.is_file(), "microsandbox is not set up");
+    let home = tempfile::tempdir().unwrap();
+    let ollama = "http://127.0.0.1:11434".to_string();
+    let h = start_with(home.path(), |c| {
+        let real = bosund::Config::for_home(home.path());
+        (c.claude_bin, c.codex_bin, c.pi_bin) = (real.claude_bin, real.codex_bin, real.pi_bin);
+        c.msb_bin = Some(msb.clone());
+        c.local_models = Some(vec![("ollama".into(), ollama.clone())]);
+    })
+    .await;
+    let c = client(&h).await;
+    c.call(
+        "account.add",
+        json!({ "name": "Ollama", "harness": harness, "kind": "api", "provider": "ollama", "base_url": ollama, "model": "qwen2.5:0.5b" }),
+    )
+    .await
+    .unwrap();
+    let bot = c
+        .call(
+            "bot.create",
+            json!({ "name": "Boxed", "colour": "#44e3ff", "kind": "personal", "harness": harness }),
+        )
+        .await
+        .unwrap();
+    let mut settings = bot["settings"].clone();
+    settings["isolation"] = json!("vm");
+    c.call("bot.update", json!({ "id": bot["id"], "account": "Ollama", "settings": settings }))
+        .await
+        .unwrap();
+    let chat = bot["chat_id"].as_str().unwrap().to_string();
+    c.call("chat.subscribe", json!({ "chat_id": chat })).await.unwrap();
+    c.call("chat.send", json!({ "chat_id": chat, "text": "Reply with the single word pong." }))
+        .await
+        .unwrap();
+    let (_, p) = c
+        .wait_note(std::time::Duration::from_secs(480), |m, p| {
+            m == "chat.event" && p["chat_id"] == chat && p["event"]["type"] == "done"
+        })
+        .await
+        .expect("the turn finishes");
+    let msg = &p["event"]["message"];
+    let text = text_of(msg);
+    eprintln!("{harness} in a VM said: {text}\n{msg}");
+    assert_ne!(msg["status"], "error", "{msg}");
+    assert!(!text.trim().is_empty(), "{msg}");
+    let name = bosund::vm::vm_name(bot["id"].as_str().unwrap());
+    let _ = std::process::Command::new(&msb).args(["rm", "-f", &name]).status();
+    h.stop().await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+#[ignore = "needs microsandbox and Ollama with qwen2.5:0.5b; makes a real VM"]
+async fn smoke_real_vm_pi_on_a_local_model() {
+    real_vm_turn_on_ollama("pi").await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+#[ignore = "needs microsandbox and Ollama with qwen2.5:0.5b; makes a real VM"]
+async fn smoke_real_vm_codex_on_a_local_model() {
+    real_vm_turn_on_ollama("codex").await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+#[ignore = "needs microsandbox and Ollama with qwen2.5:0.5b; makes a real VM"]
+async fn smoke_real_vm_claude_code_on_a_local_model() {
+    real_vm_turn_on_ollama("claude").await;
+}
+
+/// Whether bubblewrap can make a sandbox with a network of its own here.
+fn linux_sandbox_works() -> bool {
+    std::process::Command::new("bwrap")
+        .args(["--ro-bind", "/", "/", "--unshare-pid", "--unshare-net", "true"])
+        .status()
+        .is_ok_and(|s| s.success())
 }

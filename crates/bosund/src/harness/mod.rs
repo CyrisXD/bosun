@@ -62,6 +62,9 @@ pub struct TurnRequest {
     pub approver: Option<Approver>,
     /// Pi on an API or local account: the provider its extension adds, through Bosun's proxy.
     pub pi_api: Option<pi::PiApi>,
+    /// Codex on an API or local account: its provider settings as `-c key=value` pairs (values
+    /// in TOML). A VM has no `CODEX_HOME` of the account's, so they go in the arguments too.
+    pub codex_config: Vec<(String, String)>,
     /// Sandboxed: the wall the CLI runs inside. `None`: it runs on the host as the owner.
     pub fence: Option<Arc<crate::isolation::Fence>>,
 }

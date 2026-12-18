@@ -557,6 +557,7 @@ impl Daemon {
                     }
                     let mut local_model = false;
                     let mut pi_api = None;
+                    let mut codex_config = vec![];
                     if let Some(a) = route.account.as_ref().filter(|a| a.kind == "api") {
                         if let Err(e) = self.account_key(a) {
                             error = Some(format!("The account {} cannot be used: {}", a.name, e.message));
@@ -574,6 +575,7 @@ impl Daemon {
                             // Pi's extension adds a provider that sends its calls to the proxy,
                             // with the token from its 0600 config: no environment variable.
                         } else if bot.harness == "codex" {
+                            codex_config = self.codex_config_for(a);
                             match self.codex_home_for(a) {
                                 Ok(dir) => account_dir = Some(dir),
                                 Err(e) => {
@@ -614,6 +616,15 @@ impl Daemon {
                             } else {
                                 (None, true)
                             };
+                            // A local model that says it does not think is never asked to.
+                            let reasoning = !crate::localmodels::is_local(&a.provider)
+                                || self
+                                    .local_thinks(&a.provider, &crate::usage::api_base(a), &m)
+                                    .await
+                                    .unwrap_or(true);
+                            if !reasoning {
+                                effort = None;
+                            }
                             pi_api = Some(crate::harness::pi::PiApi {
                                 base: self.proxy_base(&a.id),
                                 api: crate::harness::pi::api_for(&a.provider),
@@ -621,6 +632,7 @@ impl Daemon {
                                 context,
                                 token: token.clone(),
                                 images,
+                                reasoning,
                             });
                         } else if crate::localmodels::is_local(&a.provider) && bot.harness != "codex" {
                             // Claude Code asks for its own model names for side work; a local
@@ -770,9 +782,16 @@ impl Daemon {
                         effort: effort.clone(),
                         extra_mcp: {
                             let list = self.mcp_for_turn(&self.bot_mcp(&bot.id), &token);
-                            match fence.as_ref().and_then(|f| f.vm.as_ref()) {
-                                Some(vm) => crate::vm::mcp_in_vm(list, self.port(), &token, &vm.mounts),
-                                None => list,
+                            match fence.as_deref() {
+                                Some(crate::isolation::Fence { vm: Some(vm), .. }) => {
+                                    crate::vm::mcp_in_vm(list, self.port(), &token, &vm.mounts)
+                                }
+                                Some(f) if f.relay.is_some() => crate::mcp_ext::local_through(
+                                    list,
+                                    &format!("127.0.0.1:{}", self.port()),
+                                    &token,
+                                ),
+                                _ => list,
                             }
                         },
                         cwd,
@@ -808,6 +827,7 @@ impl Daemon {
                         cancel: cancel.clone(),
                         approver: Some(self.approver(&ctx)),
                         pi_api,
+                        codex_config,
                         fence,
                     };
                     let (tx, mut rx) = mpsc::channel(256);

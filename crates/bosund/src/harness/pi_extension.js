@@ -45,7 +45,7 @@ export default function (pi) {
         {
           id: p.model,
           name: p.model,
-          reasoning: true,
+          reasoning: p.reasoning !== false,
           input: p.images ? ["text", "image"] : ["text"],
           cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 },
           contextWindow: p.context || 128000,

@@ -936,23 +936,35 @@ impl Daemon {
     pub fn codex_home_for(&self, a: &Account) -> RpcResult<PathBuf> {
         let dir = self.config.home.join("accounts").join(&a.id).join("codex");
         std::fs::create_dir_all(&dir).map_err(RpcErr::internal)?;
-        let quoted = |s: &str| serde_json::to_string(s).unwrap_or_default();
         let mut config = String::from("# Written by Bosun before every turn. Changes here are lost.\n");
-        config.push_str("model_provider = \"bosun\"\n");
-        if crate::localmodels::is_local(&a.provider) {
-            // A local model has no web search of its own.
-            config.push_str("web_search = \"disabled\"\n");
+        for (k, v) in self.codex_config_for(a) {
+            config.push_str(&format!("{k} = {v}\n"));
         }
-        if !a.model.is_empty() {
-            config.push_str(&format!("model = {}\n", quoted(&a.model)));
-        }
-        config.push_str(&format!(
-            "\n[model_providers.bosun]\nname = {}\nbase_url = {}\nenv_key = \"BOSUN_API_TOKEN\"\nwire_api = \"responses\"\n",
-            quoted(&a.name),
-            quoted(&format!("{}/v1", self.proxy_base(&a.id)))
-        ));
         std::fs::write(dir.join("config.toml"), config).map_err(RpcErr::internal)?;
         Ok(dir)
+    }
+
+    /// Codex's settings for an API or local account: Bosun's proxy as its provider. Keys are
+    /// dotted, values TOML, as `codex -c` takes them and as lines of its config file.
+    pub fn codex_config_for(&self, a: &Account) -> Vec<(String, String)> {
+        let quoted = |s: &str| serde_json::to_string(s).unwrap_or_default();
+        let mut out = vec![("model_provider".to_string(), quoted("bosun"))];
+        if crate::localmodels::is_local(&a.provider) {
+            // A local model has no web search of its own.
+            out.push(("web_search".into(), quoted("disabled")));
+        }
+        if !a.model.is_empty() {
+            out.push(("model".into(), quoted(&a.model)));
+        }
+        for (k, v) in [
+            ("name", quoted(&a.name)),
+            ("base_url", quoted(&format!("{}/v1", self.proxy_base(&a.id)))),
+            ("env_key", quoted("BOSUN_API_TOKEN")),
+            ("wire_api", quoted("responses")),
+        ] {
+            out.push((format!("model_providers.bosun.{k}"), v));
+        }
+        out
     }
 
     /// What an OpenRouter key has used and may still use, asked at most every ten minutes.

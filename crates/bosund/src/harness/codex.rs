@@ -297,6 +297,9 @@ impl Harness for CodexHarness {
                 cmd.arg("-c").arg(format!("mcp_servers.{}.url=\"{}\"", m.name, m.url));
             }
         }
+        for (k, v) in &req.codex_config {
+            cmd.arg("-c").arg(format!("{k}={v}"));
+        }
         if let Some(dir) = &req.account_dir {
             cmd.env("CODEX_HOME", dir);
         }

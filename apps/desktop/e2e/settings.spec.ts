@@ -136,7 +136,7 @@ esac
 `,
   )
   chmodSync(join(dir, 'uv'), 0o755)
-  const t = await launch({ BOSUN_UV: join(dir, 'uv'), HF_HUB_CACHE: join(dir, 'hub') })
+  const t = await launch({ BOSUN_UV: join(dir, 'uv'), HF_HUB_CACHE: join(dir, 'hub'), BOSUN_FREE_DISK: String(2 ** 40) })
   const { app, page, rpc } = t
   try {
     await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0]!.setSize(1360, 860))

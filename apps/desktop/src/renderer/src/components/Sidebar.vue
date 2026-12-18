@@ -9,7 +9,7 @@ import type { Bot, Group, Project, SideLayout, SideSection, Worker } from '@bosu
 import { BotFace, faceForStatus } from '@bosun/ui'
 import { sectionIcon } from '@bosun/ui/lib/sectionIcons'
 import {
-  ArrowUpDown, ChartNoAxesColumn, Check, ChevronDown, ChevronRight, Folder, FolderOpen, Heart, MessageSquare, Monitor, PanelLeftClose, PanelLeftOpen, Plus, Search, Settings,
+  ArrowUpDown, ChartNoAxesColumn, Check, ChevronDown, ChevronRight, Folder, FolderOpen, Heart, MessageSquare, PanelLeftClose, PanelLeftOpen, Plus, Search, Settings,
 } from 'lucide-vue-next'
 import { DropdownMenuContent, DropdownMenuItem, DropdownMenuPortal, DropdownMenuRoot, DropdownMenuSeparator, DropdownMenuTrigger } from 'reka-ui'
 import { computed, nextTick, ref, watch } from 'vue'
@@ -902,9 +902,6 @@ const ICON_BUTTON = 'grid size-8 shrink-0 place-items-center rounded-lg text-mut
         </button>
         <button type="button" data-testid="open-settings" :class="ICON_BUTTON" aria-label="Settings" title="Settings (⌘,)" @click="app.settingsOpen = true">
           <Settings :size="16" :stroke-width="1.75" />
-        </button>
-        <button type="button" data-testid="open-computers" :class="ICON_BUTTON" aria-label="Computers" title="Computers" @click="app.computers = {}">
-          <Monitor :size="16" :stroke-width="1.75" />
         </button>
         <button type="button" data-testid="open-usage" :class="ICON_BUTTON" aria-label="Usage" title="Usage" @click="app.usageOpen = true">
           <ChartNoAxesColumn :size="16" :stroke-width="1.75" />

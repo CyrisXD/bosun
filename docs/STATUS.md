@@ -27,6 +27,8 @@ Updated 2026-12-18.
 The computer work that was not committed when phase 2 started is on `main`: `8aebffa` (desktops with a live screen, seats and control leases) and `b1fd87d` (M8 follow-up: shell and desktop in separate containers). There is no `wip/computers` branch. Nothing was pushed; the repo has no remote.
 
 ## Support Bosun (2026-12-18)
+- The sidebar's Computers button (a monitor) is gone. Every agent's screen still opens from the palette ("Computers")
+  and from "Open the screen large" on an agent's computer.
 - A speech bubble before the heart, "Send feedback", opens a new issue on github.com/CyrisXD/bosun in the browser
   (`FEEDBACK_URL` in `lib/support.ts`). That repository is private: others can only file issues once it is public.
 - A heart at the end of the sidebar's bottom icon row opens "Support Bosun": a few lines on why funding helps (one

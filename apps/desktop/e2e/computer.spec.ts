@@ -110,7 +110,9 @@ test('the owner watches an agent work on its desktop and takes control', async (
     await expect(page.getByTestId('computer').getByTestId('screen')).toHaveAttribute('data-state', 'live', { timeout: 30_000 })
     await page.getByTestId('computer-toggle').click()
     await expect(page.getByTestId('computer-status')).toHaveText('Sleeping')
-    await page.getByTestId('open-computers').click()
+    await page.keyboard.press('Meta+k')
+    await page.getByTestId('palette').getByPlaceholder('Jump to an agent or run a command').fill('computers')
+    await page.keyboard.press('Enter')
     await expect(page.getByTestId('computers-empty')).toBeVisible()
     await page.keyboard.press('Escape')
 

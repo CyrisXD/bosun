@@ -66,6 +66,14 @@ test('command palette, find and settings', async () => {
   await expect(page.getByTestId('palette')).toBeVisible()
   await page.keyboard.press('Escape')
   await expect(page.getByTestId('palette')).toHaveCount(0)
+  // Computers (every agent's screen) opens from the palette; the sidebar has no button for it.
+  await expect(page.getByTestId('open-computers')).toHaveCount(0)
+  await page.keyboard.press('Meta+k')
+  await page.getByTestId('palette').getByPlaceholder('Jump to an agent or run a command').fill('computers')
+  await page.keyboard.press('Enter')
+  await expect(page.getByTestId('computers-empty')).toBeVisible()
+  await page.keyboard.press('Escape')
+  await expect(page.getByTestId('computers-empty')).toHaveCount(0)
 
   await page.keyboard.press('Meta+f')
   await page.getByPlaceholder('Find in chat').fill('release')

@@ -9,6 +9,7 @@ pub mod choices;
 pub mod clear;
 pub mod computers;
 pub mod config;
+pub mod connectors;
 pub mod control;
 pub mod cookies;
 pub mod db;
@@ -125,6 +126,7 @@ pub struct Daemon {
     pub localtools: localtools::LocalTools,
     /// Simulator setups and live views.
     pub sims: simulators::Sims,
+    pub connectors: connectors::Connectors,
     /// The listener for other devices, on an address the owner picked.
     pub network: network::Network,
     /// Servers being installed over SSH (`servers.rs`).
@@ -270,6 +272,7 @@ pub async fn start(config: Config) -> anyhow::Result<Handle> {
         agents: agents::Agents::default(),
         localtools: localtools::LocalTools::default(),
         sims: simulators::Sims::default(),
+        connectors: connectors::Connectors::default(),
         network: network::Network::default(),
         servers: servers::Servers::default(),
         addr: std::sync::OnceLock::new(),

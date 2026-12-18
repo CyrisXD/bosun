@@ -146,7 +146,13 @@ impl Daemon {
                 })
                 .collect()
         };
-        Ok(McpServer { headers: fill(&m.headers, true)?, env: fill(&m.env, false)?, ..m.clone() })
+        let mut headers = fill(&m.headers, true)?;
+        // A connector: its access token, only for the site it was given for.
+        if !m.oauth.is_empty() && !headers.iter().any(|h| h.name.eq_ignore_ascii_case("authorization")) {
+            let value = self.oauth_header(m)?;
+            headers.push(McpVar { name: "Authorization".into(), value, vault: String::new() });
+        }
+        Ok(McpServer { headers, env: fill(&m.env, false)?, ..m.clone() })
     }
 
     /// The servers as one turn's agent gets them: a URL server with headers points at this
@@ -210,35 +216,61 @@ async fn forward(
     let Some(server) = servers.iter().find(|m| m.name == name && m.enabled && !m.url.is_empty()) else {
         return refuse(StatusCode::NOT_FOUND, "this agent has no such MCP server");
     };
-    let server = match d.mcp_resolved(server) {
-        Ok(s) => s,
-        Err(e) => return refuse(StatusCode::BAD_GATEWAY, &e.message),
-    };
+    let server = server.clone();
+    if !server.oauth.is_empty() {
+        // A token that runs out soon is renewed first; a failure shows in the call below.
+        let _ = d.oauth_fresh(&server.oauth, false).await;
+    }
     let query = query.map(|q| format!("?{q}")).unwrap_or_default();
-    let mut req = http().request(method, format!("{}{query}", server.url)).body(body);
-    let mut out_headers = reqwest::header::HeaderMap::new();
-    for (n, v) in &headers {
-        if PASS_IN.contains(&n.as_str()) {
-            out_headers.append(n, v.clone());
-        }
-    }
-    // The server's own headers win over anything the agent sent under the same name.
-    for h in &server.headers {
-        let (Ok(n), Ok(v)) = (
-            reqwest::header::HeaderName::from_bytes(h.name.as_bytes()),
-            reqwest::header::HeaderValue::from_str(&h.value),
-        ) else {
-            return refuse(StatusCode::BAD_GATEWAY, &format!("{name}: the header {} is not valid", h.name));
-        };
-        out_headers.insert(n, v);
-    }
-    req = req.headers(out_headers);
-    let res = match req.send().await {
-        Ok(r) => r,
-        Err(e) => {
-            return refuse(StatusCode::BAD_GATEWAY, &format!("could not reach {name}: {}", e.without_url()));
+    let send = |server: McpServer| {
+        let (d, method, headers, body, query, name) =
+            (d.clone(), method.clone(), headers.clone(), body.clone(), query.clone(), name.clone());
+        async move {
+            let server = d.mcp_resolved(&server).map_err(|e| refuse(StatusCode::BAD_GATEWAY, &e.message))?;
+            let mut out_headers = reqwest::header::HeaderMap::new();
+            for (n, v) in &headers {
+                if PASS_IN.contains(&n.as_str()) {
+                    out_headers.append(n, v.clone());
+                }
+            }
+            // The server's own headers win over anything the agent sent under the same name.
+            for h in &server.headers {
+                let (Ok(n), Ok(v)) = (
+                    reqwest::header::HeaderName::from_bytes(h.name.as_bytes()),
+                    reqwest::header::HeaderValue::from_str(&h.value),
+                ) else {
+                    return Err(refuse(
+                        StatusCode::BAD_GATEWAY,
+                        &format!("{name}: the header {} is not valid", h.name),
+                    ));
+                };
+                out_headers.insert(n, v);
+            }
+            http()
+                .request(method, format!("{}{query}", server.url))
+                .body(body)
+                .headers(out_headers)
+                .send()
+                .await
+                .map_err(|e| {
+                    refuse(StatusCode::BAD_GATEWAY, &format!("could not reach {name}: {}", e.without_url()))
+                })
         }
     };
+    let mut res = match send(server.clone()).await {
+        Ok(r) => r,
+        Err(r) => return r,
+    };
+    // A connector's token turned down: renew it once and try again.
+    if res.status() == reqwest::StatusCode::UNAUTHORIZED
+        && !server.oauth.is_empty()
+        && d.oauth_fresh(&server.oauth, true).await.is_ok()
+    {
+        res = match send(server.clone()).await {
+            Ok(r) => r,
+            Err(r) => return r,
+        };
+    }
     let mut out = Response::builder().status(res.status());
     for (n, v) in res.headers() {
         if PASS_OUT.contains(&n.as_str()) {

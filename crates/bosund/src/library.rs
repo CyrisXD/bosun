@@ -517,6 +517,7 @@ fn same_server(a: &McpServer, b: &McpServer) -> bool {
         && a.url.trim() == b.url.trim()
         && vars(&a.headers) == vars(&b.headers)
         && vars(&a.env) == vars(&b.env)
+        && a.oauth == b.oauth
 }
 
 /// A server's one line: where it is.
@@ -1177,6 +1178,13 @@ impl Daemon {
         if !m.url.is_empty() && !(m.url.starts_with("http://") || m.url.starts_with("https://")) {
             return Err(RpcErr::invalid(format!("{}: the URL must start with http:// or https://", m.name)));
         }
+        if !m.oauth.is_empty() {
+            if m.url.is_empty() {
+                return Err(RpcErr::invalid(format!("{}: only a URL server signs in", m.name)));
+            }
+            // Its sign-in must exist and be for this site: a client can't point a token elsewhere.
+            self.oauth_header(m)?;
+        }
         self.check_mcp_vars(m)
     }
 
@@ -1249,6 +1257,14 @@ impl Daemon {
         if row.kind != "mcp" {
             return Err(RpcErr::invalid("that is not an MCP server"));
         }
+        // A form that doesn't know about sign-ins keeps the one it has, for the same site.
+        if server.oauth.is_empty()
+            && let Some(old) = self.library_item(id)?.mcp.filter(|o| !o.oauth.is_empty())
+            && reqwest::Url::parse(&old.url).ok().map(|u| u.origin())
+                == reqwest::Url::parse(server.url.trim()).ok().map(|u| u.origin())
+        {
+            server.oauth = old.oauth;
+        }
         self.check_mcp(&mut server)?;
         server.enabled = true;
         if self.db.lib_rows()?.iter().any(|r| r.kind == "mcp" && r.name == server.name && r.id != id) {
@@ -1269,6 +1285,19 @@ impl Daemon {
     pub async fn library_mcp_test(&self, id: &str) -> RpcResult<McpTest> {
         let item = self.library_item(id)?;
         let server = item.mcp.ok_or_else(|| RpcErr::invalid("that is not an MCP server"))?;
+        if !server.oauth.is_empty()
+            && let Err(e) = self.oauth_fresh(&server.oauth, false).await
+        {
+            self.db.lib_set_health(id, "failing", &short(&e.message, 200), None, self.now())?;
+            self.changed_library();
+            return Ok(McpTest {
+                ok: false,
+                server: String::new(),
+                tools: vec![],
+                error: e.message,
+                tokens: 0,
+            });
+        }
         let test = match self.mcp_resolved(&server) {
             Ok(s) => crate::botcfg::mcp_test(&s).await,
             Err(e) => {
@@ -1309,6 +1338,10 @@ impl Daemon {
             _ => {}
         }
         self.db.lib_delete(id)?;
+        // A connector's sign-in goes with it.
+        if let Some(m) = item.mcp.filter(|m| !m.oauth.is_empty()) {
+            self.oauth_drop(&m.oauth);
+        }
         self.changed_library();
         Ok(())
     }

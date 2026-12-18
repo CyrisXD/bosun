@@ -239,6 +239,10 @@ pub const METHODS: &[&str] = &[
     "library.toggle",
     "library.undo",
     "library.take_mcp",
+    "connector.catalog",
+    "connector.search",
+    "connector.connect",
+    "connector.finish",
     "bot.library",
     "bot.skills",
     "mcp.test",
@@ -263,6 +267,7 @@ pub fn router(daemon: Arc<Daemon>) -> Router {
         .route("/health", get(|| async { "ok" }))
         .merge(crate::mcp::routes())
         .merge(crate::mcp_ext::routes())
+        .merge(crate::connectors::routes())
         .merge(crate::workers::routes())
         .merge(crate::routines::routes())
         .merge(crate::screens::routes())
@@ -1599,6 +1604,41 @@ pub async fn dispatch(
             }
             ok(d.library_undo(&p::<P>(params)?.message_id)?)
         }
+        "connector.catalog" => ok(d.connector_catalog()?),
+        "connector.search" => {
+            #[derive(Deserialize)]
+            struct P {
+                query: String,
+            }
+            ok(d.connector_search(&p::<P>(params)?.query).await?)
+        }
+        "connector.connect" => {
+            #[derive(Deserialize)]
+            struct P {
+                #[serde(default)]
+                url: String,
+                #[serde(default)]
+                name: String,
+                #[serde(default)]
+                item_id: Option<String>,
+                #[serde(default)]
+                bot_ids: Vec<String>,
+                #[serde(default)]
+                client_id: Option<String>,
+                #[serde(default)]
+                client_secret: Option<String>,
+            }
+            let P { url, name, item_id, bot_ids, client_id, client_secret } = p(params)?;
+            let client = client_id.map(|id| (id, client_secret));
+            ok(d.connector_connect(&url, &name, item_id, bot_ids, client).await?)
+        }
+        "connector.finish" => {
+            #[derive(Deserialize)]
+            struct P {
+                address: String,
+            }
+            ok(d.connector_finish(&p::<P>(params)?.address).await?)
+        }
         "library.take_mcp" => {
             // Try a bot's kept servers again (Move to Library); the ones that still fail stay.
             let id = p::<BotP>(params)?.bot_id;
@@ -1639,7 +1679,15 @@ pub async fn dispatch(
             }
             // The name matters to a variable kept in the vault: only its own server may use it.
             let name = if name.is_empty() { "test".into() } else { name };
-            let server = bosun_proto::McpServer { name, command, url, enabled: true, headers, env };
+            let server = bosun_proto::McpServer {
+                name,
+                command,
+                url,
+                enabled: true,
+                headers,
+                env,
+                oauth: String::new(),
+            };
             let server = d.mcp_resolved(&server)?;
             ok(crate::botcfg::mcp_test(&server).await)
         }

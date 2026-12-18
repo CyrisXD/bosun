@@ -511,6 +511,10 @@ proto! {
         /// Environment variables a command server starts with, like an API token.
         #[serde(default)]
         pub env: Vec<McpVar>,
+        /// A URL server signed in with OAuth (a connector): the key its tokens are kept under,
+        /// sealed in the daemon. Bosun adds the access token on the way, as for headers.
+        #[serde(default)]
+        pub oauth: String,
     }
 
     /// A header or environment variable of an MCP server: a plain value, or a vault entry
@@ -682,6 +686,45 @@ proto! {
         /// The schedule in plain words, or what is wrong with the expression.
         pub words: String,
         pub next: Vec<i64>,
+    }
+
+    /// A service in the connector catalogue, or a remote server found in the MCP Registry.
+    pub struct ConnectorEntry {
+        /// The catalogue's id (`linear`), or the registry's name (`com.notion/mcp`).
+        pub id: String,
+        pub name: String,
+        pub description: String,
+        pub url: String,
+        /// "oauth" (sign in), "token" (paste a key) or "none". "" when not known before trying.
+        pub auth: String,
+        /// For "token": where to get one.
+        #[serde(default)]
+        pub help: String,
+        /// For "token" or registry headers: the header the key goes in, and what comes before it.
+        #[serde(default)]
+        pub header: String,
+        #[serde(default)]
+        pub prefix: String,
+        /// The service's site.
+        #[serde(default)]
+        pub site: String,
+        /// The library item already set up for this URL, if any.
+        #[serde(default)]
+        pub item_id: Option<String>,
+    }
+
+    /// What `connector.connect` did: the sign-in page to open, or the item it added at once.
+    pub struct ConnectorStart {
+        /// Open this in the browser; the item is added when the service sends the browser back.
+        #[serde(default)]
+        pub auth_url: String,
+        /// Where the service sends the browser back. On another machine than the browser, paste
+        /// the address the browser ends up on into `connector.finish`.
+        #[serde(default)]
+        pub redirect: String,
+        /// Added at once: a server that needs no sign-in.
+        #[serde(default)]
+        pub item: Option<LibraryItem>,
     }
 
     /// The outcome of trying an MCP server.

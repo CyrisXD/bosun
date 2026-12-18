@@ -566,6 +566,7 @@ impl Daemon {
                     enabled: true,
                     headers: vec![],
                     env: vec![],
+                    oauth: String::new(),
                 },
                 bot_ids: self.bot_ids(args)?,
             },

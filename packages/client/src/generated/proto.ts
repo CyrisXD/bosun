@@ -455,6 +455,53 @@ term_id: string | null, started_at: number | null, exit_code: number | null,
 ports: Array<number>, };
 
 /**
+ * A service in the connector catalogue, or a remote server found in the MCP Registry.
+ */
+export type ConnectorEntry = { 
+/**
+ * The catalogue's id (`linear`), or the registry's name (`com.notion/mcp`).
+ */
+id: string, name: string, description: string, url: string, 
+/**
+ * "oauth" (sign in), "token" (paste a key) or "none". "" when not known before trying.
+ */
+auth: string, 
+/**
+ * For "token": where to get one.
+ */
+help: string, 
+/**
+ * For "token" or registry headers: the header the key goes in, and what comes before it.
+ */
+header: string, prefix: string, 
+/**
+ * The service's site.
+ */
+site: string, 
+/**
+ * The library item already set up for this URL, if any.
+ */
+item_id: string | null, };
+
+/**
+ * What `connector.connect` did: the sign-in page to open, or the item it added at once.
+ */
+export type ConnectorStart = { 
+/**
+ * Open this in the browser; the item is added when the service sends the browser back.
+ */
+auth_url: string, 
+/**
+ * Where the service sends the browser back. On another machine than the browser, paste
+ * the address the browser ends up on into `connector.finish`.
+ */
+redirect: string, 
+/**
+ * Added at once: a server that needs no sign-in.
+ */
+item: LibraryItem | null, };
+
+/**
  * What a cron expression means and when it fires next.
  */
 export type CronPreview = { valid: boolean, 
@@ -881,7 +928,12 @@ headers: Array<McpVar>,
 /**
  * Environment variables a command server starts with, like an API token.
  */
-env: Array<McpVar>, };
+env: Array<McpVar>, 
+/**
+ * A URL server signed in with OAuth (a connector): the key its tokens are kept under,
+ * sealed in the daemon. Bosun adds the access token on the way, as for headers.
+ */
+oauth: string, };
 
 /**
  * The outcome of trying an MCP server.

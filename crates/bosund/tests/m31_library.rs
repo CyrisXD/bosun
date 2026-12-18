@@ -160,6 +160,7 @@ async fn first_start_moves_bots_skills_and_servers_into_the_library_once() {
         enabled: on,
         headers: vec![],
         env: vec![],
+        oauth: String::new(),
     };
     for (bot, servers, off) in [
         (&a, vec![server("gh", "gh-mcp", true), server("db", "db-mcp", true)], vec!["review.md"]),
@@ -614,6 +615,7 @@ async fn a_failed_move_does_not_stop_the_daemon_and_is_tried_again() {
         enabled: true,
         headers: vec![],
         env: vec![],
+        oauth: String::new(),
     }];
     h.daemon.db.save_bot(&row).unwrap();
     h.daemon.db.with(|c| c.execute("DELETE FROM kv WHERE key LIKE 'library.migrated%'", [])).unwrap();

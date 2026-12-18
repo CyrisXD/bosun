@@ -10,7 +10,8 @@ import { AREA, FIELD, ICON, WIDE } from '../../lib/botEdit'
 import { parseMcpSetup } from '../../lib/mcpPaste'
 import type { HostConn } from '../../store'
 
-const props = defineProps<{ host: HostConn; item?: LibraryItem | null }>()
+/** `start`: a new server's address, and the header its key goes in (`prefix` comes before the key). */
+const props = defineProps<{ host: HostConn; item?: LibraryItem | null; start?: { name: string; url: string; header: string; prefix: string } | null }>()
 const emit = defineEmits<{ saved: [item: LibraryItem]; cancel: [] }>()
 const call = props.host.client.call.bind(props.host.client)
 
@@ -36,12 +37,17 @@ function load(): void {
   name.value = s?.name ?? ''
   target.value = s ? s.url || s.command : ''
   rows.value = s ? (s.url ? s.headers : s.env).map((x) => ({ name: x.name, value: x.value, secret: !!x.vault, vault: x.vault })) : []
+  if (!s && props.start) {
+    name.value = props.start.name
+    target.value = props.start.url
+    rows.value = props.start.header ? [{ name: props.start.header, value: props.start.prefix, secret: true, vault: '' }] : []
+  }
   paste.value = ''
   pasteNote.value = ''
   result.value = null
   error.value = ''
 }
-watch(() => props.item?.id, load, { immediate: true })
+watch(() => `${props.item?.id ?? ''}|${props.start?.url ?? ''}`, load, { immediate: true })
 
 function readPaste(): void {
   const found = parseMcpSetup(paste.value)
@@ -83,7 +89,7 @@ async function server(): Promise<{ server: McpServer; replaced: string[] }> {
   // A header's key is kept for the server's site; a variable's under an origin of this server's
   // own that names no real site (the daemon checks both).
   const vars = await storedVars(n, isUrl(t) ? t : `https://${n.toLowerCase()}.mcp-env.invalid`, replaced)
-  return { server: { name: n, command: isUrl(t) ? '' : t, url: isUrl(t) ? t : '', enabled: true, headers: isUrl(t) ? vars : [], env: isUrl(t) ? [] : vars }, replaced }
+  return { server: { name: n, command: isUrl(t) ? '' : t, url: isUrl(t) ? t : '', enabled: true, headers: isUrl(t) ? vars : [], env: isUrl(t) ? [] : vars, oauth: props.item?.mcp?.oauth ?? '' }, replaced }
 }
 async function save(): Promise<void> {
   if (!name.value.trim() || !target.value.trim()) return
@@ -124,7 +130,7 @@ function resultText(r: McpTest | 'testing'): string {
 
 <template>
   <form data-testid="mcp-form" @submit.prevent="save">
-    <template v-if="!item">
+    <template v-if="!item && !start">
       <textarea
         v-model="paste" rows="3" placeholder="Paste setup text: claude mcp add …, Codex TOML, or JSON with url and headers" aria-label="Paste setup text"
         data-testid="mcp-paste" :class="AREA" class="font-mono text-[12px] leading-[18px]" @input="readPaste" />

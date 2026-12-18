@@ -2097,3 +2097,20 @@ the owner's view the same. Swift's macro sandbox is turned off only inside Bosun
 (through `XCODE_XCCONFIG_FILE`), because a sandbox cannot start inside another; the outer wall is
 what keeps the agent in.
 
+
+## 2026-12-18 Connectors are library MCP servers that sign in with OAuth
+- Choice: a connector is a URL MCP server in the library with `oauth` set. Bosun follows the MCP
+  authorization spec: the server's 401 leads to its sign-in server, Bosun registers itself there
+  (dynamic client registration, a loopback redirect to `/oauth/callback` on the daemon) and signs in
+  with PKCE. Tokens are sealed with the vault key in their own table (`oauth_tokens`), not as vault
+  entries, so no agent or vault request can ask for them. `/mcp-ext` adds the access token, only for
+  the site it was given for, renews it a minute early and once more on a 401.
+- Why: no new concept for agents (they already get MCP servers through `/mcp-ext`), and one click
+  for the services that allow self-registration: 16 checked on 2026-12-18 (Linear, Notion, Atlassian,
+  Sentry, Vercel, Supabase, Stripe, Canva, monday, Intercom, Zapier, Webflow, Wix, Cloudflare,
+  Granola; Hugging Face needs no sign-in). Figma answers 403 to new clients, so it is not listed.
+  GitHub, Slack, Asana, HubSpot and Box have no self-registration: GitHub takes a personal token;
+  the others need Bosun's own app with each (later), or a client ID the owner brings
+  (`connector.connect` takes one).
+- The catalogue is a fixed list in `connectors.rs`; search covers remote servers in the official
+  MCP Registry. A browser on another machine than the daemon pastes the address it ends on.

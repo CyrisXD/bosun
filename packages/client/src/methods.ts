@@ -1,4 +1,6 @@
 import type {
+  ConnectorEntry,
+  ConnectorStart,
   IsolationSupport,
   Server,
   ServerAlternatives,
@@ -368,6 +370,13 @@ export interface Methods {
   'library.mcp.add': [{ server: McpServer; bot_ids?: string[] }, LibraryItem]
   'library.mcp.update': [{ id: string; server: McpServer }, LibraryItem]
   'library.delete': [{ id: string }, Record<string, never>]
+  'connector.catalog': [Record<string, never>, ConnectorEntry[]]
+  'connector.search': [{ query: string }, ConnectorEntry[]]
+  'connector.connect': [
+    { url?: string; name?: string; item_id?: string; bot_ids?: string[]; client_id?: string; client_secret?: string },
+    ConnectorStart,
+  ]
+  'connector.finish': [{ address: string }, LibraryItem]
   'library.assign': [{ id: string; mode: 'all' | 'some' | 'none'; bot_ids?: string[] }, LibraryItem]
   'library.toggle': [{ id: string; bot_id: string; on: boolean }, LibraryItem]
   'library.undo': [{ message_id: string }, Message]

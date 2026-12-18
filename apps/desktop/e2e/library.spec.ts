@@ -115,6 +115,7 @@ test('the Library: skills written, imported and given; MCP servers pasted, kept 
     await page.locator('[data-settings-tab="mcp"]').click()
     await expect(page.getByTestId('library-empty')).toBeVisible()
     await page.getByTestId('library-add').click()
+    await page.getByTestId('connector-manual').click()
     await page.getByTestId('mcp-paste').fill(`claude mcp add --transport http --scope user nurb ${nurbUrl} --header "Authorization: Bearer fake-nurb-token"`)
     await expect(page.getByTestId('mcp-paste-note')).toHaveText('Read a URL server with 1 header; the secret goes in the vault.')
     await expect(page.getByTestId('mcp-name')).toHaveValue('nurb')
@@ -139,6 +140,7 @@ test('the Library: skills written, imported and given; MCP servers pasted, kept 
 
     // A command server; "bosun" is Bosun's own name and refused.
     await page.getByTestId('library-add').click()
+    await page.getByTestId('connector-manual').click()
     const form = page.getByTestId('mcp-form').first()
     await form.getByTestId('mcp-name').fill('bosun')
     await form.getByTestId('mcp-target').fill(`${FAKE} --mcp-server`)

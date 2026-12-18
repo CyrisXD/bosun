@@ -798,6 +798,7 @@ mod tests {
             enabled: true,
             headers: vec![],
             env: vec![],
+            oauth: String::new(),
         };
         let mounts = vec![PathBuf::from("/Users/me/proj")];
         let out = mcp_in_vm(

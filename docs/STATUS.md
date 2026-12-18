@@ -26,6 +26,22 @@ Updated 2026-12-18.
 
 The computer work that was not committed when phase 2 started is on `main`: `8aebffa` (desktops with a live screen, seats and control leases) and `b1fd87d` (M8 follow-up: shell and desktop in separate containers). There is no `wip/computers` branch. Nothing was pushed; the repo has no remote.
 
+## Connectors (2026-12-18)
+- Settings, Library: "MCP servers" is now "Connectors". Add shows a catalogue: 15 services that sign
+  in with one click (Linear, Notion, Jira & Confluence, Sentry, Vercel, Supabase, Stripe, Canva,
+  monday.com, Intercom, Zapier, Webflow, Wix, Cloudflare, Granola), GitHub with a personal token, and
+  Hugging Face with no sign-in. The search box also searches the MCP Registry, or takes a server's URL.
+- Connect opens the service's sign-in in the browser; the daemon takes the browser back at
+  `/oauth/callback`, keeps the tokens sealed (`oauth_tokens`), adds the server to the library, tests
+  it, and the page opens it to pick which agents use it. "Sign in again" on a connector redoes it.
+- Agents still get only an address on the daemon (`/mcp-ext`); Bosun adds the token there, only for
+  the site it was given for, and renews it. Deleting a connector drops its sign-in.
+- RPC: `connector.catalog`, `connector.search`, `connector.connect`, `connector.finish`.
+- Checked against the real services: each of the 15 registered Bosun and showed its own consent page
+  (no account signed in). Not checked: a full sign-in with a real account.
+- Tests: `m42_connectors` (fake OAuth server: discovery, registration, PKCE, callback, the token in
+  the proxy, renewal on 401, site pinning, delete), `e2e/connectors.spec.ts`.
+
 ## Support Bosun (2026-12-18)
 - The sidebar's Computers button (a monitor) is gone. Every agent's screen still opens from the palette ("Computers")
   and from "Open the screen large" on an agent's computer.

@@ -3,7 +3,7 @@ import type { Bot, LibraryItem } from '@bosun/client'
 
 export type LibraryKind = 'skill' | 'mcp' | 'tool'
 
-export const KIND_LABEL: Record<LibraryKind, string> = { skill: 'Skills', mcp: 'MCP servers', tool: 'Tools' }
+export const KIND_LABEL: Record<LibraryKind, string> = { skill: 'Skills', mcp: 'Connectors', tool: 'Tools' }
 
 /** "3.1k" for 3100. */
 export function tokenCount(n: number): string {

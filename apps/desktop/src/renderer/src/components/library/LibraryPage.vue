@@ -12,10 +12,10 @@ import { app, selectedHost } from '../../store'
 import ToolSetup from '../ToolSetup.vue'
 import EmptyState from '../settings/EmptyState.vue'
 import AddSkill from './AddSkill.vue'
+import ConnectorAdd from './ConnectorAdd.vue'
 import LibraryBack from './LibraryBack.vue'
 import LibraryDetail from './LibraryDetail.vue'
 import LibraryRow from './LibraryRow.vue'
-import McpForm from './McpForm.vue'
 
 const props = defineProps<{ kind: LibraryKind }>()
 const host = computed(() => selectedHost.value ?? app.hosts.find((h) => h.local) ?? app.hosts[0] ?? null)
@@ -99,15 +99,15 @@ async function importClaude(): Promise<void> {
 }
 const HINT: Record<LibraryKind, string> = {
   skill: 'Know-how an agent reads only when the work calls for it, so each costs little until used.',
-  mcp: 'Tools from other apps. Every agent that has one pays for its tool list each turn.',
+  mcp: 'Apps your agents work in: sign in once, then pick which agents use each. Every agent that has one pays for its tool list each turn.',
   tool: 'Free programs that run on this machine, given to the agents you pick.',
 }
 const EMPTY_TEXT: Record<LibraryKind, string> = {
   skill: 'No skills yet. A skill is a SKILL.md that tells an agent how to do one kind of work.',
-  mcp: 'No MCP servers yet. Paste the setup text a server gives you to add it.',
+  mcp: 'No connectors yet. Add one to let agents work in Linear, Notion, GitHub and more.',
   tool: 'No tools on this machine.',
 }
-const ADD_TITLE: Record<LibraryKind, string> = { skill: 'Add a skill', mcp: 'Add an MCP server', tool: '' }
+const ADD_TITLE: Record<LibraryKind, string> = { skill: 'Add a skill', mcp: 'Add a connector', tool: '' }
 </script>
 
 <template>
@@ -118,7 +118,7 @@ const ADD_TITLE: Record<LibraryKind, string> = { skill: 'Add a skill', mcp: 'Add
         <div class="flex flex-wrap items-center gap-2 pb-3">
           <label class="relative min-w-[160px] flex-1">
             <Search :size="14" :stroke-width="1.75" class="pointer-events-none absolute top-1/2 left-2.5 -translate-y-1/2 text-muted-foreground" />
-            <input v-model="query" type="search" :placeholder="`Search ${kind === 'mcp' ? 'servers' : kind === 'skill' ? 'skills' : 'tools'}`" aria-label="Search" data-testid="library-search" :class="FIELD" class="!max-w-none pl-8" />
+            <input v-model="query" type="search" :placeholder="`Search ${kind === 'mcp' ? 'connectors' : kind === 'skill' ? 'skills' : 'tools'}`" aria-label="Search" data-testid="library-search" :class="FIELD" class="!max-w-none pl-8" />
           </label>
           <label class="flex h-8 shrink-0 items-center rounded-lg border border-input pl-2.5 text-[13px] text-muted-foreground focus-within:border-ring">
             Used by
@@ -146,10 +146,10 @@ const ADD_TITLE: Record<LibraryKind, string> = { skill: 'Add a skill', mcp: 'Add
       </div>
 
       <div v-if="adding && host" class="min-w-0" data-testid="library-adding">
-        <LibraryBack v-if="!wide" :label="kind === 'skill' ? 'All skills' : 'All MCP servers'" @back="((adding = false), (openId = ''))" />
+        <LibraryBack v-if="!wide" :label="kind === 'skill' ? 'All skills' : 'All connectors'" @back="((adding = false), (openId = ''))" />
         <h3 class="pb-4 text-[17px] leading-6 font-medium">{{ ADD_TITLE[kind] }}</h3>
         <AddSkill v-if="kind === 'skill'" :host="host" @added="added" @imported="load" @cancel="adding = false" />
-        <McpForm v-else :host="host" @saved="added" @cancel="adding = false" />
+        <ConnectorAdd v-else :host="host" :items="items" @added="added" @open="(id) => ((openId = id), (adding = false))" @cancel="adding = false" />
       </div>
       <LibraryDetail v-else-if="open && host" :host="host" :item="open" :bots="bots" :wide="wide" @close="openId = ''" @changed="changed" @deleted="((openId = ''), load())" />
     </div>

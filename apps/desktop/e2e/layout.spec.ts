@@ -477,7 +477,7 @@ test('app settings are a page with a grouped nav; models are searched in a list;
     await page.getByTestId('open-settings').click()
     const settings = page.getByTestId('settings')
     await expect(settings).toHaveAttribute('data-tab', 'general')
-    await expect(settings.locator('[data-settings-tab]')).toHaveText(['General', 'Appearance', 'Skills', 'MCP servers', 'Tools', 'Harnesses', 'Local engines', 'Vault', 'Hosts', 'Devices'])
+    await expect(settings.locator('[data-settings-tab]')).toHaveText(['General', 'Appearance', 'Skills', 'Connectors', 'Tools', 'Harnesses', 'Local engines', 'Vault', 'Hosts', 'Devices'])
     await expect(settings.getByTestId('settings-nav-group').locator('h3')).toHaveText(['App', 'Library', 'Models', 'Security', 'Machines'])
     const box = (await settings.boundingBox())!
     const view = page.viewportSize() ?? (await page.evaluate(() => ({ width: window.innerWidth, height: window.innerHeight })))

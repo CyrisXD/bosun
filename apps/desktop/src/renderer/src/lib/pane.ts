@@ -45,7 +45,8 @@ export const panes = reactive<Record<string, LivePane>>({})
 export const tabs = reactive<Record<string, { list: string[]; active: string }>>({})
 let tabSeq = 0
 /** Where on screen the pane in view goes: the Browser tab's body. Empty key: none is in view. */
-export const slot = reactive({ key: '', x: 0, y: 0, w: 0, h: 0, dragging: false })
+/** `tabW`: the Browser tab's width, even with no page in it (a new page starts at it). */
+export const slot = reactive({ key: '', x: 0, y: 0, w: 0, h: 0, dragging: false, tabW: 0 })
 
 const botKey = (host: HostConn, botId: string): string => `${host.key}:${botId}`
 /** The key of a bot's tab in front: the one the host and the bot's tools mean. */

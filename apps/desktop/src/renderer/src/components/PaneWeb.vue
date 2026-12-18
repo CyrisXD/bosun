@@ -3,8 +3,9 @@
 // the pane (loads what it is pointed at), tells the host where the owner went in it, and carries
 // out what a bot's tools ask of the page.
 import type { PaneRequest } from '@bosun/client'
-import { onBeforeUnmount, onMounted, ref, watch } from 'vue'
-import { type LivePane, PARTITION, isFront, servePane, toHost, toLoad } from '../lib/pane'
+import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
+import { type LivePane, PARTITION, isFront, servePane, slot, toHost, toLoad } from '../lib/pane'
+import { DESKTOP_AGENT, PHONE_AGENT, PHONE_BELOW, isLocalSite } from '../lib/paneDevice'
 import { APP_DEVICE } from '../lib/paneUrl'
 import type { HostConn } from '../store'
 
@@ -22,6 +23,7 @@ interface Web extends HTMLElement {
   executeJavaScript(code: string, userGesture?: boolean): Promise<unknown>
   insertText(text: string): Promise<void>
   getWebContentsId(): number
+  setUserAgent(agent: string): void
 }
 
 const props = defineProps<{ entry: LivePane; host: HostConn }>()
@@ -30,6 +32,17 @@ const web = ref<Web>()
 const first = toLoad(props.host, props.entry.pane.src)
 let ready = false
 let waiting = ''
+
+// Narrow, the pane is a phone to the sites in it: a site that picks its layout by the device it
+// is asked by (not only by the width, which every page sees anyway) sends its phone page. The
+// width counts once the owner lets go of the panel's edge, and only while the pane is in view.
+const shownWidth = computed(() => (slot.key === props.entry.key && !slot.dragging ? slot.w : 0))
+// A new page starts as wide as the Browser tab is now (every tab of it has that width), even
+// before it is placed there.
+const phoneNow = ref(slot.tabW > 0 && slot.tabW < PHONE_BELOW)
+/** The device the page in it was loaded as. */
+let loadedAsPhone = phoneNow.value
+const firstAgent = phoneNow.value ? PHONE_AGENT : DESKTOP_AGENT
 let reportTimer = 0
 
 const sleep = (ms: number): Promise<void> => new Promise((r) => setTimeout(r, ms))
@@ -103,6 +116,7 @@ const on: Record<string, (e: WebEvent) => void> = {
   },
   'did-start-navigation': (e) => {
     if (!e.isMainFrame || e.isInPlace) return
+    loadedAsPhone = phoneNow.value
     props.entry.errors = []
     props.entry.failed = ''
   },
@@ -179,6 +193,28 @@ async function carryOut(r: PaneRequest): Promise<unknown> {
   }
 }
 
+// The pane crossed the phone width: later pages load as the other device. The page in it loads
+// again when it does not fit (a desktop page squeezed until it scrolls sideways) or is a phone page
+// in a wide pane. A page on this machine (a project's file, a dev server) is left as it is:
+// reloading would lose its state, and its own CSS decides its layout.
+watch(shownWidth, async (width) => {
+  const w = web.value
+  if (!width || !w) return
+  const phone = width < PHONE_BELOW
+  if (phone === phoneNow.value) return
+  phoneNow.value = phone
+  w.setUserAgent(phone ? PHONE_AGENT : DESKTOP_AGENT)
+  if (!ready || props.entry.failed) return
+  const url = w.getURL()
+  if (!/^https?:/.test(url) || isLocalSite(toHost(props.host, url), APP_DEVICE)) return
+  const reload = props.entry.loading
+    ? loadedAsPhone !== phone
+    : phone
+    ? await w.executeJavaScript('document.documentElement.scrollWidth > innerWidth + 8').then(Boolean, () => false)
+    : loadedAsPhone
+  if (reload && phoneNow.value === phone) w.reload()
+})
+
 // Pointed at a new page (by the owner or the bot): load it.
 watch(
   () => props.entry.pane.rev,
@@ -208,5 +244,5 @@ onBeforeUnmount(() => {
 </script>
 
 <template>
-  <webview ref="web" :src="first" :partition="PARTITION" class="size-full bg-white" />
+  <webview ref="web" :src="first" :partition="PARTITION" :useragent="firstAgent" class="size-full bg-white" :data-device="phoneNow ? 'phone' : 'desktop'" />
 </template>

@@ -13,6 +13,11 @@ const started = Date.now()
 const PANE_PARTITION = 'persist:bosun-pane'
 /** Under the desktop tests the app stays in the background: no Dock icon, never takes focus. */
 const QUIET = Boolean(process.env.BOSUN_E2E) && !process.env.BOSUN_E2E_FOREGROUND
+// Tests only: names that go to a stand-in server on this machine (Chromium's host resolver rules),
+// so a test can show the pane a site that is not this machine's.
+if (process.env.BOSUN_E2E && process.env.BOSUN_E2E_HOST_RULES) {
+  app.commandLine.appendSwitch('host-resolver-rules', process.env.BOSUN_E2E_HOST_RULES)
+}
 
 function createWindow(): void {
   const win = new BrowserWindow({
@@ -254,6 +259,20 @@ void app.whenReady().then(() => {
   pane.setPermissionRequestHandler((_contents, _permission, done) => done(false))
   pane.setPermissionCheckHandler(() => false)
   pane.on('will-download', (event) => event.preventDefault())
+  // A pane that is a phone (narrow; see the renderer's paneDevice) says so in the client hints
+  // too, as Chrome on Android does: sites that ask them, not the user agent, then agree.
+  pane.webRequest.onBeforeSendHeaders((details, done) => {
+    const headers = details.requestHeaders
+    const agent = headers['User-Agent'] ?? ''
+    if (/ Mobile Safari\//.test(agent) && /Android/.test(agent)) {
+      for (const k of Object.keys(headers)) {
+        if (/^sec-ch-ua-(mobile|platform)$/i.test(k)) delete headers[k]
+      }
+      headers['Sec-CH-UA-Mobile'] = '?1'
+      headers['Sec-CH-UA-Platform'] = '"Android"'
+    }
+    done({ requestHeaders: headers })
+  })
   // The app is not packaged, so the Dock would show Electron's own icon.
   if (process.platform === 'darwin') app.dock?.setIcon(icon)
   // An accessory app has no Dock icon and is not made active when its window opens.

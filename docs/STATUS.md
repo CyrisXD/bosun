@@ -26,6 +26,18 @@ Updated 2026-12-18.
 
 The computer work that was not committed when phase 2 started is on `main`: `8aebffa` (desktops with a live screen, seats and control leases) and `b1fd87d` (M8 follow-up: shell and desktop in separate containers). There is no `wip/computers` branch. Nothing was pushed; the repo has no remote.
 
+## Browser pane: a phone when narrow (2026-12-18)
+- Pages already reflowed with the panel (the page's width is the pane's). Sites that pick their
+  layout by the device (user agent, client hints) sent desktop pages squeezed into the pane.
+  Under 640 px the pane is now Chrome on Android to sites: its user agent, and `Sec-CH-UA-Mobile:
+  ?1` / `Sec-CH-UA-Platform: "Android"` set by the main process. A new page starts at the Browser
+  tab's width. When the owner lets go of the panel edge across 640 px, a site's page loads again
+  if it does not fit (scrolls sideways) or is a phone page in a wide pane; a page on this machine
+  (project file, dev server) is never reloaded by this.
+- `e2e/pane-device.spec.ts` (a site that picks by device, behind `BOSUN_E2E_HOST_RULES`); checked
+  by hand on Wikipedia (its mobile skin at 420 px). Gap: `navigator.userAgentData` in the page
+  still says desktop.
+
 ## Owner's list, 2026-12-18
 - **VM sign-in**: already done on 2026-12-15: every VM bot uses one Claude Code token from
   `claude setup-token` (valid a year, never refreshed), sealed with the vault key.

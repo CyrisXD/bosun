@@ -48,6 +48,7 @@ const act = (what: 'back' | 'forward' | 'reload'): void => paneDo(key.value, wha
 const holder = ref<HTMLElement>()
 function measure(): void {
   const el = holder.value
+  if (el) slot.tabW = el.getBoundingClientRect().width
   if (!el || !entry.value || entry.value.blank) {
     if (slot.key === key.value || !entry.value) slot.key = ''
     return

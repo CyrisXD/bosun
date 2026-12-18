@@ -2049,6 +2049,12 @@ that fails to load as "Picture no longer available", so they read the same.
 - Follow-up: outside contributions need a contributor agreement before they are merged, or the
   owner can no longer relicense alone.
 
+## 2026-12-18 The narrow browser pane is a phone
+- Under 640 px the pane says it is Chrome on Android (the same engine), as Edge's sidebar does,
+  rather than zooming pages out. A page already open reloads only when it does not fit or is a
+  phone page made wide, and never on this machine, so a form or a dev server's state is not lost
+  just by moving the panel's edge.
+
 ## 2026-12-18 One panel width again; tabs over one bot page; what runs in a VM
 - **One width for the right panel.** Per-mode widths came back once and the owner found the
   chat jumping on every mode change. The panel has one width the owner sets; content adapts.

@@ -26,6 +26,12 @@ Updated 2026-12-18.
 
 The computer work that was not committed when phase 2 started is on `main`: `8aebffa` (desktops with a live screen, seats and control leases) and `b1fd87d` (M8 follow-up: shell and desktop in separate containers). There is no `wip/computers` branch. Nothing was pushed; the repo has no remote.
 
+## Support Bosun (2026-12-18)
+- A heart at the end of the sidebar's bottom icon row opens "Support Bosun": a few lines on why funding helps (one
+  person builds and maintains Bosun) and a button per way to give, opened in the system browser: GitHub Sponsors,
+  Buy Me a Coffee, Patreon, Ko-fi. The links are one constant, `SUPPORT_LINKS` in `apps/desktop/src/renderer/src/lib/support.ts`.
+- Test: `e2e/support.spec.ts`; screenshot `docs/screenshots/support-dialog.png`.
+
 ## Bosun sets an agent's isolation (2026-12-18)
 - `bot_create` and `bot_update` take `isolation` (host, sandboxed or vm). Before, Bosun had no way to set it: asked for
   a sandboxed and a VM tester, it made both on the host and only wrote "you run in a VM" into their instructions.

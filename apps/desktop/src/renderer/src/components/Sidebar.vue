@@ -9,7 +9,7 @@ import type { Bot, Group, Project, SideLayout, SideSection, Worker } from '@bosu
 import { BotFace, faceForStatus } from '@bosun/ui'
 import { sectionIcon } from '@bosun/ui/lib/sectionIcons'
 import {
-  ArrowUpDown, ChartNoAxesColumn, Check, ChevronDown, ChevronRight, Folder, FolderOpen, Monitor, PanelLeftClose, PanelLeftOpen, Plus, Search, Settings,
+  ArrowUpDown, ChartNoAxesColumn, Check, ChevronDown, ChevronRight, Folder, FolderOpen, Heart, Monitor, PanelLeftClose, PanelLeftOpen, Plus, Search, Settings,
 } from 'lucide-vue-next'
 import { DropdownMenuContent, DropdownMenuItem, DropdownMenuPortal, DropdownMenuRoot, DropdownMenuSeparator, DropdownMenuTrigger } from 'reka-ui'
 import { computed, nextTick, ref, watch } from 'vue'
@@ -26,6 +26,7 @@ import {
 import { markRead, markUnread, showsUnread } from '../lib/unread'
 import RowMenu from './RowMenu.vue'
 import SideDialog, { type SideAsk } from './SideDialog.vue'
+import SupportDialog from './SupportDialog.vue'
 
 interface Row extends SideEntry {
   host: HostConn
@@ -601,6 +602,8 @@ function nudge(e: KeyboardEvent): void {
 const ROW = 'flex h-[52px] min-w-0 flex-1 items-center gap-2.5 rounded-xl px-2 text-left'
 const MENU_ITEM = 'flex h-8 cursor-default items-center gap-2 rounded-lg px-2.5 outline-none data-[highlighted]:bg-accent'
 const MENU_BOX = 'no-drag z-50 w-44 rounded-xl border border-border bg-popover p-1 text-[13px] outline-none'
+/** The Support Bosun dialog, opened from the heart at the bottom. */
+const supportOpen = ref(false)
 const ICON_BUTTON = 'grid size-8 shrink-0 place-items-center rounded-lg text-muted-foreground outline-none hover:bg-accent hover:text-foreground data-[state=open]:bg-accent'
 </script>
 
@@ -904,8 +907,12 @@ const ICON_BUTTON = 'grid size-8 shrink-0 place-items-center rounded-lg text-mut
         <button type="button" data-testid="open-usage" :class="ICON_BUTTON" aria-label="Usage" title="Usage" @click="app.usageOpen = true">
           <ChartNoAxesColumn :size="16" :stroke-width="1.75" />
         </button>
+        <button type="button" data-testid="open-support" :class="ICON_BUTTON" aria-label="Support Bosun" title="Support Bosun" @click="supportOpen = true">
+          <Heart :size="16" :stroke-width="1.75" />
+        </button>
       </div>
     </div>
     <SideDialog v-model:ask="ask" />
+    <SupportDialog v-model:open="supportOpen" />
   </aside>
 </template>

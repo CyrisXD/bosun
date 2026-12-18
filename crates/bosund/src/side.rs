@@ -10,6 +10,9 @@ use crate::Daemon;
 use crate::error::{RpcErr, RpcResult};
 
 const KEY: &str = "side_layout";
+/// The list of every machine an app connects to, as one (the app's "All machines together"):
+/// kept on the owner's own computer, its rows named `bot:<host id>/<bot id>`.
+const KEY_ALL: &str = "side_layout_all";
 pub const KINDS: [&str; 4] = ["project", "bot", "automation", "group"];
 pub const NAME_MAX: usize = 60;
 const MAX_SECTIONS: usize = 50;
@@ -53,9 +56,14 @@ fn clean_name(name: &str, what: &str) -> RpcResult<String> {
     Ok(n.to_string())
 }
 
-/// Row keys are `bot:<id>` or `group:<id>`.
+/// Row keys are `bot:<id>` or `group:<id>`; in the list of every machine, `bot:<host id>/<id>`.
 fn row_key_ok(key: &str) -> bool {
-    key.strip_prefix("bot:").or_else(|| key.strip_prefix("group:")).is_some_and(id_ok)
+    key.strip_prefix("bot:").or_else(|| key.strip_prefix("group:")).is_some_and(|rest| {
+        match rest.split_once('/') {
+            Some((host, id)) => id_ok(host) && id_ok(id),
+            None => id_ok(rest),
+        }
+    })
 }
 
 /// Check a layout an app sent and tidy what can be tidied: refs to folders or sections that are
@@ -138,8 +146,12 @@ pub fn validate(mut l: SideLayout) -> RpcResult<SideLayout> {
 
 impl Daemon {
     fn stored_side(&self) -> SideLayout {
+        self.stored_layout(KEY)
+    }
+
+    fn stored_layout(&self, key: &str) -> SideLayout {
         self.db
-            .kv_get(KEY)
+            .kv_get(key)
             .ok()
             .flatten()
             .and_then(|s| {
@@ -171,16 +183,31 @@ impl Daemon {
     /// Save a layout. `layout.rev` must be the stored one; otherwise someone else saved in
     /// between and the app reads again.
     pub fn set_side_layout(&self, layout: SideLayout) -> RpcResult<SideLayout> {
+        self.save_layout(KEY, layout)?;
+        self.side_layout()
+    }
+
+    /// The list of every machine as one. Rows of other machines are not known here, so none is
+    /// dropped: an app draws only the rows it has.
+    pub fn side_layout_all(&self) -> SideLayout {
+        self.stored_layout(KEY_ALL)
+    }
+
+    pub fn set_side_layout_all(&self, layout: SideLayout) -> RpcResult<SideLayout> {
+        self.save_layout(KEY_ALL, layout)
+    }
+
+    fn save_layout(&self, key: &str, layout: SideLayout) -> RpcResult<SideLayout> {
         let _write = crate::lock(&self.side_lock);
-        let now = self.stored_side();
+        let now = self.stored_layout(key);
         if layout.rev != now.rev {
             return Err(RpcErr::new(codes::CONFLICT, "The list was changed elsewhere. Read it again."));
         }
         let mut l = validate(layout)?;
         l.rev = now.rev + 1;
-        self.db.kv_set(KEY, &serde_json::to_string(&l)?)?;
+        self.db.kv_set(key, &serde_json::to_string(&l)?)?;
         self.hub.changed("side");
-        self.side_layout()
+        Ok(l)
     }
 }
 
@@ -190,6 +217,16 @@ mod tests {
 
     fn folder(id: &str, name: &str, section: &str) -> SideFolder {
         SideFolder { id: id.into(), name: name.into(), section: section.into() }
+    }
+
+    #[test]
+    fn rows_of_every_machine_are_named_by_their_machine() {
+        assert!(row_key_ok("bot:b1"));
+        assert!(row_key_ok("bot:host_a/b1"));
+        assert!(row_key_ok("group:host_a/g1"));
+        assert!(!row_key_ok("bot:host_a/"));
+        assert!(!row_key_ok("bot:a/b/c"));
+        assert!(!row_key_ok("bot:../b1"));
     }
 
     #[test]

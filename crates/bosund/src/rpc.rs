@@ -224,6 +224,8 @@ pub const METHODS: &[&str] = &[
     "settings.set",
     "side.get",
     "side.set",
+    "side.get_all",
+    "side.set_all",
     "library.list",
     "library.get",
     "library.skill.write",
@@ -1345,6 +1347,8 @@ pub async fn dispatch(
         }
         "side.get" => ok(d.side_layout()?),
         "side.set" => ok(d.set_side_layout(p(params)?)?),
+        "side.get_all" => ok(d.side_layout_all()),
+        "side.set_all" => ok(d.set_side_layout_all(p(params)?)?),
         "card.answer" => {
             #[derive(Deserialize)]
             struct P {

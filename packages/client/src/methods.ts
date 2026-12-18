@@ -356,6 +356,9 @@ export interface Methods {
   'settings.set': [Partial<AppSettings>, AppSettings]
   'side.get': [void, SideLayout]
   'side.set': [SideLayout, SideLayout]
+  /** The list of every machine as one, kept on the owner's own computer (rows `bot:<host id>/<id>`). */
+  'side.get_all': [void, SideLayout]
+  'side.set_all': [SideLayout, SideLayout]
   'library.list': [{ kind?: 'skill' | 'mcp' | 'tool' } | undefined, LibraryItem[]]
   'library.get': [{ id: string }, LibraryDetail]
   'library.skill.write': [{ id?: string; name?: string; text: string; files?: { path: string; text: string }[] }, LibraryItem]

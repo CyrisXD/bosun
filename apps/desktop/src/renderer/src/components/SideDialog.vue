@@ -18,7 +18,7 @@ import { UiButton } from '@bosun/ui'
 import { SECTION_ICONS } from '@bosun/ui/lib/sectionIcons'
 import { computed, nextTick, ref, watch } from 'vue'
 import { NAME_MAX, iconOf, newId, addFolder, addSection, folderNameError, moveRow, removeFolder, removeSection, renameFolder, renameSection, sectionNameError } from '../lib/side'
-import { activeSection, app, editSide, setActiveSection } from '../store'
+import { ALL, activeSection, editSide, layoutFor, setActiveSection } from '../store'
 import ModalShell from './ModalShell.vue'
 
 const ask = defineModel<SideAsk | null>('ask', { required: true })
@@ -46,7 +46,7 @@ const shownIcon = computed(() => icon.value || GUESS.find(([re]) => re.test(name
 const isSection = computed(() => ask.value?.mode === 'new-section' || ask.value?.mode === 'rename-section')
 const input = ref<HTMLInputElement | null>(null)
 
-const layout = computed(() => app.hosts.find((h) => h.key === ask.value?.host)?.side ?? null)
+const layout = computed(() => (ask.value ? layoutFor(ask.value.host) : null))
 const what = computed(() => (ask.value?.mode.endsWith('section') ? 'section' : 'folder'))
 /** Where a deleted section's contents can go: every other section, the one above first. */
 const targets = computed(() => {
@@ -103,8 +103,7 @@ function submit(): void {
   const target = into.value
   const id = newId(a.mode === 'new-section' ? 's' : 'f')
   // A deleted section on screen gives way to where its contents went (read before it is gone).
-  const host = app.hosts.find((h) => h.key === a.host)
-  const onScreen = a.mode === 'delete-section' && !!host && activeSection(host) === a.section.id
+  const onScreen = a.mode === 'delete-section' && activeSection(a.host) === a.section.id
   void editSide(a.host, (l) => {
     if (a.mode === 'new-section') {
       const s = addSection(l, n, a.after, id, pic)
@@ -152,7 +151,7 @@ function submit(): void {
           class="selectable mt-3 h-9 w-full rounded-lg border border-input bg-transparent px-2.5 outline-none placeholder:text-faint-foreground" />
         <p v-if="tried && error" class="mt-1.5 text-[13px] text-destructive" data-testid="side-error">{{ error }}</p>
         <p v-else class="mt-1.5 text-[13px] text-faint-foreground">
-          {{ what === 'section' ? 'Sections hold folders and bots. Every app and phone on this host shows them.' : 'Folders sit in a section. Every app and phone on this host shows them.' }}
+          {{ (what === 'section' ? 'Sections hold folders and bots. ' : 'Folders sit in a section. ') + (ask?.host === ALL ? 'This computer keeps them for the list of every machine.' : 'Every app and phone on this host shows them.') }}
         </p>
         <fieldset v-if="isSection" class="mt-3">
           <legend class="text-[13px] text-muted-foreground">Icon</legend>

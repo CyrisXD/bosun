@@ -10,7 +10,7 @@ import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { FIELD, LIST } from '../lib/botEdit'
 import { SOUNDS, finishSound, finishSoundOn, playSound, setFinishSound, setFinishSoundOn } from '../lib/sounds'
 import { PAGES, type SettingEntry, type SettingsPage, searchSettings, settingKey } from '../lib/settingsIndex'
-import { app, restartAll, restartDemo, selectedHost, setConfirmClear, setDemo, setShowTools, setTheme } from '../store'
+import { app, restartAll, restartDemo, selectedHost, setConfirmClear, setDemo, setShowTools, setSideMode, setTheme } from '../store'
 import AgentsSettings from './AgentsSettings.vue'
 import HostsSettings from './HostsSettings.vue'
 import ModelSourcesSettings from './ModelSourcesSettings.vue'
@@ -185,6 +185,12 @@ const ITEM = 'flex h-8 w-full items-center gap-2.5 rounded-lg px-2 text-left'
                 <div :class="LIST">
                   <SettingsRow label="Show tool steps in chat" hint="One folded line per reply, like 4 tools · 12s.">
                     <input type="checkbox" class="switch" :checked="app.showTools" aria-label="Show tool steps in chat" data-testid="show-tools" @change="setShowTools(($event.target as HTMLInputElement).checked)" />
+                  </SettingsRow>
+                  <SettingsRow label="Bot list" hint="With several machines: a set of sections each, or every machine's bots in one set you arrange (this computer keeps it).">
+                    <Segmented
+                      :model-value="app.sideMode" label="Bot list" data-testid="side-mode"
+                      :options="[{ value: 'machine', label: 'By machine', attrs: { 'data-mode': 'machine' } }, { value: 'all', label: 'All together', attrs: { 'data-mode': 'all' } }]"
+                      @update:model-value="(v) => setSideMode(v as 'all' | 'machine')" />
                   </SettingsRow>
                   <SettingsRow label="Sound when a bot finishes" hint="Plays when a bot is done with a reply.">
                     <input type="checkbox" class="switch" :checked="finishSoundOn" aria-label="Sound when a bot finishes" data-testid="finish-sound-on" @change="setFinishSoundOn(($event.target as HTMLInputElement).checked)" />

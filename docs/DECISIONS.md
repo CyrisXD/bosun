@@ -2049,6 +2049,11 @@ that fails to load as "Picture no longer available", so they read the same.
 - Follow-up: outside contributions need a contributor agreement before they are merged, or the
   owner can no longer relicense alone.
 
+## 2026-12-18 The list of every machine is kept on this computer
+- One list across machines is the app's view of the machines it connects to, so it is kept on the
+  daemon of this computer (where the app runs), not on each machine, and each machine's own list
+  stays as it is for its phones. Rows are keyed by the machine's id, which does not change.
+
 ## 2026-12-18 The narrow browser pane is a phone
 - Under 640 px the pane says it is Chrome on Android (the same engine), as Edge's sidebar does,
   rather than zooming pages out. A page already open reloads only when it does not fit or is a

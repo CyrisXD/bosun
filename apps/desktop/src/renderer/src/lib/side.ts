@@ -2,7 +2,7 @@
 // `@bosun/ui/lib/side`); the sort is this desktop's own. Before sections, folders were kept in
 // this desktop's storage: `fromLocal` carries them to a host the first time it is read.
 import type { SideLayout } from '@bosun/client'
-import { type SideKind, type SideSort, SORTS, addFolder, clip, cloneLayout, homeOf, moveRow, placeBefore, startingLayout } from '@bosun/ui/lib/side'
+import { type SideKind, type SideSort, SORTS, addFolder, clip, cloneLayout, homeOf, moveRow, newId, placeBefore, startingLayout } from '@bosun/ui/lib/side'
 
 export * from '@bosun/ui/lib/side'
 
@@ -86,4 +86,59 @@ export function dropHost(local: LocalSide, host: string): LocalSide {
     place: Object.fromEntries(Object.entries(local.place).filter(([, id]) => !gone.has(id))),
     order: local.order.filter((k) => !k.startsWith(`${host}/`)),
   }
+}
+
+// ---- every machine as one list ----
+
+/** A row's key in the list of every machine: `bot:<host id>/<id>`. */
+export function allKey(hostId: string, key: string): string {
+  return key.replace(/^(bot|group):/, `$1:${hostId}/`)
+}
+
+/** The list of every machine before the owner arranges it: each machine's own list, one after
+ * another (this computer's first). Sections of the same name become one, and so do folders of the
+ * same name in them; each row keeps its place. A kind lands where the first machine put it. */
+export function mergeLayouts(parts: { hostId: string; layout: SideLayout }[]): SideLayout {
+  const out: SideLayout = { rev: 0, sections: [], folders: [], places: [], order: [] }
+  const same = (a: string, b: string): boolean => a.trim().toLowerCase() === b.trim().toLowerCase()
+  const homed = new Set<string>()
+  for (const { hostId, layout } of parts) {
+    const section = new Map<string, string>()
+    for (const s of layout.sections) {
+      let mine = out.sections.find((x) => same(x.name, s.name))
+      if (!mine) {
+        const id = out.sections.some((x) => x.id === s.id) ? newId('s') : s.id
+        mine = { id, name: s.name, kinds: [], icon: s.icon }
+        out.sections.push(mine)
+      }
+      for (const k of s.kinds) {
+        if (homed.has(k)) continue
+        homed.add(k)
+        mine.kinds.push(k)
+      }
+      section.set(s.id, mine.id)
+    }
+    const folder = new Map<string, string>()
+    for (const f of layout.folders) {
+      const sec = section.get(f.section)
+      if (!sec) continue
+      let mine = out.folders.find((x) => x.section === sec && same(x.name, f.name))
+      if (!mine) {
+        mine = { id: out.folders.some((x) => x.id === f.id) ? newId('f') : f.id, name: f.name, section: sec }
+        out.folders.push(mine)
+      }
+      folder.set(f.id, mine.id)
+    }
+    for (const p of layout.places) {
+      const f = p.folder ? folder.get(p.folder) : undefined
+      const sec = section.get(p.section)
+      if (sec) out.places.push({ key: allKey(hostId, p.key), section: f ? out.folders.find((x) => x.id === f)!.section : sec, folder: f ?? null })
+    }
+    for (const k of layout.order) {
+      const key = k.startsWith('folder:') ? (folder.has(k.slice(7)) ? `folder:${folder.get(k.slice(7))}` : '') : allKey(hostId, k)
+      if (key && !out.order.includes(key)) out.order.push(key)
+    }
+  }
+  if (!out.sections.length) return { ...startingLayout(), rev: 0 }
+  return out
 }

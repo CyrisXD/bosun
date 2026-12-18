@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { type SideKind, dropHost, fromLocal, placeOf, readLocal } from './side'
+import { type SideKind, addFolder, dropHost, fromLocal, mergeLayouts, moveRow, placeOf, readLocal, startingLayout } from './side'
 
 describe('what this desktop kept before sections', () => {
   it('is no folders and the Recent sort when nothing or something broken was saved', () => {
@@ -69,5 +69,25 @@ describe('carrying old folders to a host', () => {
     expect(left.place).toEqual({ 'h_m5/x': 'r' })
     expect(left.order).toEqual([])
     expect(left.sort).toBe('name')
+  })
+})
+
+describe('the list of every machine', () => {
+  it('merges sections and folders by name, keeps each row where its machine put it', () => {
+    const studio = startingLayout()
+    const work = addFolder(studio, 's_automations', 'Nightly jobs')
+    moveRow(studio, 'bot:b1', 's_automations', work.id)
+    const mini = startingLayout()
+    mini.sections[2]!.name = 'automations'
+    const f = addFolder(mini, 's_automations', 'nightly jobs')
+    moveRow(mini, 'bot:b2', 's_automations', f.id)
+    moveRow(mini, 'group:g1', 's_bots', null)
+    const all = mergeLayouts([{ hostId: 'h_studio', layout: studio }, { hostId: 'h_mini', layout: mini }])
+    expect(all.sections.map((s) => s.name)).toEqual(['Projects', 'Bots', 'Automations', 'Groups'])
+    expect(all.folders).toHaveLength(1)
+    expect(placeOf(all, 'bot:h_studio/b1', 'automation')).toEqual({ section: 's_automations', folder: work.id })
+    expect(placeOf(all, 'bot:h_mini/b2', 'automation')).toEqual({ section: 's_automations', folder: work.id })
+    expect(placeOf(all, 'group:h_mini/g1', 'group')).toEqual({ section: 's_bots', folder: null })
+    expect(all.sections.flatMap((s) => s.kinds)).toEqual(['project', 'bot', 'automation', 'group'])
   })
 })

@@ -231,6 +231,8 @@ createServer((req, res) => {
     await expect(web).toHaveAttribute('data-loading', 'false')
     // A server that is gone: one line says so and offers to start it.
     rpc('command.stop', { project_id: added.project.id, name: 'dev' })
+    // Stopped is asked; the server is gone once its port refuses.
+    await expect.poll(() => fetch(`http://127.0.0.1:${port}/`).then(() => 'up', () => 'down'), { timeout: 10_000 }).toBe('down')
     await page.getByTestId('browser-reload').click()
     await expect(page.getByTestId('browser-failed')).toContainText('Could not load')
     await page.getByTestId('browser-failed-start').click()

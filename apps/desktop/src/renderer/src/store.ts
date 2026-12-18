@@ -10,7 +10,7 @@ import { cardFailed, cardText, pictureUrl } from '@bosun/ui'
 import { type Raw, computed, markRaw, reactive, watch, watchEffect } from 'vue'
 import { refreshChoices } from './lib/models'
 import { sawText, turnDone, turnFailed } from './lib/speed'
-import { type LocalSide, type SideKind, type SideSort, cloneLayout, dropHost, fromLocal, moveRow, placeOf, readLocal, startingLayout } from './lib/side'
+import { type LocalSide, type SideKind, type SideSort, allKey, cloneLayout, dropHost, fromLocal, mergeLayouts, moveRow, placeOf, readLocal, startingLayout } from './lib/side'
 
 export type { ChatState }
 
@@ -129,6 +129,11 @@ export const app = reactive({
   sideActive: readJson<Record<string, string>>('bosun.sideActive', {}),
   /** With several hosts, the one whose section the list shows. */
   sideHost: localStorage.getItem('bosun.sideHost') ?? '',
+  /** The bot list: each machine's own sections (`machine`), or every machine's bots in one set of
+   * sections (`all`) that this computer keeps. This desktop only. */
+  sideMode: (localStorage.getItem('bosun.sideMode') === 'all' ? 'all' : 'machine') as 'all' | 'machine',
+  /** The list of every machine as this computer keeps it (null until read). */
+  sideAll: null as SideLayout | null,
   /** The app's own settings page: closed, or the tab that is open. */
   settingsTab: 'general',
   /** Where each project's repo stands, by `host:project`. Read while a project is on screen. */
@@ -237,50 +242,105 @@ export function toggleRail(): void {
   localStorage.setItem('bosun.rail', app.rail ? '1' : '0')
 }
 
-/** Show one of a host's sections in the list. */
-export function setActiveSection(hostKey: string, section: string): void {
-  app.sideActive = { ...app.sideActive, [hostKey]: section }
-  app.sideHost = hostKey
-  localStorage.setItem('bosun.sideActive', JSON.stringify(app.sideActive))
-  localStorage.setItem('bosun.sideHost', hostKey)
+/** The key of the list of every machine, where a host's key goes for one machine's list. */
+export const ALL = 'all'
+
+export function setSideMode(mode: 'all' | 'machine'): void {
+  app.sideMode = mode
+  localStorage.setItem('bosun.sideMode', mode)
 }
 
-/** A host's sections that get a tile. Until the owner arranges anything, an empty one is left
- * out (a host with no groups shows no Groups); after that every one shows. */
-export function shownSections(host: HostConn): SideSection[] {
-  const l = host.side ?? startingLayout()
-  if (l.rev > 0) return l.sections
-  const used = new Set([
+/** The computer that keeps the list of every machine: this one, else the first host. */
+export function homeHost(): HostConn | undefined {
+  return app.hosts.find((h) => h.local) ?? app.hosts[0]
+}
+
+/** A host's name in the list of every machine's row keys (null until it has said who it is). */
+export const hostIdOf = (host: HostConn): string | null => host.info?.id ?? null
+
+/** The list of every machine: as kept, or (never arranged) each machine's own list merged. */
+export function allLayout(): SideLayout {
+  if (app.sideAll && app.sideAll.rev > 0) return app.sideAll
+  const parts = [homeHost(), ...app.hosts.filter((h) => h !== homeHost())].flatMap((h) => {
+    const id = h && hostIdOf(h)
+    return h && id ? [{ hostId: id, layout: h.side ?? startingLayout() }] : []
+  })
+  return { ...mergeLayouts(parts), rev: app.sideAll?.rev ?? 0 }
+}
+
+/** The layout of a list: a host's own, or (`ALL`) every machine's. */
+export function layoutFor(key: string): SideLayout | null {
+  if (key === ALL) return allLayout()
+  return app.hosts.find((h) => h.key === key)?.side ?? null
+}
+
+/** The rows of a list, by key and kind: a host's, or every machine's under their machine. */
+function listRows(key: string): { key: string; kind: SideKind }[] {
+  const of = (host: HostConn, map: (k: string) => string): { key: string; kind: SideKind }[] => [
     ...host.bots.flatMap((b) => {
       const kind = sideKind(host, b.id)
-      return kind ? [placeOf(l, `bot:${b.id}`, kind).section] : []
+      return kind ? [{ key: map(`bot:${b.id}`), kind }] : []
     }),
-    ...host.groups.map((g) => placeOf(l, `group:${g.id}`, 'group').section),
-  ])
+    ...host.groups.map((g) => ({ key: map(`group:${g.id}`), kind: 'group' as SideKind })),
+  ]
+  if (key !== ALL) {
+    const host = app.hosts.find((h) => h.key === key)
+    return host ? of(host, (k) => k) : []
+  }
+  return app.hosts.flatMap((h) => {
+    const id = hostIdOf(h)
+    return id ? of(h, (k) => allKey(id, k)) : []
+  })
+}
+
+/** Show one of a list's sections. */
+export function setActiveSection(key: string, section: string): void {
+  app.sideActive = { ...app.sideActive, [key]: section }
+  app.sideHost = key
+  localStorage.setItem('bosun.sideActive', JSON.stringify(app.sideActive))
+  localStorage.setItem('bosun.sideHost', key)
+}
+
+/** A list's sections that get a tile. Until the owner arranges anything, an empty one is left
+ * out (a host with no groups shows no Groups); after that every one shows. */
+export function shownSections(key: string): SideSection[] {
+  const l = layoutFor(key) ?? startingLayout()
+  if (l.rev > 0) return l.sections
+  const used = new Set(listRows(key).map((r) => placeOf(l, r.key, r.kind).section))
   const shown = l.sections.filter((s) => used.has(s.id))
   return shown.length ? shown : l.sections.slice(0, 1)
 }
 
-/** The id of the section a host's list shows: the one picked last, else the first. */
-export function activeSection(host: HostConn): string {
-  const shown = shownSections(host)
-  return (shown.find((s) => s.id === app.sideActive[host.key]) ?? shown[0])!.id
+/** The id of the section a list shows: the one picked last, else the first. */
+export function activeSection(key: string): string {
+  const shown = shownSections(key)
+  return (shown.find((s) => s.id === app.sideActive[key]) ?? shown[0])!.id
 }
 
-/** The host whose section the list shows. */
+/** The list on screen: every machine's, or the host whose section the list shows. */
 export function sideHostKey(): string {
+  if (app.sideMode === ALL) return ALL
   return app.hosts.find((h) => h.key === app.sideHost)?.key ?? app.hosts[0]?.key ?? ''
+}
+
+/** Where a host's row is in the list on screen: its key there, and that list's key. */
+export function rowIn(hostKey: string, key: string): { list: string; key: string } | null {
+  if (app.sideMode !== ALL) return { list: hostKey, key }
+  const host = app.hosts.find((h) => h.key === hostKey)
+  const id = host && hostIdOf(host)
+  return id ? { list: ALL, key: allKey(id, key) } : null
 }
 
 /** Something just made on this desktop lands in the section on screen, so it shows where it was
  * made. Made elsewhere (a phone, the CLI, a bot), it lands in its kind's home. */
 function landHere(hostKey: string, key: string, kind: SideKind): void {
-  const host = app.hosts.find((h) => h.key === hostKey)
+  const at = rowIn(hostKey, key)
+  const l = at && layoutFor(at.list)
   // Before the owner arranges anything, things land in their kind's home, which gets its tile.
-  if (!host?.side || host.side.rev === 0 || sideHostKey() !== hostKey) return
-  const here = activeSection(host)
-  if (placeOf(host.side, key, kind).section === here) return
-  void editSide(hostKey, (l) => moveRow(l, key, here, null))
+  if (!at || !l || l.rev === 0 || sideHostKey() !== at.list) return
+  const here = activeSection(at.list)
+  if (placeOf(l, at.key, kind).section === here) return
+  void editSide(at.list, (draft) => moveRow(draft, at.key, here, null))
 }
 
 /** What kind of row a bot makes in the list (null for the main bot or one that is gone). */
@@ -306,36 +366,74 @@ function showSideNote(text: string): void {
   sideNoteTimer = setTimeout(() => (app.sideNote = ''), 6000)
 }
 
-/** Make a change to a host's layout; true once it is saved. */
+/** Where a list is read and saved: a host's own (`side.get`), or every machine's, kept on this
+ * computer (`side.get_all`; never arranged, it reads as each machine's list merged). */
+interface SideTarget {
+  client: Raw<BosunClient>
+  get(): Promise<SideLayout>
+  set(l: SideLayout): Promise<SideLayout>
+  shown(): SideLayout | null
+  show(l: SideLayout): void
+}
+function sideTarget(key: string): SideTarget | null {
+  if (key === ALL) {
+    const home = homeHost()
+    if (!home) return null
+    const c = home.client
+    const read = async (): Promise<SideLayout> => {
+      const l = await c.call('side.get_all')
+      return l.rev > 0 ? l : { ...allLayout(), rev: l.rev }
+    }
+    return {
+      client: c,
+      get: read,
+      set: (l) => c.call('side.set_all', l),
+      shown: () => (home.side ? allLayout() : null),
+      show: (l) => (app.sideAll = l),
+    }
+  }
+  const host = app.hosts.find((h) => h.key === key)
+  if (!host) return null
+  return {
+    client: host.client,
+    get: () => host.client.call('side.get'),
+    set: (l) => host.client.call('side.set', l),
+    shown: () => host.side,
+    show: (l) => (host.side = l),
+  }
+}
+
+/** Make a change to a list's layout (a host's, or `ALL`); true once it is saved. */
 export function editSide(hostKey: string, change: (l: SideLayout) => void): Promise<boolean> {
-  const host = app.hosts.find((h) => h.key === hostKey)
-  if (!host) return Promise.resolve(false)
-  if (!host.side) {
-    showSideNote(host.state === 'open' ? 'This host keeps no sections yet. Update Bosun there.' : 'This host is not reachable, so the list cannot change now.')
+  const t = sideTarget(hostKey)
+  if (!t) return Promise.resolve(false)
+  const now = t.shown()
+  if (!now) {
+    const host = hostKey === ALL ? homeHost() : app.hosts.find((h) => h.key === hostKey)
+    showSideNote(host?.state === 'open' ? 'This host keeps no sections yet. Update Bosun there.' : 'This host is not reachable, so the list cannot change now.')
     return Promise.resolve(false)
   }
-  const shown = cloneLayout(host.side)
+  const shown = cloneLayout(now)
   change(shown)
   // Shown as saved already (an arranged list draws its empty sections too); the real version
   // comes back with the save.
   shown.rev += 1
-  host.side = shown
+  t.show(shown)
   sidePending.set(hostKey, (sidePending.get(hostKey) ?? 0) + 1)
   const run = async (): Promise<boolean> => {
-    const c = host.client
     let saved = false
     try {
       for (let tries = 0; ; tries++) {
-        const base = sideSaved.get(hostKey) ?? (await c.call('side.get'))
+        const base = sideSaved.get(hostKey) ?? (await t.get())
         const draft = cloneLayout(base)
         change(draft)
         try {
-          sideSaved.set(hostKey, await c.call('side.set', draft))
+          sideSaved.set(hostKey, await t.set(draft))
           saved = true
           break
         } catch (e) {
           if (e instanceof RpcError && e.code === SIDE_CONFLICT && tries < 2) {
-            sideSaved.set(hostKey, await c.call('side.get'))
+            sideSaved.set(hostKey, await t.get())
             continue
           }
           throw e
@@ -349,11 +447,11 @@ export function editSide(hostKey: string, change: (l: SideLayout) => void): Prom
       sidePending.set(hostKey, left)
       if (!left) {
         if (sideStale.delete(hostKey)) sideSaved.delete(hostKey)
-        const fresh = sideSaved.get(hostKey) ?? (await c.call('side.get').catch(() => null))
+        const fresh = sideSaved.get(hostKey) ?? (await t.get().catch(() => null))
         // A change started while that was read shows its own layout until it is saved.
         if (fresh && !sidePending.get(hostKey)) {
           sideSaved.set(hostKey, fresh)
-          host.side = fresh
+          t.show(fresh)
         }
       }
     }
@@ -362,6 +460,19 @@ export function editSide(hostKey: string, change: (l: SideLayout) => void): Prom
   const next = (sideQueue.get(hostKey) ?? Promise.resolve(true)).then(run)
   sideQueue.set(hostKey, next)
   return next
+}
+
+/** The list of every machine as this computer keeps it, unless this app is still saving it. */
+async function readSideAll(host: HostConn): Promise<void> {
+  if (host !== homeHost()) return
+  const l = await host.client.call('side.get_all').catch(() => null)
+  if (!l) return
+  if (!sidePending.get(ALL)) {
+    // Never arranged: the merged lists stand in for it, and are what a first change starts from.
+    if (l.rev > 0) sideSaved.set(ALL, l)
+    else sideSaved.delete(ALL)
+    app.sideAll = l
+  } else if (l.rev > (sideSaved.get(ALL)?.rev ?? -1)) sideStale.add(ALL)
 }
 
 /** A host's layout as the daemon has it, unless this app is still saving a change of its own. */
@@ -645,7 +756,7 @@ async function refresh(host: HostConn, topic: string): Promise<void> {
     if ((all || topic === 'peers') && host.local) host.peers = await c.call('peer.list').catch(() => host.peers)
     if (all || topic === 'host') host.info = await c.call('host.info')
     if (all || topic === 'settings') host.settings = await c.call('settings.get').catch(() => null)
-    if (all || topic === 'side') await readSide(host)
+    if (all || topic === 'side') await Promise.all([readSide(host), readSideAll(host)])
     if (all) host.harnesses = await c.call('harness.list')
     if (topic.startsWith('group-memory:')) app.groupMemoryTick++
     if (topic.startsWith('memory:')) app.memoryTick++

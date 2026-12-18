@@ -197,6 +197,8 @@ export const METHODS = [
   'settings.set',
   'side.get',
   'side.set',
+  'side.get_all',
+  'side.set_all',
   'library.list',
   'library.get',
   'library.skill.write',

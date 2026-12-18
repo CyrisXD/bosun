@@ -26,6 +26,17 @@ Updated 2026-12-18.
 
 The computer work that was not committed when phase 2 started is on `main`: `8aebffa` (desktops with a live screen, seats and control leases) and `b1fd87d` (M8 follow-up: shell and desktop in separate containers). There is no `wip/computers` branch. Nothing was pushed; the repo has no remote.
 
+## Bot list: by machine or all together (2026-12-18)
+- Settings › General › **Bot list**: *By machine* (each machine's sections under its name, as
+  before) or *All together*: one set of sections with every machine's bots, arranged by drag and
+  drop as one list; each row shows its machine. Kept on this computer's daemon
+  (`side.get_all` / `side.set_all`, rows `bot:<host id>/<bot id>`), apart from each machine's
+  own list, which it does not change. Never arranged, it starts as every machine's list merged:
+  sections and folders of the same name become one, and rows keep their places.
+- Tests: `e2e/side-all.spec.ts` (two machines, both automations in one section, a bot of the
+  other machine dragged into it and kept there), `side.test.ts` (the merge), `side.rs` (row keys).
+- Gaps: phones still show each machine's own list; the choice is this desktop's.
+
 ## Browser pane: a phone when narrow (2026-12-18)
 - Pages already reflowed with the panel (the page's width is the pane's). Sites that pick their
   layout by the device (user agent, client hints) sent desktop pages squeezed into the pane.

@@ -1,5 +1,5 @@
 import { expect, test } from '@playwright/test'
-import { launch, shot } from './helpers'
+import { launch, openMode, shot } from './helpers'
 
 // Messaging other bots, per bot: Settings > Tools > Messaging other bots lists each bot that has
 // the tool and who it may reach: any bot, or only the ones ticked.
@@ -32,6 +32,36 @@ test('the owner picks which bots each bot may message', async () => {
     await atlas.getByTestId('message-allow-any').check()
     await expect.poll(() => allow(a.id)).toBeNull()
     await expect(atlas.getByTestId('message-allow-summary')).toHaveText('Any bot')
+  } finally {
+    await t.close()
+  }
+})
+
+test('a bot with the messaging tool has a "Who it can message" fold in its panel', async () => {
+  const t = await launch()
+  const { page, rpc } = t
+  try {
+    const a = rpc<Bot>('bot.create', { name: 'Atlas', colour: '#44e3ff', kind: 'personal' })
+    const b = rpc<Bot>('bot.create', { name: 'Beta', colour: '#ff7ab6', kind: 'personal' })
+    rpc<Bot>('bot.create', { name: 'Cleo', colour: '#5cf2a6', kind: 'personal' })
+    const allow = (id: string) => rpc<Bot>('bot.get', { id }).settings.message_allow ?? null
+
+    await page.locator('[data-testid="bot-row"][data-bot="Atlas"]').click()
+    await openMode(page, 'overview')
+    const fold = page.locator('[data-testid="panel-section"][data-section="messaging"]')
+    await expect(fold).toContainText('Any bot')
+    await fold.getByTestId('panel-section-toggle').click()
+    await fold.getByTestId('panel-messaging-any').uncheck()
+    await expect.poll(() => allow(a.id)?.length).toBe(2)
+    await fold.locator('[data-testid="panel-messaging-target"][data-bot="Cleo"] input').uncheck()
+    await expect.poll(() => allow(a.id)).toEqual([b.id])
+    await expect(fold.locator('[data-testid="panel-messaging-target"][data-bot="Bosun"]')).toHaveCount(0)
+    await expect(fold).toContainText('Beta')
+    await shot(page, 'messaging-panel.png')
+
+    // Without the tool there is nothing to choose.
+    rpc('library.assign', { id: 'builtin:messaging', mode: 'none', bot_ids: [] })
+    await expect(fold).toHaveCount(0)
   } finally {
     await t.close()
   }

@@ -7,6 +7,7 @@ export const METHODS = [
   'host.pair_link',
   'host.network',
   'host.isolation',
+  'host.vm_setup',
   'host.listen',
   'server.targets',
   'server.check',

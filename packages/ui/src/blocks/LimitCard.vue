@@ -22,7 +22,7 @@ const said = computed(
     <div class="font-medium" data-testid="limit-card-title">{{ answer === null ? `Waiting for the limit${when ? ` · resets ${when}` : ''}` : 'Usage limit' }}</div>
     <p class="mt-1 text-[13px] leading-[18px] text-muted-foreground" data-testid="limit-card-text">
       {{ signin || agent }} hit its usage limit.
-      <template v-if="answer === null">The turn goes on by itself {{ when ? 'when it resets' : 'once it can' }}. To use another sign-in now, switch it in Settings → Agents.</template>
+      <template v-if="answer === null">The turn goes on by itself {{ when ? 'when it resets' : 'once it can' }}. To use another sign-in now, switch it in Settings → Harnesses.</template>
     </p>
     <div v-if="answer === null" class="mt-3 flex gap-1.5">
       <UiButton size="sm" data-testid="limit-now" :disabled="sent !== null" @click="send('now')">{{ sent === 'now' ? 'Trying…' : 'Try now' }}</UiButton>

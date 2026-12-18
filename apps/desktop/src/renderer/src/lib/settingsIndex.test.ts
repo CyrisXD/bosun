@@ -12,7 +12,7 @@ describe('the Settings search index', () => {
     const tools = searchSettings('tool')
     expect(tools[0]).toMatchObject({ page: { id: 'tools' }, entry: null })
     expect(tools.some((r) => r.entry?.label === 'Show tool steps in chat')).toBe(true)
-    expect(searchSettings('ollama').map((r) => r.entry?.label)).toEqual(['Model sources'])
+    expect(searchSettings('ollama').map((r) => r.entry?.label)).toEqual(['Local engines'])
     expect(searchSettings('dark theme').map((r) => r.entry?.label)).toEqual(['Theme'])
     expect(searchSettings('zebra')).toEqual([])
   })

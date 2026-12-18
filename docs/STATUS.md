@@ -1,6 +1,6 @@
 # Bosun status
 
-Updated 2026-12-15.
+Updated 2026-12-18.
 
 | Milestone | Status | Notes |
 |---|---|---|
@@ -25,6 +25,44 @@ Updated 2026-12-15.
 | M18 Finish | done | The whole app ran once more with screenshots on (desktop 18 passed, phone 1 passed) and every picture in `docs/screenshots` is from that run, except the six simulator pictures from M17's trial. The "Remove first" pass over the phase 2 screens took out two things: the header's worker chip while the panel is open (the panel says it), and a second "Project" heading in a project's settings list; what was kept on purpose is listed in `docs/DESIGN.md`. `docs/PROTOCOL.md` names all 112 methods (the 14 from M1 to M3 that it never named have a table now) and every change topic the daemon sends; `docs/DESIGN.md` describes the phase 2 layout. Gaps: the review was done from screenshots, not by using the app with real agents; no new features, by the plan |
 
 The computer work that was not committed when phase 2 started is on `main`: `8aebffa` (desktops with a live screen, seats and control leases) and `b1fd87d` (M8 follow-up: shell and desktop in separate containers). There is no `wip/computers` branch. Nothing was pushed; the repo has no remote.
+
+## Owner's list, 2026-12-18
+- **VM sign-in**: already done on 2026-12-15: every VM bot uses one Claude Code token from
+  `claude setup-token` (valid a year, never refreshed), sealed with the vault key.
+- **Right panel width**: one width for every mode again (`bosun.panelW`; the old per-mode widths
+  start it from the Overview's), so switching modes never moves the chat.
+- **Markdown in the browser pane**: a project's `.md` file opens as a formatted page (tables,
+  task lists, code; its raw HTML shown as text; a CSP with no scripts); `?raw` gives the text.
+- **Browser tabs**: "+" opens a new tab with the address ready; a strip of tabs shows from two.
+  The host still knows one page per bot: the tab in front. A bot's tools act on it and a page a
+  bot opens loads there; switching tabs tells the host. Closing the last tab closes the pane.
+  An empty tab has no browser until it gets a page. Tabs are this app's own (not kept across
+  restarts or seen by another app).
+- **Who it can message** fold in a bot's Overview (Running), shown when the bot has "Messaging
+  other bots": any bot, or ticked bots. Same `message_allow` as Settings › Tools.
+- **Settings › Models**: Agents is now **Harnesses** (the agent cards plus Model providers:
+  OpenRouter and API keys); **Local engines** (Ollama, LM Studio, Splash) is a page of its own.
+- **VMs have Node**: the install adds Node 22 LTS (with npm and npx) from nodejs.org. A VM set up
+  by the older script installs again on its next message (`agents-installed` holds a version).
+  Real run: `smoke_real_vm_runs_claude_code_inside` passed in 72 s with the new script.
+- **MCP servers in a VM** (`vm::mcp_in_vm`): a URL server on this machine is reached through the
+  daemon's port (`/mcp-ext`); a command server starts inside only when its program is there
+  (node, npx, npm, sh, git, curl, the agents, or a path in a shared folder); Desktop Commander
+  (and any server named so) is left out, as it controls the owner's own computer. Claude Code in
+  a VM runs with `--strict-mcp-config` and `ENABLE_CLAUDEAI_MCP_SERVERS=false`, so no claude.ai
+  connectors either. What is left out is logged.
+- **Pi in a VM**: no longer refused. Pi is installed with npm in the VM the first time a Pi bot
+  runs there; its config's addresses point at the host name the VM uses; its agent dir is
+  `/bosun-state/pi`. Not run with a real model in a VM yet.
+- **Set up microsandbox**: when the runtime is all a VM lacks, "In its own computer" shows
+  **Set up**, which runs microsandbox's own installer (`host.vm_setup`; `vm_setup` in
+  `host.isolation`). Not clicked for real here (msb was already installed).
+- **No values in `msb` arguments**: every variable a VM run gets goes as `-e NAME`, its value in
+  `msb`'s own environment, so API keys and tokens never show in the process list.
+- Test fix: `m21_localtools` failed when this Mac had under 35 GB free; the daemon takes a
+  `free_disk` from tests.
+- Gaps: Pi in a VM and Codex with an API key in a VM were not run with real models; the Set up
+  button's real install was not run; browser tabs are not kept across restarts.
 
 ## Browser pane reads frames (2026-12-16)
 - `browser_open` and `browser_read` also return the text of frames inside the page, each under its

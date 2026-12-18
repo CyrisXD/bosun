@@ -13,6 +13,7 @@ import { PAGES, type SettingEntry, type SettingsPage, searchSettings, settingKey
 import { app, restartAll, restartDemo, selectedHost, setConfirmClear, setDemo, setShowTools, setTheme } from '../store'
 import AgentsSettings from './AgentsSettings.vue'
 import HostsSettings from './HostsSettings.vue'
+import ModelSourcesSettings from './ModelSourcesSettings.vue'
 import LibraryPage from './library/LibraryPage.vue'
 import SettingsRow from './SettingsRow.vue'
 import Segmented from './settings/Segmented.vue'
@@ -20,6 +21,8 @@ import SettingsGroup from './settings/SettingsGroup.vue'
 import VaultSettings from './VaultSettings.vue'
 
 /** The daemon keeps it: the open chat's host, or this Mac's. */
+/** The host whose local engines show: the open chat's, or the first. */
+const engineHost = computed(() => selectedHost.value ?? app.hosts[0] ?? null)
 const confirmClear = computed(() => (selectedHost.value ?? app.hosts.find((h) => h.local))?.settings?.confirm_clear_chat !== false)
 const NAV = PAGES.filter((p) => !p.link)
 const USAGE = PAGES.find((p) => p.link)!
@@ -239,6 +242,9 @@ const ITEM = 'flex h-8 w-full items-center gap-2.5 rounded-lg px-2 text-left'
               <HostsSettings v-else-if="open.id === 'devices'" part="devices" />
               <VaultSettings v-else-if="open.id === 'vault'" />
               <LibraryPage v-else-if="LIBRARY[open.id]" :kind="LIBRARY[open.id]!" />
+              <template v-else-if="open.id === 'engines'">
+                <ModelSourcesSettings v-if="engineHost" :host="engineHost" part="local" />
+              </template>
               <AgentsSettings v-else />
             </div>
           </div>

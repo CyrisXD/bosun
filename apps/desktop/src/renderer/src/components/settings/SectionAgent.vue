@@ -1,6 +1,6 @@
 <script setup lang="ts">
 // The coding agent behind the bot: which one, its model (which says where it runs) and how hard it
-// thinks. A bot runs on the sign-in in use for its agent (Settings → Agents) unless it is pinned
+// thinks. A bot runs on the sign-in in use for its agent (Settings → Harnesses) unless it is pinned
 // to one of its own: a quiet row, off by default, for client work on a client's sign-in.
 import type { Bot } from '@bosun/client'
 import { computed } from 'vue'

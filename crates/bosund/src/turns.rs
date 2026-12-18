@@ -768,7 +768,13 @@ impl Daemon {
                         session_id,
                         model: model.clone(),
                         effort: effort.clone(),
-                        extra_mcp: self.mcp_for_turn(&self.bot_mcp(&bot.id), &token),
+                        extra_mcp: {
+                            let list = self.mcp_for_turn(&self.bot_mcp(&bot.id), &token);
+                            match fence.as_ref().and_then(|f| f.vm.as_ref()) {
+                                Some(vm) => crate::vm::mcp_in_vm(list, self.port(), &token, &vm.mounts),
+                                None => list,
+                            }
+                        },
                         cwd,
                         account_dir: account_dir.clone(),
                         env,
@@ -902,7 +908,7 @@ impl Daemon {
                             error = Some(match e.kind {
                                 FailKind::Missing => {
                                     format!(
-                                        "{} is not installed. Install it in Settings → Agents.",
+                                        "{} is not installed. Install it in Settings → Harnesses.",
                                         crate::agents::agent_name(&bot.harness)
                                     )
                                 }

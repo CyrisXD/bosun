@@ -110,6 +110,8 @@ pub struct Config {
     pub suggest_home: Option<PathBuf>,
     /// Hugging Face's model cache. `None` = `HF_HUB_CACHE`, `HF_HOME/hub` or `~/.cache/huggingface/hub`.
     pub hf_hub: Option<PathBuf>,
+    /// Free disk for model downloads, instead of asking `df` (tests: not this Mac's own disk).
+    pub free_disk: Option<u64>,
     /// What opens a sign-in page in the browser (`open` on macOS). `None` = never open one:
     /// tests, demos, `BOSUN_OPEN=off`.
     pub open_bin: Option<PathBuf>,
@@ -177,6 +179,7 @@ impl Config {
             local_models: Some(vec![]),
             suggest_home: None,
             hf_hub: None,
+            free_disk: None,
             open_bin: None,
             npm_registry: None,
             agent_installer: None,

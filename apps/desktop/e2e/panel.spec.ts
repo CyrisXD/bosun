@@ -69,7 +69,7 @@ test('the right panel: one mode at a time, folds that say what is set, widths an
     await expect(page.getByTestId('hero-edit-panel').locator('[data-colour]')).toHaveCount(9)
     await page.getByTestId('hero-edit-done').click()
     await expect(page.getByTestId('hero-edit-panel')).toHaveCount(0)
-    expect(await folds()).toEqual(['overview', 'agent', 'instructions', 'memory', 'skills', 'isolation', 'approvals', 'vault', 'routines', 'usage', 'danger'])
+    expect(await folds()).toEqual(['overview', 'agent', 'instructions', 'memory', 'skills', 'isolation', 'approvals', 'messaging', 'vault', 'routines', 'usage', 'danger'])
     // Cards in groups: Setup, Running, then Danger on its own. A lone Tracking card has no heading.
     await expect(panel.getByTestId('panel-group-title')).toHaveText(['Setup', 'Running'])
     // Only Tracking is open; each folded card says what is set.
@@ -131,7 +131,7 @@ test('the right panel: one mode at a time, folds that say what is set, widths an
     await expect(fold('approvals')).toBeVisible()
     await page.keyboard.press('Escape')
     await expect(page.getByTestId('panel-filter')).toHaveCount(0)
-    await expect(panel.locator('[data-testid="panel-section"]:visible')).toHaveCount(11)
+    await expect(panel.locator('[data-testid="panel-section"]:visible')).toHaveCount(12)
 
     // ---- an automation adds Computer; its routines are a fold ----
     await page.locator('[data-testid="bot-row"][data-bot="Nightwatch"]').click()
@@ -148,7 +148,7 @@ test('the right panel: one mode at a time, folds that say what is set, widths an
     await page.locator('[data-testid="project-row"][data-project="Harbor"]').click()
     expect(await modes(page)).toEqual(['overview', 'browser', 'files', 'source', 'terminal'])
     await expect(panel).toHaveAttribute('data-mode', 'overview')
-    expect(await folds()).toEqual(['overview', 'workers', 'pulls', 'commands', 'agent', 'instructions', 'memory', 'skills', 'project', 'isolation', 'approvals', 'vault', 'routines', 'usage', 'danger'])
+    expect(await folds()).toEqual(['overview', 'workers', 'pulls', 'commands', 'agent', 'instructions', 'memory', 'skills', 'project', 'isolation', 'approvals', 'messaging', 'vault', 'routines', 'usage', 'danger'])
     await expect(panel.getByTestId('panel-group-title')).toHaveText(['Work', 'Setup', 'Running'])
     await expect(summary('overview')).toHaveText('1 open item')
     await fold('overview').getByTestId('panel-section-toggle').click()
@@ -230,7 +230,7 @@ test('the right panel: one mode at a time, folds that say what is set, widths an
     await page.locator('[data-testid="project-row"][data-project="Harbor"]').click()
     await expect(panel).toHaveAttribute('data-mode', 'files')
 
-    // ---- each mode keeps its own width; the chat keeps 380 px ----
+    // ---- one width for every mode; the chat keeps 380 px ----
     const width = async (): Promise<number> => Math.round((await panel.boundingBox())?.width ?? 0)
     const drag = async (dx: number): Promise<void> => {
       const box = await page.getByTestId('panel-resize').boundingBox()
@@ -246,17 +246,19 @@ test('the right panel: one mode at a time, folds that say what is set, widths an
     await drag(-180)
     expect(await width()).toBe(600)
     await page.getByTestId('mode-overview').click()
-    expect(await width()).toBe(420)
+    expect(await width()).toBe(600)
     await drag(900)
     expect(await width()).toBe(300)
     await shot(page, 'panel-mode-overview-300-dark.png')
     await page.getByTestId('mode-files').click()
-    expect(await width()).toBe(600)
+    expect(await width()).toBe(300)
     await drag(-2000)
     const widest = Number(await page.getByTestId('panel-resize').getAttribute('aria-valuemax'))
     expect(await width()).toBe(widest)
     expect(Math.round((await page.getByTestId('chat').boundingBox())?.width ?? 0)).toBeGreaterThanOrEqual(380)
     await drag(widest - 600)
+    expect(await width()).toBe(600)
+    await page.getByTestId('mode-overview').click()
     expect(await width()).toBe(600)
 
     // ---- a group: Overview only, the same skeleton of folds ----
@@ -283,7 +285,7 @@ test('the right panel: one mode at a time, folds that say what is set, widths an
     const again = page.getByTestId('panel')
     await page.locator('[data-testid="bot-row"][data-bot="Atlas"]').click()
     await expect(again.locator('[data-testid="panel-section"][data-section="instructions"]')).toHaveAttribute('data-collapsed', 'false')
-    expect(Math.round((await again.boundingBox())?.width ?? 0)).toBe(300)
+    expect(Math.round((await again.boundingBox())?.width ?? 0)).toBe(600)
     await page.locator('[data-testid="project-row"][data-project="Harbor"]').click()
     await expect(again).toHaveAttribute('data-mode', 'overview')
     await page.getByTestId('mode-files').click()

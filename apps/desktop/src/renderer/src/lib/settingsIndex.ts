@@ -1,7 +1,7 @@
 // The app Settings' pages, in the order and groups the nav shows them, and an index of the
 // settings on them that the search field finds by name. A row is found on its page by its
 // `data-setting` key, which SettingsRow and SettingsGroup set from their label.
-import { BookOpen, Bot, KeyRound, type LucideIcon, Palette, Plug, Server, Settings2, Smartphone, Wallet, Wrench } from 'lucide-vue-next'
+import { BookOpen, Bot, Cpu, KeyRound, type LucideIcon, Palette, Plug, Server, Settings2, Smartphone, Wallet, Wrench } from 'lucide-vue-next'
 
 export interface SettingsPage {
   id: string
@@ -21,7 +21,8 @@ export const PAGES: SettingsPage[] = [
   { id: 'skills', label: 'Skills', icon: BookOpen, group: 'Library', wide: true },
   { id: 'mcp', label: 'MCP servers', icon: Plug, group: 'Library', wide: true },
   { id: 'tools', label: 'Tools', icon: Wrench, group: 'Library', wide: true },
-  { id: 'agents', label: 'Agents', icon: Bot, group: 'Models' },
+  { id: 'harnesses', label: 'Harnesses', icon: Bot, group: 'Models' },
+  { id: 'engines', label: 'Local engines', icon: Cpu, group: 'Models' },
   { id: 'vault', label: 'Vault', icon: KeyRound, group: 'Security' },
   { id: 'hosts', label: 'Hosts', icon: Server, group: 'Machines' },
   { id: 'devices', label: 'Devices', icon: Smartphone, group: 'Machines' },
@@ -56,8 +57,9 @@ export const INDEX: SettingEntry[] = [
   { page: 'tools', label: 'Image generation', words: 'flux images pictures mflux' },
   { page: 'tools', label: 'iOS Simulator', words: 'iphone ipad xcode' },
   { page: 'tools', label: 'Android Emulator', words: 'android' },
-  { page: 'agents', label: 'Coding agents', words: 'claude code codex pi install update sign in accounts' },
-  { page: 'agents', label: 'Model sources', words: 'local models ollama lm studio openrouter api key' },
+  { page: 'harnesses', label: 'Harnesses', words: 'agents coding claude code codex pi install update sign in accounts' },
+  { page: 'harnesses', label: 'Model providers', words: 'openrouter api key anthropic openai compatible sources' },
+  { page: 'engines', label: 'Local engines', words: 'local models ollama lm studio splash this mac sources' },
   { page: 'vault', label: 'Vault entries', words: 'secrets api keys logins passwords cookies 2fa', anchor: '' },
   { page: 'hosts', label: 'Add a host', words: 'machines remote pairing link', anchor: '' },
   { page: 'devices', label: 'Devices paired with this Mac', words: 'phone revoke' },

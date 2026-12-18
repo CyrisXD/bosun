@@ -33,8 +33,8 @@ test('a model served on this Mac is a model source by itself, picked in the run 
   try {
     const bot = rpc<Row & { source: string | null }>('bot.create', { name: 'Local', colour: '#44e3ff', kind: 'personal' })
     await page.getByTestId('open-settings').click()
-    await page.locator('[data-settings-tab="agents"]').click()
-    // Found by itself: a source under the agents, nothing to add.
+    await page.locator('[data-settings-tab="engines"]').click()
+    // Found by itself: a source on the Local engines page, nothing to add.
     const sources = page.getByTestId('model-sources')
     const ollamaRow = sources.locator('[data-testid="model-source"][data-kind="local"][data-id="ollama"]')
     await expect(ollamaRow).toContainText('Ollama on this Mac')
@@ -80,7 +80,7 @@ test('a model served on this Mac is a model source by itself, picked in the run 
 
     // Settings says who uses it.
     await page.getByTestId('open-settings').click()
-    await page.locator('[data-settings-tab="agents"]').click()
+    await page.locator('[data-settings-tab="engines"]').click()
     await expect(ollamaRow.getByTestId('model-source-detail')).toHaveText('Running · 2 models · used by Local')
   } finally {
     await t.close()

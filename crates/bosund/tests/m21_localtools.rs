@@ -87,6 +87,8 @@ async fn start(home: &Path, f: &Fakes) -> bosund::Handle {
     start_with(home, move |c| {
         c.uv_bin = Some(uv);
         c.hf_hub = Some(hub);
+        // Plenty, whatever this machine has.
+        c.free_disk = Some(1 << 40);
     })
     .await
 }

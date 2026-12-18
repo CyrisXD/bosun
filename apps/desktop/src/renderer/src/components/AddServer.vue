@@ -309,7 +309,7 @@ const H = 'pb-2 text-[13px] font-medium'
                   </span>
                 </span>
               </dd>
-              <dd v-else class="min-w-0 text-muted-foreground">None found. Bots there need one; after adding it, install one from Settings › Agents on that host.</dd>
+              <dd v-else class="min-w-0 text-muted-foreground">None found. Bots there need one; after adding it, install one from Settings › Harnesses on that host.</dd>
             </div>
           </dl>
           <div v-for="p in c.problems" :key="p" class="mt-3 text-[13px] leading-[18px]" data-testid="server-problem">

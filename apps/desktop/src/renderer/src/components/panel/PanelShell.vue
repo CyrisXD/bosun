@@ -1,5 +1,5 @@
 <script setup lang="ts">
-// The right panel's frame: its width (each mode keeps its own), the edge you drag to resize it,
+// The right panel's frame: its width (one for every mode), the edge you drag to resize it,
 // and its top row at the chat header's height: the mode icons, the open mode's tools (teleported
 // into `#panel-head`: the browser's address, file tabs, the terminal tabs) and the expand button.
 // A mode's small extra (the Overview's filter) goes in `#panel-head-end`, beside expand.

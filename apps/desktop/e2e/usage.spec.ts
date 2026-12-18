@@ -145,7 +145,7 @@ test('usage and cost: the Usage page, a budget bar and the over-budget card', as
     rpc('account.add', { name: 'Router', harness: '', kind: 'api', provider: 'openrouter', base_url: 'http://127.0.0.1:9', vault_key: router.id, model: 'acme/fast-1' })
     rpc('vault.add', { kind: 'api_key', name: 'Work key', origin: 'https://api.anthropic.com', secret: 'fake-secret-2' })
     await page.getByTestId('open-settings').click()
-    await page.locator('[data-settings-tab="agents"]').click()
+    await page.locator('[data-settings-tab="harnesses"]').click()
     await page.getByTestId('model-source-add-key').click()
     await page.getByTestId('key-provider').selectOption('anthropic')
     await page.getByTestId('key-vault').selectOption({ label: 'Work key' })

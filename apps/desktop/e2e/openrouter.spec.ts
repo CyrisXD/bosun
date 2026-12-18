@@ -31,7 +31,7 @@ test('signing in with OpenRouter adds a model source without copying a key', asy
   try {
     rpc('bot.create', { name: 'Atlas', colour: '#44e3ff', kind: 'personal' })
     await page.getByTestId('open-settings').click()
-    await page.locator('[data-settings-tab="agents"]').click()
+    await page.locator('[data-settings-tab="harnesses"]').click()
 
     // One click: OpenRouter is a model source for every agent, no agent or model to pick first.
     await page.getByTestId('model-source-openrouter').click()

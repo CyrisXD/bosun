@@ -633,7 +633,11 @@ tag: string, version: string, protocol: number, };
 /**
  * Which isolation levels this host can run, each `None` when it can, or why not.
  */
-export type IsolationSupport = { sandboxed: string | null, vm: string | null, };
+export type IsolationSupport = { sandboxed: string | null, vm: string | null, 
+/**
+ * The VM level only lacks the microsandbox runtime: `host.vm_setup` installs it.
+ */
+vm_setup: boolean, };
 
 export type Item = { id: string, bot_id: string, title: string, body: string, status: ItemStatus, comments: Array<ItemComment>, created_at: number, updated_at: number, };
 

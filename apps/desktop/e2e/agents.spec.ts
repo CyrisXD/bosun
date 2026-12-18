@@ -27,8 +27,8 @@ test('agents: each agent says where it stands, and a sign-in is added and put in
     await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0]!.setSize(1360, 900))
     rpc('bot.create', { name: 'Atlas', colour: '#44e3ff', kind: 'personal' })
     await page.getByTestId('open-settings').click()
-    await page.locator('[data-settings-tab="agents"]').click()
-    await expect(page.getByTestId('app-settings-title')).toHaveText('Agents')
+    await page.locator('[data-settings-tab="harnesses"]').click()
+    await expect(page.getByTestId('app-settings-title')).toHaveText('Harnesses')
 
     // One card per agent, with where it stands and the one next step.
     const card = (h: string) => page.locator(`[data-testid="agent-card"][data-harness="${h}"]`)
@@ -87,7 +87,7 @@ test('agents: a missing agent installs with one click', async () => {
   try {
     rpc('bot.create', { name: 'Atlas', colour: '#44e3ff', kind: 'personal' })
     await page.getByTestId('open-settings').click()
-    await page.locator('[data-settings-tab="agents"]').click()
+    await page.locator('[data-settings-tab="harnesses"]').click()
     const card = page.locator('[data-testid="agent-card"][data-harness="pi"]')
     await expect(card).toHaveAttribute('data-state', 'missing')
     await card.getByTestId('agent-next').click()

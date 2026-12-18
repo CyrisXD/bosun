@@ -4,16 +4,25 @@
 // page itself is drawn by PaneLayer, exactly over this mode's body, so it never loads again when
 // the mode or the width changes.
 import { UiButton } from '@bosun/ui'
-import { ArrowLeft, ArrowRight, ExternalLink, Globe, RotateCw, X } from 'lucide-vue-next'
+import { ArrowLeft, ArrowRight, ExternalLink, Globe, Plus, RotateCw, X } from 'lucide-vue-next'
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { addCommand, ctl, loadCommands, startCommand } from '../lib/control'
-import { closePane, openInPane, paneDo, paneKey, panes, shown, slot, syncPane, toLoad } from '../lib/pane'
+import { closeTab, newTab, openInPane, paneDo, paneKey, panes, shown, slot, switchTab, syncPane, tabsOf, toLoad } from '../lib/pane'
 import { panelWidth, selectedBot, selectedHost, selectedProject } from '../store'
 
 const bot = selectedBot
 const host = selectedHost
 const key = computed(() => (host.value && bot.value ? paneKey(host.value, bot.value.id) : ''))
 const entry = computed(() => panes[key.value] ?? null)
+/** The bot's tabs; a strip of them shows once there are two. */
+const tabList = computed(() => (host.value && bot.value ? tabsOf(host.value, bot.value.id) : []))
+const tabLabel = (t: (typeof tabList.value)[number]): string => t.title || (host.value && t.url ? shown(host.value, t.url) : '') || 'New tab'
+const addressField = ref<HTMLInputElement>()
+function plusTab(): void {
+  if (!host.value || !bot.value) return
+  newTab(host.value, bot.value.id)
+  void nextTick(() => addressField.value?.focus())
+}
 
 // ---- the address field ----
 const address = ref('')
@@ -31,7 +40,7 @@ function outside(): void {
   if (entry.value && host.value) void window.bosunShell.openExternal(toLoad(host.value, entry.value.url))
 }
 function close(): void {
-  if (host.value && bot.value) void closePane(host.value, bot.value.id)
+  if (host.value && bot.value) void closeTab(host.value, bot.value.id, key.value)
 }
 const act = (what: 'back' | 'forward' | 'reload'): void => paneDo(key.value, what)
 
@@ -39,7 +48,7 @@ const act = (what: 'back' | 'forward' | 'reload'): void => paneDo(key.value, wha
 const holder = ref<HTMLElement>()
 function measure(): void {
   const el = holder.value
-  if (!el || !entry.value) {
+  if (!el || !entry.value || entry.value.blank) {
     if (slot.key === key.value || !entry.value) slot.key = ''
     return
   }
@@ -57,7 +66,7 @@ onBeforeUnmount(() => {
   window.removeEventListener('resize', measure)
   slot.key = ''
 })
-watch([key, entry, panelWidth, () => entry.value?.failed], () => void nextTick(measure), { immediate: true, flush: 'post' })
+watch([key, entry, panelWidth, () => entry.value?.failed, () => entry.value?.blank], () => void nextTick(measure), { immediate: true, flush: 'post' })
 // The pane of the bot on screen, as its host has it.
 watch(key, () => host.value && bot.value && void syncPane(host.value, bot.value.id), { immediate: true })
 
@@ -113,13 +122,26 @@ const ICON = 'grid size-7 shrink-0 place-items-center rounded-md text-muted-fore
         <RotateCw v-else :size="14" :stroke-width="1.75" />
       </button>
       <input
-        v-model="address" class="selectable mx-1 h-7 min-w-0 flex-1 rounded-lg bg-secondary px-2.5 text-[13px] outline-none placeholder:text-faint-foreground focus:bg-accent" :placeholder="selectedProject ? 'Address, or a file in the project' : 'Address'"
+        ref="addressField" v-model="address" class="selectable mx-1 h-7 min-w-0 flex-1 rounded-lg bg-secondary px-2.5 text-[13px] outline-none placeholder:text-faint-foreground focus:bg-accent" :placeholder="selectedProject ? 'Address, or a file in the project' : 'Address'"
         aria-label="Address" spellcheck="false" autocomplete="off" data-testid="browser-address" @focus="(editing = true), ($event.target as HTMLInputElement).select()" @blur="editing = false" />
       <button type="button" :class="ICON" aria-label="Open in my own browser" title="Open in my own browser" :disabled="!entry" data-testid="browser-outside" @click="outside"><ExternalLink :size="14" :stroke-width="1.75" /></button>
-      <button type="button" :class="ICON" aria-label="Close the page" title="Close the page" :disabled="!entry" data-testid="browser-close" @click="close"><X :size="15" :stroke-width="1.75" /></button>
+      <button type="button" :class="ICON" aria-label="New tab" title="New tab" :disabled="!entry" data-testid="browser-new-tab" @click="plusTab"><Plus :size="15" :stroke-width="1.75" /></button>
+      <button type="button" :class="ICON" :aria-label="tabList.length > 1 ? 'Close the tab' : 'Close the page'" :title="tabList.length > 1 ? 'Close the tab' : 'Close the page'" :disabled="!entry" data-testid="browser-close" @click="close"><X :size="15" :stroke-width="1.75" /></button>
     </form>
   </Teleport>
   <div class="flex min-h-0 flex-1 flex-col border-t border-border" data-testid="browser-tab" :data-open="!!entry">
+    <div v-if="tabList.length > 1" class="flex shrink-0 gap-0.5 overflow-x-auto border-b border-border px-2 py-1" role="tablist" aria-label="Tabs" data-testid="browser-tabs">
+      <div
+        v-for="t in tabList" :key="t.key" role="tab" :aria-selected="t.key === key" tabindex="0"
+        class="flex h-7 max-w-[200px] min-w-[72px] flex-1 cursor-default items-center gap-1 rounded-md pr-0.5 pl-2.5 text-[12.5px] transition-colors duration-150"
+        :class="t.key === key ? 'bg-accent text-foreground' : 'text-muted-foreground hover:bg-secondary hover:text-foreground'" :title="tabLabel(t)" data-testid="browser-tab-item"
+        @click="host && bot && switchTab(host, bot.id, t.key)" @keydown.enter="host && bot && switchTab(host, bot.id, t.key)">
+        <span class="min-w-0 flex-1 truncate">{{ tabLabel(t) }}</span>
+        <button type="button" class="grid size-5 shrink-0 place-items-center rounded text-muted-foreground hover:bg-secondary hover:text-foreground" aria-label="Close tab" data-testid="browser-tab-close" @click.stop="host && bot && closeTab(host, bot.id, t.key)">
+          <X :size="12" :stroke-width="2" />
+        </button>
+      </div>
+    </div>
     <p v-if="wrong" class="selectable shrink-0 border-b border-border px-3 py-2 text-[13px] text-destructive" data-testid="browser-wrong">{{ wrong }}</p>
     <div v-if="entry?.failed" class="flex shrink-0 flex-wrap items-center gap-x-3 gap-y-1 border-b border-border px-3 py-2 text-[13px]" data-testid="browser-failed">
       <span class="min-w-0 flex-1"><span class="text-destructive">Could not load {{ here }}.</span> <span class="selectable text-muted-foreground">{{ entry.failed }}</span></span>
@@ -129,7 +151,7 @@ const ICON = 'grid size-7 shrink-0 place-items-center rounded-md text-muted-fore
 
     <!-- The page is drawn over this by PaneLayer. -->
     <div ref="holder" class="relative min-h-0 flex-1" data-testid="browser-holder">
-      <div v-if="!entry" class="absolute inset-0 grid place-items-center overflow-y-auto px-6 py-8 text-center" data-testid="browser-empty">
+      <div v-if="!entry || entry.blank" class="absolute inset-0 grid place-items-center overflow-y-auto px-6 py-8 text-center" data-testid="browser-empty">
         <div class="flex max-w-[300px] flex-col items-center">
           <Globe :size="28" :stroke-width="1.25" class="text-faint-foreground" />
           <p class="mt-4 font-medium">Nothing open</p>

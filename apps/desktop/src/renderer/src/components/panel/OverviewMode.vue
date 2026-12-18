@@ -7,7 +7,7 @@
 // (lib/sheet.ts); the summaries are lib/summaries.ts.
 import type { BotLibrary } from '@bosun/client'
 import { untilTime } from '@bosun/ui/lib/time'
-import { ArrowDown, Box, ArrowUp, ChartColumn, Cpu, Database, FileText, GitBranch, KeyRound, ListChecks, FolderGit2, Repeat, Search, ShieldCheck, TriangleAlert, Wrench, X } from 'lucide-vue-next'
+import { ArrowDown, Box, ArrowUp, ChartColumn, Cpu, Database, FileText, GitBranch, KeyRound, ListChecks, MessagesSquare, FolderGit2, Repeat, Search, ShieldCheck, TriangleAlert, Wrench, X } from 'lucide-vue-next'
 import { computed, nextTick, onBeforeUnmount, ref, watch } from 'vue'
 import { limitLine } from '../../lib/limit'
 import { choicesOf, effortLabel, resolveRun, sourceName } from '../../lib/models'
@@ -23,6 +23,7 @@ import SectionDanger from '../settings/SectionDanger.vue'
 import SectionIsolation from '../settings/SectionIsolation.vue'
 import SectionInstructions from '../settings/SectionInstructions.vue'
 import SectionMemory from '../settings/SectionMemory.vue'
+import SectionMessaging from '../settings/SectionMessaging.vue'
 import SectionProject from '../settings/SectionProject.vue'
 import SectionSkills from '../settings/SectionSkills.vue'
 import SectionVault from '../settings/SectionVault.vue'
@@ -113,6 +114,15 @@ async function readExtras(): Promise<void> {
 }
 watch([() => bot.value?.id, () => app.libraryTick, () => app.memoryTick], () => void readExtras(), { immediate: true })
 const skillsSummary = computed(() => skillsLine(library.value))
+/** The bot has "Messaging other bots": then who it may message is a fold of its own. */
+const messages = computed(() => !!library.value?.items.some((i) => i.item.id === 'builtin:messaging' && i.on))
+const messagingSummary = computed(() => {
+  const b = bot.value
+  const allow = b?.settings.message_allow
+  if (!b || !host.value || allow == null) return 'Any bot'
+  const names = host.value.bots.filter((x) => x.id !== b.id && allow.includes(x.id)).map((x) => x.name)
+  return names.length ? names.join(', ') : 'No bots'
+})
 
 // ⌘F with focus in the panel: a field that filters the folds by their titles and summaries.
 const filterEl = ref<HTMLInputElement>()
@@ -209,6 +219,9 @@ const memorySummary = computed(() => (memoryText.value === null ? '' : memoryLin
         </PanelSection>
         <PanelSection id="approvals" title="Approvals" :icon="ShieldCheck" :summary="approvalsSummary(bot.approval_mode)" :warn="bot.approval_mode === 'never'">
           <div class="px-2"><SectionApprovals :host="host" :bot="bot" /></div>
+        </PanelSection>
+        <PanelSection v-if="messages" id="messaging" title="Who it can message" :icon="MessagesSquare" :summary="messagingSummary">
+          <div class="px-2"><SectionMessaging :host="host" :bot="bot" /></div>
         </PanelSection>
         <PanelSection id="vault" title="Vault access" :icon="KeyRound" :summary="vaultSummary">
           <div class="px-2"><SectionVault :host="host" :bot="bot" /></div>

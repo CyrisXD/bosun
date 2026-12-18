@@ -8,7 +8,8 @@ import { panes, slot } from '../lib/pane'
 import { app } from '../store'
 import PaneWeb from './PaneWeb.vue'
 
-const list = computed(() => Object.values(panes).flatMap((entry) => {
+// An empty new tab has no page yet: its browser is made when it is given one.
+const list = computed(() => Object.values(panes).filter((e) => !e.blank).flatMap((entry) => {
   const host = app.hosts.find((h) => h.key === entry.hostKey)
   return host ? [{ entry, host }] : []
 }))

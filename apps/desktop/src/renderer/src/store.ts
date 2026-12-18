@@ -61,9 +61,23 @@ export const MODES: PanelMode[] = ['overview', 'browser', 'files', 'source', 'te
 
 // Declared before the state below, which reads them as it is made.
 const PANEL_DEFAULT = 420
-// The panel once kept one width for every tab; each mode now keeps its own.
+// One width for every mode, so switching modes never moves the chat. Older keys: one width per
+// tab, then per mode (the overview's is kept as the start).
 localStorage.removeItem('bosun.panelWidths')
 localStorage.removeItem('bosun.panelWidth')
+const OLD_WIDTHS = localStorage.getItem('bosun.modeWidths')
+localStorage.removeItem('bosun.modeWidths')
+function firstWidth(): number {
+  const kept = Number(localStorage.getItem('bosun.panelW'))
+  if (kept > 0) return kept
+  try {
+    const old = (JSON.parse(OLD_WIDTHS ?? '{}') as Partial<Record<PanelMode, number>>).overview
+    if (old && old > 0) return old
+  } catch {
+    // An unreadable old value: start from the default.
+  }
+  return PANEL_DEFAULT
+}
 /** Demo mode: the app shows the demo daemon's sample data instead of the owner's (see `setDemo`). */
 const DEMO = localStorage.getItem('bosun.demo') === '1'
 /** The left column's arrangement is kept apart in a demo, so the owner's folders stay as they were. */
@@ -88,8 +102,8 @@ export const app = reactive({
   panelOpen: localStorage.getItem('bosun.panel') !== '0',
   /** The mode last used in each chat, by `host:bot` or `host:group`. */
   modeByChat: readJson<Record<string, PanelMode>>('bosun.panelModes', {}),
-  /** The width the owner gave each mode. */
-  modeWidths: readJson<Partial<Record<PanelMode, number>>>('bosun.modeWidths', {}),
+  /** The width the owner gave the panel: one for every mode. */
+  panelW: firstWidth(),
   /** The panel has the whole window for now; the chat is a thin strip beside it. */
   panelExpanded: false,
   /** Modes something opened in while the owner was busy elsewhere, by chat. */
@@ -561,17 +575,17 @@ export const sidebarWidth = computed(() =>
 const leftWidth = (): number => sidebarWidth.value + railWidth()
 /** The widest the right panel can be in this window. */
 export const panelMax = computed(() => Math.max(PANEL_MIN, app.winWidth - leftWidth() - CHAT_MIN))
-/** The panel as drawn: the width the owner gave this mode, or everything but the chat's strip while expanded. */
+/** The panel as drawn: the width the owner gave it, or everything but the chat's strip while expanded. */
 export const panelWidth = computed(() => {
   if (app.panelExpanded) return Math.max(PANEL_MIN, app.winWidth - leftWidth() - STRIP)
-  const want = app.modeWidths[mode.value] ?? PANEL_DEFAULT
+  const want = app.panelW
   return Math.min(panelMax.value, Math.max(PANEL_MIN, Math.round(want)))
 })
 
 export function setPanelWidth(px: number): void {
   app.panelExpanded = false
-  app.modeWidths[mode.value] = Math.min(panelMax.value, Math.max(PANEL_MIN, Math.round(px)))
-  localStorage.setItem('bosun.modeWidths', JSON.stringify(app.modeWidths))
+  app.panelW = Math.min(panelMax.value, Math.max(PANEL_MIN, Math.round(px)))
+  localStorage.setItem('bosun.panelW', String(app.panelW))
 }
 window.addEventListener('resize', () => (app.winWidth = window.innerWidth))
 

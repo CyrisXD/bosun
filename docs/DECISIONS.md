@@ -2048,3 +2048,18 @@ that fails to load as "Picture no longer available", so they read the same.
   closed. The owner holds all the copyright and can still offer other licenses.
 - Follow-up: outside contributions need a contributor agreement before they are merged, or the
   owner can no longer relicense alone.
+
+## 2026-12-18 One panel width again; tabs over one bot page; what runs in a VM
+- **One width for the right panel.** Per-mode widths came back once and the owner found the
+  chat jumping on every mode change. The panel has one width the owner sets; content adapts.
+- **Browser tabs are the app's, the host knows the front one.** Bots and the daemon keep one
+  page per bot, so the tools, gates and tests stay as they are; tabs only change which page that
+  is. Simpler than per-tab state in the daemon, at the cost of tabs not surviving a restart.
+- **Markdown renders in the daemon**, not the app, so a bot's `browser_read` and the owner see the
+  same page. Raw HTML inside is shown as text and a CSP forbids scripts.
+- **A VM gets only the MCP servers that work there.** A broken server costs a bot its turn and
+  makes it complain; a server that controls the owner's computer (Desktop Commander) has no
+  meaning in a VM. Node is installed so npx servers do work.
+- **Settings › Models: Harnesses and Local engines.** "Agents" read as bots; the CLIs that run a
+  bot are harnesses. Model servers on the machine are a different kind of thing from API keys.
+

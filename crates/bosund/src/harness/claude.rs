@@ -250,9 +250,17 @@ impl Harness for ClaudeHarness {
             // One `=` argument: the flag takes a list and would swallow what follows it.
             cmd.arg(format!("--disallowedTools={}", req.blocked_tools.join(",")));
         }
+        let in_vm = req.fence.as_ref().is_some_and(|f| f.vm.is_some());
         if req.isolated {
             // Project-only tools: no user-level MCP servers, settings or skills.
             cmd.arg("--strict-mcp-config").args(["--setting-sources", "project,local"]);
+        } else if in_vm {
+            // In a VM only the servers Bosun hands over: none from the account's claude.ai
+            // connectors, which may be meant for the owner's own computer.
+            cmd.arg("--strict-mcp-config");
+        }
+        if in_vm {
+            cmd.env("ENABLE_CLAUDEAI_MCP_SERVERS", "false");
         }
         if let Some(dir) = &req.account_dir {
             cmd.env("CLAUDE_CONFIG_DIR", dir);

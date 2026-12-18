@@ -49,6 +49,20 @@ watch(
 )
 const why = (l: Level): string | null => (l === 'sandboxed' ? (support.value?.sandboxed ?? null) : l === 'vm' ? (support.value?.vm ?? null) : null)
 
+// The VM level only lacks microsandbox: one button installs it with its own installer.
+const settingUp = ref(false)
+const setupError = ref('')
+async function setUp(): Promise<void> {
+  settingUp.value = true
+  setupError.value = ''
+  try {
+    support.value = await props.host.client.call('host.vm_setup')
+  } catch (e) {
+    setupError.value = (e as Error).message
+  }
+  settingUp.value = false
+}
+
 const level = computed(() => (props.bot.settings.isolation || '') as Level)
 const pick = (l: Level): void => {
   if (l !== level.value && !why(l)) void set({ isolation: l })
@@ -99,7 +113,11 @@ async function addSite(): Promise<void> {
             </span>
             <span class="font-medium">{{ l.title }}</span>
           </div>
-          <p class="mt-1 pl-6 text-[13px] leading-[18px] text-muted-foreground">{{ why(l.value) ?? l.line }}</p>
+          <p class="mt-1 pl-6 text-[13px] leading-[18px] text-muted-foreground">{{ l.value === 'vm' && support?.vm_setup ? `${l.line} It needs microsandbox, a small free program, set up first.` : (why(l.value) ?? l.line) }}</p>
+          <div v-if="l.value === 'vm' && support?.vm_setup" class="mt-2 flex flex-wrap items-center gap-2 pl-6" @click.stop>
+            <UiButton size="sm" variant="secondary" :disabled="settingUp" data-testid="vm-setup" @click="setUp">{{ settingUp ? 'Setting up… (about a minute)' : 'Set up' }}</UiButton>
+            <span v-if="setupError" class="text-[13px] text-destructive" data-testid="vm-setup-error">{{ setupError }}</span>
+          </div>
           <ul v-if="!why(l.value)" class="mt-2 grid gap-0.5 pl-6 text-[13px] leading-[18px]">
             <li v-for="c in l.can" :key="c" class="flex items-start gap-1.5"><Check :size="13" class="mt-[3px] shrink-0 text-muted-foreground" />{{ c }}</li>
             <li v-for="c in l.cannot" :key="c" class="flex items-start gap-1.5 text-muted-foreground"><X :size="13" class="mt-[3px] shrink-0" />{{ c }}</li>

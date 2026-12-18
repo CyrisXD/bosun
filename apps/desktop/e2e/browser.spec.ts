@@ -40,6 +40,7 @@ test('the browser pane: the owner and the bot open pages in it, and the project 
   writeFileSync(join(repo, 'index.html'), PAGE.replace('EMBED', embedUrl))
   writeFileSync(join(repo, 'about.html'), '<!doctype html><title>About Harbor</title><h1>About this demo</h1><script>console.error("about is unfinished")</script>')
   writeFileSync(join(repo, '.env'), 'SECRET=hunter2\n')
+  writeFileSync(join(repo, 'NOTES.md'), '# Markdown plan\n\nSome **bold words** here.\n')
   writeFileSync(join(repo, 'package.json'), JSON.stringify({ name: 'harbor', scripts: { dev: 'node server.mjs' } }))
   writeFileSync(
     join(repo, 'server.mjs'),
@@ -131,6 +132,37 @@ createServer((req, res) => {
     await say(page, '[[show:browser_open {"url":"index.html"}]]')
     await expect(page.getByTestId('panel')).toHaveAttribute('data-mode', 'browser')
     await expect(page.getByTestId('opened-by')).toContainText('Opened by')
+    await expect(address).toHaveValue('index.html')
+
+    // Tabs: a new one starts empty with the address ready; the bot works in the tab in front and
+    // the other keeps its page.
+    const tabItems = page.getByTestId('browser-tab-item')
+    await page.getByTestId('browser-new-tab').click()
+    await expect(tabItems).toHaveCount(2)
+    await expect(page.getByTestId('browser-empty')).toBeVisible()
+    await expect(address).toBeFocused()
+    await address.fill('about.html')
+    await address.press('Enter')
+    await expect(address).toHaveValue('about.html')
+    await say(page, '[[show:browser_read {}]]')
+    await expect(lastReply).toContainText('About this demo')
+    await tabItems.first().click()
+    await expect(address).toHaveValue('index.html')
+    await say(page, '[[show:browser_read {}]]')
+    await expect(lastReply).toContainText('Harbor is afloat')
+    // A Markdown file shows formatted.
+    await tabItems.last().click()
+    await expect(address).toHaveValue('about.html')
+    await address.fill('NOTES.md')
+    await address.press('Enter')
+    await say(page, '[[show:browser_read {}]]')
+    await expect(lastReply).toContainText('Markdown plan')
+    await expect(lastReply).toContainText('(NOTES.md)')
+    await expect(lastReply).not.toContainText('**bold')
+    await shot(page, 'browser-tabs.png')
+    // Closing the tab in front brings the other back; with one tab the strip goes.
+    await page.getByTestId('browser-tab-close').last().click()
+    await expect(page.getByTestId('browser-tabs')).toHaveCount(0)
     await expect(address).toHaveValue('index.html')
 
     // Not a file of the project: neither the owner nor the bot gets a hidden file.

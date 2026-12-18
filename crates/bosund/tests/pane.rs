@@ -146,6 +146,27 @@ async fn the_owner_opens_project_files_and_the_daemon_serves_only_those() {
     assert_eq!(open(repo.join("index.html").to_str().unwrap()).await.unwrap()["url"], "index.html");
     assert_eq!(open("index.html#top").await.unwrap()["url"], "index.html#top");
 
+    // A Markdown file reads as a page (its HTML shown as text, no script); `?raw` gives the text.
+    std::fs::write(
+        repo.join("NOTES.md"),
+        "# Plan\n\n- [x] done\n\n| a | b |\n|---|---|\n| 1 | 2 |\n\n<script>alert(1)</script>\n",
+    )
+    .unwrap();
+    let md = open("NOTES.md").await.unwrap();
+    let md_url = format!("{}{}", base(&h), md["src"].as_str().unwrap());
+    let r = reqwest::get(&md_url).await.unwrap();
+    assert!(r.headers()["content-type"].to_str().unwrap().starts_with("text/html"));
+    assert!(r.headers()["content-security-policy"].to_str().unwrap().contains("default-src 'none'"));
+    let body = r.text().await.unwrap();
+    assert!(
+        body.contains("<h1>Plan</h1>") && body.contains("<table>") && body.contains("checkbox"),
+        "{body}"
+    );
+    assert!(!body.contains("<script>") && body.contains("&lt;script&gt;"), "{body}");
+    let raw = reqwest::get(format!("{md_url}?raw")).await.unwrap();
+    assert!(raw.headers()["content-type"].to_str().unwrap().starts_with("text/plain"));
+    assert!(raw.text().await.unwrap().starts_with("# Plan"));
+
     // Web addresses: this machine as it is, a bare name as https.
     assert_eq!(open("localhost:5173").await.unwrap()["src"], "http://localhost:5173/");
     assert_eq!(open("example.com/docs").await.unwrap()["src"], "https://example.com/docs");

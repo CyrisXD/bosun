@@ -19,7 +19,7 @@ use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use axum::Router;
-use axum::extract::{Path as UrlPath, State};
+use axum::extract::{Path as UrlPath, RawQuery, State};
 use axum::http::{StatusCode, header};
 use axum::response::{IntoResponse, Response};
 use axum::routing::get;
@@ -259,9 +259,49 @@ fn content_type(path: &Path) -> &'static str {
         "wav" => "audio/wav",
         "xml" => "application/xml; charset=utf-8",
         "csv" => "text/csv; charset=utf-8",
-        "txt" | "md" | "log" | "toml" | "yaml" | "yml" => "text/plain; charset=utf-8",
+        "txt" | "md" | "markdown" | "log" | "toml" | "yaml" | "yml" => "text/plain; charset=utf-8",
         _ => "application/octet-stream",
     }
+}
+
+fn is_markdown(path: &Path) -> bool {
+    matches!(
+        path.extension().and_then(|e| e.to_str()).unwrap_or("").to_ascii_lowercase().as_str(),
+        "md" | "markdown" | "mdown" | "mkd"
+    )
+}
+
+const MD_CSP: &str = "default-src 'none'; img-src 'self' data: https: http:; style-src 'unsafe-inline'";
+
+/// A Markdown file as a plain, readable page. Raw HTML inside it is shown as text, not run.
+pub(crate) fn markdown_page(title: &str, text: &str) -> String {
+    use pulldown_cmark::{Event, Options, Parser, html};
+    let opts = Options::ENABLE_TABLES
+        | Options::ENABLE_STRIKETHROUGH
+        | Options::ENABLE_TASKLISTS
+        | Options::ENABLE_FOOTNOTES
+        | Options::ENABLE_HEADING_ATTRIBUTES;
+    let events = Parser::new_ext(text, opts).map(|e| match e {
+        Event::Html(h) | Event::InlineHtml(h) => Event::Text(h),
+        e => e,
+    });
+    let mut body = String::with_capacity(text.len() * 2);
+    html::push_html(&mut body, events);
+    let title = title.replace('&', "&amp;").replace('<', "&lt;").replace('>', "&gt;");
+    format!(
+        r#"<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>{title}</title><style>
+:root{{color-scheme:light dark;--fg:#1f2328;--muted:#59636e;--line:#d1d9e0;--code:#f6f8fa}}
+@media (prefers-color-scheme:dark){{:root{{--fg:#e6edf3;--muted:#9198a1;--line:#3d444d;--code:#151b23}}}}
+body{{font:15px/1.6 -apple-system,BlinkMacSystemFont,"Segoe UI",system-ui,sans-serif;color:var(--fg);max-width:820px;margin:0 auto;padding:24px 28px 64px;word-wrap:break-word}}
+h1,h2{{border-bottom:1px solid var(--line);padding-bottom:.3em}}h1,h2,h3,h4{{line-height:1.25;margin:1.4em 0 .6em}}
+a{{color:#0969da}}@media (prefers-color-scheme:dark){{a{{color:#4493f8}}}}
+code{{font:85% ui-monospace,SFMono-Regular,Menlo,monospace;background:var(--code);padding:.2em .4em;border-radius:6px}}
+pre{{background:var(--code);padding:14px 16px;border-radius:8px;overflow:auto}}pre code{{background:none;padding:0}}
+blockquote{{margin:0;padding:0 1em;color:var(--muted);border-left:.25em solid var(--line)}}
+table{{border-collapse:collapse;display:block;overflow:auto}}th,td{{border:1px solid var(--line);padding:6px 13px}}
+img{{max-width:100%}}hr{{border:0;border-top:1px solid var(--line)}}li>input{{margin-right:.4em}}
+</style></head><body>{body}</body></html>"#
+    )
 }
 
 pub fn routes() -> Router<Arc<Daemon>> {
@@ -269,7 +309,11 @@ pub fn routes() -> Router<Arc<Daemon>> {
 }
 
 /// One file of a served folder. Reading only; the key in the address is the permission.
-async fn file(State(d): State<Arc<Daemon>>, UrlPath((key, path)): UrlPath<(String, String)>) -> Response {
+async fn file(
+    State(d): State<Arc<Daemon>>,
+    UrlPath((key, path)): UrlPath<(String, String)>,
+    RawQuery(query): RawQuery,
+) -> Response {
     let missing = || StatusCode::NOT_FOUND.into_response();
     let Some(root) = d.panes.root(&key) else { return missing() };
     let rel = Path::new(&path);
@@ -295,9 +339,18 @@ async fn file(State(d): State<Arc<Daemon>>, UrlPath((key, path)): UrlPath<(Strin
         return StatusCode::PAYLOAD_TOO_LARGE.into_response();
     }
     let Ok(bytes) = tokio::fs::read(&real).await else { return missing() };
-    (
+    // A Markdown file reads as a page, the way a code host shows a README; `?raw` gives its text.
+    let raw = query.as_deref().is_some_and(|q| q.split('&').any(|p| p == "raw" || p.starts_with("raw=")));
+    let rendered = is_markdown(&real) && !raw;
+    let (kind, bytes) = if rendered {
+        let title = real.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
+        ("text/html; charset=utf-8", markdown_page(&title, &String::from_utf8_lossy(&bytes)).into_bytes())
+    } else {
+        (content_type(&real), bytes)
+    };
+    let mut res = (
         [
-            (header::CONTENT_TYPE, content_type(&real)),
+            (header::CONTENT_TYPE, kind),
             (header::X_CONTENT_TYPE_OPTIONS, "nosniff"),
             (header::CACHE_CONTROL, "no-store"),
             // The address holds the key: a link out of the page must not carry it along.
@@ -305,7 +358,12 @@ async fn file(State(d): State<Arc<Daemon>>, UrlPath((key, path)): UrlPath<(Strin
         ],
         bytes,
     )
-        .into_response()
+        .into_response();
+    if rendered {
+        // A rendered Markdown file runs no script and loads nothing but pictures.
+        res.headers_mut().insert(header::CONTENT_SECURITY_POLICY, header::HeaderValue::from_static(MD_CSP));
+    }
+    res
 }
 
 impl Panes {
@@ -704,7 +762,9 @@ impl Daemon {
             .filter(|t| !t.is_empty())
             .collect::<Vec<_>>()
             .join("\n\n");
-        let shown = self.pane_of(&bot.id).url;
+        // Named by where the page really is (the tab in front), as the bot would type it.
+        let project = self.pane_project(&bot.id).ok().flatten();
+        let shown = self.pane_target(project.as_ref(), &here).map(|t| t.url).unwrap_or_default();
         Ok(format!(
             "{} ({})\n\n{}",
             v["title"].as_str().unwrap_or(""),
@@ -1018,7 +1078,7 @@ pub fn tool_defs() -> Vec<Value> {
     vec![
         tool(
             "browser_open",
-            "Open a page in the browser pane beside this chat in your owner's app: they see it too. Give a web address (`localhost:5173`, `https://…`) or a file of the project (`dist/index.html`, `report.html`, an image, a PDF). Returns the page's title and text and the errors in its console. Use it to show what you built and to check it. Pages on this machine and project files open freely; another site may ask your owner first.",
+            "Open a page in the browser pane beside this chat in your owner's app: they see it too. Give a web address (`localhost:5173`, `https://…`) or a file of the project (`dist/index.html`, `report.html`, `NOTES.md`, an image, a PDF; a Markdown file shows formatted). Returns the page's title and text and the errors in its console. Use it to show what you built and to check it. Pages on this machine and project files open freely; another site may ask your owner first.",
             json!({ "url": s("A web address, or a file path in the project.") }),
             &["url"],
         ),

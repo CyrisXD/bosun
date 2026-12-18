@@ -403,7 +403,9 @@ impl Daemon {
         } else {
             Some("Sandboxed runs on macOS and Linux only.".into())
         };
-        IsolationSupport { sandboxed, vm: crate::vm::vm_unsupported(self.config.msb_bin.as_deref()) }
+        let vm = crate::vm::vm_unsupported(self.config.msb_bin.as_deref());
+        let vm_setup = vm.as_deref() == Some(crate::vm::NEEDS_MSB) && self.config.msb_bin.is_none();
+        IsolationSupport { sandboxed, vm, vm_setup }
     }
 
     /// The bot whose isolation a run follows: a project's workers follow its manager.

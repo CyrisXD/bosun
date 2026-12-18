@@ -229,11 +229,14 @@ impl Harness for PiHarness {
             "provider": provider,
             "isolated": req.isolated,
         });
+        // In a VM this machine's addresses (Bosun's proxy) are reached by its name for the host.
+        let in_vm = req.fence.as_ref().is_some_and(|f| f.vm.is_some());
+        let config = if in_vm { crate::vm::to_guest(&config.to_string()) } else { config.to_string() };
         let ext_file = req.scratch.join("bosun-pi.js");
         let config_file = req.scratch.join("bosun-pi.json");
         let system_file = req.scratch.join("bosun-pi-system.md");
         write_private(&ext_file, EXTENSION).map_err(fail)?;
-        write_private(&config_file, &config.to_string()).map_err(fail)?;
+        write_private(&config_file, &config).map_err(fail)?;
         // A file, not the text: Pi reads a value that names a file as that file.
         let mut system = req.system_prompt.clone();
         if req.isolated {
@@ -289,7 +292,10 @@ impl Harness for PiHarness {
         for skill in &req.skills {
             cmd.arg("--skill").arg(skill);
         }
-        if let Some(dir) = &req.account_dir {
+        if in_vm {
+            // Its own settings and sign-ins, kept with the VM's state.
+            cmd.arg("--agent-dir").arg("/bosun-state/pi");
+        } else if let Some(dir) = &req.account_dir {
             cmd.arg("--agent-dir").arg(dir);
         }
         cmd.env("BOSUN_PI_CONFIG", &config_file);

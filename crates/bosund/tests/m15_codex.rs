@@ -99,7 +99,7 @@ async fn a_codex_turn_streams_resumes_and_carries_the_bots_setup() {
     let done = say(&c, &chat, "hello").await;
     assert_eq!(
         block(&done, "error").unwrap()["message"],
-        "Codex is not installed. Install it in Settings → Agents."
+        "Codex is not installed. Install it in Settings → Harnesses."
     );
     h.stop().await;
 }

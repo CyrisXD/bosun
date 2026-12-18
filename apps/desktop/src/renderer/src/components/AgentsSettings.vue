@@ -1,8 +1,9 @@
 <script setup lang="ts">
-// Settings → Agents: one card per coding agent on the host. Each card says where the agent stands
+// Settings → Harnesses: one card per coding agent on the host. Each card says where the agent stands
 // (installed, its version, who is signed in) and offers the one next step: Install, Update or Sign
 // in. Under it the agent's sign-ins: the one In use runs every bot on that agent unless a bot is
-// pinned to another. Model sources (this Mac, OpenRouter, API keys) are listed below the cards.
+// pinned to another. Model providers (OpenRouter, API keys) are listed below the cards; model
+// servers on this Mac have their own page, Local engines.
 import type { AgentSignIn, AgentStatus, SignIn } from '@bosun/client'
 import { UiButton } from '@bosun/ui'
 import { Copy, Download, ExternalLink, LoaderCircle, LogIn, Plus, RefreshCw, X } from 'lucide-vue-next'
@@ -132,7 +133,7 @@ const CARD = 'rounded-xl border border-border px-4 py-3'
 
 <template>
   <div v-if="host">
-    <SettingsGroup title="Coding agents" :hint="`On ${host.info?.name ?? host.key}. Bots on an agent run on its sign-in marked In use.`" data-testid="agents">
+    <SettingsGroup title="Harnesses" :hint="`On ${host.info?.name ?? host.key}. Bots on an agent run on its sign-in marked In use.`" data-testid="agents">
       <template #more>A bot can be pinned to another sign-in in its own Agent settings, for client work on a client's account. When a sign-in hits its usage limit, its bots wait on a card and go on by themselves after the reset.</template>
       <div class="flex flex-col gap-3">
         <div v-for="a in agents" :key="a.harness" :class="CARD" data-testid="agent-card" :data-harness="a.harness" :data-state="a.state">
@@ -202,6 +203,6 @@ const CARD = 'rounded-xl border border-border px-4 py-3'
       </div>
       <p v-if="error" class="mt-2 text-[13px] text-destructive" data-testid="agent-error">{{ error }}</p>
     </SettingsGroup>
-    <ModelSourcesSettings v-if="!compact" :host="host" />
+    <ModelSourcesSettings v-if="!compact" :host="host" part="remote" />
   </div>
 </template>

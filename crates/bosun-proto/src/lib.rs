@@ -591,6 +591,9 @@ proto! {
     pub struct IsolationSupport {
         pub sandboxed: Option<String>,
         pub vm: Option<String>,
+        /// The VM level only lacks the microsandbox runtime: `host.vm_setup` installs it.
+        #[serde(default)]
+        pub vm_setup: bool,
     }
 
     /// One of a bot's memory files.

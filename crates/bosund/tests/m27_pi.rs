@@ -209,7 +209,7 @@ async fn a_missing_pi_says_so() {
     let done = say(&c, &chat, "hello").await;
     assert_eq!(
         block(&done, "error").unwrap()["message"],
-        "Pi is not installed. Install it in Settings → Agents."
+        "Pi is not installed. Install it in Settings → Harnesses."
     );
     h.stop().await;
 }

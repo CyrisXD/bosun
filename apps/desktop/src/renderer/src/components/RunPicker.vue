@@ -231,7 +231,7 @@ const ROW = 'flex min-h-8 w-full cursor-default items-center gap-2 rounded-lg px
               class="selectable min-w-0 flex-1 bg-transparent outline-none placeholder:text-faint-foreground" data-testid="quick-model-input" @keydown="onKey" />
           </label>
           <div :id="listId" ref="list" class="scroll min-h-0 flex-1 overflow-y-auto p-1" role="listbox" aria-label="Models">
-            <p v-if="groups === null" class="px-2.5 py-2 text-muted-foreground" data-testid="quick-run-missing">{{ agentName(agent) }} is not installed on this computer. Install it in Settings → Agents.</p>
+            <p v-if="groups === null" class="px-2.5 py-2 text-muted-foreground" data-testid="quick-run-missing">{{ agentName(agent) }} is not installed on this computer. Install it in Settings → Harnesses.</p>
             <p v-else-if="groups === undefined" class="px-2.5 py-2 text-faint-foreground">Finding models…</p>
             <template v-for="item in items" :key="'head' in item ? `head-${item.source}` : item.key">
               <div v-if="'head' in item" role="presentation" class="truncate px-2.5 pt-2 pb-0.5 text-xs text-faint-foreground" data-testid="quick-model-group" :data-source="item.source">{{ item.head }}</div>

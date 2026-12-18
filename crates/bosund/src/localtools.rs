@@ -432,7 +432,7 @@ impl Daemon {
         };
         if !self.model_ready(m) {
             let need = m.bytes as u64 + SPARE_DISK;
-            if let Some(free) = free_space(&self.hf_hub())
+            if let Some(free) = self.config.free_disk.or_else(|| free_space(&self.hf_hub()))
                 && free < need
             {
                 return Err(RpcErr::refused(format!(

@@ -1,6 +1,8 @@
 <script setup lang="ts">
 // Where models run besides an agent's own sign-in: model servers on this Mac (found by themselves),
 // OpenRouter and API keys. Any agent that fits can use any of them; a bot picks one with its model.
+// `part`: "local" is the Local engines page (servers on this Mac); "remote" is OpenRouter and API
+// keys, under the harnesses.
 import type { ModelSource, SignIn } from '@bosun/client'
 import { UiButton } from '@bosun/ui'
 import { ExternalLink, LoaderCircle, Play, Plus, RotateCw, X } from 'lucide-vue-next'
@@ -9,7 +11,7 @@ import { ICON, LIST } from '../lib/botEdit'
 import type { HostConn } from '../store'
 import SettingsGroup from './settings/SettingsGroup.vue'
 
-const props = defineProps<{ host: HostConn }>()
+const props = defineProps<{ host: HostConn; part: 'local' | 'remote' }>()
 const SITE: Record<string, string> = {
   ollama: 'https://ollama.com/download',
   splash: 'https://github.com/incoai/splash',
@@ -21,16 +23,17 @@ const PROVIDERS = [
   { id: 'compatible', label: 'OpenAI-compatible' },
 ] as const
 
-const sources = ref<ModelSource[]>([])
+const all = ref<ModelSource[]>([])
+const sources = computed(() => all.value.filter((s) => (s.kind === 'local') === (props.part === 'local')))
 const loading = ref(false)
 const starting = ref<Record<string, boolean>>({})
 const error = ref('')
 const removing = ref('')
 async function load(): Promise<void> {
   loading.value = true
-  sources.value = await props.host.client.call('source.list').catch(() => [])
+  all.value = await props.host.client.call('source.list').catch(() => [])
   loading.value = false
-  for (const s of sources.value) if (s.ready) starting.value[s.id] = false
+  for (const s of all.value) if (s.ready) starting.value[s.id] = false
 }
 watch(() => [props.host.key, props.host.accounts] as const, load, { immediate: true })
 // The daemon says `local_models` once a server it started answers.
@@ -62,7 +65,7 @@ async function remove(s: ModelSource): Promise<void> {
 }
 
 // ---- OpenRouter: its page hands Bosun a key for the vault ----
-const hasOpenRouter = computed(() => sources.value.some((s) => s.kind === 'openrouter'))
+const hasOpenRouter = computed(() => all.value.some((s) => s.kind === 'openrouter'))
 const signin = ref<SignIn | null>(null)
 const code = ref('')
 const paste = computed(() => !!signin.value?.url && !/[?&]callback_url=/.test(signin.value.url))
@@ -117,13 +120,16 @@ const field = 'h-8 min-w-0 rounded-lg border border-input bg-transparent px-2 te
 </script>
 
 <template>
-  <SettingsGroup title="Model sources" hint="Other places a model can run: this Mac, OpenRouter, API keys. A bot picks one with its model." data-testid="model-sources">
+  <SettingsGroup
+    :title="part === 'local' ? undefined : 'Model providers'"
+    :hint="part === 'local' ? `Model servers on ${host.local ? 'this Mac' : host.info?.name ?? 'this host'}, found by themselves. A bot picks one with its model.` : 'OpenRouter and API keys: other places a model can run. A bot picks one with its model.'"
+    data-testid="model-sources" :data-part="part">
     <template #action>
       <button type="button" :class="ICON" aria-label="Check again" data-testid="model-sources-refresh" @click="load">
         <RotateCw :size="14" :class="loading && 'animate-spin motion-reduce:animate-none'" />
       </button>
     </template>
-    <div :class="LIST">
+    <div v-if="sources.length" :class="LIST">
       <div v-for="s in sources" :key="s.id" class="flex min-h-11 items-center gap-3 px-4 py-1.5" data-testid="model-source" :data-kind="s.kind" :data-id="s.id" :data-ready="s.ready">
         <span class="min-w-0 flex-1">
           <span class="block truncate">{{ s.kind === 'local' ? `${s.name} on this Mac` : s.name }}</span>
@@ -139,7 +145,8 @@ const field = 'h-8 min-w-0 rounded-lg border border-input bg-transparent px-2 te
         </template>
       </div>
     </div>
-    <div class="mt-1 flex gap-4">
+    <p v-if="!sources.length && !loading" class="px-1 py-2 text-[13px] text-muted-foreground" data-testid="model-sources-empty">{{ part === 'local' ? 'No model servers found.' : 'None yet.' }}</p>
+    <div v-if="part === 'remote'" class="mt-1 flex gap-4">
       <button v-if="!hasOpenRouter" type="button" class="flex h-8 items-center gap-1.5 text-[13px] text-muted-foreground hover:text-foreground" data-testid="model-source-openrouter" @click="openRouter"><Plus :size="14" />Sign in with OpenRouter</button>
       <button type="button" class="flex h-8 items-center gap-1.5 text-[13px] text-muted-foreground hover:text-foreground" data-testid="model-source-add-key" @click="adding = !adding"><Plus :size="14" />Add an API key</button>
     </div>

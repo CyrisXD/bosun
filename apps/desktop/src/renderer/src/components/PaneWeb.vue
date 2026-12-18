@@ -4,7 +4,7 @@
 // out what a bot's tools ask of the page.
 import type { PaneRequest } from '@bosun/client'
 import { onBeforeUnmount, onMounted, ref, watch } from 'vue'
-import { type LivePane, PARTITION, servePane, toHost, toLoad } from '../lib/pane'
+import { type LivePane, PARTITION, isFront, servePane, toHost, toLoad } from '../lib/pane'
 import { APP_DEVICE } from '../lib/paneUrl'
 import type { HostConn } from '../store'
 
@@ -69,7 +69,8 @@ function where(): void {
   e.title = w.getTitle()
   e.canBack = w.canGoBack()
   e.canForward = w.canGoForward()
-  // The host is told, so the bot and other apps know where the page is.
+  // The host is told, so the bot and other apps know where the page is. A tab behind is this app's own.
+  if (!isFront(e)) return
   window.clearTimeout(reportTimer)
   reportTimer = window.setTimeout(() => {
     if (/^https?:/.test(e.url)) void props.host.client.call('pane.report', { bot_id: e.botId, url: e.url, title: e.title }).catch(() => {})
@@ -182,6 +183,8 @@ async function carryOut(r: PaneRequest): Promise<unknown> {
 watch(
   () => props.entry.pane.rev,
   (rev) => {
+    // A tab brought to the front takes the revision without loading.
+    if (rev === props.entry.shownRev) return
     props.entry.shownRev = rev
     go(toLoad(props.host, props.entry.pane.src))
   },

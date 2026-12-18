@@ -148,6 +148,8 @@ export interface Methods {
   'host.rename': [{ name: string; tag: string }, HostInfo]
   'host.network': [void, NetworkStatus]
   'host.isolation': [void, IsolationSupport]
+  /** Install the microsandbox runtime, when it is all the VM level lacks (`vm_setup`). */
+  'host.vm_setup': [void, IsolationSupport]
   'host.listen': [{ ip: string | null }, NetworkStatus]
   'host.pair_link': [{ address?: string } | void, { link: string; loopback_only: boolean; expires_at: number }]
   'server.targets': [void, ServerTargets]

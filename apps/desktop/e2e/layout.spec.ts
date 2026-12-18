@@ -102,7 +102,7 @@ test('the chat stays in the middle; the right panel has modes; both side columns
     await page.keyboard.press('Meta+1')
     await expect(panel).toHaveAttribute('data-mode', 'overview')
 
-    // Each mode keeps its own width; the chat takes what is left.
+    // One width for every mode, so the chat never moves when the mode changes.
     const width = async (el: Locator): Promise<number> => Math.round((await el.boundingBox())?.width ?? 0)
     const chatWidth = await width(chat)
     expect(await width(panel)).toBe(420)
@@ -119,12 +119,11 @@ test('the chat stays in the middle; the right panel has modes; both side columns
     expect(await width(panel)).toBe(560)
     expect(await width(chat)).toBe(chatWidth - 140)
     await openMode(page, 'overview')
-    expect(await width(panel)).toBe(420)
-    await openMode(page, 'source')
     expect(await width(panel)).toBe(560)
+    expect(await width(chat)).toBe(chatWidth - 140)
     await botRow(page, 'Atlas').click()
     await openMode(page, 'overview')
-    expect(await width(panel)).toBe(420)
+    expect(await width(panel)).toBe(560)
     await page.locator('[data-testid="project-row"][data-project="Harbor"]').click()
 
     // The whole window: the panel takes it and the chat becomes a thin strip; the strip brings it back.
@@ -196,9 +195,9 @@ test('the chat stays in the middle; the right panel has modes; both side columns
     expect(await width(side)).toBe(300)
     await page.locator('[data-testid="project-row"][data-project="Harbor"]').click()
     expect(await width(page.getByTestId('panel'))).toBe(460)
-    // Each mode keeps its own: Source control was left at its narrowest.
+    // One width for every mode.
     await openMode(page, 'source')
-    expect(await width(page.getByTestId('panel'))).toBe(300)
+    expect(await width(page.getByTestId('panel'))).toBe(460)
   } finally {
     await t.close()
   }
@@ -478,7 +477,7 @@ test('app settings are a page with a grouped nav; models are searched in a list;
     await page.getByTestId('open-settings').click()
     const settings = page.getByTestId('settings')
     await expect(settings).toHaveAttribute('data-tab', 'general')
-    await expect(settings.locator('[data-settings-tab]')).toHaveText(['General', 'Appearance', 'Skills', 'MCP servers', 'Tools', 'Agents', 'Vault', 'Hosts', 'Devices'])
+    await expect(settings.locator('[data-settings-tab]')).toHaveText(['General', 'Appearance', 'Skills', 'MCP servers', 'Tools', 'Harnesses', 'Local engines', 'Vault', 'Hosts', 'Devices'])
     await expect(settings.getByTestId('settings-nav-group').locator('h3')).toHaveText(['App', 'Library', 'Models', 'Security', 'Machines'])
     const box = (await settings.boundingBox())!
     const view = page.viewportSize() ?? (await page.evaluate(() => ({ width: window.innerWidth, height: window.innerHeight })))
@@ -493,7 +492,7 @@ test('app settings are a page with a grouped nav; models are searched in a list;
     await shot(page, 'app-settings-hosts.png')
     await page.locator('[data-settings-tab="vault"]').click()
     await expect(settings.getByTestId('vault-add-key')).toBeVisible()
-    await page.locator('[data-settings-tab="agents"]').click()
+    await page.locator('[data-settings-tab="harnesses"]').click()
     await expect(settings.getByTestId('model-source-add-key')).toBeVisible()
     // Reached with the keyboard, a button and a checkbox still show where the focus is.
     await page.locator('[data-settings-tab="general"]').click()
@@ -504,15 +503,15 @@ test('app settings are a page with a grouped nav; models are searched in a list;
     await page.keyboard.press('Shift+Tab')
     await expect(page.getByTestId('settings-close')).toBeFocused()
     expect(await shadowOf(page.getByTestId('settings-close'))).not.toBe('none')
-    for (let i = 0; i < 12 && !(await settings.getByTestId('show-tools').evaluate((e) => e === document.activeElement)); i++) await page.keyboard.press('Tab')
+    for (let i = 0; i < 16 && !(await settings.getByTestId('show-tools').evaluate((e) => e === document.activeElement)); i++) await page.keyboard.press('Tab')
     await expect(settings.getByTestId('show-tools')).toBeFocused()
     expect(await shadowOf(settings.getByTestId('show-tools'))).not.toBe('none')
-    await page.locator('[data-settings-tab="agents"]').click()
+    await page.locator('[data-settings-tab="harnesses"]').click()
     // Back closes it; it opens again on the tab it was left on. Esc closes it too.
     await page.getByTestId('settings-close').click()
     await expect(settings).toHaveCount(0)
     await page.keyboard.press('ControlOrMeta+,')
-    await expect(settings).toHaveAttribute('data-tab', 'agents')
+    await expect(settings).toHaveAttribute('data-tab', 'harnesses')
     await page.keyboard.press('Escape')
     await expect(settings).toHaveCount(0)
 

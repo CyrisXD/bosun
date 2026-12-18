@@ -2,9 +2,9 @@
 //! libkrun: Hypervisor.framework on Apple silicon, KVM on Linux). No Docker, no root daemon, no
 //! account.
 //!
-//! Each bot has one VM, `bosun-<bot id>`, made on its first run from `debian:trixie-slim` (no
-//! Node: both agents are native programs), with git and curl, and Claude Code and Codex
-//! installed from their own releases. Only these host folders
+//! Each bot has one VM, `bosun-<bot id>`, made on its first run from `debian:trixie-slim`, with
+//! git, curl and Node (with npm and npx, for the tools and MCP servers bots run), and Claude Code
+//! and Codex installed from their own releases (both are native programs). Only these host folders
 //! are inside it, at the same paths so every path the daemon hands the agent still works:
 //! - its working folder (the project, or the bot's own `work` folder) and its bot folder, read
 //!   and write;
@@ -49,8 +49,18 @@ const INSTALL: &str = "set -e; export DEBIAN_FRONTEND=noninteractive; \
     a=$(uname -m)-unknown-linux-musl; \
     curl -fsSL https://github.com/openai/codex/releases/latest/download/codex-$a.tar.gz | tar -xz -C /usr/local/bin; \
     mv /usr/local/bin/codex-$a /usr/local/bin/codex; \
-    claude --version; codex --version; \
+    case $(uname -m) in aarch64|arm64) n=arm64;; *) n=x64;; esac; \
+    t=$(curl -fsSL https://nodejs.org/dist/latest-v22.x/SHASUMS256.txt | grep -o \"node-v[0-9.]*-linux-$n.tar.gz\" | head -1); \
+    curl -fsSL https://nodejs.org/dist/latest-v22.x/$t | tar -xz -C /usr/local --strip-components=1 --exclude='*/share/doc' --exclude='*/include'; \
+    claude --version; codex --version; node --version; npx --version; \
     mkdir -p /bosun-state/claude /bosun-state/codex";
+/// Pi, for a VM bot on Pi only: an npm package (Node is there for it).
+const PI_INSTALL: &str = "set -e; npm install -g --no-fund --no-audit --loglevel=error @mariozechner/pi-coding-agent >/dev/null; pi --version; mkdir -p /bosun-state/pi";
+/// Written to `agents-installed`: a VM installed by an older script is installed again.
+const INSTALL_VERSION: &str = "2 node";
+
+/// The variables `msb` itself runs with: inside the VM these are set by value.
+const MSB_OWN_ENV: &[&str] = &["PATH", "HOME", "USER", "LOGNAME", "TMPDIR", "MSB_HOME", "LANG"];
 
 /// One VM is made or rebuilt at a time.
 static ENSURE: Mutex<()> = Mutex::const_new(());
@@ -86,11 +96,18 @@ impl VmRun {
         // `--stream`: output as it comes (without it, `msb` holds it back until the program ends).
         out.push(if tty { "-t" } else { "--stream" }.into());
         out.extend(["-w".into(), self.cwd.to_string_lossy().into_owned()]);
+        // By name: `msb` takes the value from its own environment, so no value (an API key, a
+        // token) is in its arguments, which any process on this machine can read. The names
+        // `msb` itself runs with go by value.
+        let mut by_name: Vec<(String, String)> = vec![];
         for (k, v) in self.guest_env(set, tty) {
-            out.extend(["-e".into(), format!("{k}={v}")]);
+            if MSB_OWN_ENV.contains(&k.as_str()) {
+                out.extend(["-e".into(), format!("{k}={v}")]);
+            } else {
+                out.extend(["-e".into(), k.clone()]);
+                by_name.push((k, v));
+            }
         }
-        // By name only: `msb` takes the value from its own environment, so it is never in its
-        // arguments (which any process on this machine can read).
         if self.claude_token.is_some() {
             out.extend(["-e".into(), "CLAUDE_CODE_OAUTH_TOKEN".into()]);
         }
@@ -99,11 +116,9 @@ impl VmRun {
             Path::new(program).file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default(),
         );
         out.extend(args.iter().map(|a| to_guest(a)));
-        let mut host_env: Vec<(String, String)> = std::env::vars()
-            .filter(|(k, _)| {
-                ["PATH", "HOME", "USER", "LOGNAME", "TMPDIR", "MSB_HOME", "LANG"].contains(&k.as_str())
-            })
-            .collect();
+        let mut host_env: Vec<(String, String)> =
+            std::env::vars().filter(|(k, _)| MSB_OWN_ENV.contains(&k.as_str())).collect();
+        host_env.extend(by_name);
         if let Some(t) = &self.claude_token {
             host_env.push(("CLAUDE_CODE_OAUTH_TOKEN".into(), t.clone()));
         }
@@ -155,6 +170,63 @@ pub fn to_guest(s: &str) -> String {
         .replace("://[::1]:", &format!("://{HOST_ALIAS}:"))
 }
 
+/// Programs a VM has (`INSTALL` puts them there): an MCP server started by one of them runs inside.
+const VM_PROGRAMS: &[&str] =
+    &["node", "npx", "npm", "corepack", "sh", "bash", "git", "curl", "claude", "codex"];
+
+/// A turn's MCP servers as a VM bot gets them. A server on this machine (`localhost`) is reached
+/// through the daemon's own port, the one local port a VM may use. A command server starts inside
+/// the VM only when its program is there: a program at a path of this machine, or one the VM
+/// lacks, would only fail, and the bot would spend its turn on a broken tool. Desktop Commander
+/// and the like control the owner's own computer, so they stay there too. What is left out is
+/// written to the log.
+pub fn mcp_in_vm(
+    list: Vec<bosun_proto::McpServer>,
+    port: u16,
+    token: &str,
+    mounts: &[PathBuf],
+) -> Vec<bosun_proto::McpServer> {
+    list.into_iter()
+        .filter_map(|mut m| {
+            if !m.url.is_empty() {
+                let local = reqwest::Url::parse(&m.url).ok().is_some_and(|u| {
+                    matches!(u.host_str(), Some("127.0.0.1" | "localhost" | "[::1]" | "::1"))
+                });
+                if local && !m.url.contains("/mcp-ext/") {
+                    m.url = format!("http://{HOST_ALIAS}:{port}/mcp-ext/{token}/{}", m.name);
+                } else {
+                    m.url = to_guest(&m.url);
+                }
+                return Some(m);
+            }
+            let program = m.command.split_whitespace().next().unwrap_or("");
+            let name = Path::new(program).file_name().and_then(|n| n.to_str()).unwrap_or("");
+            let host_only = [&m.name, &m.command].iter().any(|t| {
+                let t = t.to_ascii_lowercase().replace(['-', '_', ' '], "");
+                t.contains("desktopcommander")
+            });
+            let runs = if program.contains('/') {
+                Path::new(program).is_absolute() && mounts.iter().any(|d| Path::new(program).starts_with(d))
+            } else {
+                VM_PROGRAMS.contains(&name)
+            };
+            if host_only || !runs {
+                tracing::info!(
+                    "MCP server {} left out of a VM: {}",
+                    m.name,
+                    if host_only {
+                        "it works on the owner's own computer"
+                    } else {
+                        "its program is not in the VM"
+                    }
+                );
+                return None;
+            }
+            Some(m)
+        })
+        .collect()
+}
+
 /// Where `msb` is: `BOSUN_MSB` (tests), `$MSB_HOME/bin/msb`, `~/.microsandbox/bin/msb`, then `PATH`.
 pub fn find_msb(configured: Option<&Path>) -> Option<PathBuf> {
     if let Some(p) = configured {
@@ -169,10 +241,15 @@ pub fn find_msb(configured: Option<&Path>) -> Option<PathBuf> {
     crate::isolation::which("msb")
 }
 
+/// Why a VM can't run when only the runtime is missing (`host.vm_setup` fixes it).
+pub const NEEDS_MSB: &str = "Needs the microsandbox runtime: set it up first.";
+/// microsandbox's own installer: `msb` into `~/.microsandbox/bin`, where `find_msb` looks.
+const MSB_INSTALL: &str = "curl -fsSL https://install.microsandbox.dev | sh";
+
 /// Why this machine can't run a VM, or `None` when it can.
 pub fn vm_unsupported(configured: Option<&Path>) -> Option<String> {
     if let Some(p) = configured {
-        return (!p.is_file()).then(|| "Needs the microsandbox runtime: set it up first.".into());
+        return (!p.is_file()).then(|| NEEDS_MSB.into());
     }
     if cfg!(target_os = "macos") {
         if !cfg!(target_arch = "aarch64") {
@@ -186,7 +263,7 @@ pub fn vm_unsupported(configured: Option<&Path>) -> Option<String> {
         return Some("Runs on macOS and Linux only for now.".into());
     }
     if find_msb(None).is_none() {
-        return Some("Needs the microsandbox runtime: set it up first.".into());
+        return Some(NEEDS_MSB.into());
     }
     None
 }
@@ -275,11 +352,6 @@ impl Daemon {
     /// The fence for one run of a bot set to Isolated VM: its VM made, rebuilt or started as
     /// needed, with Claude Code and Codex inside.
     pub(crate) async fn vm_fence(&self, bot: &Bot, place: &RunPlace<'_>) -> RpcResult<Fence> {
-        if bot.harness == "pi" {
-            return Err(RpcErr::refused(
-                "Pi can't run in an Isolated VM yet. Pick Claude Code or Codex for this bot, or another level.",
-            ));
-        }
         if let Some(why) = vm_unsupported(self.config.msb_bin.as_deref()) {
             return Err(RpcErr::refused(format!(
                 "This bot is set to Isolated VM, but {}",
@@ -339,7 +411,10 @@ impl Daemon {
             let made =
                 status.is_ok() && std::fs::read_to_string(&stamp).ok().as_deref() == Some(want.as_str());
             // The first run takes a minute: say so, or the chat looks stuck.
-            let note = place.note.filter(|_| !made || !installed.exists());
+            let current = std::fs::read_to_string(&installed).ok().as_deref() == Some(INSTALL_VERSION);
+            let pi_missing = bot.harness == "pi"
+                && !self.config.home.join("vm").join(&bot.id).join("pi-installed").exists();
+            let note = place.note.filter(|_| !made || !current || pi_missing);
             if let Some((chat, msg)) = note {
                 let _ = self.push_block(chat, msg, Block::Text { text: SETUP_NOTE.into() });
             }
@@ -380,7 +455,7 @@ impl Daemon {
                         .await
                         .map_err(|e| RpcErr::internal(format!("could not start the VM: {e}")))?;
                 }
-                if !installed.exists() {
+                if !made || !current {
                     tracing::info!("installing the agents in the VM of {}", bot.name);
                     let run = VmRun {
                         msb: bin.clone(),
@@ -398,7 +473,28 @@ impl Daemon {
                             String::from_utf8_lossy(&out.stderr).trim()
                         )));
                     }
-                    std::fs::write(&installed, "")?;
+                    std::fs::write(&installed, INSTALL_VERSION)?;
+                }
+                let pi_installed = installed.with_file_name("pi-installed");
+                if bot.harness == "pi" && (!made || !current || !pi_installed.exists()) {
+                    tracing::info!("installing Pi in the VM of {}", bot.name);
+                    let run = VmRun {
+                        msb: bin.clone(),
+                        name: name.clone(),
+                        cwd: GUEST_HOME.into(),
+                        mounts: vec![],
+                        git_user: None,
+                        claude_token: None,
+                    };
+                    let (p, a, e) = run.command("sh", &["-c".into(), PI_INSTALL.into()], &[], false);
+                    let out = Command::new(p).args(a).env_clear().envs(e).output().await?;
+                    if !out.status.success() {
+                        return Err(RpcErr::internal(format!(
+                            "could not install Pi in the VM: {}",
+                            String::from_utf8_lossy(&out.stderr).trim()
+                        )));
+                    }
+                    std::fs::write(&pi_installed, "")?;
                 }
                 Ok::<(), RpcErr>(())
             }
@@ -426,6 +522,38 @@ impl Daemon {
 }
 
 impl Daemon {
+    /// Install the microsandbox runtime with its own installer, when it is all a VM lacks here.
+    /// `BOSUN_MSB_INSTALL` stands in for the installer in tests.
+    pub async fn vm_setup(&self) -> RpcResult<bosun_proto::IsolationSupport> {
+        let now = self.isolation_support();
+        if !now.vm_setup {
+            return match now.vm {
+                None => Ok(now),
+                Some(why) => Err(RpcErr::refused(why)),
+            };
+        }
+        let _one = ENSURE.lock().await;
+        let script = std::env::var("BOSUN_MSB_INSTALL").unwrap_or_else(|_| MSB_INSTALL.into());
+        tracing::info!("installing the microsandbox runtime");
+        let run = Command::new("sh").args(["-c", &script]).stdin(std::process::Stdio::null()).output();
+        let out = tokio::time::timeout(std::time::Duration::from_secs(600), run)
+            .await
+            .map_err(|_| RpcErr::internal("the microsandbox installer took longer than 10 minutes"))??;
+        if !out.status.success() {
+            let err = String::from_utf8_lossy(&out.stderr);
+            let line = err.lines().rev().find(|l| !l.trim().is_empty()).unwrap_or("it failed").trim();
+            return Err(RpcErr::internal(format!("could not install microsandbox: {line}")));
+        }
+        self.hub.changed("isolation".to_string());
+        let after = self.isolation_support();
+        match &after.vm {
+            Some(why) if after.vm_setup => {
+                Err(RpcErr::internal(format!("the installer finished, but {}", lower_first(why))))
+            }
+            _ => Ok(after),
+        }
+    }
+
     /// A deleted bot's VM goes too: stopped, removed, and its sign-ins and stamps with it.
     pub(crate) fn drop_vm(&self, bot_id: &str) {
         let dir = self.config.home.join("vm").join(bot_id);
@@ -662,6 +790,46 @@ mod tests {
     use super::*;
 
     #[test]
+    fn mcp_servers_in_a_vm_are_the_ones_that_work_there() {
+        let m = |name: &str, command: &str, url: &str| bosun_proto::McpServer {
+            name: name.into(),
+            command: command.into(),
+            url: url.into(),
+            enabled: true,
+            headers: vec![],
+            env: vec![],
+        };
+        let mounts = vec![PathBuf::from("/Users/me/proj")];
+        let out = mcp_in_vm(
+            vec![
+                m("sculta", "npx -y -p sculta-3d sculta-mcp", ""),
+                m("blender", "/Users/me/.local/bin/uvx mcp-for-blender", ""),
+                m("tool", "/Users/me/proj/bin/server --stdio", ""),
+                m("dc", "npx -y @wonderwhy-er/desktop-commander", ""),
+                m("Desktop Commander", "node /x/index.js", ""),
+                m("python", "python3 -m server", ""),
+                m("nurb", "", "http://127.0.0.1:7373/mcp"),
+                m("proxied", "", "http://127.0.0.1:4100/mcp-ext/tok/proxied"),
+                m("remote", "", "https://mcp.example.com/sse"),
+            ],
+            4100,
+            "tok",
+            &mounts,
+        );
+        let got: Vec<(&str, &str)> = out.iter().map(|m| (m.name.as_str(), m.url.as_str())).collect();
+        assert_eq!(
+            got,
+            vec![
+                ("sculta", ""),
+                ("tool", ""),
+                ("nurb", "http://host.microsandbox.internal:4100/mcp-ext/tok/nurb"),
+                ("proxied", "http://host.microsandbox.internal:4100/mcp-ext/tok/proxied"),
+                ("remote", "https://mcp.example.com/sse"),
+            ]
+        );
+    }
+
+    #[test]
     fn the_install_script_is_valid_shell() {
         let out = std::process::Command::new("sh").args(["-n", "-c", INSTALL]).output().unwrap();
         assert!(out.status.success(), "{}", String::from_utf8_lossy(&out.stderr));
@@ -697,17 +865,17 @@ mod tests {
         assert!(e.contains(&("CLAUDE_CODE_OAUTH_TOKEN".into(), "sk-ant-oat01-secret".into())));
         assert_eq!(&a[..6], &["exec", "bosun-bot-1", "--stream", "-w", "/p/repo", "-e"]);
         let joined = a.join(" ");
-        assert!(
-            joined.contains("CLAUDE_CONFIG_DIR=/bosun-state/claude") && !joined.contains("/Users/o/.claude"),
-            "{joined}"
-        );
-        assert!(
-            joined.contains("BOSUN_WORKER_HOOK=http://host.microsandbox.internal:4100/hook/w1"),
-            "{joined}"
-        );
-        assert!(joined.contains("BOSUN_PI_CONFIG=/h/bots/b1/pi.json"), "{joined}");
+        // Every variable goes by name; its value is only in msb's own environment.
+        let val = |k: &str| e.iter().find(|(n, _)| n == k).map(|(_, v)| v.as_str());
+        assert!(a.windows(2).any(|w| w == ["-e", "CLAUDE_CONFIG_DIR"]), "{joined}");
+        assert_eq!(val("CLAUDE_CONFIG_DIR"), Some("/bosun-state/claude"));
+        assert!(!joined.contains("/Users/o/.claude") && !joined.contains("/bosun-state/claude"), "{joined}");
+        assert_eq!(val("BOSUN_WORKER_HOOK"), Some("http://host.microsandbox.internal:4100/hook/w1"));
+        assert_eq!(val("BOSUN_PI_CONFIG"), Some("/h/bots/b1/pi.json"));
+        assert_eq!(val("GIT_AUTHOR_EMAIL"), Some("o@example.invalid"));
+        // The names msb runs with go by value: inside they are the VM's own.
+        assert!(joined.contains("-e HOME=/root") && joined.contains("-e PATH=/usr/local/sbin"), "{joined}");
         assert!(!joined.contains("homebrew/bin "), "{joined}");
-        assert!(joined.contains("GIT_AUTHOR_EMAIL=o@example.invalid"), "{joined}");
         assert!(
             joined.ends_with("-- claude --mcp-config http://host.microsandbox.internal:4100/mcp"),
             "{joined}"

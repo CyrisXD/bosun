@@ -1,5 +1,9 @@
 // The browser pane: one page per project bot, shown in the right panel's Browser tab.
 //
+// The owner can open more tabs. The host knows one page per bot: the active tab's. A bot's tools
+// act on the active tab, a page a bot opens loads there, and switching tabs tells the host where
+// the pane is now. The other tabs are this app's own and live until they are closed.
+//
 // The host holds what each pane should show; this file follows it. A pane that is open has a
 // live browser here even while its bot is not on screen, so the bot can still read its page or
 // take a picture of it: a bot's tool asks the host, the host queues a request, and this app
@@ -31,24 +35,38 @@ export interface LivePane {
   canForward: boolean
   /** The revision the browser was last pointed at. */
   shownRev: number
+  /** A new tab with nothing loaded yet. */
+  blank?: boolean
 }
 
-/** Open panes of this app, by `host:bot`. */
+/** Open tabs of this app's panes, by tab key: `host:bot` for a pane's first tab, `host:bot#n` for more. */
 export const panes = reactive<Record<string, LivePane>>({})
+/** Each bot's tabs, in order, and the one in front, by `host:bot`. */
+export const tabs = reactive<Record<string, { list: string[]; active: string }>>({})
+let tabSeq = 0
 /** Where on screen the pane in view goes: the Browser tab's body. Empty key: none is in view. */
 export const slot = reactive({ key: '', x: 0, y: 0, w: 0, h: 0, dragging: false })
 
-export const paneKey = (host: HostConn, botId: string): string => `${host.key}:${botId}`
+const botKey = (host: HostConn, botId: string): string => `${host.key}:${botId}`
+/** The key of a bot's tab in front: the one the host and the bot's tools mean. */
+export const paneKey = (host: HostConn, botId: string): string => tabs[botKey(host, botId)]?.active ?? botKey(host, botId)
+/** A bot's tabs, in order. */
+export const tabsOf = (host: HostConn, botId: string): LivePane[] => (tabs[botKey(host, botId)]?.list ?? []).flatMap((k) => (panes[k] ? [panes[k]] : []))
 
 function place(host: HostConn, pane: Pane): void {
-  const key = paneKey(host, pane.bot_id)
-  const old = panes[key]
+  const bk = botKey(host, pane.bot_id)
   if (!pane.open) {
-    delete panes[key]
+    for (const k of tabs[bk]?.list ?? [bk]) delete panes[k]
+    delete tabs[bk]
     return
   }
-  if (old) old.pane = pane
-  else
+  const t = (tabs[bk] ??= { list: [bk], active: bk })
+  const key = t.active
+  const old = panes[key]
+  if (old) {
+    if (old.blank && pane.rev !== old.pane.rev) old.blank = false
+    old.pane = pane
+  } else
     panes[key] = {
       key,
       hostKey: host.key,
@@ -89,6 +107,64 @@ export async function openInPane(host: HostConn, botId: string, url: string): Pr
   }
 }
 
+/** The host is told where the pane is now: the address of the tab in front. */
+function reportTab(host: HostConn, e: LivePane): void {
+  if (/^https?:/.test(e.url)) void host.client.call('pane.report', { bot_id: e.botId, url: e.url, title: e.title }).catch(() => {})
+}
+
+/** Bring a tab to the front. It keeps its page: only the host is told. */
+export function switchTab(host: HostConn, botId: string, key: string): void {
+  const t = tabs[botKey(host, botId)]
+  const e = panes[key]
+  if (!t || !e || t.active === key) return
+  // The tab takes the pane's current revision without loading anything.
+  const rev = panes[t.active]?.pane.rev ?? e.pane.rev
+  e.shownRev = rev
+  e.pane = { ...e.pane, rev }
+  t.active = key
+  reportTab(host, e)
+}
+
+/** A new, empty tab in front. Nothing happens while the pane is closed: its empty page is the new tab. */
+export function newTab(host: HostConn, botId: string): void {
+  const t = tabs[botKey(host, botId)]
+  if (!t) return
+  const front = panes[t.active]
+  const rev = front?.pane.rev ?? 0
+  const key = `${botKey(host, botId)}#${++tabSeq}`
+  panes[key] = {
+    key,
+    hostKey: host.key,
+    botId,
+    pane: { bot_id: botId, open: true, url: '', src: 'about:blank', title: '', rev },
+    url: '',
+    title: '',
+    loading: false,
+    failed: '',
+    errors: [],
+    canBack: false,
+    canForward: false,
+    shownRev: rev,
+    blank: true,
+  }
+  t.list.push(key)
+  t.active = key
+}
+
+/** Close one tab. The last one closes the pane. */
+export async function closeTab(host: HostConn, botId: string, key: string): Promise<void> {
+  const t = tabs[botKey(host, botId)]
+  if (!t || t.list.length <= 1) return closePane(host, botId)
+  const at = t.list.indexOf(key)
+  if (at < 0) return
+  if (t.active === key) switchTab(host, botId, t.list[at + 1] ?? t.list[at - 1]!)
+  t.list.splice(at, 1)
+  delete panes[key]
+}
+
+/** Whether this tab is the one its host knows. */
+export const isFront = (e: LivePane): boolean => (tabs[`${e.hostKey}:${e.botId}`]?.active ?? e.key) === e.key
+
 export async function closePane(host: HostConn, botId: string): Promise<void> {
   const pane = await host.client.call('pane.close', { bot_id: botId }).catch(() => null)
   if (pane) place(host, pane)
@@ -124,6 +200,14 @@ async function carryOut(host: HostConn, r: PaneRequest): Promise<void> {
   try {
     if (!panes[key]) await syncPane(host, r.bot_id)
     if (!panes[key]) throw new Error('The browser pane is closed.')
+    // An empty tab in front: the page a bot just opened may be on its way.
+    if (panes[key].blank) await syncPane(host, r.bot_id)
+    if (panes[key]?.blank) {
+      if (r.kind === 'where') value = 'about:blank'
+      else throw new Error('The tab in front is empty. Open a page with browser_open first.')
+      await host.client.call('pane.done', { id: r.id, ok, value }).catch(() => {})
+      return
+    }
     // Its browser is made on the next draw.
     for (let i = 0; i < 100 && !hands.has(key); i++) await sleep(50)
     const its = hands.get(key)
@@ -147,5 +231,5 @@ onChanged((hostKey, topic) => {
   if (topic.startsWith('pane:')) void syncPane(host, topic.slice(5), true)
   else if (topic === 'pane-requests' || topic === '*') void take(host)
   // After a reconnect the host may have changed its mind about any pane.
-  if (topic === '*') for (const p of Object.values(panes)) if (p.hostKey === hostKey) void syncPane(host, p.botId)
+  if (topic === '*') for (const p of Object.values(panes)) if (p.hostKey === hostKey && isFront(p)) void syncPane(host, p.botId)
 })

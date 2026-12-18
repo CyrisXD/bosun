@@ -29,7 +29,7 @@ test('settings: the folds of the Overview, the memory sheet, and the app pages',
     // One column of fold cards under Setup and Running, in the agreed order.
     await expect(panel.getByTestId('panel-group-title')).toHaveText(['Setup', 'Running'])
     expect(await panel.locator('[data-testid="panel-section"]').evaluateAll((els) => els.map((e) => e.getAttribute('data-section')))).toEqual([
-      'agent', 'instructions', 'memory', 'skills', 'isolation', 'approvals', 'vault', 'routines', 'usage', 'danger',
+      'agent', 'instructions', 'memory', 'skills', 'isolation', 'approvals', 'messaging', 'vault', 'routines', 'usage', 'danger',
     ])
     // A folded row says what is inside it, so it rarely needs opening.
     await expect(fold('skills').getByTestId('fold-summary')).toContainText('1')
@@ -95,7 +95,7 @@ test('settings: the folds of the Overview, the memory sheet, and the app pages',
     await expect(page.getByTestId('app-settings-title')).toHaveText('General')
     await expect(page.getByTestId('show-tools')).toHaveClass(/switch/)
     await themedShot(page, 'settings-app-general')
-    for (const tab of ['hosts', 'devices', 'vault', 'agents']) {
+    for (const tab of ['hosts', 'devices', 'vault', 'harnesses', 'engines']) {
       await page.locator(`[data-settings-tab="${tab}"]`).click()
       await expect(page.getByTestId('settings')).toHaveAttribute('data-tab', tab)
       await themedShot(page, `settings-app-${tab}`)

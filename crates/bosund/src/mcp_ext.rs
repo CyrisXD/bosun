@@ -130,7 +130,11 @@ impl Daemon {
         // Checked again on use: a stored setting is not trusted to still match.
         entry_allowed(&row.entry, m, is_header).map_err(RpcErr::invalid)?;
         match self.vault_secret(&row)? {
-            Secret::ApiKey { value, .. } => Ok(value),
+            Secret::ApiKey { value, .. } => {
+                // A command server's env is in the agent's reach: what it repeats is hidden.
+                self.vault_note_used([value.clone()]);
+                Ok(value)
+            }
             _ => Err(RpcErr::invalid(format!("the vault entry {} is not an API key", row.entry.name))),
         }
     }
@@ -221,7 +225,7 @@ async fn forward(
         // A token that runs out soon is renewed first; a failure shows in the call below.
         let _ = d.oauth_fresh(&server.oauth, false).await;
     }
-    let query = query.map(|q| format!("?{q}")).unwrap_or_default();
+    let query = query.unwrap_or_default();
     let send = |server: McpServer| {
         let (d, method, headers, body, query, name) =
             (d.clone(), method.clone(), headers.clone(), body.clone(), query.clone(), name.clone());
@@ -247,7 +251,7 @@ async fn forward(
                 out_headers.insert(n, v);
             }
             http()
-                .request(method, format!("{}{query}", server.url))
+                .request(method, with_query(&server.url, &query))
                 .body(body)
                 .headers(out_headers)
                 .send()
@@ -289,9 +293,36 @@ async fn forward(
     out.body(Body::from_stream(stream)).unwrap_or_else(|_| refuse(StatusCode::BAD_GATEWAY, "bad answer"))
 }
 
+/// The server's address with the agent's query added to any it already has (`?project=abc`).
+fn with_query(url: &str, query: &str) -> String {
+    if query.is_empty() {
+        return url.to_string();
+    }
+    let (base, frag) = url.split_once('#').map_or((url, None), |(b, f)| (b, Some(f)));
+    let sep = if base.contains('?') {
+        if base.ends_with('?') || base.ends_with('&') { "" } else { "&" }
+    } else {
+        "?"
+    };
+    let mut out = format!("{base}{sep}{query}");
+    if let Some(f) = frag {
+        out.push('#');
+        out.push_str(f);
+    }
+    out
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn an_agents_query_is_added_to_the_servers_own() {
+        assert_eq!(with_query("https://x.dev/mcp", ""), "https://x.dev/mcp");
+        assert_eq!(with_query("https://x.dev/mcp", "s=1"), "https://x.dev/mcp?s=1");
+        assert_eq!(with_query("https://x.dev/mcp?project=abc", "s=1"), "https://x.dev/mcp?project=abc&s=1");
+        assert_eq!(with_query("https://x.dev/mcp?a=1#f", "s=1"), "https://x.dev/mcp?a=1&s=1#f");
+    }
 
     #[test]
     fn names() {

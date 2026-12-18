@@ -788,6 +788,8 @@ impl Daemon {
                 .map(|_| ()),
             (_, avd) => {
                 let serial = self.android_serial(avd).await?;
+                // `adb shell` joins its words into one line for the device's shell: quote what came in.
+                let app = crate::servers::quote(app);
                 self.sim_run(
                     "adb",
                     &[
@@ -796,7 +798,7 @@ impl Daemon {
                         "shell",
                         "monkey",
                         "-p",
-                        app,
+                        &app,
                         "-c",
                         "android.intent.category.LAUNCHER",
                         "1",
@@ -814,9 +816,10 @@ impl Daemon {
             ("ios", udid) => self.sim_run("xcrun", &["simctl", "openurl", udid, url]).await.map(|_| ()),
             (_, avd) => {
                 let serial = self.android_serial(avd).await?;
+                let url = crate::servers::quote(url);
                 self.sim_run(
                     "adb",
-                    &["-s", &serial, "shell", "am", "start", "-a", "android.intent.action.VIEW", "-d", url],
+                    &["-s", &serial, "shell", "am", "start", "-a", "android.intent.action.VIEW", "-d", &url],
                 )
                 .await
                 .map(|_| ())

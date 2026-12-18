@@ -134,13 +134,18 @@ async function onScroll(): Promise<void> {
   readMark.check()
   if (el.scrollTop > 240 || revealing) return
   revealing = true
-  const before = el.scrollHeight
-  if (start.value > 0) extra.value += STEP
-  else if (selectedChat.value?.more) extra.value += await loadOlder()
-  await nextTick()
-  // Keep the row the owner was reading in place.
-  el.scrollTop += el.scrollHeight - before
-  revealing = false
+  try {
+    const before = el.scrollHeight
+    if (start.value > 0) extra.value += STEP
+    else if (selectedChat.value?.more) extra.value += await loadOlder()
+    await nextTick()
+    // Keep the row the owner was reading in place.
+    el.scrollTop += el.scrollHeight - before
+  } catch {
+    // Not connected: the next scroll tries again.
+  } finally {
+    revealing = false
+  }
 }
 
 // Stay pinned to the bottom while content grows (streaming text, charts, diagrams).
@@ -219,10 +224,15 @@ watch(
     await nextTick()
     findInput.value?.focus()
     // Search the whole chat, not just what is loaded.
-    await loadOlder(true)
+    await loadOlder(true).catch(() => 0)
   },
 )
-watch(matches, (m) => m.length && void goTo(m.length - 1))
+// Jump to the last match when what is found changes, not on every streamed frame (that would undo the
+// owner's stepping through matches while a reply comes in).
+watch(
+  () => `${query.value}|${matches.value.length}`,
+  () => matches.value.length && void goTo(matches.value.length - 1),
+)
 </script>
 
 <template>

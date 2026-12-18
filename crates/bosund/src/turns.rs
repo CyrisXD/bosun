@@ -380,7 +380,8 @@ impl Daemon {
                 );
             }
             HarnessEvent::ToolStep { name, summary } => {
-                let step = ToolStep { name, summary };
+                // A command line can carry a used secret (`curl -H "Authorization: …"`).
+                let step = ToolStep { name, summary: self.redact(&summary) };
                 if let Some(m) = lock(&self.turns.live).get_mut(message_id) {
                     // The tools block is always first, so clients can fold it in one place.
                     if !matches!(m.blocks.first(), Some(Block::Tools { .. })) {
@@ -970,8 +971,14 @@ impl Daemon {
         }
         // A value the vault handed out must not sit in a stored message, however it got there.
         for b in &mut done.blocks {
-            if let Block::Text { text } = b {
-                *text = self.redact(text);
+            match b {
+                Block::Text { text } => *text = self.redact(text),
+                Block::Tools { steps, .. } => {
+                    for s in steps {
+                        s.summary = self.redact(&s.summary);
+                    }
+                }
+                _ => {}
             }
         }
         // A note that was cleared (its VM set up) leaves no empty line.

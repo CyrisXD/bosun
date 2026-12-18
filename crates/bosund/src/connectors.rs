@@ -278,7 +278,9 @@ async fn discover(url: &str) -> Result<Option<AuthServer>, String> {
     let base = origin(url).ok_or_else(|| format!("{url} is not an address"))?;
     let path = Url::parse(url).map(|u| u.path().trim_end_matches('/').to_string()).unwrap_or_default();
     let prm = match auth_param(&www, "resource_metadata") {
-        Some(m) => get_json(&m).await,
+        // The server names where its metadata is: only an address the daemon may call.
+        Some(m) if endpoint_ok(&m).is_ok() => get_json(&m).await,
+        Some(_) => None,
         None => match get_json(&format!("{base}/.well-known/oauth-protected-resource{path}")).await {
             Some(v) => Some(v),
             None => get_json(&format!("{base}/.well-known/oauth-protected-resource")).await,
@@ -286,7 +288,12 @@ async fn discover(url: &str) -> Result<Option<AuthServer>, String> {
     };
     let prm = prm.unwrap_or(Value::Null);
     let issuer = prm["authorization_servers"][0].as_str().unwrap_or(&base).trim_end_matches('/').to_string();
-    let resource = prm["resource"].as_str().unwrap_or(url).to_string();
+    // The resource must be this server (the spec says so); anything else is ignored for its address.
+    let resource = prm["resource"]
+        .as_str()
+        .filter(|r| origin(r).is_some() && origin(r) == origin(url))
+        .unwrap_or(url)
+        .to_string();
     let scope = auth_param(&www, "scope").or_else(|| {
         let list: Vec<&str> = prm["scopes_supported"]
             .as_array()
@@ -462,6 +469,10 @@ impl Daemon {
     /// Refresh a connector's token when it runs out soon, or (`force`) when the server turned it
     /// down.
     pub async fn oauth_fresh(&self, key: &str, force: bool) -> RpcResult<()> {
+        // Most calls find the token good: they don't wait behind another connector's refresh.
+        if !force && self.oauth_token(key)?.expires_at.is_none_or(|e| e - EARLY_MS > self.now()) {
+            return Ok(());
+        }
         let _one = self.connectors.refreshing.lock().await;
         let mut t = self.oauth_token(key)?;
         let now = self.now();
@@ -793,7 +804,11 @@ impl Daemon {
             // Kept as the server's own address: the token only ever goes to its site.
             resource: p.url.clone(),
         };
-        self.oauth_put(&key, &token)?;
+        {
+            // A refresh under way would write the old grant over this new one when it ends.
+            let _one = self.connectors.refreshing.lock().await;
+            self.oauth_put(&key, &token)?;
+        }
         let item = match &p.item_id {
             Some(id) => {
                 let mut m = self.library_item(id)?.mcp.ok_or_else(|| RpcErr::invalid("not an MCP server"))?;

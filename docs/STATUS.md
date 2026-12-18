@@ -26,6 +26,36 @@ Updated 2026-12-18.
 
 The computer work that was not committed when phase 2 started is on `main`: `8aebffa` (desktops with a live screen, seats and control leases) and `b1fd87d` (M8 follow-up: shell and desktop in separate containers). There is no `wip/computers` branch. Nothing was pushed; the repo has no remote.
 
+## Bug pass (2026-12-19)
+Three read-through reviews (daemon core, daemon edges, app); fixed:
+- App: the window can't be navigated away (a dropped link or page script), and the main process
+  answers only the app's own page. A full refresh no longer stops at the first failed read. Scrolling
+  up keeps loading older messages after a failed load, and two loads at once no longer duplicate
+  rows. Find no longer jumps back to the last match on every streamed frame. What is typed and
+  attached stays with its chat (an attachment no longer follows you to another host). A file read
+  can't land in another project's tab. A missing picture is asked for again. The budget section no
+  longer piles up listeners. A daemon that refuses the app or never answers shows an error with
+  Restart instead of a blank window. The client asks a quiet connection whether it is still there
+  and closes a half-open one. Escape that closes a dialog no longer also closes the diff behind it.
+- Daemon: git runs with `core.fsmonitor=false` and `protocol.ext.allow=never`, and with no hooks for
+  worktrees Bosun makes. Files copied into a worktree never follow a link. Vault values used for MCP
+  env and headers are redacted, and so are tool steps. Renaming a clashing MCP server no longer
+  takes another server's vault entry. Connectors: a sign-in can't be shared by two items, one
+  replaced is dropped, a fresh sign-in can't be overwritten by a refresh in flight, calls with a good
+  token don't wait on another connector's refresh, discovery only calls allowed addresses and keeps
+  `resource` to the server's own site, and a server URL with a query keeps it. Android deep links
+  and app ids are quoted for the device shell. `bosun watch` exits when the daemon goes away. A
+  local model app started by Bosun is reaped.
+- Not fixed yet (bigger, need the owner's call): a VM agent has `.git` (hooks and config) writable,
+  and a sandboxed one can point a worktree's `.git` file elsewhere, so git run on the host can still
+  read config the agent wrote (filters, diff drivers); `~/.claude.json`, `~/.pi` and missing lock
+  paths on Linux are writable from the sandbox; one bot's network gate can be used by another (no
+  token on the gate; `/tmp` relay sockets on Linux); Seatbelt allows all `mach-lookup` (`open` may
+  start apps outside); a sandboxed agent on a Bosun-made account can't read its own sign-in; VM
+  set-up has no timeouts and one lock for all VMs; the project setup script runs unsandboxed; the
+  gate's plain-HTTP path checks only the first request; secrets split across two streamed chunks
+  show live until the turn ends (the stored copy is redacted); worker scratch dirs are left behind.
+
 ## Chat look: text size, width, roomy lines (2026-12-18)
 - Settings, Appearance, Chat: Text size (Small, Normal, Large, Larger), Chat width (Narrow, Normal,
   Wide, Full) and Roomy lines. They apply to the messages, the find and needs bars, the queue and the

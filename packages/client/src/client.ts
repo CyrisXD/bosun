@@ -41,6 +41,9 @@ export interface ClientOptions {
 }
 
 export const UNAUTHORIZED = -32001
+/** Quiet this long, the connection is asked whether it is still there; no answer in `ANSWER_MS`, it is closed. */
+const BEAT_MS = 30_000
+const ANSWER_MS = 10_000
 /** A write based on an older version than the one stored (`side.set`). */
 export const SIDE_CONFLICT = -32009
 
@@ -60,6 +63,8 @@ export class BosunClient {
   private retry = 0
   private timer: ReturnType<typeof setTimeout> | null = null
   private stopped = false
+  private beat: ReturnType<typeof setInterval> | null = null
+  private heard = 0
 
   constructor(private opts: ClientOptions) {}
 
@@ -109,6 +114,7 @@ export class BosunClient {
             this.host = (r as { host: HostInfo }).host
             this.retry = 0
             this.setState('open')
+            this.watch(ws)
             // After a reconnect: restore live subscriptions and have the app re-read.
             for (const chat of this.subs) void this.raw('chat.subscribe', { chat_id: chat }).catch(() => {})
             settled = true
@@ -128,6 +134,8 @@ export class BosunClient {
       ws.onclose = () => {
         if (this.ws !== ws) return
         this.ws = null
+        if (this.beat) clearInterval(this.beat)
+        this.beat = null
         for (const p of this.pending.values()) p.reject(new RpcError(0, 'connection closed'))
         this.pending.clear()
         if (this.state !== 'unauthorized') this.setState('closed')
@@ -141,13 +149,34 @@ export class BosunClient {
     })
   }
 
+  /** A socket can sit half-open for minutes after sleep or a network change, and every call on it
+   * waits. When nothing has been heard for a while, ask; no answer soon closes it, which rejects what
+   * waits and reconnects. */
+  private watch(ws: SocketLike): void {
+    if (this.beat) clearInterval(this.beat)
+    this.heard = Date.now()
+    this.beat = setInterval(() => {
+      if (this.ws !== ws || Date.now() - this.heard < BEAT_MS) return
+      const asked = Date.now()
+      void this.raw('host.info', null).catch(() => {})
+      setTimeout(() => {
+        if (this.ws === ws && this.heard < asked) {
+          ws.onclose?.({})
+          ws.close()
+        }
+      }, ANSWER_MS)
+    }, BEAT_MS)
+  }
+
   close(): void {
     this.stopped = true
+    if (this.beat) clearInterval(this.beat)
     if (this.timer) clearTimeout(this.timer)
     this.ws?.close()
   }
 
   private onMessage(data: string): void {
+    this.heard = Date.now()
     let msg: { id?: number; method?: string; params?: unknown; result?: unknown; error?: { code: number; message: string } }
     try {
       msg = JSON.parse(data)

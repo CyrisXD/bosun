@@ -1,7 +1,7 @@
 <script setup lang="ts">
 // Usage and budget of one bot or one project: what it spent today and this month, and the limits.
 import type { BudgetState } from '@bosun/client'
-import { ref, watch } from 'vue'
+import { onBeforeUnmount, ref, watch } from 'vue'
 import { FIELD, LIST } from '../../lib/botEdit'
 import { budgetBars, budgetWarning, usd } from '../../lib/usage'
 import { type HostConn, app, onChanged } from '../../store'
@@ -23,9 +23,9 @@ async function load(fill = true): Promise<void> {
   if (fill) [daily.value, monthly.value] = [shown(s.budget.daily_usd), shown(s.budget.monthly_usd)]
 }
 watch(() => [props.host.key, props.scope, props.scopeId], () => void load(), { immediate: true })
-onChanged((hostKey, topic) => {
+onBeforeUnmount(onChanged((hostKey, topic) => {
   if (topic === 'usage' && hostKey === props.host.key) void load(document.activeElement?.tagName !== 'INPUT')
-})
+}))
 
 function amount(text: string): number | null {
   const n = Number(text.trim().replace(/^\$/, ''))

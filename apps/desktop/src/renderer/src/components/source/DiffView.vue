@@ -29,6 +29,8 @@ function jump(path: string): void {
   body.value?.querySelector(`[data-path="${CSS.escape(path)}"]`)?.scrollIntoView({ block: 'start' })
 }
 function onKey(e: KeyboardEvent): void {
+  // Escape that closed a dialog or menu over the diff is theirs.
+  if (e.defaultPrevented || document.querySelector('[role="dialog"], [role="menu"]')) return
   if (e.key === 'Escape' && !(e.target instanceof HTMLInputElement || e.target instanceof HTMLTextAreaElement)) closeDiff()
 }
 onMounted(() => window.addEventListener('keydown', onKey))

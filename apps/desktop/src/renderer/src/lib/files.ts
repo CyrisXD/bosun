@@ -83,10 +83,11 @@ export async function openFile(path: string): Promise<void> {
   files.tabs.push(tab)
   try {
     const f = await c.host.client.call('file.read', { project_id: c.project, path })
-    const live = files.tabs.find((t) => t.path === path)
+    // Another project may be open by now, with a tab of the same name: this answer is for this one's.
+    const live = files.key === c.key ? files.tabs.find((t) => t.path === path) : tab
     if (live) Object.assign(live, { saved: f.text, text: f.text, hash: f.hash, binary: f.binary, tooLarge: f.too_large })
   } catch (e) {
-    const live = files.tabs.find((t) => t.path === path)
+    const live = files.key === c.key ? files.tabs.find((t) => t.path === path) : tab
     if (live) live.error = (e as Error).message
   }
 }

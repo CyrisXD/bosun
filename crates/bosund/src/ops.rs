@@ -33,7 +33,13 @@ fn folder_name(dir: &std::path::Path) -> String {
 
 /// Run git in a folder; its trimmed output, or `None` when it fails.
 fn git_in(dir: &std::path::Path, args: &[&str]) -> Option<String> {
-    let out = std::process::Command::new("git").arg("-C").arg(dir).args(args).output().ok()?;
+    let out = std::process::Command::new("git")
+        .arg("-C")
+        .arg(dir)
+        .args(crate::git::SAFE_GIT)
+        .args(args)
+        .output()
+        .ok()?;
     out.status.success().then(|| String::from_utf8_lossy(&out.stdout).trim().to_string())
 }
 

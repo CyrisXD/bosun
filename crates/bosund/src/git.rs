@@ -15,12 +15,21 @@ use serde::Deserialize;
 use crate::error::{RpcErr, RpcResult};
 use crate::{Daemon, gitlog, gitparse, lock};
 
+/// Settings every git Bosun runs on the owner's Mac gets. An agent can write in its folder, and in a
+/// VM or a worktree also in git's own files: none of these lets what it wrote there run here, as a
+/// file-system monitor git starts by itself or an `ext::` remote.
+pub const SAFE_GIT: [&str; 4] = ["-c", "core.fsmonitor=false", "-c", "protocol.ext.allow=never"];
+
+/// Also no hooks: for git that Bosun runs by itself (a worker's worktree), not on the owner's word.
+pub const NO_HOOKS: [&str; 2] = ["-c", "core.hooksPath=/dev/null"];
+
 /// Run git in a folder and return what it printed, untouched. `Err` carries git's own words.
 pub async fn git_raw(dir: &Path, args: &[&str]) -> Result<String, String> {
     let out = tokio::process::Command::new("git")
         .arg("-C")
         .arg(dir)
         .args(["-c", "core.quotepath=false"])
+        .args(SAFE_GIT)
         .args(args)
         // Never wait for a password or an editor.
         .env("GIT_TERMINAL_PROMPT", "0")

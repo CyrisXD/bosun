@@ -245,6 +245,8 @@ async fn git(repo: &Path, args: &[&str]) -> Result<String, String> {
     let out = tokio::process::Command::new("git")
         .arg("-C")
         .arg(repo)
+        .args(crate::git::SAFE_GIT)
+        .args(crate::git::NO_HOOKS)
         .args(args)
         .output()
         .await
@@ -287,6 +289,40 @@ fn files_to_copy(repo: &Path) -> Vec<String> {
         .and_then(|s| toml::from_str(&s).ok())
         .unwrap_or_default();
     conf.copy.into_iter().filter(|p| plain_relative(p)).collect()
+}
+
+/// Copy `file` from the repo into the worktree without following a link on either side: an agent
+/// can put links in both (a link to a key to read, or a checked-out `.env` that points at a file of
+/// the owner's to overwrite).
+fn copy_plain(repo: &Path, worktree: &Path, file: &str) -> bool {
+    let linked = |root: &Path| {
+        let mut at = root.to_path_buf();
+        Path::new(file).components().any(|c| {
+            at.push(c);
+            std::fs::symlink_metadata(&at).is_ok_and(|m| m.file_type().is_symlink())
+        })
+    };
+    let (from, to) = (repo.join(file), worktree.join(file));
+    if !plain_relative(file) || linked(repo) || !std::fs::symlink_metadata(&from).is_ok_and(|m| m.is_file()) {
+        return false;
+    }
+    if let Some(parent) = to.parent() {
+        let _ = std::fs::create_dir_all(parent);
+    }
+    if linked(worktree) {
+        // Only the last part can be a link here (a linked folder above it was refused): drop it.
+        let parent_linked = Path::new(file).parent().is_some_and(|p| {
+            let mut at = worktree.to_path_buf();
+            p.components().any(|c| {
+                at.push(c);
+                std::fs::symlink_metadata(&at).is_ok_and(|m| m.file_type().is_symlink())
+            })
+        });
+        if parent_linked || std::fs::remove_file(&to).is_err() {
+            return false;
+        }
+    }
+    std::fs::copy(&from, &to).is_ok()
 }
 
 /// Only plain relative paths: nothing may reach outside the repo.
@@ -584,13 +620,7 @@ impl Daemon {
             copy.extend(project.env_files.iter().filter(|f| plain_relative(f)).cloned());
         }
         for file in copy {
-            let (from, to) = (repo.join(&file), worktree.join(&file));
-            if from.is_file() {
-                if let Some(parent) = to.parent() {
-                    let _ = std::fs::create_dir_all(parent);
-                }
-                let _ = std::fs::copy(from, to);
-            }
+            copy_plain(&repo, &worktree, &file);
         }
         // Packages the main checkout already installed, cloned in, so setup has little to do.
         if repo == home {
@@ -1582,6 +1612,40 @@ async fn term_stream(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[cfg(unix)]
+    #[test]
+    fn copying_into_a_worktree_never_follows_a_link() {
+        use std::os::unix::fs::symlink;
+        let t = tempfile::tempdir().unwrap();
+        let (repo, wt, secret, victim) =
+            (t.path().join("repo"), t.path().join("wt"), t.path().join("key"), t.path().join("zshrc"));
+        for d in [&repo, &wt] {
+            std::fs::create_dir_all(d).unwrap();
+        }
+        std::fs::write(&secret, "private").unwrap();
+        std::fs::write(&victim, "mine").unwrap();
+        // A plain file is copied.
+        std::fs::write(repo.join(".env"), "A=1").unwrap();
+        assert!(copy_plain(&repo, &wt, ".env"));
+        assert_eq!(std::fs::read_to_string(wt.join(".env")).unwrap(), "A=1");
+        // A link in the repo is not read.
+        symlink(&secret, repo.join("k")).unwrap();
+        assert!(!copy_plain(&repo, &wt, "k"));
+        assert!(!wt.join("k").exists());
+        // A link in the worktree is replaced, not written through.
+        std::fs::write(repo.join(".rc"), "theirs").unwrap();
+        symlink(&victim, wt.join(".rc")).unwrap();
+        assert!(copy_plain(&repo, &wt, ".rc"));
+        assert_eq!(std::fs::read_to_string(&victim).unwrap(), "mine");
+        assert_eq!(std::fs::read_to_string(wt.join(".rc")).unwrap(), "theirs");
+        // A linked folder on either side is refused.
+        std::fs::create_dir_all(repo.join("conf")).unwrap();
+        std::fs::write(repo.join("conf/a"), "x").unwrap();
+        symlink(t.path(), wt.join("conf")).unwrap();
+        assert!(!copy_plain(&repo, &wt, "conf/a"));
+        assert!(!t.path().join("a").exists());
+    }
 
     #[test]
     fn a_claude_workers_permission_hook_is_curl_itself_and_prints_the_answer() {

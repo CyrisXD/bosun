@@ -162,8 +162,12 @@ async fn run() -> anyhow::Result<()> {
         }
         "server" => server(&client, &args[1..]).await?,
         "watch" => loop {
-            if let Some((method, params)) = client.next_note(Duration::from_secs(3600)).await {
-                println!("{method} {params}");
+            let asked = std::time::Instant::now();
+            match client.next_note(Duration::from_secs(3600)).await {
+                Some((method, params)) => println!("{method} {params}"),
+                // Nothing before the hour is up: the daemon closed the connection.
+                None if asked.elapsed() < Duration::from_secs(3590) => anyhow::bail!("connection closed"),
+                None => {}
             }
         },
         other => anyhow::bail!("unknown command {other}\n\n{HELP}"),

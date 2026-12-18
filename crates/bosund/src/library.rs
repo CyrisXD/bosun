@@ -1188,6 +1188,24 @@ impl Daemon {
         self.check_mcp_vars(m)
     }
 
+    /// One sign-in belongs to one server: deleting either of two that shared it would sign out both.
+    fn oauth_not_shared(&self, server: &McpServer, id: Option<&str>) -> RpcResult<()> {
+        if server.oauth.is_empty() {
+            return Ok(());
+        }
+        let shared = self
+            .library_items()?
+            .into_iter()
+            .any(|i| Some(i.id.as_str()) != id && i.mcp.as_ref().is_some_and(|m| m.oauth == server.oauth));
+        if shared {
+            return Err(RpcErr::invalid(format!(
+                "{}: that sign-in belongs to another connector",
+                server.name
+            )));
+        }
+        Ok(())
+    }
+
     /// Add an MCP server, or reuse the one already set up the same way; then give it to `bot_ids`.
     /// `rename`: take a free name when another server has this one (else that is refused).
     pub fn library_mcp_add(
@@ -1204,6 +1222,7 @@ impl Daemon {
         let (id, added) = match same {
             Some(i) => (i.id.clone(), false),
             None => {
+                self.oauth_not_shared(&server, None)?;
                 let taken: HashSet<&str> =
                     items.iter().filter(|i| i.kind == "mcp").map(|i| i.name.as_str()).collect();
                 if taken.contains(server.name.as_str()) {
@@ -1219,14 +1238,36 @@ impl Daemon {
                         n += 1;
                     }
                     server.name = format!("{base}-{n}");
-                    // A variable's vault entry is kept for its server's name.
-                    for v in server.env.iter().filter(|v| !v.vault.is_empty()) {
+                    // A variable's vault entry is kept for its server's name. One another server
+                    // still uses stays with it: this copy asks for the value again.
+                    let in_use = |entry: &str| {
+                        items
+                            .iter()
+                            .filter_map(|i| i.mcp.as_ref())
+                            .any(|m| m.env.iter().any(|v| v.vault == entry))
+                    };
+                    let mut moved = false;
+                    for v in server.env.iter_mut().filter(|v| !v.vault.is_empty()) {
+                        if in_use(&v.vault) {
+                            tracing::info!(
+                                "{}: {} is another server's vault entry; it needs its value again",
+                                server.name,
+                                v.name
+                            );
+                            v.vault.clear();
+                            v.value.clear();
+                            continue;
+                        }
                         self.db.with(|c| {
                             c.execute(
                                 "UPDATE vault_entries SET origin = ?2 WHERE id = ?1",
                                 params![v.vault, crate::mcp_ext::env_origin(&server.name)],
                             )
                         })?;
+                        moved = true;
+                    }
+                    if moved {
+                        self.hub.changed("vault");
                     }
                 }
                 let id = new_id("mcp");
@@ -1258,14 +1299,16 @@ impl Daemon {
             return Err(RpcErr::invalid("that is not an MCP server"));
         }
         // A form that doesn't know about sign-ins keeps the one it has, for the same site.
+        let had = self.library_item(id)?.mcp.map(|o| (o.oauth, o.url)).unwrap_or_default();
         if server.oauth.is_empty()
-            && let Some(old) = self.library_item(id)?.mcp.filter(|o| !o.oauth.is_empty())
-            && reqwest::Url::parse(&old.url).ok().map(|u| u.origin())
+            && !had.0.is_empty()
+            && reqwest::Url::parse(&had.1).ok().map(|u| u.origin())
                 == reqwest::Url::parse(server.url.trim()).ok().map(|u| u.origin())
         {
-            server.oauth = old.oauth;
+            server.oauth = had.0.clone();
         }
         self.check_mcp(&mut server)?;
+        self.oauth_not_shared(&server, Some(id))?;
         server.enabled = true;
         if self.db.lib_rows()?.iter().any(|r| r.kind == "mcp" && r.name == server.name && r.id != id) {
             return Err(RpcErr::invalid(format!(
@@ -1275,6 +1318,10 @@ impl Daemon {
         }
         let config = serde_json::to_string(&server)?;
         self.db.lib_set_config(id, &server.name, Some(&config), self.now())?;
+        // A sign-in this server no longer uses is dropped, not left sealed in the database.
+        if !had.0.is_empty() && had.0 != server.oauth {
+            self.oauth_drop(&had.0);
+        }
         // A changed server is untested again.
         self.db.lib_set_health(id, "", "", None, self.now())?;
         self.changed_library();

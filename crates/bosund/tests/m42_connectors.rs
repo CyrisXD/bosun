@@ -171,7 +171,14 @@ async fn a_connector_signs_in_with_oauth_and_bosun_adds_and_renews_its_token() {
     );
     let key = item["mcp"]["oauth"].as_str().unwrap().to_string();
     assert!(key.starts_with("oauth_"), "{item}");
-    assert!(!item.to_string().contains("a1") && !item.to_string().contains("r1"), "{item}");
+    // Quoted: a random id may hold "a1".
+    assert!(!item.to_string().contains("\"a1\"") && !item.to_string().contains("\"r1\""), "{item}");
+    // A sign-in belongs to one connector: a second one can't borrow it.
+    let mut copy = item["mcp"].clone();
+    copy["name"] = json!("borrower");
+    copy["url"] = json!(format!("{base}/mcp?second=1"));
+    let err = c.call("library.mcp.add", json!({ "server": copy })).await.unwrap_err().to_string();
+    assert!(err.contains("belongs to another connector"), "{err}");
     let db = std::fs::read(home.path().join("bosun.db")).unwrap_or_default();
     assert!(!String::from_utf8_lossy(&db).contains("\"a1\""), "the token is sealed");
 

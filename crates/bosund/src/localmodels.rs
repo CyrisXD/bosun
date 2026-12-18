@@ -219,11 +219,16 @@ impl Daemon {
         } else {
             return Err(RpcErr::invalid(format!("{} is not installed", k.1)));
         };
-        cmd.stdin(std::process::Stdio::null())
+        let mut child = cmd
+            .stdin(std::process::Stdio::null())
             .stdout(std::process::Stdio::null())
             .stderr(std::process::Stdio::null())
             .spawn()
             .map_err(|e| RpcErr::internal(format!("could not start {}: {e}", k.1)))?;
+        // Reaped when it exits, so no dead process is left behind for each press.
+        std::thread::spawn(move || {
+            let _ = child.wait();
+        });
         // Say so once it answers (or after a minute): the app re-reads then, without asking again.
         crate::lock(&STARTING).push(k.0);
         let (http, hub, kind_name) = (self.usage.http.clone(), self.hub.clone(), k.0);

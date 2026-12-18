@@ -2114,3 +2114,12 @@ what keeps the agent in.
   (`connector.connect` takes one).
 - The catalogue is a fixed list in `connectors.rs`; search covers remote servers in the official
   MCP Registry. A browser on another machine than the daemon pastes the address it ends on.
+
+## Host git is hardened, but owner actions keep their hooks (2026-12-19)
+Agents can write in git's own files (a VM mounts the whole project; a sandboxed agent can repoint a
+worktree's `.git` file). Every git the daemon runs gets `core.fsmonitor=false` and
+`protocol.ext.allow=never`, which close the ways git starts a program by itself on a read. Hooks are
+off (`core.hooksPath=/dev/null`) for git Bosun runs on its own (worker worktrees), but kept for what
+the owner asks for in Source control (commit, push, switch), as their own `git` would run them. The
+full fix (no writable `.git` config or hooks for isolated agents) is listed in STATUS as open.
+

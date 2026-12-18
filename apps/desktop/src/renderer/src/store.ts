@@ -748,44 +748,56 @@ export function onChanged(heard: (hostKey: string, topic: string) => void): () =
 async function refresh(host: HostConn, topic: string): Promise<void> {
   const c = host.client
   const all = topic === '*'
-  try {
-    if (all || topic === 'bots') {
+  // Each read stands alone: a host on an older Bosun that lacks one method, or one call that fails,
+  // must not stop the rest. A dropped connection is handled by the client's reconnect, which re-reads.
+  const read = async (fn: () => Promise<unknown>): Promise<void> => {
+    try {
+      await fn()
+    } catch {
+      /* the rest still runs */
+    }
+  }
+  if (all || topic === 'bots')
+    await read(async () => {
       const before = new Map(host.bots.map((b) => [b.id, b.status as string]))
       host.bots = await c.call('bot.list')
       soundIfFinished(before, host.bots)
+    })
+  if (all || topic === 'groups') await read(async () => (host.groups = await c.call('group.list')))
+  if (all || topic === 'projects') await read(async () => (host.projects = await c.call('project.list')))
+  if (all || topic === 'items') await read(async () => (host.items = await c.call('item.list', {})))
+  if (all || topic === 'routines' || topic === 'runs') await read(async () => (host.routines = await c.call('routine.list', {})))
+  if (all || topic === 'runs') await read(async () => (host.runs = await c.call('run.list', { limit: 100 })))
+  if (all || topic === 'workers') await read(async () => (host.workers = await c.call('worker.list', {})))
+  if (all || topic === 'cards') await read(async () => (host.cards = await c.call('card.pending')))
+  if (all || topic === 'queue') await read(async () => (host.queued = await c.call('chat.queued')))
+  if (all || topic === 'computers') await read(async () => (host.computers = await c.call('computer.list')))
+  if (all || topic === 'vault') await read(async () => (host.vault = await c.call('vault.list')))
+  if (all || topic === 'accounts') await read(async () => (host.accounts = await c.call('account.list')))
+  if (all || topic === 'accounts' || topic === 'agents') await read(async () => (host.agents = await c.call('agent.list')))
+  if (topic === 'accounts' || topic === 'agents' || topic === 'local_models') refreshChoices(host)
+  if (all || topic === 'devices') await read(async () => (host.devices = await c.call('device.list')))
+  if ((all || topic === 'peers') && host.local) await read(async () => (host.peers = await c.call('peer.list')))
+  if (all || topic === 'host') await read(async () => (host.info = await c.call('host.info')))
+  if (all || topic === 'settings') host.settings = await c.call('settings.get').catch(() => null)
+  if (all || topic === 'side') await read(() => Promise.all([readSide(host), readSideAll(host)]))
+  if (all) await read(async () => (host.harnesses = await c.call('harness.list')))
+  if (topic.startsWith('group-memory:')) app.groupMemoryTick++
+  if (topic.startsWith('memory:')) app.memoryTick++
+  if (all || topic === 'library' || topic === 'projects') app.libraryTick++
+  if (topic.startsWith('chat:')) await read(() => reloadChat(host, topic.slice(5)))
+  for (const heard of topicListeners) {
+    try {
+      heard(host.key, topic)
+    } catch {
+      /* one listener's failure is its own */
     }
-    if (all || topic === 'groups') host.groups = await c.call('group.list')
-    if (all || topic === 'projects') host.projects = await c.call('project.list')
-    if (all || topic === 'items') host.items = await c.call('item.list', {})
-    if (all || topic === 'routines' || topic === 'runs') host.routines = await c.call('routine.list', {})
-    if (all || topic === 'runs') host.runs = await c.call('run.list', { limit: 100 })
-    if (all || topic === 'workers') host.workers = await c.call('worker.list', {})
-    if (all || topic === 'cards') host.cards = await c.call('card.pending')
-    if (all || topic === 'queue') host.queued = await c.call('chat.queued')
-    if (all || topic === 'computers') host.computers = await c.call('computer.list')
-    if (all || topic === 'vault') host.vault = await c.call('vault.list')
-    if (all || topic === 'accounts') host.accounts = await c.call('account.list')
-    if (all || topic === 'accounts' || topic === 'agents') host.agents = await c.call('agent.list').catch(() => host.agents)
-    if (topic === 'accounts' || topic === 'agents' || topic === 'local_models') refreshChoices(host)
-    if (all || topic === 'devices') host.devices = await c.call('device.list')
-    if ((all || topic === 'peers') && host.local) host.peers = await c.call('peer.list').catch(() => host.peers)
-    if (all || topic === 'host') host.info = await c.call('host.info')
-    if (all || topic === 'settings') host.settings = await c.call('settings.get').catch(() => null)
-    if (all || topic === 'side') await Promise.all([readSide(host), readSideAll(host)])
-    if (all) host.harnesses = await c.call('harness.list')
-    if (topic.startsWith('group-memory:')) app.groupMemoryTick++
-    if (topic.startsWith('memory:')) app.memoryTick++
-    if (all || topic === 'library' || topic === 'projects') app.libraryTick++
-    if (topic.startsWith('chat:')) await reloadChat(host, topic.slice(5))
-    for (const heard of topicListeners) heard(host.key, topic)
-    if (topic.startsWith('git:')) {
-      const projectId = topic.slice(4)
-      if (selectedHost.value === host && selectedProject.value?.id === projectId && (app.panelOpen || app.view === 'overview')) void refreshGit(host, projectId)
-    }
-    if (all) for (const key of Object.keys(app.chats)) if (key.startsWith(`${host.key}:`)) await reloadChat(host, key.slice(host.key.length + 1))
-  } catch {
-    // A dropped connection is handled by the client's reconnect; the re-read happens then.
   }
+  if (topic.startsWith('git:')) {
+    const projectId = topic.slice(4)
+    if (selectedHost.value === host && selectedProject.value?.id === projectId && (app.panelOpen || app.view === 'overview')) void refreshGit(host, projectId)
+  }
+  if (all) for (const key of Object.keys(app.chats)) if (key.startsWith(`${host.key}:`)) await read(() => reloadChat(host, key.slice(host.key.length + 1)))
   if (!app.sel) openStart()
 }
 
@@ -983,20 +995,39 @@ async function reloadChat(host: HostConn, chatId: string): Promise<void> {
 }
 
 /** Load older messages of the selected chat. Returns how many arrived. */
+/** Older pages being read, by chat: a second call waits for the first rather than reading the same page. */
+const loadingOlder = new Map<string, Promise<number>>()
+
 export async function loadOlder(all = false): Promise<number> {
   const host = selectedHost.value
   const chatId = selectedChatId.value
   const chat = selectedChat.value
   if (!host || !chatId || !chat || !chat.more) return 0
-  let added = 0
-  do {
-    const first = chat.messages[0]
-    const older = await host.client.call('chat.messages', { chat_id: chatId, before_seq: first?.seq, limit: all ? 500 : PAGE })
-    chat.messages.unshift(...older)
-    chat.more = older.length === (all ? 500 : PAGE)
-    added += older.length
-  } while (all && chat.more)
-  return added
+  const key = chatKey(host.key, chatId)
+  const running = loadingOlder.get(key)
+  if (running) {
+    await running.catch(() => 0)
+    return all && chat.more ? loadOlder(true) : 0
+  }
+  const job = (async () => {
+    let added = 0
+    do {
+      const first = chat.messages[0]
+      const older = await host.client.call('chat.messages', { chat_id: chatId, before_seq: first?.seq, limit: all ? 500 : PAGE })
+      const have = new Set(chat.messages.map((m) => m.id))
+      const fresh = older.filter((m) => !have.has(m.id))
+      chat.messages.unshift(...fresh)
+      chat.more = older.length === (all ? 500 : PAGE)
+      added += fresh.length
+    } while (all && chat.more)
+    return added
+  })()
+  loadingOlder.set(key, job)
+  try {
+    return await job
+  } finally {
+    loadingOlder.delete(key)
+  }
 }
 
 const live = chatEvents()
@@ -1093,7 +1124,11 @@ export function imageUrl(url: string): string {
     void host.client
       .call('shot.get', { id })
       .then((b64) => (app.shots[key] = pictureUrl(b64)))
-      .catch(() => (app.shots[key] = ''))
+      .catch(() => {
+        // Shown as missing; asked again in a while (the host may only have been away).
+        app.shots[key] = ''
+        setTimeout(() => delete app.shots[key], 15_000)
+      })
   }
   return app.shots[key]!
 }
@@ -1249,9 +1284,23 @@ export async function boot(): Promise<void> {
   if (!app.demo) for (const saved of await window.bosunShell.hosts().catch(() => [])) addHost({ ...saved, local: false })
   const off = host.client.on('changed', () => {
     off()
+    offState()
+    clearTimeout(slow)
     // First read done (or under way): the app is usable.
+    app.error = ''
     setTimeout(() => (app.ready = true), 0)
   })
+  // Never a blank window: a daemon that refuses the app, or never answers, is said so.
+  const offState = host.client.on('state', (state) => {
+    if (state !== 'unauthorized') return
+    app.error = "This Mac's Bosun refused the app's key. Restart Bosun to make a new one."
+    app.ready = true
+  })
+  const slow = setTimeout(() => {
+    if (app.ready) return
+    app.error = "This Mac's Bosun is not answering."
+    app.ready = true
+  }, 20_000)
 }
 
 // ---- demo mode ----

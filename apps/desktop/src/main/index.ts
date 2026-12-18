@@ -1,7 +1,8 @@
-import { app, BrowserWindow, clipboard, dialog, ipcMain, Menu, MenuItem, type MenuItemConstructorOptions, nativeTheme, session, shell, webContents } from 'electron'
+import { app, BrowserWindow, clipboard, dialog, ipcMain, type IpcMainInvokeEvent, Menu, MenuItem, type MenuItemConstructorOptions, nativeTheme, session, shell, webContents } from 'electron'
 import { existsSync, mkdirSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { basename, join } from 'node:path'
+import { pathToFileURL } from 'node:url'
 import icon from '../../resources/icon.png?asset'
 import { bosunHome, daemonBinary, ensureLocalDaemon, stopDemoDaemon, demoWasUsed, stopLocalDaemon, stopOwnDaemon } from './daemon'
 import { loadHosts, saveHosts } from './hosts'
@@ -48,6 +49,11 @@ function createWindow(): void {
     win.setFocusable(false)
     win.showInactive()
   }
+  // The window only ever shows the app. A link or file dropped on it, or a page script, must not take
+  // it elsewhere: the preload (and with it the daemon's token) would go along.
+  win.webContents.on('will-navigate', (e, url) => {
+    if (!ownPage(url)) e.preventDefault()
+  })
   win.webContents.setWindowOpenHandler(({ url }) => {
     if (/^https?:/.test(url)) void shell.openExternal(url)
     return { action: 'deny' }
@@ -71,21 +77,37 @@ function createWindow(): void {
   else void win.loadFile(join(import.meta.dirname, '../renderer/index.html'))
 }
 
-ipcMain.handle('bosun:local', async (_e, demo: unknown) => {
+/** The app's own page: the dev server, or the built index.html. */
+function ownPage(url: string | undefined): boolean {
+  if (!url) return false
+  const dev = process.env.ELECTRON_RENDERER_URL
+  if (dev) return url.startsWith(new URL(dev).origin + '/')
+  return url.split(/[?#]/)[0] === pathToFileURL(join(import.meta.dirname, '../renderer/index.html')).href
+}
+
+/** `ipcMain.handle` that answers only the app's own page, never a frame or page it was taken to. */
+function handle(channel: string, fn: (e: IpcMainInvokeEvent, ...args: any[]) => unknown): void {
+  ipcMain.handle(channel, (e, ...args) => {
+    if (!ownPage(e.senderFrame?.url)) throw new Error('not the app')
+    return fn(e, ...args)
+  })
+}
+
+handle('bosun:local', async (_e, demo: unknown) => {
   try {
     return await ensureLocalDaemon(app.getAppPath(), process.resourcesPath, demo === true)
   } catch (e) {
     return { error: (e as Error).message }
   }
 })
-ipcMain.handle('bosun:set-badge', (_e, n: unknown) => {
+handle('bosun:set-badge', (_e, n: unknown) => {
   const count = typeof n === 'number' && Number.isFinite(n) ? Math.max(0, Math.floor(n)) : 0
   app.setBadgeCount(count)
 })
-ipcMain.handle('bosun:stop-demo', () => stopDemoDaemon())
+handle('bosun:stop-demo', () => stopDemoDaemon())
 // Restart everything: this Mac's daemon (and the demo one) stops, then the app starts again and
 // starts a fresh daemon. In development the app reloads instead (electron-vite ends with it).
-ipcMain.handle('bosun:restart-all', async () => {
+handle('bosun:restart-all', async () => {
   await Promise.all([stopLocalDaemon(), stopDemoDaemon()])
   if (process.env.ELECTRON_RENDERER_URL || process.env.BOSUN_E2E) {
     for (const w of BrowserWindow.getAllWindows()) w.webContents.reloadIgnoringCache()
@@ -95,14 +117,14 @@ ipcMain.handle('bosun:restart-all', async () => {
   app.relaunch()
   app.exit(0)
 })
-ipcMain.handle('bosun:started', () => started)
-ipcMain.handle('bosun:hosts', () => loadHosts(app.getPath('userData')))
-ipcMain.handle('bosun:save-hosts', (_e, list: unknown) => saveHosts(app.getPath('userData'), list))
-ipcMain.handle('bosun:pick-folder', async () => {
+handle('bosun:started', () => started)
+handle('bosun:hosts', () => loadHosts(app.getPath('userData')))
+handle('bosun:save-hosts', (_e, list: unknown) => saveHosts(app.getPath('userData'), list))
+handle('bosun:pick-folder', async () => {
   const r = await dialog.showOpenDialog({ properties: ['openDirectory'] })
   return r.canceled ? null : (r.filePaths[0] ?? null)
 })
-ipcMain.handle('bosun:pick-files', async () => {
+handle('bosun:pick-files', async () => {
   const r = await dialog.showOpenDialog({ properties: ['openFile', 'multiSelections'] })
   return r.canceled ? [] : r.filePaths.map((path) => ({ name: basename(path), path }))
 })
@@ -122,7 +144,7 @@ function pictureName(dir: string, name: string, ext: string): string {
     if (!existsSync(file)) return file
   }
 }
-ipcMain.handle('bosun:save-image', (_e, name: string, bytes: ArrayBuffer) => {
+handle('bosun:save-image', (_e, name: string, bytes: ArrayBuffer) => {
   const b = Buffer.from(bytes)
   if (b.length > 50 * 1024 * 1024) return null
   const dir = process.env.BOSUN_SAVE_DIR || app.getPath('downloads')
@@ -131,7 +153,7 @@ ipcMain.handle('bosun:save-image', (_e, name: string, bytes: ArrayBuffer) => {
   writeFileSync(path, b)
   return path
 })
-ipcMain.handle('bosun:open-image', async (_e, name: string, bytes: ArrayBuffer) => {
+handle('bosun:open-image', async (_e, name: string, bytes: ArrayBuffer) => {
   const b = Buffer.from(bytes)
   if (b.length > 50 * 1024 * 1024) return
   const dir = join(tmpdir(), 'bosun-pictures')
@@ -144,7 +166,7 @@ ipcMain.handle('bosun:open-image', async (_e, name: string, bytes: ArrayBuffer) 
   }
   await shell.openPath(path)
 })
-ipcMain.handle('bosun:save-text', async (_e, name: string, text: string) => {
+handle('bosun:save-text', async (_e, name: string, text: string) => {
   const safe = basename(String(name)).replace(/[^A-Za-z0-9_.-]+/g, '-') || 'export.txt'
   let path: string | undefined
   if (process.env.BOSUN_SAVE_DIR) {
@@ -159,11 +181,11 @@ ipcMain.handle('bosun:save-text', async (_e, name: string, text: string) => {
   return path
 })
 // Only a pairing link leaves the clipboard: the rest of it stays out of the page.
-ipcMain.handle('bosun:copied-pair-link', async () => {
+handle('bosun:copied-pair-link', async () => {
   const text = (await clipboard.readText()).trim()
   return /^bosun:\/\/pair\/\S+$/.test(text) ? text : null
 })
-ipcMain.handle('bosun:open-external', (_e, url: string) => {
+handle('bosun:open-external', (_e, url: string) => {
   if (!/^https?:/.test(url)) return
   // Tests never open the owner's browser: they read what would have opened.
   if (process.env.BOSUN_E2E) {
@@ -173,7 +195,7 @@ ipcMain.handle('bosun:open-external', (_e, url: string) => {
   }
   void shell.openExternal(url)
 })
-ipcMain.handle('bosun:install-service', async () => {
+handle('bosun:install-service', async () => {
   const bin = daemonBinary(app.getAppPath(), process.resourcesPath)
   if (!bin) return { error: 'Could not find the bosund binary.' }
   try {
@@ -210,7 +232,7 @@ app.on('web-contents-created', (_e, contents) => {
 })
 
 // A picture of a pane's page, as base64 PNG. Only for a pane of the window that asks.
-ipcMain.handle('bosun:pane-shot', async (e, id: unknown) => {
+handle('bosun:pane-shot', async (e, id: unknown) => {
   const guest = typeof id === 'number' ? webContents.fromId(id) : undefined
   if (!guest || guest.getType() !== 'webview' || guest.hostWebContents !== e.sender) return null
   // A pane that is not on screen is not painted, and asking for its picture this way may never
@@ -231,7 +253,7 @@ ipcMain.handle('bosun:pane-shot', async (e, id: unknown) => {
 // The text of the frames inside a pane's page (an embedded document, such as a claude.ai
 // artifact, is a page of its own that the page's script cannot read). Only for a pane of the
 // window that asks.
-ipcMain.handle('bosun:pane-frames', async (e, id: unknown) => {
+handle('bosun:pane-frames', async (e, id: unknown) => {
   const guest = typeof id === 'number' ? webContents.fromId(id) : undefined
   if (!guest || guest.getType() !== 'webview' || guest.hostWebContents !== e.sender) return []
   const late = new Promise<string>((done) => setTimeout(() => done(''), 2000))
@@ -247,7 +269,7 @@ ipcMain.handle('bosun:pane-frames', async (e, id: unknown) => {
   )
   return read.filter((f) => f.text.trim())
 })
-ipcMain.handle('bosun:pane-clear', async () => {
+handle('bosun:pane-clear', async () => {
   const pane = session.fromPartition(PANE_PARTITION)
   await pane.clearStorageData()
   await pane.clearCache()

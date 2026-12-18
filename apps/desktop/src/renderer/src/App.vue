@@ -16,7 +16,7 @@ import SettingsSheet from './components/settings/SettingsSheet.vue'
 import Sidebar from './components/Sidebar.vue'
 import UsageView from './components/UsageView.vue'
 import { openShell } from './lib/shells'
-import { MAIN_BOT, allBots, app, modes, selectedBot, selectedGroup, setDemo, setView, startMain, toggleExpanded, togglePanel, toggleRail } from './store'
+import { MAIN_BOT, allBots, app, modes, restartAll, selectedBot, selectedGroup, setDemo, setView, startMain, toggleExpanded, togglePanel, toggleRail } from './store'
 import ChatStrip from './components/panel/ChatStrip.vue'
 import { sheet } from './lib/sheet'
 
@@ -103,6 +103,7 @@ onBeforeUnmount(() => {
           <p class="font-medium">Bosun could not start its daemon.</p>
           <p class="selectable mt-1 text-[13px] text-muted-foreground">{{ app.error }}</p>
           <UiButton v-if="app.demo" class="mt-4" size="sm" data-testid="demo-leave" @click="setDemo(false)">Leave demo mode</UiButton>
+          <UiButton v-else class="mt-4" size="sm" :disabled="app.restarting" data-testid="daemon-restart" @click="restartAll">Restart Bosun</UiButton>
         </div>
       </main>
       <template v-else-if="allBots.length">

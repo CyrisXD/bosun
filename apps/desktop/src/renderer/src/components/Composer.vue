@@ -7,7 +7,8 @@ import {
 import { ArrowUp, Paperclip, Square, UsersRound, X } from 'lucide-vue-next'
 import { projectIcon } from '../lib/icons'
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
-import { app, openMemory, requestClear, selectedBot, selectedChatId, selectedGroup, selectedHost, send, stopTurn } from '../store'
+import { drafts } from '../lib/drafts'
+import { app, chatKey, openMemory, requestClear, selectedBot, selectedChatId, selectedGroup, selectedHost, send, stopTurn } from '../store'
 import ComposerControls from './ComposerControls.vue'
 import SlashMenu from './SlashMenu.vue'
 
@@ -125,10 +126,26 @@ async function loadSkills(): Promise<void> {
   if (ask === asking) skillLists.value = lists
 }
 watch(() => [selectedHost.value?.key, bot.value?.id, (props.mentions ?? []).map((b) => b.id).join(), app.libraryTick], loadSkills, { immediate: true })
-// Another chat: a picked skill and a command's line were for this one.
-watch(selectedChatId, () => {
+// Another chat: a picked skill and a command's line were for this one. What was typed and attached
+// stays with its chat (an attachment's path only means something on its own host).
+const draftKey = computed(() => (selectedHost.value && selectedChatId.value ? chatKey(selectedHost.value.key, selectedChatId.value) : ''))
+function keepDraft(key: string): void {
+  if (!key) return
+  if (text.value || files.value.length) drafts.set(key, { text: text.value, files: files.value, previews: previews.value })
+  else drafts.delete(key)
+}
+function takeDraft(key: string): void {
+  const d = drafts.get(key)
+  drafts.delete(key)
+  text.value = d?.text ?? ''
+  files.value = d?.files ?? []
+  previews.value = d?.previews ?? {}
+}
+watch(draftKey, (key, was) => {
   skill.value = ''
   note.value = ''
+  keepDraft(was)
+  takeDraft(key)
 })
 
 const controls = ref<InstanceType<typeof ComposerControls> | null>(null)
@@ -301,6 +318,7 @@ function nameOf(f: File, onDisk: boolean): string {
 async function addFiles(list: File[]): Promise<void> {
   const host = selectedHost.value
   if (!host || !list.length) return
+  const key = draftKey.value
   notice.value = ''
   for (const f of list) {
     // A file on this Mac is attached where it is; anything else is sent to the host.
@@ -322,9 +340,11 @@ async function addFiles(list: File[]): Promise<void> {
         adding.value--
       }
     }
-    if (files.value.some((a) => a.path === path)) continue
-    files.value.push({ name, path })
-    if (f.type.startsWith('image/')) previews.value[path] = URL.createObjectURL(f)
+    // The owner may have gone to another chat while it was sent: it belongs to the one it was added in.
+    const into = key === draftKey.value ? { files: files.value, previews: previews.value } : drafts.get(key) ?? (key ? drafts.set(key, { text: '', files: [], previews: {} }).get(key)! : null)
+    if (!into || into.files.some((a) => a.path === path)) continue
+    into.files.push({ name, path })
+    if (f.type.startsWith('image/')) into.previews[path] = URL.createObjectURL(f)
   }
 }
 function remove(i: number): void {
@@ -362,6 +382,7 @@ function onDrop(e: DragEvent): void {
   area.value?.focus()
 }
 onMounted(() => {
+  if (drafts.has(draftKey.value)) takeDraft(draftKey.value)
   window.addEventListener('dragover', onDragOver)
   window.addEventListener('dragleave', onDragLeave)
   window.addEventListener('drop', onDrop)
@@ -370,7 +391,7 @@ onBeforeUnmount(() => {
   window.removeEventListener('dragover', onDragOver)
   window.removeEventListener('dragleave', onDragLeave)
   window.removeEventListener('drop', onDrop)
-  for (const url of Object.values(previews.value)) URL.revokeObjectURL(url)
+  keepDraft(draftKey.value)
 })
 
 defineExpose({

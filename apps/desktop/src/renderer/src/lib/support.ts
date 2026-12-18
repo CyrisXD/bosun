@@ -13,3 +13,6 @@ export const SUPPORT_LINKS: SupportLink[] = [
   { id: 'patreon', label: 'Patreon', note: 'A monthly membership', url: 'https://patreon.sudolabs.nz/' },
   { id: 'kofi', label: 'Ko-fi', note: 'One-off or monthly', url: 'https://ko-fi.com/sudo_overflow' },
 ]
+
+/** Where the Feedback button sends people: new issues on Bosun's GitHub repository. */
+export const FEEDBACK_URL = 'https://github.com/CyrisXD/bosun/issues/new'

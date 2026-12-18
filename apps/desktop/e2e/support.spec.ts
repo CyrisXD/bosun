@@ -1,5 +1,5 @@
 import { expect, test } from '@playwright/test'
-import { SUPPORT_LINKS } from '../src/renderer/src/lib/support'
+import { FEEDBACK_URL, SUPPORT_LINKS } from '../src/renderer/src/lib/support'
 import { launch, settle, shot } from './helpers'
 
 test('the heart in the sidebar opens Support Bosun; each way to give opens in the browser; Escape closes it', async () => {
@@ -28,6 +28,12 @@ test('the heart in the sidebar opens Support Bosun; each way to give opens in th
 
     await page.keyboard.press('Escape')
     await expect(dialog).toHaveCount(0)
+
+    // Feedback opens a new GitHub issue in the browser.
+    await expect(page.getByTestId('open-feedback')).toHaveAttribute('title', 'Send feedback')
+    await page.getByTestId('open-feedback').click()
+    const after = await app.evaluate(() => (globalThis as { bosunOpened?: string[] }).bosunOpened ?? [])
+    expect(after.at(-1)).toBe(FEEDBACK_URL)
   } finally {
     await t.close()
   }

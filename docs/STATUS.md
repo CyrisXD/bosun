@@ -76,12 +76,15 @@ The computer work that was not committed when phase 2 started is on `main`: `8ae
   network (`--unshare-net`); `bosund net-relay` inside carries just the gate's port and the
   daemon's port to sockets the daemon serves (`netrelay.rs`), so a tool that ignores the proxy
   variables reaches nothing. Local URL MCP servers go through the daemon's `/mcp-ext`. A hidden
-  folder is also read-only now (before, writes landed in a throwaway tmpfs). Checked for real in
-  a privileged Debian trixie container with bubblewrap: `tests/isolation.rs` (direct connect
-  refused, private address blocked by the gate, Bosun's MCP tools listed, worker commits).
-  Trade-off: a server the agent starts inside is not reachable from the host's browser pane.
-- Gaps: browser tabs are not kept across restarts; Linux Sandboxed was checked in a container,
-  not on a Linux desktop.
+  folder is also read-only now (before, writes landed in a throwaway tmpfs). Checked for real:
+  `tests/isolation.rs` (direct connect refused, private address blocked by the gate, Bosun's MCP
+  tools listed, worker commits) passed in a Debian trixie container and as an ordinary user on a
+  real Linux kernel (6.12, Debian trixie in a microsandbox VM) with the distribution's bubblewrap.
+- A server the agent starts itself in a VM or Linux sandbox is walled in with it (and ends with
+  its turn there). When `browser_open` of a local address fails for such a bot, it is told to
+  add a run command (`run_add`, `run_start`), which runs on the owner's machine and opens in the
+  pane.
+- Gaps: browser tabs are not kept across restarts.
 
 ## Browser pane reads frames (2026-12-16)
 - `browser_open` and `browser_read` also return the text of frames inside the page, each under its

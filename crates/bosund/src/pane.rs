@@ -726,6 +726,23 @@ impl Daemon {
         let mut out = format!("Opened: {} ({})", page["title"].as_str().unwrap_or(""), t.url);
         if let Some(failed) = page["failed"].as_str().filter(|f| !f.is_empty()) {
             out.push_str(&format!("\nThe page did not load: {failed}"));
+            // A server the agent started itself lives in its own VM or Linux sandbox, which the
+            // owner's browser cannot reach: run commands start on this machine instead.
+            let walled = match self.isolation_of(&bot).as_str() {
+                crate::isolation::VM => true,
+                crate::isolation::SANDBOXED => cfg!(target_os = "linux"),
+                _ => false,
+            };
+            let local = reqwest::Url::parse(&t.url)
+                .ok()
+                .is_some_and(|u| u.host_str().is_some_and(|h| is_local_host(h.trim_matches(['[', ']']))));
+            if walled && local {
+                out.push_str(
+                    "\nA server you start yourself runs walled in with you, where this browser cannot reach it. \
+                     Add it as a run command (run_add) and start it with run_start: it then runs on your owner's \
+                     computer and opens here.",
+                );
+            }
         }
         let errors: Vec<&str> = page["errors"]
             .as_array()

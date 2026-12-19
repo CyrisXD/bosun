@@ -2152,3 +2152,21 @@ full fix (no writable `.git` config or hooks for isolated agents) is listed in S
   the file read-only (checked; no turn was run, to use no quota); folder trust is written by the
   daemon before the run.
 
+
+## A sandboxed agent's folder is its own, signed in by setup token (2026-12-19)
+- Choice: every sandboxed run uses `~/.bosun/bots/<id>/agent/<harness>`; the owner's agent folders
+  are hidden. Claude Code signs in with a one-year setup token per sign-in (the machine's own is
+  the one VMs use), handed over on fd 3. Supersedes "`~/.claude.json` is locked, not copied".
+- Why: the owner's `~/.claude` holds what their own sessions load before every command (shell
+  snapshots, settings, memory); locking parts of it left the rest open. Copying a sign-in fails
+  (refresh tokens rotate); a setup token is never refreshed, so copies don't log each other out.
+- Change: give an agent a Bosun-made account to keep its sign-in apart from the machine's.
+
+## A sandboxed run's tokens are checked against the caller's sandbox (2026-12-19)
+- Choice: on macOS, a request with a sandboxed run's token is taken only when the process at the
+  other end of the TCP connection (found with `proc_pidfdinfo`) is in a sandbox that may read the
+  run's mark file (`sandbox_check`). A connection found good is remembered for a minute.
+- Why: Seatbelt can't hide another process's environment and arguments (`kern.procargs2`), and
+  tokens have to be passed somehow. A mark in Bosun's hidden folder tells sandboxes apart without
+  tracking process trees, so a process that left its parent still counts.
+- Change: if the libproc struct offsets ever change, `callers::mac::tests` fails first.

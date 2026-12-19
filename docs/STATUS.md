@@ -26,6 +26,34 @@ Updated 2026-12-19. Launch work follows `docs/LAUNCH-PLAN.md` (v1 beta, phases 1
 
 The computer work that was not committed when phase 2 started is on `main`: `8aebffa` (desktops with a live screen, seats and control leases) and `b1fd87d` (M8 follow-up: shell and desktop in separate containers). There is no `wip/computers` branch. Nothing was pushed; the repo has no remote.
 
+## Launch phase 1: security (2026-12-19, in progress)
+- Sandboxed agents have an agent folder of their own, `~/.bosun/bots/<id>/agent/<claude|codex|pi>`
+  (`CLAUDE_CONFIG_DIR`, `CODEX_HOME`). The owner's `~/.claude`, `~/.codex`, `~/.pi`, a custom
+  `CLAUDE_CONFIG_DIR` and `~/.claude.json` (and its backups) are hidden: no shell snapshots,
+  settings, memory or transcripts that the owner's own sessions load can be written, none read.
+  Only programs some installs keep there (`~/.claude/local`, `~/.pi/agent/bin`) stay readable.
+- Claude Code signs in there with a setup token (a year) Bosun keeps, sealed: the machine's own
+  one (as VMs use) or one per Bosun-made sign-in. A signed-out run shows "Sign in again", which
+  runs `claude setup-token` on this machine (outside the sandbox; nothing of the agent's folder
+  is read by it). Codex signs in with its device login into a fresh folder whose `auth.json` is
+  then moved in. Pi in a sandbox needs an API account.
+- The token reaches Claude Code on file descriptor 3 (`CLAUDE_CODE_OAUTH_TOKEN_FILE_DESCRIPTOR`):
+  a 0600 file in the run's scratch folder that a small shell opens and removes before Claude
+  Code starts. It is in no environment or argument list.
+- macOS: a sandboxed run's tokens (turn token on `/mcp`, `/proxy`, `/mcp-ext`; a worker's hook
+  token; its network gate) are taken only from a process in that run's own sandbox. Seatbelt
+  can't stop one process reading another's environment (tried `process-info*`, `sysctl-read`),
+  so Bosun asks the kernel which process holds the connection (libproc) and whether that
+  process's sandbox may read the run's mark file (`sandbox_check`). A VM's tokens are refused
+  from any sandboxed process. Linux runs have their own PID and network namespaces already.
+- The project setup script runs inside the worker's wall (sandbox or VM): it runs what the
+  branch says, which the agent may have written.
+- Streamed text holds back an end that could be the start of a secret the vault handed out,
+  until the next piece shows it isn't (or it is redacted).
+- Tests: `isolation` (own agent folder, sign-in card and fd token, a turn's token refused from
+  outside its sandbox, setup script walled), `callers` (socket lookup, own vs other sandbox),
+  `vault::a_secret_split_across_pieces_is_held_back`.
+
 ## Bug pass (2026-12-19)
 Three read-through reviews (daemon core, daemon edges, app); fixed:
 - App: the window can't be navigated away (a dropped link or page script), and the main process
@@ -46,9 +74,8 @@ Three read-through reviews (daemon core, daemon edges, app); fixed:
   `resource` to the server's own site, and a server URL with a query keeps it. Android deep links
   and app ids are quoted for the device shell. `bosun watch` exits when the daemon goes away. A
   local model app started by Bosun is reaped.
-- Not fixed in that pass, still open: the project setup script runs unsandboxed; secrets split
-  across two streamed chunks show live until the turn ends (the stored copy is redacted). The
-  isolation items are closed below.
+- Not fixed in that pass: the project setup script ran unsandboxed; secrets split across two
+  streamed chunks showed live. Both closed in "Launch phase 1" above.
 
 ## Isolation gaps closed (2026-12-19)
 - Git: every git the daemon runs on this machine takes away the programs a repo's own config names
@@ -87,16 +114,8 @@ Three read-through reviews (daemon core, daemon edges, app); fixed:
   `open` and `osascript`, account folders, placeholders), `vm::tests` (mounts, limits, locks),
   `tests/isolation.rs` (a sandboxed bot can't replace `.git`; reads its own account's sign-in;
   worker scratch removed). Linux (bubblewrap) ran in a Docker container.
-- Open: a sandboxed agent may still write the rest of its agent's folders (`~/.claude`,
-  `~/.codex`, `~/.pi`), and they hold more than settings: the owner's running host Claude Code
-  sessions source `~/.claude/shell-snapshots/*.sh` before every shell command, so a sandboxed
-  agent could add commands there. Locking the folder breaks nothing known but may break the
-  sandboxed agent's own shell snapshots (not tried: it needs a real turn). The sound fix is a
-  folder of its own per sandboxed bot, as Bosun-made accounts already have (owner's call).
-- Open: on macOS one sandboxed process can still read another's environment (`kern.procargs2`;
-  Seatbelt's `sysctl-name` rules don't match it), so a determined agent could read another run's
-  gate token or turn token. Linux runs in its own process namespace. Fixing it on macOS needs the
-  gate to know its caller another way (for example ports reserved per run).
+- Closed in "Launch phase 1" above: a sandboxed agent writing its agent's folders, and reading
+  another run's tokens on macOS.
 ## Chat look: text size, width, roomy lines (2026-12-18)
 - Settings, Appearance, Chat: Text size (Small, Normal, Large, Larger), Chat width (Narrow, Normal,
   Wide, Full) and Roomy lines. They apply to the messages, the find and needs bars, the queue and the

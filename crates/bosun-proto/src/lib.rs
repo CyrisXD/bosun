@@ -1573,6 +1573,12 @@ proto! {
         pub last_seen: i64,
         /// Connected right now.
         pub online: bool,
+        /// The device whose pairing link added it; none when this machine's own app made the link.
+        pub added_by: Option<String>,
+        /// May do everything this machine's own app can. Without it a device chats, answers cards
+        /// and reads: it can't run commands or shells, change projects, agents, tools, rules or
+        /// the vault, or pair other devices. On when paired; only this machine can turn it off.
+        pub full_control: bool,
     }
 
     pub struct Account {

@@ -26,6 +26,96 @@ use crate::error::{RpcErr, RpcResult};
 use crate::hub::Signal;
 use crate::{Daemon, lock};
 
+/// What a paired device without full control may call: chat with agents, answer their cards,
+/// keep its items and read. Nothing that runs a command or a shell, changes a project, an agent,
+/// a tool, a rule, an account or the vault, or adds devices.
+pub const LIMITED: &[&str] = &[
+    "auth",
+    "host.info",
+    "pair",
+    "device.list",
+    "device.leave",
+    "manage.remote",
+    "manage.remote_run",
+    "project.list",
+    "project.get",
+    "project.status",
+    "project.pulls",
+    "command.list",
+    "command.log",
+    "pane.get",
+    "git.log",
+    "git.refs",
+    "git.status",
+    "git.diff",
+    "git.commit.show",
+    "git.stashes",
+    "file.tree",
+    "file.read",
+    "file.find",
+    "file.upload",
+    "account.list",
+    "account.balance",
+    "agent.list",
+    "usage.summary",
+    "usage.list",
+    "usage.by",
+    "usage.bot",
+    "usage.limits",
+    "budget.get",
+    "prices.info",
+    "model.list",
+    "model.choices",
+    "harness.list",
+    "harness.models",
+    "bot.list",
+    "bot.get",
+    "bot.avatar",
+    "bot.library",
+    "bot.skills",
+    "shot.get",
+    "group.list",
+    "chat.list",
+    "chat.get",
+    "chat.messages",
+    "chat.send",
+    "chat.subscribe",
+    "chat.unsubscribe",
+    "chat.cancel",
+    "chat.queued",
+    "chat.steer",
+    "chat.unqueue",
+    "chat.resend",
+    "chat.clear",
+    "chat.archive",
+    "chat.compact",
+    "chat.read",
+    "chat.unread",
+    "card.answer",
+    "card.pending",
+    "item.list",
+    "item.add",
+    "item.set",
+    "item.comment",
+    "item.delete",
+    "memory.read",
+    "memory.files",
+    "memory.history",
+    "memory.add",
+    "settings.get",
+    "side.get",
+    "side.set",
+    "side.get_all",
+    "side.set_all",
+    "library.list",
+    "library.get",
+    "library.undo",
+    "routine.list",
+    "run.list",
+    "worker.list",
+    "worker.read",
+];
+
 /// Every RPC method the daemon answers. `packages/client` is checked against this list.
 pub const METHODS: &[&str] = &[
     "auth",
@@ -52,6 +142,7 @@ pub const METHODS: &[&str] = &[
     "device.list",
     "device.revoke",
     "device.leave",
+    "device.set_full_control",
     "peer.add",
     "peer.list",
     "peer.remove",
@@ -560,6 +651,14 @@ pub async fn dispatch(
     method: &str,
     params: Value,
 ) -> RpcResult<Value> {
+    if let Some(dev) = conn.and_then(|c| c.device_id())
+        && !LIMITED.contains(&method)
+        && !d.device_full(Some(&dev))
+    {
+        return Err(RpcErr::refused(
+            "This device has limited access. Turn on Full control for it in Settings › Devices on the host.",
+        ));
+    }
     match method {
         "auth" => ok(json!({ "host": d.host_info() })),
         "host.info" => ok(d.host_info()),
@@ -570,7 +669,8 @@ pub async fn dispatch(
                 address: Option<String>,
             }
             let P { address } = if params.is_null() { P::default() } else { p(params)? };
-            ok(d.pair_link(address.as_deref())?)
+            let by = conn.and_then(|c| c.device_id());
+            ok(d.pair_link(address.as_deref(), by.as_deref())?)
         }
         "host.network" => ok(d.network_status().await),
         "host.isolation" => ok(d.isolation_support()),
@@ -731,6 +831,20 @@ pub async fn dispatch(
         }
         "pair" => Err(RpcErr::refused("this connection is already paired")),
         "device.list" => ok(d.devices()?),
+        // Which devices may do everything is this Mac's call, as where it listens is.
+        "device.set_full_control" => {
+            if conn.is_some_and(|c| c.device_id().is_some() || !c.local_peer) {
+                return Err(RpcErr::refused("only this Mac can change what a device may do"));
+            }
+            #[derive(Deserialize)]
+            struct P {
+                id: String,
+                on: bool,
+            }
+            let P { id, on } = p(params)?;
+            d.set_device_full_control(&id, on)?;
+            ok(json!({}))
+        }
         "device.revoke" => {
             let IdP { id } = p(params)?;
             d.revoke_device(&id)?;

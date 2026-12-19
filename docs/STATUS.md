@@ -96,7 +96,17 @@ Second round, from three reviews (agents and isolation, secrets and connectors, 
   the sandbox tests skip themselves there.
 - Left as known: Host agents can read everything the owner can (the vault key file on Linux
   too); a command MCP server's variables are readable by its agent; Xcode's DerivedData stays
-  shared; paired devices have full control and pairing over plain `ws://` (decision pending).
+  shared. Devices still talk over plain `ws://`: safe on loopback and Tailscale, warned elsewhere.
+
+Device roles (2026-12-20): each paired device records the device whose link added it ("added by"
+in Settings › Devices); revoking a device, or a device leaving, revokes the ones it added. Each
+device has a Full control switch (on when paired, only this Mac turns it off). Off, it may chat,
+answer cards, use the to-do list, upload files and read; it can't open terminals, run commands,
+change projects, agents, tools, rules, settings or the vault, or pair devices (`rpc::LIMITED`).
+Turning it off closes its connections; a link it made earlier stops working. A pairing link to
+an address that isn't loopback or Tailscale (IP or `*.ts.net`) comes with a warning, in the app
+and the CLI. Tests: `m15_devices` (who added whom, cascade, limited methods, local-only switch,
+warning).
 
 ## Bug pass (2026-12-19)
 Three read-through reviews (daemon core, daemon edges, app); fixed:

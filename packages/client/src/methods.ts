@@ -139,6 +139,7 @@ export interface Methods {
   pair: [{ code: string; name: string }, { host: HostInfo; token: string; device: Device }]
   'device.list': [void, Device[]]
   'device.revoke': [{ id: string }, Record<string, never>]
+  'device.set_full_control': [{ id: string; on: boolean }, Record<string, never>]
   'device.leave': [void, Record<string, never>]
   'peer.list': [void, Peer[]]
   'peer.add': [{ link: string }, Peer]
@@ -153,7 +154,7 @@ export interface Methods {
   /** Install the microsandbox runtime, when it is all the VM level lacks (`vm_setup`). */
   'host.vm_setup': [void, IsolationSupport]
   'host.listen': [{ ip: string | null }, NetworkStatus]
-  'host.pair_link': [{ address?: string } | void, { link: string; loopback_only: boolean; expires_at: number }]
+  'host.pair_link': [{ address?: string } | void, { link: string; loopback_only: boolean; expires_at: number; warning: string | null }]
   'server.targets': [void, ServerTargets]
   'server.check': [ServerChoice, ServerCheck]
   'server.install': [ServerChoice, ServerJob]

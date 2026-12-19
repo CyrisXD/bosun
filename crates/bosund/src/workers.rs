@@ -1586,10 +1586,13 @@ async fn term_socket(
         let _ = socket.send(WsMessage::Close(None)).await;
         return;
     };
-    // A shell is a paired device's only when the owner allows shells from devices.
-    if matches!(who, crate::devices::Who::Device(_))
-        && lock(&d.shells).contains_key(&id)
-        && !d.app_settings().device_shells
+    // A shell is a paired device's only when the owner allows shells from devices, and no
+    // terminal (typing in one runs commands) is a device's without full control.
+    let limited = matches!(&who, crate::devices::Who::Device(dev) if !d.device_full(Some(dev)));
+    if limited
+        || (matches!(who, crate::devices::Who::Device(_))
+            && lock(&d.shells).contains_key(&id)
+            && !d.app_settings().device_shells)
     {
         let _ = socket.send(WsMessage::Close(None)).await;
         return;

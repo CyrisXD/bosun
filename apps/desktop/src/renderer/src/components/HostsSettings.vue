@@ -78,7 +78,7 @@ async function stopListening(): Promise<void> {
 // ---- a link for this Mac: works once, for 15 minutes ----
 const making = ref(false)
 const note = ref('')
-const made = ref<{ link: string; expires_at: number; loopback_only: boolean } | null>(null)
+const made = ref<{ link: string; expires_at: number; loopback_only: boolean; warning: string | null } | null>(null)
 const code = computed(() => (made.value ? qr(made.value.link) : null))
 const now = ref(Date.now())
 const clock = window.setInterval(() => {
@@ -115,6 +115,13 @@ async function copyLink(): Promise<void> {
 const devices = computed(() => local.value?.devices ?? [])
 /** The device whose "Revoke" waits for a second click. */
 const revoking = ref('')
+/** A device's name by id; a device that added others and is gone shows as "a removed device". */
+function adderName(id: string): string {
+  return devices.value.find((x) => x.id === id)?.name ?? 'a removed device'
+}
+async function setFull(d: Device, on: boolean): Promise<void> {
+  await local.value?.client.call('device.set_full_control', { id: d.id, on }).catch((e: unknown) => (note.value = (e as Error).message))
+}
 async function revoke(d: Device): Promise<void> {
   if (revoking.value !== d.id) {
     revoking.value = d.id
@@ -161,7 +168,13 @@ async function revoke(d: Device): Promise<void> {
       <div v-else :class="LIST" data-testid="devices">
         <div v-for="d in devices" :key="d.id" :class="ROW" data-testid="device-row" :data-device="d.name" :data-online="d.online">
           <i class="size-1.5 shrink-0 rounded-full" :class="d.online ? 'bg-success' : 'bg-faint-foreground'" />
-          <span class="min-w-0 flex-1 truncate">{{ d.name }}</span>
+          <span class="min-w-0 flex-1 truncate">
+            {{ d.name }}<span v-if="d.added_by" class="text-[13px] text-muted-foreground" data-testid="device-added-by"> · added by {{ adderName(d.added_by) }}</span>
+          </span>
+          <label class="flex shrink-0 items-center gap-1.5 text-[13px] text-muted-foreground" title="Off: it can chat, answer cards and read, but not run commands or shells, change settings, or pair devices.">
+            Full control
+            <input type="checkbox" class="switch" :checked="d.full_control" :aria-label="`Full control for ${d.name}`" data-testid="device-full" @change="setFull(d, ($event.target as HTMLInputElement).checked)" />
+          </label>
           <span class="shrink-0 text-[13px] text-muted-foreground" data-testid="device-seen">{{ d.online ? 'Online' : shortTime(d.last_seen) === 'now' ? 'Seen just now' : `Seen ${shortTime(d.last_seen)} ago` }}</span>
           <UiButton size="xs" :variant="revoking === d.id ? 'destructive' : 'ghost'" data-testid="device-revoke" @click="revoke(d)" @blur="revoking = ''">{{ revoking === d.id ? 'Take its access away?' : 'Revoke' }}</UiButton>
         </div>
@@ -224,6 +237,7 @@ async function revoke(d: Device): Promise<void> {
         <div class="min-w-0 text-[13px] leading-[18px] text-muted-foreground">
           <p class="text-foreground">{{ chosen?.phone ? 'Scan this with the Bosun phone app, or copy the link for Bosun on another computer.' : 'Copy the link, then on the other computer: Settings, Hosts, Add copied host.' }}</p>
           <p class="mt-1" data-testid="pair-expires">It works once, for the next {{ minutesLeft }} {{ minutesLeft === 1 ? 'minute' : 'minutes' }}. The device that uses it gets its own access, which you can revoke above.</p>
+          <p v-if="made.warning" class="mt-1 text-warning" data-testid="pair-warning">{{ made.warning }}</p>
           <UiButton class="mt-2.5" size="sm" data-testid="pair-copy" @click="copyLink">Copy link</UiButton>
         </div>
       </div>

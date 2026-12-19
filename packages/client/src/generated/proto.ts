@@ -534,7 +534,17 @@ last_seen: number,
 /**
  * Connected right now.
  */
-online: boolean, };
+online: boolean, 
+/**
+ * The device whose pairing link added it; none when this machine's own app made the link.
+ */
+added_by: string | null, 
+/**
+ * May do everything this machine's own app can. Without it a device chats, answers cards
+ * and reads: it can't run commands or shells, change projects, agents, tools, rules or
+ * the vault, or pair other devices. On when paired; only this machine can turn it off.
+ */
+full_control: boolean, };
 
 export type DiffFile = { path: string, added: number, removed: number, };
 

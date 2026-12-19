@@ -317,6 +317,13 @@ impl Db {
         if !has("bots", "avatar")? {
             conn.execute_batch("ALTER TABLE bots ADD COLUMN avatar TEXT;")?;
         }
+        // Devices paired before roles were the owner's own: they keep full control.
+        if !has("devices", "added_by")? {
+            conn.execute_batch(
+                "ALTER TABLE devices ADD COLUMN added_by TEXT; \
+                 ALTER TABLE devices ADD COLUMN full_control INTEGER NOT NULL DEFAULT 1;",
+            )?;
+        }
         // Managers still on the old default instructions ("never write code") get the new ones.
         conn.execute(
             "UPDATE bots SET instructions = ?1 WHERE instructions = ?2",
@@ -518,7 +525,7 @@ impl Db {
         self.with(|c| {
             list(
                 c,
-                "SELECT id, name, created_at, last_seen FROM devices WHERE revoked_at IS NULL ORDER BY created_at DESC, id",
+                "SELECT id, name, created_at, last_seen, added_by, full_control FROM devices WHERE revoked_at IS NULL ORDER BY created_at DESC, id",
                 [],
                 |r| {
                     Ok(bosun_proto::Device {
@@ -527,6 +534,8 @@ impl Db {
                         created_at: r.get(2)?,
                         last_seen: r.get(3)?,
                         online: false,
+                        added_by: r.get(4)?,
+                        full_control: r.get::<_, i64>(5)? != 0,
                     })
                 },
             )
@@ -535,8 +544,8 @@ impl Db {
     pub fn add_device(&self, d: &bosun_proto::Device, token_hash: &str) -> RpcResult<()> {
         self.with(|c| {
             c.execute(
-                "INSERT INTO devices (id, name, token_hash, created_at, last_seen) VALUES (?1, ?2, ?3, ?4, ?5)",
-                params![d.id, d.name, token_hash, d.created_at, d.last_seen],
+                "INSERT INTO devices (id, name, token_hash, created_at, last_seen, added_by, full_control) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)",
+                params![d.id, d.name, token_hash, d.created_at, d.last_seen, d.added_by, d.full_control as i64],
             )
         })?;
         Ok(())
@@ -550,6 +559,31 @@ impl Db {
                 |r| r.get(0),
             )
             .optional()
+        })
+    }
+    /// Whether a device with access has full control.
+    pub fn device_full_control(&self, id: &str) -> RpcResult<bool> {
+        let v: Option<i64> = self.with(|c| {
+            c.query_row("SELECT full_control FROM devices WHERE id = ?1 AND revoked_at IS NULL", [id], |r| {
+                r.get(0)
+            })
+            .optional()
+        })?;
+        Ok(v.is_some_and(|v| v != 0))
+    }
+    pub fn set_device_full_control(&self, id: &str, on: bool) -> RpcResult<bool> {
+        let n = self.with(|c| {
+            c.execute(
+                "UPDATE devices SET full_control = ?2 WHERE id = ?1 AND revoked_at IS NULL",
+                params![id, on as i64],
+            )
+        })?;
+        Ok(n > 0)
+    }
+    /// Devices with access that `id`'s pairing links added.
+    pub fn devices_added_by(&self, id: &str) -> RpcResult<Vec<String>> {
+        self.with(|c| {
+            list(c, "SELECT id FROM devices WHERE added_by = ?1 AND revoked_at IS NULL", [id], |r| r.get(0))
         })
     }
     pub fn touch_device(&self, id: &str, now: i64) -> RpcResult<()> {

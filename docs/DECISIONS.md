@@ -2192,3 +2192,17 @@ A `.git` the agent makes below the project, with `core.fsmonitor` set, runs when
 `git status` sees it as a gitlink. Seatbelt refuses writes to any `.git` below the project.
 bubblewrap can't match by name, so on Linux a new one is renamed when the run ends. A sandboxed
 agent can't clone a repo inside the project; outside it (temp) it can.
+
+## Device roles: who added it, and a Full control switch (2026-12-20)
+- A device added through another device's link is tied to it: revoke the adder and it goes too.
+- New devices start with full control, also when another device added them. Only a device with
+  full control can make a link, and this Mac's own daemon pairs itself with servers that way
+  (`linkServer`), so starting limited would break server links. The owner turns it off per device,
+  on the host only.
+- Limited is an allowlist (`rpc::LIMITED`) checked before every method, plus terminals refused, so
+  a new method is limited until it is added there.
+
+## Plain ws:// pairing: warn, don't refuse (2026-12-20)
+Devices connect over `ws://`. On loopback and Tailscale (WireGuard) that is private. On any other
+address the pairing link still works but comes with a warning; refusing would break pairing on a
+home network the owner trusts. TLS can come later without changing links.

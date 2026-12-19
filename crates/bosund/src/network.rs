@@ -138,7 +138,7 @@ async fn tailscale(d: &Daemon) -> (String, Option<(String, IpAddr)>) {
 }
 
 /// 100.64.0.0/10 or fd7a:115c:a1e0::/48, the addresses Tailscale gives out.
-fn tailscale_range(ip: IpAddr) -> bool {
+pub(crate) fn tailscale_range(ip: IpAddr) -> bool {
     match ip {
         IpAddr::V4(v4) => v4.octets()[0] == 100 && (v4.octets()[1] & 0xc0) == 64,
         IpAddr::V6(v6) => v6.segments()[..3] == [0xfd7a, 0x115c, 0xa1e0],

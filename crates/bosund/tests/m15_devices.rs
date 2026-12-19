@@ -130,3 +130,104 @@ async fn a_link_expires_and_this_machines_token_only_works_here() {
     tokio::time::sleep(Duration::from_millis(50)).await;
     h.stop().await;
 }
+
+#[tokio::test(flavor = "multi_thread")]
+async fn devices_know_who_added_them_lose_access_with_their_adder_and_can_be_limited() {
+    let home = tempfile::tempdir().unwrap();
+    let h = start(home.path()).await;
+    let local = client(&h).await;
+
+    // The owner's app pairs a laptop; the laptop pairs a phone.
+    let (url, code) = link(&local).await;
+    let (laptop, _) = Client::pair(&url, &code, "Laptop").await.unwrap();
+    let (url2, code2) = link(&laptop).await;
+    let (phone, _) = Client::pair(&url2, &code2, "Phone").await.unwrap();
+    let listed = local.call("device.list", Value::Null).await.unwrap();
+    let by_name = |n: &str| listed.as_array().unwrap().iter().find(|d| d["name"] == n).unwrap().clone();
+    let (lap, ph) = (by_name("Laptop"), by_name("Phone"));
+    assert_eq!((&lap["added_by"], &lap["full_control"]), (&Value::Null, &json!(true)));
+    assert_eq!((&ph["added_by"], &ph["full_control"]), (&lap["id"], &json!(true)));
+    let (lap_id, ph_id) = (lap["id"].as_str().unwrap(), ph["id"].as_str().unwrap());
+
+    // Only this machine changes what a device may do.
+    for c in [&laptop, &phone] {
+        let e = c.call("device.set_full_control", json!({ "id": ph_id, "on": false })).await.err().unwrap();
+        assert!(e.message.contains("only this Mac"), "{e:?}");
+    }
+
+    // Limited: chat and reads work, changes and pairing do not.
+    local.call("device.set_full_control", json!({ "id": ph_id, "on": false })).await.unwrap();
+    // Its live connections were closed, so it connects again.
+    eventually(|| async { phone.call("host.info", Value::Null).await.is_err().then_some(()) }).await;
+    let tab_token = {
+        // A second device, limited, whose token this test holds.
+        let (u, c) = link(&local).await;
+        let (dev, token) = Client::pair(&u, &c, "Tablet").await.unwrap();
+        drop(dev);
+        let tab = local.call("device.list", Value::Null).await.unwrap();
+        let tab_id = tab.as_array().unwrap().iter().find(|d| d["name"] == "Tablet").unwrap()["id"].clone();
+        local.call("device.set_full_control", json!({ "id": tab_id, "on": false })).await.unwrap();
+        token
+    };
+    let tablet = Client::connect(&url, &tab_token).await.unwrap();
+    assert_eq!(tablet.call("bot.list", Value::Null).await.unwrap(), json!([]));
+    for (method, params) in [
+        ("host.pair_link", Value::Null),
+        ("project.add", json!({ "path": "/tmp" })),
+        ("settings.set", json!({})),
+        ("device.revoke", json!({ "id": lap_id })),
+    ] {
+        let e = tablet.call(method, params).await.err().unwrap_or_else(|| panic!("{method} worked"));
+        assert!(e.message.contains("limited access"), "{method}: {e:?}");
+    }
+    // Turned back on, it may again.
+    let tab_id = local
+        .call("device.list", Value::Null)
+        .await
+        .unwrap()
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|d| d["name"] == "Tablet")
+        .unwrap()["id"]
+        .clone();
+    local.call("device.set_full_control", json!({ "id": tab_id, "on": true })).await.unwrap();
+    let tablet = Client::connect(&url, &tab_token).await.unwrap();
+    tablet.call("host.pair_link", Value::Null).await.unwrap();
+
+    // A link made by a device that has since lost full control no longer pairs.
+    let (u3, c3) = link(&laptop).await;
+    local.call("device.set_full_control", json!({ "id": lap_id, "on": false })).await.unwrap();
+    let e = Client::pair(&u3, &c3, "Late").await.err().unwrap();
+    assert_eq!(e.code, UNAUTHORIZED, "{e:?}");
+
+    // Revoking the laptop takes the phone it added with it; the tablet stays.
+    local.call("device.revoke", json!({ "id": lap_id })).await.unwrap();
+    let left: Vec<Value> = local
+        .call("device.list", Value::Null)
+        .await
+        .unwrap()
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|d| d["name"].clone())
+        .collect();
+    assert_eq!(left, vec![json!("Tablet")]);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_pairing_link_on_a_shared_network_comes_with_a_warning() {
+    let home = tempfile::tempdir().unwrap();
+    let h = start(home.path()).await;
+    let local = client(&h).await;
+    for (address, warned) in [
+        (None, false),
+        (Some("100.101.30.69"), false),
+        (Some("mac.tail1.ts.net"), false),
+        (Some("192.168.1.5"), true),
+        (Some("my-mac.local"), true),
+    ] {
+        let got = local.call("host.pair_link", json!({ "address": address })).await.unwrap();
+        assert_eq!(got["warning"].is_string(), warned, "{address:?}: {got}");
+    }
+}

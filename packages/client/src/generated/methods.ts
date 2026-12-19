@@ -25,6 +25,7 @@ export const METHODS = [
   'device.list',
   'device.revoke',
   'device.leave',
+  'device.set_full_control',
   'peer.add',
   'peer.list',
   'peer.remove',

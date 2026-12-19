@@ -1764,6 +1764,8 @@ impl Seeder<'_> {
                 created_at: self.ago(20 * DAY),
                 last_seen: self.ago(seen),
                 online: false,
+                added_by: None,
+                full_control: true,
             };
             self.d.db.add_device(&device, &crate::devices::token_hash(&new_id("demo")))?;
         }

@@ -154,6 +154,9 @@ async fn run() -> anyhow::Result<()> {
             };
             let r = client.call("host.pair_link", params).await?;
             println!("{}", r["link"].as_str().unwrap_or(""));
+            if let Some(w) = r["warning"].as_str() {
+                eprintln!("{w}");
+            }
             if r["loopback_only"] == true {
                 eprintln!(
                     "This daemon only listens on this machine. Start it with BOSUN_BIND=0.0.0.0 (or its Tailscale IP) to reach it from others."

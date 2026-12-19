@@ -18,8 +18,9 @@ pub const PAIR_CODE_MS: i64 = 15 * 60 * 1000;
 
 #[derive(Default)]
 pub struct Devices {
-    /// Pairing codes nobody has used yet, and when each stops working.
-    codes: Mutex<HashMap<String, i64>>,
+    /// Pairing codes nobody has used yet: when each stops working, and the device that made it
+    /// (none: this machine's own app or CLI).
+    codes: Mutex<HashMap<String, (i64, Option<String>)>>,
     /// Each device's open connections, so a revoke can close them.
     live: Mutex<HashMap<String, Vec<CancellationToken>>>,
 }
@@ -48,13 +49,15 @@ impl Daemon {
     /// A link another machine or phone can use once, within 15 minutes, to pair with this host.
     /// `address` is the name or IP this machine is reached at (a Tailscale name, say), with or
     /// without a port.
-    pub fn pair_link(&self, address: Option<&str>) -> RpcResult<Value> {
+    /// `by`: the paired device asking for it, which then has added whoever uses it.
+    pub fn pair_link(&self, address: Option<&str>, by: Option<&str>) -> RpcResult<Value> {
         let loopback = self.config.bind.is_loopback() && lock(&self.network.open).is_none();
         let address = match address.map(str::trim).filter(|a| !a.is_empty()) {
             Some(a) => a.to_string(),
             None if self.config.bind.is_unspecified() => crate::machine_name(),
             None => self.config.bind.to_string(),
         };
+        let warning = (!private_network(&address)).then_some(PLAIN_WARNING);
         let has_port = address.rsplit_once(':').is_some_and(|(_, p)| p.parse::<u16>().is_ok());
         let authority = if has_port { address } else { format!("{address}:{}", self.port()) };
         let code = secret();
@@ -64,18 +67,24 @@ impl Daemon {
         }
         let (now, expires_at) = (self.now(), self.now() + PAIR_CODE_MS);
         let mut codes = lock(&self.devices.codes);
-        codes.retain(|_, until| *until > now);
-        codes.insert(code, expires_at);
-        Ok(json!({ "link": link, "loopback_only": loopback, "expires_at": expires_at }))
+        codes.retain(|_, (until, _)| *until > now);
+        codes.insert(code, (expires_at, by.map(str::to_string)));
+        Ok(json!({ "link": link, "loopback_only": loopback, "expires_at": expires_at, "warning": warning }))
     }
 
     /// Trade a pairing code for a device token. The code is spent whether or not this works out.
     pub fn pair(&self, code: &str, name: &str) -> RpcResult<(Device, String)> {
-        let until = lock(&self.devices.codes).remove(code);
-        if !until.is_some_and(|until| until > self.now()) {
+        let found = lock(&self.devices.codes).remove(code);
+        let Some((_, added_by)) = found.filter(|(until, _)| *until > self.now()) else {
             return Err(unauthorized(
                 "This pairing link has expired or was already used. Make a new one on the host.",
             ));
+        };
+        // A link from a device that has since lost full control (or was revoked) is no good.
+        if let Some(by) = &added_by
+            && !self.db.device_full_control(by)?
+        {
+            return Err(unauthorized("The device that made this pairing link no longer may add devices."));
         }
         let name: String = name.trim().chars().filter(|c| !c.is_control()).take(60).collect();
         let token = secret();
@@ -85,6 +94,10 @@ impl Daemon {
             created_at: self.now(),
             last_seen: self.now(),
             online: false,
+            // Only a device with full control can make a link, so the new one starts with it too;
+            // the owner can turn it off on the host.
+            full_control: true,
+            added_by,
         };
         self.db.add_device(&device, &token_hash(&token))?;
         self.hub.changed("devices");
@@ -148,12 +161,45 @@ impl Daemon {
         Ok(list)
     }
 
-    /// Take a device's access away and close its connections.
+    /// Take a device's access away and close its connections, and the same for every device its
+    /// pairing links added (and theirs).
     pub fn revoke_device(&self, id: &str) -> RpcResult<()> {
         if !self.db.revoke_device(id, self.now())? {
             return Err(RpcErr::not_found(&format!("device {id}")));
         }
+        let mut gone = vec![id.to_string()];
+        let mut i = 0;
+        while i < gone.len() {
+            for child in self.db.devices_added_by(&gone[i])? {
+                if self.db.revoke_device(&child, self.now())? {
+                    gone.push(child);
+                }
+            }
+            i += 1;
+        }
+        let mut live = lock(&self.devices.live);
+        for d in &gone {
+            for kick in live.remove(d).unwrap_or_default() {
+                kick.cancel();
+            }
+        }
+        drop(live);
+        self.hub.changed("devices");
+        Ok(())
+    }
+
+    /// Whether a connection's device may do everything (this machine's own app always may).
+    pub fn device_full(&self, device: Option<&str>) -> bool {
+        device.is_none_or(|id| self.db.device_full_control(id).unwrap_or(false))
+    }
+
+    /// Give a device full control, or take it away (this machine's own app only).
+    pub fn set_device_full_control(&self, id: &str, on: bool) -> RpcResult<()> {
+        if !self.db.set_device_full_control(id, on)? {
+            return Err(RpcErr::not_found(&format!("device {id}")));
+        }
         for kick in lock(&self.devices.live).remove(id).unwrap_or_default() {
+            // Its connections start again under the new rule.
             kick.cancel();
         }
         self.hub.changed("devices");
@@ -170,5 +216,59 @@ mod tests {
         assert_eq!(token_hash("abc"), "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad");
         assert_eq!(secret().len(), 64);
         assert_ne!(secret(), secret());
+    }
+}
+
+/// Said when a pairing link points at an address outside this computer and Tailscale: devices
+/// talk to the host over plain ws://, so anyone on that network can watch the traffic.
+pub const PLAIN_WARNING: &str = "This address is on a shared network. Bosun's connection is not encrypted, so others on this network could read it. Use Tailscale, or pair only on a network you trust.";
+
+/// True for addresses where plain ws:// is safe enough: this computer itself, or Tailscale
+/// (an encrypted WireGuard tunnel), by IP or by its MagicDNS name.
+pub fn private_network(address: &str) -> bool {
+    let host = address.trim();
+    let host = match host.strip_prefix('[') {
+        Some(rest) => rest.split(']').next().unwrap_or(""),
+        None if host.matches(':').count() == 1 => host.split(':').next().unwrap_or(""),
+        None => host,
+    };
+    let host = host.trim_end_matches('.').to_ascii_lowercase();
+    if host == "localhost" || host.ends_with(".localhost") || host.ends_with(".ts.net") {
+        return true;
+    }
+    host.parse::<std::net::IpAddr>().is_ok_and(|ip| ip.is_loopback() || crate::network::tailscale_range(ip))
+}
+
+#[cfg(test)]
+mod plain_network_tests {
+    use super::private_network as p;
+
+    #[test]
+    fn only_loopback_and_tailscale_count_as_private() {
+        for ok in [
+            "127.0.0.1",
+            "127.0.0.1:7777",
+            "localhost",
+            "[::1]:7777",
+            "::1",
+            "100.101.30.69:7777",
+            "mac.tail1234.ts.net",
+            "mac.tail1234.ts.net:7777",
+            "[fd7a:115c:a1e0::1]:7777",
+        ] {
+            assert!(p(ok), "{ok}");
+        }
+        for bad in [
+            "192.168.1.5",
+            "192.168.1.5:7777",
+            "10.0.0.2",
+            "my-mac.local",
+            "my-mac",
+            "example.com",
+            "100.128.0.1",
+            "ts.net.evil.com",
+        ] {
+            assert!(!p(bad), "{bad}");
+        }
     }
 }

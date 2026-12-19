@@ -304,6 +304,11 @@ impl Daemon {
     /// The folder of a bot's own memory files (chat summaries, the journal and `archive.md`):
     /// `.bosun/memory/<bot>/` in its project (next to `<bot>.md`), or its folder in the Bosun
     /// home. Only works out the path: the move from older layouts is `move_project_memory`.
+    /// The folder above a memory file that no agent can change (see `safefs`).
+    pub(crate) fn safe_root(&self, path: &std::path::Path) -> PathBuf {
+        crate::safefs::root_of(path, &self.config.home)
+    }
+
     pub fn memory_dir(&self, bot: &Bot) -> PathBuf {
         let path = self.memory_path(bot);
         let shared = path.parent().map(PathBuf::from).unwrap_or_default();
@@ -361,17 +366,15 @@ impl Daemon {
     }
 
     pub fn mem_read(&self, owner: &Owner) -> String {
-        std::fs::read_to_string(self.owner_path(owner)).unwrap_or_default()
+        let path = self.owner_path(owner);
+        crate::safefs::read(&self.safe_root(&path), &path).unwrap_or_default()
     }
 
     /// Write a main memory file and keep the version. `source` says who changed it.
     pub fn mem_save(&self, owner: &Owner, text: &str, source: &str) -> RpcResult<()> {
         let before = self.mem_read(owner);
         let path = self.owner_path(owner);
-        if let Some(dir) = path.parent() {
-            std::fs::create_dir_all(dir).map_err(RpcErr::internal)?;
-        }
-        std::fs::write(&path, text).map_err(RpcErr::internal)?;
+        crate::safefs::write(&self.safe_root(&path), &path, text.as_bytes()).map_err(RpcErr::internal)?;
         if before != text {
             let key = owner.key();
             if self.db.memory_versions(&key)?.is_empty() && !before.trim().is_empty() {
@@ -545,7 +548,8 @@ impl Daemon {
     /// Write a chat summary next to the memory and return its path.
     pub fn write_chat_summary(&self, dir: &std::path::Path, title: &str, text: &str) -> RpcResult<PathBuf> {
         let dir = dir.join("chats");
-        std::fs::create_dir_all(&dir).map_err(RpcErr::internal)?;
+        let root = self.safe_root(&dir);
+        crate::safefs::make_dir(&root, &dir).map_err(RpcErr::internal)?;
         let stem = format!("{}-{}", self.local_date(), crate::workers::slug(title));
         let mut path = dir.join(format!("{stem}.md"));
         let mut n = 2;
@@ -553,13 +557,18 @@ impl Daemon {
             path = dir.join(format!("{stem}-{n}.md"));
             n += 1;
         }
-        std::fs::write(&path, format!("{}\n", text.trim())).map_err(RpcErr::internal)?;
+        crate::safefs::write(&root, &path, format!("{}\n", text.trim()).as_bytes())
+            .map_err(RpcErr::internal)?;
         Ok(path)
     }
 
     /// The prompt's list of earlier chats: date, title and file, newest first.
     pub fn chat_index(&self, bot: &Bot) -> String {
         let dir = self.memory_dir(bot).join("chats");
+        let root = self.safe_root(&dir);
+        if crate::safefs::links_below(&root, &dir) {
+            return String::new();
+        }
         let mut files: Vec<PathBuf> = std::fs::read_dir(&dir)
             .map(|rd| {
                 rd.flatten().map(|e| e.path()).filter(|p| p.extension().is_some_and(|x| x == "md")).collect()
@@ -578,8 +587,7 @@ impl Daemon {
         for p in files.iter().take(CHAT_INDEX) {
             let name = p.file_stem().map(|s| s.to_string_lossy().to_string()).unwrap_or_default();
             let date = name.get(..10).unwrap_or("");
-            let title = std::fs::read_to_string(p)
-                .ok()
+            let title = crate::safefs::read(&root, p)
                 .and_then(|t| {
                     t.lines()
                         .find(|l| !l.trim().is_empty())
@@ -599,16 +607,10 @@ impl Daemon {
     pub fn journal(&self, bot_id: &str, what: &str, result: &str, link: &str, title: &str) {
         let Ok(bot) = self.db.bot(bot_id) else { return };
         let dir = self.memory_dir(&bot).join("journal");
-        if std::fs::create_dir_all(&dir).is_err() {
-            return;
-        }
         let date = self.local_date();
         let path = dir.join(format!("{}.md", &date[..7]));
         let line = format!("- {date} | {what} | {result} | {link} | {}\n", one_line(title));
-        use std::io::Write;
-        if let Ok(mut f) = std::fs::OpenOptions::new().create(true).append(true).open(&path) {
-            let _ = f.write_all(line.as_bytes());
-        }
+        let _ = crate::safefs::append(&self.safe_root(&path), &path, line.as_bytes());
     }
 
     // ---- tidy-up ----
@@ -688,16 +690,7 @@ impl Daemon {
                 add.push_str(l.trim());
                 add.push('\n');
             }
-            use std::io::Write;
-            if let Some(dir) = path.parent() {
-                std::fs::create_dir_all(dir).map_err(RpcErr::internal)?;
-            }
-            let mut f = std::fs::OpenOptions::new()
-                .create(true)
-                .append(true)
-                .open(&path)
-                .map_err(RpcErr::internal)?;
-            f.write_all(add.as_bytes()).map_err(RpcErr::internal)?;
+            crate::safefs::append(&self.safe_root(&path), &path, add.as_bytes()).map_err(RpcErr::internal)?;
         }
         self.mem_save(&owner, &new, "tidy")?;
         self.db.kv_set(&format!("tidy:{}", bot.id), &line_hash(&new))?;

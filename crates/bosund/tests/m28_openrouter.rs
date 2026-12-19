@@ -149,7 +149,8 @@ async fn signing_in_with_openrouter_makes_an_account_that_runs() {
         .iter()
         .find(|e| e["id"] == account["vault_key"])
         .expect("the key is in the vault");
-    assert_eq!(entry["origin"], "https://openrouter.ai");
+    // Kept for OpenRouter's own site (here the fake one), the only place it may go.
+    assert!(entry["origin"].as_str().unwrap().starts_with("http://127.0.0.1:"), "{entry}");
     assert!(!vault.to_string().contains("sk-or-v1-fake-key"), "the key is never shown");
     // The same code again is no use: the sign-in is over.
     let page =

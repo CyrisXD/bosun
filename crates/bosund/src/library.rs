@@ -1412,6 +1412,12 @@ impl Daemon {
     /// changed. `None` when the bot has no skills.
     pub fn lay_out_skills(&self, bot: &Bot) -> RpcResult<Option<(PathBuf, Vec<SkillRef>)>> {
         let root = self.config.home.join("bots").join(&bot.id).join("agent-skills");
+        // The bot's folder is its own: a link it put in place of these folders is removed, never
+        // followed (the daemon would otherwise delete and write where it points).
+        let home = &self.config.home;
+        for p in [root.join(".claude-plugin/plugin.json"), root.join("skills"), root.join(".stamps")] {
+            crate::safefs::unlink_below(home, &p)?;
+        }
         let skills = self.bot_skills(&bot.id);
         if skills.is_empty() {
             if root.exists() {
@@ -1428,11 +1434,10 @@ impl Daemon {
         })
         .to_string();
         if std::fs::read_to_string(&manifest).ok().as_deref() != Some(want.as_str()) {
-            std::fs::create_dir_all(root.join(".claude-plugin"))?;
-            std::fs::write(&manifest, &want)?;
+            crate::safefs::write(home, &manifest, want.as_bytes())?;
         }
         let dir = root.join("skills");
-        std::fs::create_dir_all(&dir)?;
+        crate::safefs::make_dir(home, &dir)?;
         let names: HashSet<&str> = skills.iter().map(|s| s.name.as_str()).collect();
         for e in std::fs::read_dir(&dir)?.flatten() {
             let n = e.file_name().to_string_lossy().to_string();
@@ -1444,7 +1449,7 @@ impl Daemon {
         // A copy, never a link: the copy's front matter has only harmless keys, so a skill can't
         // pre-approve tools (`allowed-tools`) or run hooks. Made again when its source changes.
         let stamps = root.join(".stamps");
-        std::fs::create_dir_all(&stamps)?;
+        crate::safefs::make_dir(home, &stamps)?;
         for s in &skills {
             let at = dir.join(&s.name);
             let stamp_file = stamps.join(&s.name);
@@ -1456,7 +1461,7 @@ impl Daemon {
                         && std::fs::read_to_string(&stamp_file).ok().as_deref() == Some(stamp.as_str());
                     if !fresh {
                         copy_skill(&s.name, src, &at)?;
-                        std::fs::write(&stamp_file, stamp)?;
+                        crate::safefs::write(home, &stamp_file, stamp.as_bytes())?;
                     }
                 }
                 None => {
@@ -1467,10 +1472,9 @@ impl Daemon {
                     if std::fs::symlink_metadata(&at).is_ok_and(|m| !m.is_dir()) {
                         remove_any(&at)?;
                     }
-                    std::fs::create_dir_all(&at)?;
                     let md = at.join("SKILL.md");
-                    if std::fs::read_to_string(&md).ok().as_deref() != Some(text.as_str()) {
-                        std::fs::write(&md, text)?;
+                    if crate::safefs::read(home, &md).as_deref() != Some(text.as_str()) {
+                        crate::safefs::write(home, &md, text.as_bytes())?;
                     }
                 }
             }

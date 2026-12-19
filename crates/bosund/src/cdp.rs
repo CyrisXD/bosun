@@ -127,7 +127,12 @@ impl Cdp {
     }
 
     /// Go to a URL and wait for the page to load (or 20 seconds).
+    /// Only web pages: a `javascript:` address would run in the page that is open, where a
+    /// password may have been filled in for the bot, and `file:` or `data:` pages are not the web.
     pub async fn navigate(&mut self, url: &str) -> Result<(), String> {
+        if !web_address(url) {
+            return Err(format!("{url:?} is not a web address: only http and https pages open"));
+        }
         self.call("Page.enable", json!({})).await?;
         let r = self.call("Page.navigate", json!({ "url": url })).await?;
         if let Some(e) = r["errorText"].as_str().filter(|e| !e.is_empty()) {
@@ -159,5 +164,35 @@ impl Cdp {
 
     pub async fn insert_text(&mut self, text: &str) -> Result<(), String> {
         self.call("Input.insertText", json!({ "text": text })).await.map(|_| ())
+    }
+}
+
+/// An http or https address (or the blank page).
+pub fn web_address(url: &str) -> bool {
+    if url.trim() == "about:blank" {
+        return true;
+    }
+    reqwest::Url::parse(url.trim()).is_ok_and(|u| matches!(u.scheme(), "http" | "https"))
+}
+
+#[cfg(test)]
+mod address_tests {
+    use super::web_address;
+
+    #[test]
+    fn only_web_pages_open() {
+        for ok in ["https://example.com", "http://localhost:3000/x", "about:blank"] {
+            assert!(web_address(ok), "{ok}");
+        }
+        for bad in [
+            "javascript:alert(1)",
+            " JavaScript:document.cookie",
+            "file:///etc/passwd",
+            "data:text/html,<script>1</script>",
+            "chrome://settings",
+            "view-source:https://example.com",
+        ] {
+            assert!(!web_address(bad), "{bad}");
+        }
     }
 }

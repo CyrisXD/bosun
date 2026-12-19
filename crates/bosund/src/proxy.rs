@@ -206,6 +206,10 @@ async fn forward(
         Ok(k) => k,
         Err(e) => return refuse(StatusCode::BAD_GATEWAY, &format!("no key for this account: {}", e.message)),
     };
+    // The path stays under the account's base: no `..` (axum has decoded `%2e%2e` already).
+    if rest.split('/').any(|seg| seg == ".." || seg == ".") || rest.contains('\\') {
+        return refuse(StatusCode::BAD_REQUEST, "that path is not allowed");
+    }
     let query = query.map(|q| format!("?{q}")).unwrap_or_default();
     let mut req = d.usage.http.request(method, format!("{}/{rest}{query}", api_base(&account))).body(body);
     for (name, value) in &headers {

@@ -216,7 +216,14 @@ app.on('web-contents-created', (_e, contents) => {
     prefs.sandbox = true
     prefs.webSecurity = true
     prefs.allowRunningInsecureContent = false
-    if (params.partition !== PANE_PARTITION || !/^https?:\/\//.test(params.src ?? '')) event.preventDefault()
+    // This computer's own host has the pane's first session; each other host one of its own
+    // (`persist:bosun-pane-<id>`), so its agents never ride sign-ins made for another's.
+    const ok = params.partition === PANE_PARTITION || /^persist:bosun-pane-[a-z0-9]{1,40}$/.test(params.partition ?? '')
+    if (!ok || !/^https?:\/\//.test(params.src ?? '')) {
+      event.preventDefault()
+      return
+    }
+    paneSession(params.partition)
   })
   if (contents.getType() !== 'webview') return
   // A link that asks for a new window opens in the pane itself.
@@ -270,14 +277,20 @@ handle('bosun:pane-frames', async (e, id: unknown) => {
   return read.filter((f) => f.text.trim())
 })
 handle('bosun:pane-clear', async () => {
-  const pane = session.fromPartition(PANE_PARTITION)
-  await pane.clearStorageData()
-  await pane.clearCache()
+  for (const name of paneSessions) {
+    const pane = session.fromPartition(name)
+    await pane.clearStorageData()
+    await pane.clearCache()
+  }
 })
 
-void app.whenReady().then(() => {
-  // Pages in the pane get no camera, microphone, location or notifications, and save no files.
-  const pane = session.fromPartition(PANE_PARTITION)
+/** The pane's sessions set up so far. */
+const paneSessions = new Set<string>()
+// Pages in the pane get no camera, microphone, location or notifications, and save no files.
+function paneSession(name: string): void {
+  if (paneSessions.has(name)) return
+  paneSessions.add(name)
+  const pane = session.fromPartition(name)
   pane.setPermissionRequestHandler((_contents, _permission, done) => done(false))
   pane.setPermissionCheckHandler(() => false)
   pane.on('will-download', (event) => event.preventDefault())
@@ -295,6 +308,10 @@ void app.whenReady().then(() => {
     }
     done({ requestHeaders: headers })
   })
+}
+
+void app.whenReady().then(() => {
+  paneSession(PANE_PARTITION)
   // The app is not packaged, so the Dock would show Electron's own icon.
   if (process.platform === 'darwin') app.dock?.setIcon(icon)
   // An accessory app has no Dock icon and is not made active when its window opens.

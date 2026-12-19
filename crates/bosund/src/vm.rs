@@ -96,8 +96,13 @@ pub struct VmRun {
     pub mounts: Vec<PathBuf>,
     /// The owner's git name and email, for commits made inside.
     pub git_user: Option<(String, String)>,
-    /// The Claude Code token every VM uses (`vm_token.rs`), passed through `msb`'s environment.
+    /// The Claude Code token every VM uses (`vm_token.rs`).
     pub claude_token: Option<String>,
+    /// The VM's state folder on this machine (`/bosun-state` inside). With it, the values that
+    /// would go by name through `msb`'s environment (keys, the token) go in a file there that
+    /// is read and removed inside before the program starts: on a Mac any process can read
+    /// another's environment, a sandboxed agent's too, and Bosun's folder is hidden from those.
+    pub state: Option<PathBuf>,
 }
 
 impl VmRun {
@@ -128,20 +133,48 @@ impl VmRun {
                 by_name.push((k, v));
             }
         }
-        if self.claude_token.is_some() {
-            out.extend(["-e".into(), "CLAUDE_CODE_OAUTH_TOKEN".into()]);
+        if let Some(t) = &self.claude_token {
+            by_name.push(("CLAUDE_CODE_OAUTH_TOKEN".into(), t.clone()));
         }
-        out.push("--".into());
-        out.push(
-            Path::new(program).file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default(),
-        );
-        out.extend(args.iter().map(|a| to_guest(a)));
+        let program =
+            Path::new(program).file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
         let mut host_env: Vec<(String, String)> =
             std::env::vars().filter(|(k, _)| MSB_OWN_ENV.contains(&k.as_str())).collect();
-        host_env.extend(by_name);
-        if let Some(t) = &self.claude_token {
-            host_env.push(("CLAUDE_CODE_OAUTH_TOKEN".into(), t.clone()));
+        match self.state.as_deref().and_then(|dir| env_file(dir, &by_name)) {
+            Some(name) => {
+                // The names were added as `-e NAME` above: take them out again.
+                let names: Vec<&str> = by_name.iter().map(|(k, _)| k.as_str()).collect();
+                let mut kept = vec![];
+                let mut i = 0;
+                while i < out.len() {
+                    if out[i] == "-e" && out.get(i + 1).is_some_and(|n| names.contains(&n.as_str())) {
+                        i += 2;
+                        continue;
+                    }
+                    kept.push(out[i].clone());
+                    i += 1;
+                }
+                out = kept;
+                out.extend(["-e".into(), format!("BOSUN_ENV_FILE={GUEST_STATE}/{name}")]);
+                out.push("--".into());
+                out.extend([
+                    "sh".into(),
+                    "-c".into(),
+                    "f=$BOSUN_ENV_FILE; unset BOSUN_ENV_FILE; . \"$f\" && rm -f \"$f\" && exec \"$0\" \"$@\""
+                        .into(),
+                    program,
+                ]);
+            }
+            None => {
+                if self.claude_token.is_some() {
+                    out.extend(["-e".into(), "CLAUDE_CODE_OAUTH_TOKEN".into()]);
+                }
+                out.push("--".into());
+                out.push(program);
+                host_env.extend(by_name);
+            }
         }
+        out.extend(args.iter().map(|a| to_guest(a)));
         (self.msb.to_string_lossy().into_owned(), out, host_env)
     }
 
@@ -181,6 +214,24 @@ impl VmRun {
         }
         env
     }
+}
+
+/// Write `vars` as a file of `export` lines in `dir` (owner-only), for the guest to read once.
+/// Its name, or `None` when it could not be written.
+fn env_file(dir: &Path, vars: &[(String, String)]) -> Option<String> {
+    use std::os::unix::fs::OpenOptionsExt;
+    let name = format!(".env-{}", uuid::Uuid::new_v4().simple());
+    let mut body = String::new();
+    for (k, v) in vars {
+        if !k.chars().all(|c| c.is_ascii_alphanumeric() || c == '_') || k.is_empty() {
+            continue;
+        }
+        body.push_str(&format!("export {k}='{}'\n", v.replace('\'', "'\\''")));
+    }
+    let mut f =
+        std::fs::OpenOptions::new().write(true).create_new(true).mode(0o600).open(dir.join(&name)).ok()?;
+    std::io::Write::write_all(&mut f, body.as_bytes()).ok()?;
+    Some(name)
 }
 
 /// An address of this machine as the VM must write it.
@@ -423,6 +474,15 @@ impl Daemon {
         let bot_dir = self.config.home.join("bots").join(&bot.id);
         let state = self.config.home.join("vm").join(&bot.id).join("state");
         std::fs::create_dir_all(&state)?;
+        // Hand-over files a run never read (its `msb` failed first) go after ten minutes.
+        for e in std::fs::read_dir(&state).into_iter().flatten().flatten() {
+            let old = e.metadata().and_then(|m| m.modified()).ok().and_then(|t| t.elapsed().ok());
+            if e.file_name().to_string_lossy().starts_with(".env-")
+                && old.is_some_and(|d| d > std::time::Duration::from_secs(600))
+            {
+                let _ = std::fs::remove_file(e.path());
+            }
+        }
         std::fs::create_dir_all(&bot_dir)?;
 
         let project_root = bot
@@ -527,6 +587,7 @@ impl Daemon {
                         mounts: vec![],
                         git_user: None,
                         claude_token: None,
+                        state: None,
                     };
                     let (p, a, e) = run.command("sh", &["-c".into(), INSTALL.into()], &[], false);
                     let mut cmd = Command::new(p);
@@ -552,6 +613,7 @@ impl Daemon {
                         mounts: vec![],
                         git_user: None,
                         claude_token: None,
+                        state: None,
                     };
                     let (p, a, e) = run.command("sh", &["-c".into(), PI_INSTALL.into()], &[], false);
                     let mut cmd = Command::new(p);
@@ -588,6 +650,7 @@ impl Daemon {
             mounts,
             git_user: git_user().await,
             claude_token: self.vm_claude_token(),
+            state: Some(state),
         }))
     }
 }
@@ -752,6 +815,7 @@ impl Daemon {
                 mounts: vec![],
                 git_user: None,
                 claude_token: None,
+                state: None,
             };
             Box::new(move |program: &str, args: &[String], tty: bool| {
                 run.command(program, args, &[("BROWSER".into(), "false".into())], tty)
@@ -955,6 +1019,7 @@ mod tests {
             mounts: vec!["/p/repo".into(), "/h/bots/b1".into()],
             git_user: Some(("Owner".into(), "o@example.invalid".into())),
             claude_token: Some("sk-ant-oat01-secret".into()),
+            state: None,
         };
         let set = vec![
             ("CLAUDE_CONFIG_DIR".into(), "/Users/o/.claude".into()),
@@ -990,6 +1055,38 @@ mod tests {
             joined.ends_with("-- claude --mcp-config http://host.microsandbox.internal:4100/mcp"),
             "{joined}"
         );
+    }
+
+    #[test]
+    fn with_a_state_folder_no_value_is_in_msbs_environment() {
+        let dir = tempfile::tempdir().unwrap();
+        let run = VmRun {
+            msb: "/x/msb".into(),
+            name: "bosun-bot-1".into(),
+            cwd: "/p/repo".into(),
+            mounts: vec!["/p/repo".into()],
+            git_user: None,
+            claude_token: Some("sk-ant-oat01-it's".into()),
+            state: Some(dir.path().to_path_buf()),
+        };
+        let set = vec![("OPENROUTER_API_KEY".into(), "sk-or-secret".into())];
+        let (_, a, e) = run.command("/opt/homebrew/bin/claude", &["-p".into()], &set, false);
+        let joined = a.join(" ");
+        assert!(!joined.contains("secret") && !joined.contains("oat01"), "{joined}");
+        assert!(!e.iter().any(|(k, v)| k == "CLAUDE_CODE_OAUTH_TOKEN" || v.contains("secret")), "{e:?}");
+        assert!(!a.windows(2).any(|w| w == ["-e", "OPENROUTER_API_KEY"]), "{joined}");
+        assert!(joined.contains("-e BOSUN_ENV_FILE=/bosun-state/.env-"), "{joined}");
+        assert!(joined.ends_with("exec \"$0\" \"$@\" claude -p"), "{joined}");
+        let file = std::fs::read_dir(dir.path()).unwrap().next().unwrap().unwrap().path();
+        use std::os::unix::fs::PermissionsExt;
+        assert_eq!(std::fs::metadata(&file).unwrap().permissions().mode() & 0o777, 0o600);
+        // The file, sourced by a shell, gives the values back as they were.
+        let out = std::process::Command::new("sh")
+            .args(["-c", ". \"$0\" && printf '%s|%s' \"$CLAUDE_CODE_OAUTH_TOKEN\" \"$OPENROUTER_API_KEY\""])
+            .arg(&file)
+            .output()
+            .unwrap();
+        assert_eq!(String::from_utf8_lossy(&out.stdout), "sk-ant-oat01-it's|sk-or-secret");
     }
 
     #[test]

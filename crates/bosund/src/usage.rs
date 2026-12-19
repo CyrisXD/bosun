@@ -845,6 +845,14 @@ impl Daemon {
             return Ok("local".into());
         }
         let row = self.vault_find(&a.vault_key).map_err(RpcErr::invalid)?;
+        // A key goes only to the site it was kept for, as the vault's own requests do.
+        let base = crate::vault::origin_of(&api_base(a)).map_err(RpcErr::invalid)?;
+        if base != row.entry.origin {
+            return Err(RpcErr::invalid(format!(
+                "the vault entry {} is for {}, not {base}: keep the key for the account's own site",
+                row.entry.name, row.entry.origin
+            )));
+        }
         match self.vault_secret(&row)? {
             crate::vault::Secret::ApiKey { value, .. } => Ok(value),
             _ => Err(RpcErr::invalid(format!("the vault entry {} is not an API key", row.entry.name))),

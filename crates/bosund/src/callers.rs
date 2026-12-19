@@ -41,16 +41,36 @@ impl Drop for Mark {
 /// Whether the connection from `peer` to this machine's `local_port` comes from a process in
 /// the sandbox whose mark is `mark`.
 pub fn from_run(peer: SocketAddr, local_port: u16, mark: &Path) -> bool {
+    run_pid(peer, local_port, mark).is_some()
+}
+
+/// The process in the run's sandbox that holds the connection from `peer`, if one does (0 off
+/// macOS, where every check passes).
+pub fn run_pid(peer: SocketAddr, local_port: u16, mark: &Path) -> Option<i32> {
     if !peer.ip().is_loopback() {
-        return false;
+        return None;
     }
     #[cfg(target_os = "macos")]
     {
-        mac::pids_with_socket(peer.port(), local_port).into_iter().any(|pid| mac::in_sandbox(pid, mark))
+        mac::pids_with_socket(peer.port(), local_port).into_iter().find(|pid| mac::in_sandbox(*pid, mark))
     }
     #[cfg(not(target_os = "macos"))]
     {
         let _ = (local_port, mark);
+        Some(0)
+    }
+}
+
+/// Whether `pid` still holds the connection from `peer` and is still in the run's sandbox: a
+/// remembered good connection whose port another process took over no longer counts.
+pub fn still_run_pid(pid: i32, peer: SocketAddr, local_port: u16, mark: &Path) -> bool {
+    #[cfg(target_os = "macos")]
+    {
+        mac::holds_socket(pid, peer.port(), local_port) && mac::in_sandbox(pid, mark)
+    }
+    #[cfg(not(target_os = "macos"))]
+    {
+        let _ = (pid, peer, local_port, mark);
         true
     }
 }
@@ -128,6 +148,10 @@ mod mac {
             }
         }
         found
+    }
+
+    pub fn holds_socket(pid: i32, local: u16, remote: u16) -> bool {
+        fds(pid).into_iter().any(|fd| tcp_ports(pid, fd) == Some((local, remote)))
     }
 
     fn all_pids() -> Vec<i32> {
@@ -260,20 +284,24 @@ impl crate::Daemon {
         }
         let key = (peer, token.to_string());
         let now = self.now();
-        if crate::lock(&self.run_callers).get(&key).is_some_and(|t| now - *t < 60_000) {
-            return true;
-        }
         let port = self.port();
-        let ok = tokio::task::spawn_blocking(move || match mark {
-            Some(m) => from_run(peer, port, &m.path),
-            None => from_no_sandbox(peer, port),
+        let cached =
+            crate::lock(&self.run_callers).get(&key).filter(|(t, _)| now - *t < 60_000).map(|(_, p)| *p);
+        let found = tokio::task::spawn_blocking(move || match (mark, cached) {
+            // Remembered: the same process must still hold this very connection.
+            (Some(m), Some(pid)) if pid > 0 => still_run_pid(pid, peer, port, &m.path).then_some(pid),
+            (Some(m), _) => run_pid(peer, port, &m.path),
+            // A VM's calls come through `msb`: no sandboxed process may hold the connection.
+            (None, _) => from_no_sandbox(peer, port).then_some(0),
         })
         .await
-        .unwrap_or(false);
+        .ok()
+        .flatten();
+        let ok = found.is_some();
         let mut seen = crate::lock(&self.run_callers);
-        seen.retain(|_, t| now - *t < 60_000);
-        if ok {
-            seen.insert(key, now);
+        seen.retain(|_, (t, _)| now - *t < 60_000);
+        if let Some(pid) = found {
+            seen.entry(key).or_insert((now, pid));
         } else {
             tracing::warn!("refused a sandboxed run's token from a process outside its sandbox");
         }

@@ -152,6 +152,68 @@ pub fn origin_of(input: &str) -> Result<String, String> {
 
 /// May this entry's value be sent to `url`? Logins and keys: the exact origin. Cookies: the
 /// entry's domain and its subdomains, over the same scheme.
+/// Headers a bot may set on a vault request: not the one that carries the value, and none that
+/// route the request somewhere else or change how it is framed.
+fn header_allowed(name: &str, own: &str) -> bool {
+    let n = name.trim().to_ascii_lowercase();
+    !(n == own
+        || n.starts_with("proxy-")
+        || matches!(
+            &n[..],
+            "host"
+                | "connection"
+                | "te"
+                | "upgrade"
+                | "transfer-encoding"
+                | "content-length"
+                | "cookie"
+                | "authorization"
+                | "keep-alive"
+                | "forwarded"
+                | "x-forwarded-host"
+                | "x-forwarded-for"
+                | "x-forwarded-proto"
+                | "x-original-url"
+                | "x-rewrite-url"
+        ))
+}
+
+/// Whether a cookie goes to `host` and `path`. A domain with a leading dot is for the site and
+/// its subdomains; without one, the host alone. The path matches by whole segments.
+fn cookie_matches(c: &Cookie, host: &str, path: &str) -> bool {
+    let on_host = match c.domain.strip_prefix('.') {
+        Some(d) => {
+            let d = d.to_lowercase();
+            host == d || host.ends_with(&format!(".{d}"))
+        }
+        None => host == c.domain.to_lowercase(),
+    };
+    let p = if c.path.is_empty() { "/" } else { &c.path };
+    let on_path =
+        path == p || (path.starts_with(p) && (p.ends_with('/') || path[p.len()..].starts_with('/')));
+    on_host && on_path
+}
+
+/// A value and the forms it is often echoed in: URL-encoded, JSON-escaped and base64.
+fn encodings(v: &str) -> Vec<String> {
+    let mut out = vec![v.to_string()];
+    let url: String = v
+        .bytes()
+        .map(|b| match b {
+            b'A'..=b'Z' | b'a'..=b'z' | b'0'..=b'9' | b'-' | b'.' | b'_' | b'~' => (b as char).to_string(),
+            _ => format!("%{b:02X}"),
+        })
+        .collect();
+    let json = serde_json::to_string(v).unwrap_or_default();
+    let json = json.trim_matches('"').to_string();
+    for form in [url, json, base64(v.as_bytes())] {
+        if form.chars().count() >= 4 && !out.contains(&form) {
+            out.push(form);
+        }
+    }
+    out
+}
+
 pub fn origin_allows(entry: &VaultEntry, url: &Url) -> bool {
     let Ok(target) = origin_of(url.as_str()) else { return false };
     if entry.kind != "cookies" {
@@ -563,7 +625,18 @@ impl Daemon {
             .map_err(|e| e.to_string())?;
         let mut req = client.request(method, url.clone());
         if let Some(Value::Object(headers)) = args.get("headers") {
+            let own = match &e.kind[..] {
+                "api_key" => match self.vault_secret(&row).map_err(|e| e.message)? {
+                    Secret::ApiKey { header, .. } => header.to_ascii_lowercase(),
+                    _ => String::new(),
+                },
+                "login" => "authorization".into(),
+                _ => "cookie".into(),
+            };
             for (k, v) in headers {
+                if !header_allowed(k, &own) {
+                    return Err(format!("the {k} header can't be set here. Nothing was sent."));
+                }
                 if let Some(v) = v.as_str() {
                     req = req.header(k.as_str(), v);
                 }
@@ -590,8 +663,7 @@ impl Daemon {
                 let line: Vec<String> = cookies
                     .iter()
                     .filter(|c| {
-                        let d = c.domain.trim_start_matches('.').to_lowercase();
-                        (host == d || host.ends_with(&format!(".{d}")))
+                        cookie_matches(c, &host, url.path())
                             && (c.expires == 0 || c.expires > now)
                             && (!c.secure || url.scheme() == "https")
                     })
@@ -604,18 +676,21 @@ impl Daemon {
         self.vault_note_used(used);
         let res = req.send().await.map_err(|e| self.redact(&format!("the request failed: {e}")))?;
         let status = res.status();
-        let body = res.text().await.unwrap_or_default();
+        // Hide values in the whole body first: a cut could fall inside one and show its start.
+        let body = self.redact(&res.text().await.unwrap_or_default());
         let shown: String = body.chars().take(MAX_BODY_CHARS).collect();
         let more = if body.chars().count() > MAX_BODY_CHARS { "\n… (cut)" } else { "" };
-        Ok(self.redact(&format!("HTTP {}\n{shown}{more}", status.as_u16())))
+        Ok(format!("HTTP {}\n{shown}{more}", status.as_u16()))
     }
 
     /// Remember values that left the vault, so they are hidden wherever they show up.
     pub(crate) fn vault_note_used(&self, values: impl IntoIterator<Item = String>) {
         let mut seen = lock(&self.vault.used);
         for v in values {
-            if !seen.contains(&v) {
-                seen.push(v);
+            for form in encodings(&v) {
+                if !seen.contains(&form) {
+                    seen.push(form);
+                }
             }
         }
     }
@@ -634,6 +709,31 @@ impl Daemon {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn vault_requests_keep_their_shape() {
+        use super::{Cookie, cookie_matches, encodings, header_allowed};
+        for bad in ["Host", "proxy-authorization", "Connection", "Transfer-Encoding", "X-Api-Key", "cookie"] {
+            assert!(!header_allowed(bad, "x-api-key"), "{bad}");
+        }
+        assert!(header_allowed("Accept", "x-api-key") && header_allowed("Content-Type", "x-api-key"));
+        let c = |domain: &str, path: &str| Cookie {
+            domain: domain.into(),
+            name: "s".into(),
+            value: "v".into(),
+            path: path.into(),
+            expires: 0,
+            secure: true,
+            http_only: true,
+        };
+        assert!(cookie_matches(&c("example.com", "/"), "example.com", "/a"));
+        assert!(!cookie_matches(&c("example.com", "/"), "user.example.com", "/a"), "host-only");
+        assert!(cookie_matches(&c(".example.com", "/"), "user.example.com", "/a"));
+        assert!(cookie_matches(&c(".example.com", "/app"), "example.com", "/app/x"));
+        assert!(!cookie_matches(&c(".example.com", "/app"), "example.com", "/apple"));
+        let forms = encodings("a b/c\"d");
+        assert!(forms.contains(&"a%20b%2Fc%22d".to_string()) && forms.contains(&"a b/c\\\"d".to_string()));
+    }
+
     use super::*;
 
     /// A secret that comes in two pieces is never shown: the first piece's end waits for the

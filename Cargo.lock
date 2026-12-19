@@ -275,6 +275,7 @@ dependencies = [
  "getrandom 0.4.4",
  "hex",
  "hmac",
+ "libc",
  "notify",
  "pbkdf2",
  "portable-pty",

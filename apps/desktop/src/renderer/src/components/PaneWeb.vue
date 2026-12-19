@@ -4,7 +4,7 @@
 // out what a bot's tools ask of the page.
 import type { PaneRequest } from '@bosun/client'
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
-import { type LivePane, PARTITION, isFront, servePane, slot, toHost, toLoad } from '../lib/pane'
+import { type LivePane, isFront, partitionFor, servePane, slot, toHost, toLoad } from '../lib/pane'
 import { DESKTOP_AGENT, PHONE_AGENT, PHONE_BELOW, isLocalSite } from '../lib/paneDevice'
 import { APP_DEVICE } from '../lib/paneUrl'
 import type { HostConn } from '../store'
@@ -167,6 +167,11 @@ async function carryOut(r: PaneRequest): Promise<unknown> {
   const asked = JSON.parse(r.arg) as { at: string; script?: string }
   const site = originOf(toLoad(props.host, asked.at))
   const gone = (): Error => new Error(`moved:${toHost(props.host, w.getURL())}`)
+  // A page on this computer is not another machine's host to run scripts in or look at.
+  const onDevice = (): boolean => !props.host.local && originOf(toHost(props.host, w.getURL())).includes(APP_DEVICE)
+  if (onDevice() || (!props.host.local && asked.at.includes(APP_DEVICE))) {
+    throw new Error("That page is on the owner's computer, not this host's: it can't be read or used from here.")
+  }
   switch (r.kind) {
     case 'eval': {
       // Tested in the page, in the same step as the script runs.
@@ -244,5 +249,5 @@ onBeforeUnmount(() => {
 </script>
 
 <template>
-  <webview ref="web" :src="first" :partition="PARTITION" :useragent="firstAgent" class="size-full bg-white" :data-device="phoneNow ? 'phone' : 'desktop'" />
+  <webview ref="web" :src="first" :partition="partitionFor(host)" :useragent="firstAgent" class="size-full bg-white" :data-device="phoneNow ? 'phone' : 'desktop'" />
 </template>

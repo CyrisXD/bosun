@@ -207,7 +207,7 @@ impl Daemon {
         let entry = self
             .vault_put(
                 &format!("{name} key {}", &new_id("k")[2..]),
-                "https://openrouter.ai",
+                &crate::vault::origin_of(&self.config.openrouter_url).map_err(|e| e.to_string())?,
                 None,
                 "signed in with OpenRouter",
                 &secret,

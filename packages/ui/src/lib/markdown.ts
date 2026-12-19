@@ -22,6 +22,17 @@ md.renderer.rules.link_open = (tokens, idx, options, env, self) => {
   return defaultLink(tokens, idx, options, env, self)
 }
 
+// A picture in text is shown as a link, never loaded on its own: loading it would tell its site
+// whatever the agent put in its address, past the walls around a sandboxed agent's network.
+// Pictures an agent means to show come as image blocks.
+md.renderer.rules.image = (tokens, idx) => {
+  const t = tokens[idx]!
+  const src = String(t.attrGet('src') ?? '')
+  const alt = t.content || 'picture'
+  if (/^data:image\/(png|jpe?g|gif|webp);/i.test(src)) return `<img src="${md.utils.escapeHtml(src)}" alt="${md.utils.escapeHtml(alt)}">`
+  return `<a href="${md.utils.escapeHtml(src)}" target="_blank" rel="noreferrer">${md.utils.escapeHtml(alt)}</a>`
+}
+
 const cache = new Map<string, string>()
 
 export function renderMarkdown(text: string): string {

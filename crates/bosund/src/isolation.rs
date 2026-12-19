@@ -41,6 +41,7 @@ const KEEP_ENV: &[&str] = &["PATH", "HOME", "USER", "LOGNAME", "SHELL", "LANG", 
 /// Under the home folder: keys and private data no agent needs.
 const SECRET_PATHS: &[&str] = &[
     ".ssh",
+    ".microsandbox",
     ".gnupg",
     ".aws",
     ".azure",
@@ -70,33 +71,57 @@ const SECRET_PATHS: &[&str] = &[
     ".mozilla",
 ];
 
-/// Under the home folder: caches package managers and build tools write.
-const CACHE_PATHS: &[&str] = &[
-    ".cache",
-    "Library/Caches",
-    ".npm",
-    ".pnpm-store",
-    "Library/pnpm",
-    ".bun/install/cache",
-    ".yarn",
-    ".cargo/registry",
-    ".cargo/git",
-    "go/pkg",
-    ".gradle/caches",
-    ".m2/repository",
+/// Under the home folder: macOS's shared caches (the compiler's module cache and Xcode's own
+/// live here). Package caches the owner's tools would later run code from are each bot's own
+/// instead (`CACHE_ENV`), and the ones below in this folder stay read-only.
+const CACHE_PATHS: &[&str] = &["Library/Caches"];
+
+/// In `Library/Caches`: downloads that hold programs or packages the owner's tools run.
+const CACHE_LOCKS: &[&str] = &[
+    "Library/Caches/ms-playwright",
+    "Library/Caches/pip",
+    "Library/Caches/pypoetry",
+    "Library/Caches/Homebrew",
+    "Library/Caches/node-gyp",
+    "Library/Caches/go-build",
+    "Library/Caches/Yarn",
+    "Library/Caches/deno",
+    "Library/Caches/Cypress",
+    "Library/Caches/electron",
+    "Library/Caches/electron-builder",
+    "Library/Caches/pnpm",
+    "Library/Caches/CocoaPods",
+    "Library/Caches/org.carthage.CarthageKit",
 ];
 
-/// Under the home folder: where app builds keep their work (Xcode, SwiftPM, Gradle, Android's
-/// debug key), so a sandboxed agent can build an iOS or Android app.
-const BUILD_PATHS: &[&str] = &[
-    "Library/Developer/Xcode/DerivedData",
-    "Library/org.swift.swiftpm",
-    ".swiftpm",
-    ".gradle/wrapper",
-    ".gradle/native",
-    ".gradle/daemon",
-    ".android",
+/// Package and build caches, each bot's own (in its folder's `cache`): the variable and the
+/// folder in there. The owner's own (`~/.cargo/registry`, `~/.npm`, `~/.gradle`…) stay
+/// read-only, so a change there can't run later in the owner's builds.
+const CACHE_ENV: &[(&str, &str)] = &[
+    ("XDG_CACHE_HOME", "xdg"),
+    ("npm_config_cache", "npm"),
+    ("npm_config_store_dir", "pnpm-store"),
+    ("YARN_CACHE_FOLDER", "yarn"),
+    ("BUN_INSTALL_CACHE_DIR", "bun"),
+    ("CARGO_HOME", "cargo"),
+    ("GOMODCACHE", "go/mod"),
+    ("GOCACHE", "go/build"),
+    ("GRADLE_USER_HOME", "gradle"),
+    ("PIP_CACHE_DIR", "pip"),
+    ("UV_CACHE_DIR", "uv"),
+    ("POETRY_CACHE_DIR", "poetry"),
+    ("COREPACK_HOME", "corepack"),
+    ("DENO_DIR", "deno"),
+    ("ANDROID_USER_HOME", "android"),
+    ("ELECTRON_CACHE", "electron"),
+    ("CYPRESS_CACHE_FOLDER", "cypress"),
+    ("CP_HOME_DIR", "cocoapods"),
 ];
+
+/// Under the home folder: where app builds keep their work (Xcode, SwiftPM), so a sandboxed
+/// agent can build an iOS app.
+const BUILD_PATHS: &[&str] =
+    &["Library/Developer/Xcode/DerivedData", "Library/org.swift.swiftpm", ".swiftpm"];
 
 /// Under the home folder, what a sandboxed agent may write besides its own folders.
 fn home_writes(home: &Path) -> Vec<PathBuf> {
@@ -113,8 +138,11 @@ OTHER_SWIFT_FLAGS = $(inherited) -disable-sandbox\n";
 fn xcode_config() -> Option<PathBuf> {
     static FILE: std::sync::OnceLock<Option<PathBuf>> = std::sync::OnceLock::new();
     FILE.get_or_init(|| {
+        // A fresh file of its own name, renamed into place: a link planted at the name (the temp
+        // folder is writable from the sandbox) is replaced, never written through.
         let file = std::env::temp_dir().join("bosun-sandboxed.xcconfig");
-        std::fs::write(&file, XCODE_CONFIG).ok().map(|_| file)
+        let tmp = std::env::temp_dir();
+        crate::safefs::write(&tmp, &file, XCODE_CONFIG.as_bytes()).ok().map(|_| file)
     })
     .clone()
 }
@@ -142,6 +170,14 @@ pub struct Fence {
     /// May not read or write any file whose path starts with one of these (the owner's
     /// `~/.claude.json` and its backups beside it).
     pub hide_prefix: Vec<PathBuf>,
+    /// Folders below which no new `.git` may be made (a nested repo's config can name programs
+    /// that the owner's `git status` in the project runs). macOS only: on Linux the run is
+    /// checked afterwards (`quarantine_nested_git`).
+    pub no_nested_git: Vec<PathBuf>,
+    /// Linux: when the last copy of the fence goes, new nested `.git`s are moved away.
+    pub nested_watch: Option<Arc<NestedGitWatch>>,
+    /// The bot's own package caches (`CACHE_ENV`).
+    pub caches: Option<PathBuf>,
     /// Its only way out to the network. Kept alive as long as the fence.
     pub gate: Option<Arc<Gate>>,
     /// macOS: the file only this run's sandbox may read, which tells its processes apart from
@@ -168,6 +204,9 @@ impl Fence {
             lock: vec![],
             pin: vec![],
             hide_prefix: vec![],
+            no_nested_git: vec![],
+            nested_watch: None,
+            caches: None,
             gate: None,
             mark: None,
             scratch: None,
@@ -266,6 +305,12 @@ impl Fence {
         let mut env: Vec<(String, String)> = std::env::vars()
             .filter(|(k, _)| KEEP_ENV.contains(&k.as_str()) || k.starts_with("LC_"))
             .collect();
+        if let (Some(dir), None) = (&self.caches, &self.vm) {
+            for (k, sub) in CACHE_ENV {
+                env.push(((*k).into(), dir.join(sub).display().to_string()));
+            }
+            env.push(("MAVEN_OPTS".into(), format!("-Dmaven.repo.local={}", dir.join("m2").display())));
+        }
         if cfg!(target_os = "macos")
             && self.vm.is_none()
             && let Some(file) = xcode_config()
@@ -359,6 +404,12 @@ impl Fence {
             p += &format!("(allow file-read* (literal {}))\n", sb_str(&m.path));
         }
         p += &rules("deny", "file-write*", &self.lock);
+        for d in &self.no_nested_git {
+            p += &format!(
+                "(deny file-write* (regex #\"^{}/.+/\\.git(/|$)\"))\n",
+                regex_escape(&d.to_string_lossy())
+            );
+        }
         if !self.pin.is_empty() {
             let list: Vec<String> = self.pin.iter().map(|p| format!("(literal {})", sb_str(p))).collect();
             p += &format!("(deny file-write* {})\n", list.join(" "));
@@ -641,6 +692,61 @@ fn replace_file(file: &Path, body: &[u8]) {
     }
 }
 
+/// Checks a run's folder for new nested `.git`s when the run is over (see below).
+#[derive(Debug)]
+pub struct NestedGitWatch {
+    cwd: PathBuf,
+    since: std::time::SystemTime,
+}
+
+impl Drop for NestedGitWatch {
+    fn drop(&mut self) {
+        // A second's slack for file times rounded down.
+        let since = self.since - std::time::Duration::from_secs(1);
+        quarantine_nested_git(&self.cwd, since);
+    }
+}
+
+/// A `.git` made below `cwd` during a run (since `since`), other than the project's own, is
+/// renamed out of the way: a nested repo's config can name programs (`core.fsmonitor`) that the
+/// owner's own `git status` in the project would run. For Linux, where the wall can't refuse
+/// them by name. Returns what was moved.
+pub fn quarantine_nested_git(cwd: &Path, since: std::time::SystemTime) -> Vec<PathBuf> {
+    const SKIP: &[&str] = &["node_modules", "target", ".venv", "venv", "build", "dist", ".bosun"];
+    let mut out = vec![];
+    let mut stack = vec![(cwd.to_path_buf(), 0)];
+    while let Some((dir, depth)) = stack.pop() {
+        let Ok(entries) = std::fs::read_dir(&dir) else { continue };
+        for e in entries.flatten() {
+            let name = e.file_name();
+            let Ok(meta) = std::fs::symlink_metadata(e.path()) else { continue };
+            if name == ".git" {
+                if dir == cwd {
+                    continue;
+                }
+                let new = meta.modified().is_ok_and(|m| m >= since)
+                    || std::fs::metadata(e.path().join("config"))
+                        .and_then(|m| m.modified())
+                        .is_ok_and(|m| m >= since);
+                if new {
+                    let away = dir.join(format!(".git-bosun-quarantine-{}", uuid::Uuid::new_v4().simple()));
+                    if std::fs::rename(e.path(), &away).is_ok() {
+                        tracing::warn!(
+                            "a sandboxed run made {}: moved to {}",
+                            e.path().display(),
+                            away.display()
+                        );
+                        out.push(away);
+                    }
+                }
+            } else if meta.is_dir() && depth < 8 && !SKIP.iter().any(|s| name == *s) {
+                stack.push((e.path(), depth + 1));
+            }
+        }
+    }
+    out
+}
+
 /// "~/x" → the home folder's x.
 pub(crate) fn expand(home: &Path, s: &str) -> PathBuf {
     match s.trim().strip_prefix("~/") {
@@ -693,7 +799,8 @@ impl Daemon {
         api: bool,
     ) -> (PathBuf, Vec<(String, String)>) {
         let dir = self.sandbox_agent_dir(bot_id, harness);
-        let _ = std::fs::create_dir_all(&dir);
+        // A link put in its place is removed, never followed (see `safefs`).
+        let _ = crate::safefs::make_dir(&self.config.home, &dir);
         let mut env = vec![];
         if !matches!(harness, "codex" | "pi") {
             let file = dir.join(".claude.json");
@@ -785,6 +892,8 @@ impl Daemon {
         let dirs =
             AgentDirs::new(&home, self.config.claude_config_dir.as_deref(), place.harness, place.account_dir);
 
+        let caches = bot_dir.join("cache");
+        let _ = std::fs::create_dir_all(&caches);
         let mut own = vec![place.cwd.to_path_buf(), place.scratch.to_path_buf(), bot_dir];
         // A Bosun-made account's folder sits in Bosun's own (hidden) folder: this run's own
         // sign-in, there, is its own.
@@ -828,13 +937,23 @@ impl Daemon {
         if dot.is_dir() {
             lock.extend([dot.join("hooks"), dot.join("config")]);
         }
-        lock.push(place.cwd.join(".claude/settings.local.json"));
+        // What the owner's own tools load from the project later, outside any wall: Claude
+        // Code's project settings (hooks) and MCP servers, direnv, the editor's tasks, and the
+        // config and hooks of submodules.
+        lock.extend([".claude/settings.json", ".claude/settings.local.json"].map(|p| place.cwd.join(p)));
         // bubblewrap can only lock what is there: what is missing is made, empty, first.
         if cfg!(target_os = "linux") {
             for p in &lock {
                 placeholder(p);
             }
         }
+        // These are locked where they are; on Linux a missing one is not made (an empty
+        // `.mcp.json` in every project would be noise), so there only existing ones are locked.
+        lock.extend(CACHE_LOCKS.iter().map(|p| home.join(p)));
+        lock.extend(
+            [".mcp.json", ".envrc", ".vscode/tasks.json", ".vscode/settings.json", ".git/modules"]
+                .map(|p| place.cwd.join(p)),
+        );
 
         let mut hide: Vec<PathBuf> = SECRET_PATHS.iter().map(|p| home.join(p)).collect();
         hide.push(self.config.home.clone());
@@ -875,6 +994,34 @@ impl Daemon {
             }
             _ => None,
         };
+        // Folders Bosun made where the agent can write (its own folder, its agent folder, the
+        // project's `.bosun` memory): a link the agent put in place of one would carry the wall
+        // to wherever it points. Links are removed, never followed, and each folder is pinned
+        // so it can't be swapped during the run.
+        let bosun_made =
+            |p: &Path| p.starts_with(&self.config.home) || p.components().any(|c| c.as_os_str() == ".bosun");
+        let made: Vec<PathBuf> = own.iter().chain(read.iter()).filter(|p| bosun_made(p)).cloned().collect();
+        for p in &made {
+            let root = crate::safefs::root_of(p, &self.config.home);
+            crate::safefs::unlink_below(&root, p)
+                .map_err(|e| RpcErr::internal(format!("could not check {}: {e}", p.display())))?;
+            if crate::safefs::links_below(&root, p) {
+                return Err(RpcErr::refused(format!("{} is a link: the agent can't run here", p.display())));
+            }
+            if own.contains(p) && !p.exists() {
+                let _ = crate::safefs::make_dir(&root, p);
+            }
+            if let Some(o) =
+                own.iter().filter(|o| p.starts_with(o) && *o != p).max_by_key(|o| o.as_os_str().len())
+                && let Ok(rest) = p.strip_prefix(o)
+            {
+                let mut at = o.clone();
+                for c in rest.components() {
+                    at.push(c);
+                    pin.push(at.clone());
+                }
+            }
+        }
         let norm = |v: Vec<PathBuf>| {
             let mut v: Vec<PathBuf> = v.iter().map(|p| real(p)).collect();
             v.sort();
@@ -889,6 +1036,11 @@ impl Daemon {
             lock: norm(lock),
             pin: norm(pin),
             hide_prefix: vec![real(&home).join(".claude.json")],
+            no_nested_git: vec![real(place.cwd)],
+            caches: Some(real(&caches)),
+            nested_watch: cfg!(target_os = "linux").then(|| {
+                Arc::new(NestedGitWatch { cwd: real(place.cwd), since: std::time::SystemTime::now() })
+            }),
             gate: Some(Arc::new(gate)),
             mark,
             scratch: Some(place.scratch.to_path_buf()),
@@ -912,6 +1064,9 @@ mod tests {
             lock: vec![root.join("work/.git/hooks"), root.join("home/.claude.json")],
             pin: vec![root.join("work/.git")],
             hide_prefix: vec![root.join("home/.claude.json")],
+            no_nested_git: vec![root.join("work")],
+            nested_watch: None,
+            caches: None,
             gate: Some(Arc::new(egress::start(Policy::default(), None).await.unwrap())),
             mark: None,
             scratch: None,
@@ -1019,6 +1174,9 @@ mod tests {
             lock: vec![],
             pin: vec![],
             hide_prefix: vec![],
+            no_nested_git: vec![],
+            nested_watch: None,
+            caches: None,
             gate: Some(Arc::new(egress::start(Policy::default(), None).await.unwrap())),
             mark: None,
             scratch: None,

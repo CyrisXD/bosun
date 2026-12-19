@@ -632,8 +632,12 @@ pub async fn dispatch(
             let from = from.chars().filter(|c| !c.is_control()).take(60).collect::<String>();
             match d.manage_decide(&tool, &args, from_owner, &from).await.map_err(RpcErr::refused)? {
                 crate::manage::Decided::Done(text) => ok(json!({ "text": text })),
+                // The change stays here; the asking host gets a one-time id for it, so what is
+                // carried out on the owner's yes is exactly what this host decided to ask about.
                 crate::manage::Decided::Ask { intent, details, change } => {
-                    ok(json!({ "ask": { "intent": intent, "details": details, "change": change } }))
+                    let id = uuid::Uuid::new_v4().simple().to_string();
+                    d.db.kv_set(&format!("held_change:{id}"), &change.to_string())?;
+                    ok(json!({ "ask": { "intent": intent, "details": details, "change": { "held": id } } }))
                 }
             }
         }
@@ -642,7 +646,16 @@ pub async fn dispatch(
             struct P {
                 change: Value,
             }
-            let text = d.run_change(&p::<P>(params)?.change).await.map_err(RpcErr::refused)?;
+            let id = p::<P>(params)?.change["held"].as_str().unwrap_or_default().to_string();
+            let held = (!id.is_empty() && id.chars().all(|c| c.is_ascii_hexdigit()))
+                .then(|| d.db.kv_take(&format!("held_change:{id}")))
+                .transpose()?
+                .flatten()
+                .ok_or_else(|| {
+                    RpcErr::refused("that change was not asked about here, or was done already")
+                })?;
+            let change: Value = serde_json::from_str(&held).map_err(RpcErr::internal)?;
+            let text = d.run_change(&change).await.map_err(RpcErr::refused)?;
             ok(json!({ "text": text }))
         }
         "server.check" | "server.install" => {
@@ -1150,6 +1163,12 @@ pub async fn dispatch(
         "vault.set_totp" => {
             let VaultSetTotp { id, totp_seed } = p(params)?;
             ok(d.vault_set_totp(&id, totp_seed)?)
+        }
+        // The browsers are this Mac's: their cookies are read here, for this Mac's app only.
+        "cookies.import" | "cookies.browsers"
+            if conn.is_some_and(|c| c.device_id().is_some() || !c.local_peer) =>
+        {
+            Err(RpcErr::refused("only this Mac can read its browsers' cookies"))
         }
         "cookies.browsers" => ok(d.cookie_browsers()),
         "cookies.import" => {

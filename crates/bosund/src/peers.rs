@@ -19,6 +19,7 @@ use crate::Daemon;
 use crate::error::{RpcErr, RpcResult};
 
 const KEY: &str = "peers";
+const SEALED: &str = "sealed:";
 /// How long a server gets to answer before it counts as unreachable.
 const TIMEOUT: Duration = Duration::from_secs(20);
 const CONNECT_TIMEOUT: Duration = Duration::from_secs(5);
@@ -31,12 +32,33 @@ struct Stored {
 }
 
 impl Daemon {
+    /// The list is sealed with the vault key, tokens and all. A list kept before sealing (plain
+    /// JSON) is still read, and sealed on the next change.
     fn stored_peers(&self) -> Vec<Stored> {
-        self.db.kv_get(KEY).ok().flatten().and_then(|s| serde_json::from_str(&s).ok()).unwrap_or_default()
+        let Some(text) = self.db.kv_get(KEY).ok().flatten() else { return Vec::new() };
+        let plain = match text.strip_prefix(SEALED) {
+            Some(b64) => {
+                let Ok(sealed) = base64::Engine::decode(&base64::engine::general_purpose::STANDARD, b64)
+                else {
+                    return Vec::new();
+                };
+                let Ok(key) = self.vault_key() else { return Vec::new() };
+                match crate::vault::open(&key, KEY.as_bytes(), &sealed) {
+                    Ok(p) => String::from_utf8(p).unwrap_or_default(),
+                    Err(_) => return Vec::new(),
+                }
+            }
+            None => text,
+        };
+        serde_json::from_str(&plain).unwrap_or_default()
     }
 
     fn keep_peers(&self, list: &[Stored]) -> RpcResult<()> {
-        self.db.kv_set(KEY, &serde_json::to_string(list).map_err(RpcErr::internal)?)?;
+        let plain = serde_json::to_string(list).map_err(RpcErr::internal)?;
+        let sealed = crate::vault::seal(&self.vault_key()?, KEY.as_bytes(), plain.as_bytes())?;
+        let text =
+            format!("{SEALED}{}", base64::Engine::encode(&base64::engine::general_purpose::STANDARD, sealed));
+        self.db.kv_set(KEY, &text)?;
         self.hub.changed("peers");
         Ok(())
     }

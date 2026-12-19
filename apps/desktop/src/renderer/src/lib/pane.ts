@@ -11,12 +11,19 @@
 import type { Pane, PaneRequest } from '@bosun/client'
 import { reactive } from 'vue'
 import { type HostConn, app, attention, onChanged, selectedBot, selectedHost, setView } from '../store'
-import { shown, toHost, toLoad } from './paneUrl'
+import { APP_DEVICE, shown, toHost, toLoad } from './paneUrl'
 
 export { shown, toHost, toLoad }
 
 /** The pane's own cookie jar. The main process lets a pane use no other. */
 export const PARTITION = 'persist:bosun-pane'
+/** The pane's session for a host: this computer's own has the first, each other host one of its own. */
+export function partitionFor(host: { local: boolean; key: string }): string {
+  if (host.local) return PARTITION
+  let h = 5381
+  for (const ch of host.key) h = ((h * 33) ^ ch.charCodeAt(0)) >>> 0
+  return `${PARTITION}-${h.toString(36)}`
+}
 
 export interface LivePane {
   key: string
@@ -54,7 +61,22 @@ export const paneKey = (host: HostConn, botId: string): string => tabs[botKey(ho
 /** A bot's tabs, in order. */
 export const tabsOf = (host: HostConn, botId: string): LivePane[] => (tabs[botKey(host, botId)]?.list ?? []).flatMap((k) => (panes[k] ? [panes[k]] : []))
 
+/** Origins on this computer the owner opened in a pane of another machine's host (`APP_DEVICE`). */
+const ownerDevice = new Set<string>()
+const deviceOrigin = (src: string): string => {
+  try {
+    const u = new URL(src)
+    return u.hostname === APP_DEVICE ? u.origin : ''
+  } catch {
+    return ''
+  }
+}
+
 function place(host: HostConn, pane: Pane): void {
+  // Another machine's host may not point this computer's browser at this computer's own
+  // servers: only at one the owner opened here first.
+  const own = deviceOrigin(pane.src)
+  if (!host.local && own && !ownerDevice.has(own)) pane = { ...pane, src: 'about:blank' }
   const bk = botKey(host, pane.bot_id)
   if (!pane.open) {
     for (const k of tabs[bk]?.list ?? [bk]) delete panes[k]
@@ -100,7 +122,10 @@ export async function syncPane(host: HostConn, botId: string, follow = false): P
 /** The owner opens a page: an address, or a file of the project. Gives back what went wrong, if anything. */
 export async function openInPane(host: HostConn, botId: string, url: string): Promise<string> {
   try {
-    place(host, await host.client.call('pane.open', { bot_id: botId, url }))
+    const pane = await host.client.call('pane.open', { bot_id: botId, url })
+    const own = deviceOrigin(pane.src)
+    if (own) ownerDevice.add(own)
+    place(host, pane)
     if (selectedHost.value === host && selectedBot.value?.id === botId) setView('browser')
     return ''
   } catch (e) {
@@ -110,6 +135,8 @@ export async function openInPane(host: HostConn, botId: string, url: string): Pr
 
 /** The host is told where the pane is now: the address of the tab in front. */
 function reportTab(host: HostConn, e: LivePane): void {
+  const own = deviceOrigin(e.url)
+  if (own) ownerDevice.add(own)
   if (/^https?:/.test(e.url)) void host.client.call('pane.report', { bot_id: e.botId, url: e.url, title: e.title }).catch(() => {})
 }
 

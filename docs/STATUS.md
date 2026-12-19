@@ -54,6 +54,48 @@ The computer work that was not committed when phase 2 started is on `main`: `8ae
   outside its sandbox, setup script walled), `callers` (socket lookup, own vs other sandbox),
   `vault::a_secret_split_across_pieces_is_held_back`.
 
+Second round, from three reviews (agents and isolation, secrets and connectors, daemon and app):
+- Links an agent plants never carry the wall or the daemon's writes: before a sandboxed run,
+  every link in the folders Bosun made where the agent can write (its bot folder, agent folder,
+  work folder, the project's `.bosun` memory) is removed and those folders are pinned for the
+  run. The daemon's own writes there (memory, journal, chat summaries, archive, `.gitignore`,
+  skills layout, the agent's `.claude.json` trust, the Xcode config in the temp folder) go
+  through `safefs`: links removed, files replaced by rename, appends with `O_NOFOLLOW`, reads
+  refused through a link.
+- A nested `.git` below the project (whose config the owner's own `git status` runs) can't be
+  made by a sandboxed run on macOS (Seatbelt regex); on Linux a new one is moved aside
+  (`.git-bosun-quarantine-…`) when the run ends. `.claude/settings.json`, `.mcp.json`,
+  `.envrc`, `.vscode/{tasks,settings}.json` and `.git/modules` are locked.
+- Package caches are each sandboxed bot's own (`bots/<id>/cache`: cargo, npm, pnpm, yarn, bun,
+  go, gradle, maven, pip, uv, poetry, corepack, deno, Android, Electron, Cypress, CocoaPods). The
+  owner's `~/.cargo`, `~/.npm`, `~/.gradle`, `~/.cache` are no longer writable;
+  `~/Library/Caches` is, except the caches holding programs (Playwright, pip, Homebrew…).
+  `~/.microsandbox` is hidden.
+- VM runs: keys and the Claude token go to the guest in a one-time 0600 file in the VM's state
+  folder (read and removed inside before the program starts), not through `msb`'s environment.
+- A remembered good caller is tied to the process holding the connection; worker hook tokens
+  work only while that worker's program runs.
+- Vault: the bot browser opens only http(s) (no `javascript:` in a page with a filled password);
+  `http_request` refuses `Host`, proxy, framing and auth headers, redacts the whole body before
+  cutting it, and hides URL-, JSON- and base64-encoded copies; cookies keep host-only and path.
+  An API account's key is used only on its own site, and proxy paths can't climb out (`..`).
+- Connectors: discovery from a public server never reaches private addresses (issuer, metadata,
+  token address, redirects).
+- Daemon: `~/.bosun` is 0700 and its database 0600; peer tokens are sealed with the vault key;
+  a held cross-server change is kept on the server under a one-time id (`manage.remote_run`
+  takes only that); only this Mac reads its browsers' cookies.
+- App: a pane session per host; another machine's host can't point the pane at this computer's
+  own servers (only ones the owner opened) and can't script or capture them; pictures in chat
+  text show as links, never load by themselves.
+- Tests: `isolation::links_nested_repos_and_shared_caches_dont_widen_the_wall`, `safefs`,
+  `vm::with_a_state_folder_no_value_is_in_msbs_environment`, `cdp::address_tests`,
+  `vault::vault_requests_keep_their_shape`, peers (sealed, 0700, forged change refused),
+  `markdown.test.ts`. Linux bubblewrap: the "Bosun Linux Tests" VMPal VM (a container) can't
+  make user namespaces; run on the "Bosun Ubuntu" VM.
+- Left as known: Host agents can read everything the owner can (the vault key file on Linux
+  too); a command MCP server's variables are readable by its agent; Xcode's DerivedData stays
+  shared; paired devices have full control and pairing over plain `ws://` (decision pending).
+
 ## Bug pass (2026-12-19)
 Three read-through reviews (daemon core, daemon edges, app); fixed:
 - App: the window can't be navigated away (a dropped link or page script), and the main process

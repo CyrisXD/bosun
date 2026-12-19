@@ -165,7 +165,23 @@ fn http() -> &'static reqwest::Client {
     CLIENT.get_or_init(|| {
         reqwest::Client::builder()
             .timeout(Duration::from_secs(15))
-            .redirect(reqwest::redirect::Policy::limited(3))
+            // A few redirects, never from a public address to a private one (this machine's
+            // network is not for a server from the registry to point the daemon at).
+            .redirect(reqwest::redirect::Policy::custom(|a| {
+                let private = |u: &Url| {
+                    let h = u.host_str().unwrap_or("").trim_start_matches('[').trim_end_matches(']');
+                    match h.parse::<std::net::IpAddr>() {
+                        Ok(ip) => !crate::egress::is_public(ip),
+                        Err(_) => h.is_empty() || h == "localhost" || h.ends_with(".localhost"),
+                    }
+                };
+                let first_public = a.previous().first().is_some_and(|u| !private(u));
+                if a.previous().len() >= 3 || (first_public && private(a.url())) {
+                    a.stop()
+                } else {
+                    a.follow()
+                }
+            }))
             .user_agent(format!("Bosun/{}", crate::VERSION))
             .build()
             .unwrap_or_default()
@@ -238,6 +254,27 @@ pub fn plain_name(raw: &str) -> String {
     if out.is_empty() || out == "bosun" { "connector".into() } else { out }
 }
 
+/// An address discovery may call: https (or http on this machine), and, unless the server
+/// itself is on a private network, on public addresses only.
+async fn reachable(u: &str, private_ok: bool) -> bool {
+    if endpoint_ok(u).is_err() {
+        return false;
+    }
+    if private_ok {
+        return true;
+    }
+    let Ok(url) = Url::parse(u) else { return false };
+    let (Some(host), Some(port)) = (url.host_str(), url.port_or_known_default()) else { return false };
+    let host = host.trim_start_matches('[').trim_end_matches(']').to_string();
+    match tokio::net::lookup_host((host.as_str(), port)).await {
+        Ok(addrs) => {
+            let addrs: Vec<_> = addrs.collect();
+            !addrs.is_empty() && addrs.iter().all(|a| crate::egress::is_public(a.ip()))
+        }
+        Err(_) => false,
+    }
+}
+
 async fn get_json(u: &str) -> Option<Value> {
     let res = http().get(u).header("accept", "application/json").send().await.ok()?;
     if !res.status().is_success() {
@@ -277,9 +314,12 @@ async fn discover(url: &str) -> Result<Option<AuthServer>, String> {
     let www = res.headers().get("www-authenticate").and_then(|v| v.to_str().ok()).unwrap_or("").to_string();
     let base = origin(url).ok_or_else(|| format!("{url} is not an address"))?;
     let path = Url::parse(url).map(|u| u.path().trim_end_matches('/').to_string()).unwrap_or_default();
+    // A server on a private network (the owner's own) may sign in on one; a public one may
+    // not point the daemon at private addresses.
+    let private_ok = !reachable(url, false).await;
     let prm = match auth_param(&www, "resource_metadata") {
         // The server names where its metadata is: only an address the daemon may call.
-        Some(m) if endpoint_ok(&m).is_ok() => get_json(&m).await,
+        Some(m) if reachable(&m, private_ok).await => get_json(&m).await,
         Some(_) => None,
         None => match get_json(&format!("{base}/.well-known/oauth-protected-resource{path}")).await {
             Some(v) => Some(v),
@@ -301,6 +341,9 @@ async fn discover(url: &str) -> Result<Option<AuthServer>, String> {
             .unwrap_or_default();
         (!list.is_empty()).then(|| list.join(" "))
     });
+    if !reachable(&issuer, private_ok).await {
+        return Err(format!("{url} names a sign-in server Bosun may not call: {issuer}"));
+    }
     let (iss_base, iss_path) = match Url::parse(&issuer) {
         Ok(u) => (u.origin().ascii_serialization(), u.path().trim_end_matches('/').to_string()),
         Err(_) => return Err(format!("{url} names a sign-in server that is not an address")),
@@ -341,6 +384,9 @@ async fn discover(url: &str) -> Result<Option<AuthServer>, String> {
     }
     endpoint_ok(&found.authorize)?;
     endpoint_ok(&found.token)?;
+    if !reachable(&found.token, private_ok).await {
+        return Err(format!("{url}'s sign-in server gives a token address Bosun may not call"));
+    }
     if let Some(r) = &found.register {
         endpoint_ok(r)?;
     }

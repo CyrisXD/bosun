@@ -366,6 +366,12 @@ impl Db {
     pub fn kv_get(&self, key: &str) -> RpcResult<Option<String>> {
         self.with(|c| c.query_row("SELECT value FROM kv WHERE key = ?1", [key], |r| r.get(0)).optional())
     }
+    /// Take a value out: it is gone after, and only one caller gets it.
+    pub fn kv_take(&self, key: &str) -> RpcResult<Option<String>> {
+        self.with(|c| {
+            c.query_row("DELETE FROM kv WHERE key = ?1 RETURNING value", [key], |r| r.get(0)).optional()
+        })
+    }
     pub fn kv_set(&self, key: &str, value: &str) -> RpcResult<()> {
         self.with(|c| {
             c.execute(

@@ -149,6 +149,12 @@ impl Daemon {
         if !config_file.is_absolute() {
             return Err(refused("there is no home folder to find the file in".into()));
         }
+        // A file in Bosun's own folders (a sandboxed agent's, which it can write) is never
+        // written through a link: the owner's own `~/.claude.json` may be one on purpose.
+        if config_file.starts_with(&self.config.home) {
+            crate::safefs::unlink_below(&self.config.home, &config_file)
+                .map_err(|e| refused(e.to_string()))?;
+        }
         let wanted = trust_folders(folder);
         // Claude Code may rewrite the file at the same moment and drop the change: look again.
         for _ in 0..3 {

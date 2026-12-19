@@ -47,6 +47,7 @@ pub mod prompt;
 pub mod proxy;
 pub mod routines;
 pub mod rpc;
+pub mod safefs;
 pub mod sandbox;
 pub mod screens;
 pub mod servers;
@@ -100,7 +101,8 @@ pub struct Daemon {
     /// a token is taken only from a process in that run's sandbox (see `callers`).
     pub run_marks: Mutex<HashMap<String, Option<Arc<callers::Mark>>>>,
     /// Connections already found to come from the run of a token: (peer, token).
-    pub run_callers: Mutex<HashMap<(std::net::SocketAddr, String), i64>>,
+    /// Connections found to come from a run's own sandbox: when, and the process holding it.
+    pub run_callers: Mutex<HashMap<(std::net::SocketAddr, String), (i64, i32)>>,
     /// Held while a scheduler pass runs.
     pub scheduler_lock: tokio::sync::Mutex<()>,
     /// Held while the bot list's layout is checked and saved.
@@ -228,6 +230,24 @@ pub(crate) fn machine_name() -> String {
         .unwrap_or_else(|| "this-computer".into())
 }
 
+/// Only the owner may look inside the home dir: it holds the database, tokens and the bots'
+/// folders. The database's own files are made owner-only too, for a home that was opened up.
+fn lock_home(home: &std::path::Path) {
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        let _ = std::fs::set_permissions(home, std::fs::Permissions::from_mode(0o700));
+        for name in ["bosun.db", "bosun.db-wal", "bosun.db-shm", "token", "vault.key", "hosts.json"] {
+            let path = home.join(name);
+            if path.is_file() {
+                let _ = std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o600));
+            }
+        }
+    }
+    #[cfg(not(unix))]
+    let _ = home;
+}
+
 /// Open the home dir and database, bind the port and serve until stopped.
 pub async fn start(config: Config) -> anyhow::Result<Handle> {
     // `bosund` wipes a demo home before it opens its log there; a demo started another way (a
@@ -237,7 +257,9 @@ pub async fn start(config: Config) -> anyhow::Result<Handle> {
     }
     std::fs::create_dir_all(&config.home).with_context(|| format!("create {}", config.home.display()))?;
     std::fs::create_dir_all(config.logs_dir())?;
+    lock_home(&config.home);
     let db = db::Db::open(&config.db_path()).context("open database")?;
+    lock_home(&config.home);
     db.close_stale_messages()?;
     workers::close_stale_workers(&db, config.clock.now_ms())?;
     workers::clear_worker_scratch(&config.home);

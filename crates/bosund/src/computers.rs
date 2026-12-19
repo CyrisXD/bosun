@@ -723,8 +723,15 @@ impl Daemon {
         let list: Vec<Value> = cookies
             .iter()
             .map(|c| {
-                let mut v = json!({ "name": c.name, "value": c.value, "domain": c.domain, "path": c.path,
+                let mut v = json!({ "name": c.name, "value": c.value, "path": c.path,
                     "secure": c.secure, "httpOnly": c.http_only });
+                // A cookie its site set for itself alone (no leading dot) stays host-only.
+                if c.domain.starts_with('.') {
+                    v["domain"] = json!(c.domain);
+                } else {
+                    let scheme = if c.secure { "https" } else { "http" };
+                    v["url"] = json!(format!("{scheme}://{}{}", c.domain, c.path));
+                }
                 if c.expires > 0 {
                     v["expires"] = json!(c.expires);
                 }

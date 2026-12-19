@@ -14,7 +14,8 @@
 //! - `[[api:MODEL]]`         make one model call to `$ANTHROPIC_BASE_URL/v1/messages` with
 //!   `$ANTHROPIC_AUTH_TOKEN`, the way Claude Code does on an API-key account, and reply with the answer's text
 //! - `[[env:NAME]]`          reply with that environment variable, or "(unset)"
-//! - `[[read:PATH]]`, `[[write-file:PATH TEXT]]`, `[[connect:IP:PORT]]` (a plain TCP connect),
+//! - `[[read:PATH]]`, `[[write-file:PATH TEXT]]`, `[[move:FROM TO]]`, `[[link:TARGET PATH]]`,
+//!   `[[mkdir:PATH]]`, `[[pwd]]`, `[[connect:IP:PORT]]` (a plain TCP connect),
 //!   `[[fetch:URL]]` (a GET through the proxy variables): what happened, for sandbox tests
 //! - `[[tools]]`             reply with the names of the tools Bosun lists for this turn
 //! - A prompt that clears a chat runs `.fake-clear` in the turn's folder as its script (or writes
@@ -420,6 +421,18 @@ async fn turn(args: &Args, sid: &str, prompt: &str, context: &str) {
                 match std::fs::write(path, text) {
                     Ok(()) => "wrote".to_string(),
                     Err(e) => format!("cannot write: {e}"),
+                }
+            }),
+            "pwd" => Some(std::env::current_dir().map(|d| d.display().to_string()).unwrap_or_default()),
+            "mkdir" => Some(match std::fs::create_dir_all(body.trim()) {
+                Ok(()) => "made".to_string(),
+                Err(e) => format!("cannot make: {e}"),
+            }),
+            "link" => Some({
+                let (target, at) = body.split_once(' ').unwrap_or((body, ""));
+                match std::os::unix::fs::symlink(target.trim(), at.trim()) {
+                    Ok(()) => "linked".to_string(),
+                    Err(e) => format!("cannot link: {e}"),
                 }
             }),
             "move" => Some({

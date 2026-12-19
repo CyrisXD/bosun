@@ -272,6 +272,54 @@ async fn a_sandboxed_bot_has_an_agent_folder_of_its_own() {
     h.stop().await;
 }
 
+/// What a sandboxed agent writes in its own folders can't carry the wall further: a link put in
+/// place of its agent folder is removed before the next run (and the folder can't be moved
+/// during one), a nested `.git` (whose config the owner's `git status` would run) is refused or
+/// moved away, the project's Claude Code settings are locked, and package caches are its own.
+#[tokio::test(flavor = "multi_thread")]
+async fn links_nested_repos_and_shared_caches_dont_widen_the_wall() {
+    if !cfg!(target_os = "macos") && !linux_sandbox_works() {
+        return;
+    }
+    let (home, outside) = (tempfile::tempdir().unwrap(), tempfile::tempdir().unwrap());
+    std::fs::write(outside.path().join("secret"), "owners-secret").unwrap();
+    let h = start(home.path()).await;
+    let c = client(&h).await;
+    let bot = make_bot(&c, "Walled").await;
+    let id = bot["id"].as_str().unwrap().to_string();
+    let chat = bot["chat_id"].as_str().unwrap().to_string();
+    let mut settings = bot["settings"].clone();
+    settings["isolation"] = json!("sandboxed");
+    c.call("bot.update", json!({ "id": id, "settings": settings })).await.unwrap();
+    let own = home.path().join("bots").join(&id).join("agent").join("claude");
+
+    let cwd = text_of(&say(&c, &chat, "[[pwd]]").await);
+    let cwd = std::path::PathBuf::from(cwd.trim());
+    std::fs::create_dir_all(cwd.join(".claude")).unwrap();
+    let probe = format!(
+        "[[move:{o} {o}-away]] [[mkdir:sub/.git]] [[write-file:sub/.git/config x]]          [[write-file:.claude/settings.json planted]] [[env:CARGO_HOME]] [[env:npm_config_cache]]",
+        o = own.display()
+    );
+    let reply = text_of(&say(&c, &chat, &probe).await);
+    assert!(own.is_dir() && !own.with_file_name("claude-away").exists(), "the agent folder stayed: {reply}");
+    assert!(!cwd.join("sub/.git/config").exists(), "no nested repo is left: {reply}");
+    assert!(!cwd.join(".claude/settings.json").exists(), "{reply}");
+    let caches = home.path().join("bots").join(&id).join("cache");
+    let caches = caches.canonicalize().unwrap();
+    assert!(reply.contains(&caches.join("cargo").display().to_string()), "{reply}");
+    assert!(reply.contains(&caches.join("npm").display().to_string()), "{reply}");
+
+    // A link put there between runs (as a run could have, before the pin): gone before the
+    // next one starts, so the wall never reaches where it pointed.
+    std::fs::remove_dir_all(&own).unwrap();
+    std::os::unix::fs::symlink(outside.path(), &own).unwrap();
+    let reply = text_of(&say(&c, &chat, &format!("[[read:{}/secret]]", own.display())).await);
+    assert!(!reply.contains("owners-secret"), "{reply}");
+    assert!(!std::fs::symlink_metadata(&own).unwrap().file_type().is_symlink(), "{reply}");
+    assert!(outside.path().join("secret").exists());
+    h.stop().await;
+}
+
 fn walk(dir: &std::path::Path) -> Vec<std::path::PathBuf> {
     let mut out = vec![];
     for e in std::fs::read_dir(dir).into_iter().flatten().flatten() {
@@ -450,10 +498,6 @@ async fn vm_bots_share_one_long_lived_claude_token_made_from_a_pasted_code() {
     std::os::unix::fs::symlink(format!("{fixtures}/fake-msb"), bin.path().join("msb")).unwrap();
     std::os::unix::fs::symlink(fake, bin.path().join("bosun-fake-harness")).unwrap();
     std::os::unix::fs::symlink(fake, bin.path().join("claude")).unwrap();
-    // The VM's own Claude Code config: signed out.
-    let state = bin.path().join("bosun-state/claude");
-    std::fs::create_dir_all(&state).unwrap();
-    std::fs::write(state.join("signed-out"), "").unwrap();
     let msb = bin.path().join("msb");
     let h = start_with(home.path(), |c| c.msb_bin = Some(msb.clone())).await;
     let c = client(&h).await;
@@ -462,6 +506,10 @@ async fn vm_bots_share_one_long_lived_claude_token_made_from_a_pasted_code() {
     let mut settings = bot["settings"].clone();
     settings["isolation"] = json!("vm");
     c.call("bot.update", json!({ "id": bot["id"], "settings": settings })).await.unwrap();
+    // The VM's own Claude Code config (its state folder, `/bosun-state` inside): signed out.
+    let state = home.path().join("vm").join(bot["id"].as_str().unwrap()).join("state/claude");
+    std::fs::create_dir_all(&state).unwrap();
+    std::fs::write(state.join("signed-out"), "").unwrap();
 
     c.call("chat.subscribe", json!({ "chat_id": chat })).await.unwrap();
     c.call("chat.send", json!({ "chat_id": chat, "text": "hello" })).await.unwrap();
@@ -489,9 +537,21 @@ async fn vm_bots_share_one_long_lived_claude_token_made_from_a_pasted_code() {
     let done = wait_done(&c, &chat).await;
     assert!(!text_of(&done).is_empty(), "{done}");
     assert_eq!(card_block("signed_in").await["answer"], "signed_in");
-    // It goes to the VM by name only: never in msb's arguments, never in the chat.
-    assert!(calls(&bin).contains("-e CLAUDE_CODE_OAUTH_TOKEN --"), "{}", calls(&bin));
-    assert!(!calls(&bin).contains("sk-ant-oat01"), "{}", calls(&bin));
+    // It goes to the VM in a one-time file in its state folder: never in msb's arguments or
+    // environment (which other processes on a Mac can read), never in the chat, and the file
+    // is gone once read.
+    assert!(calls(&bin).contains("-e BOSUN_ENV_FILE=/bosun-state/.env-"), "{}", calls(&bin));
+    assert!(
+        !calls(&bin).contains("CLAUDE_CODE_OAUTH_TOKEN") && !calls(&bin).contains("sk-ant-oat01"),
+        "{}",
+        calls(&bin)
+    );
+    let left: Vec<_> = std::fs::read_dir(state.parent().unwrap())
+        .unwrap()
+        .flatten()
+        .filter(|e| e.file_name().to_string_lossy().starts_with(".env-"))
+        .collect();
+    assert!(left.is_empty(), "hand-over files left: {left:?}");
 
     // Another VM bot needs no sign-in of its own.
     let other = make_bot(&c, "Boxed too").await;

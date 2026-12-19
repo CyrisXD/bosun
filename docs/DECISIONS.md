@@ -2170,3 +2170,25 @@ full fix (no writable `.git` config or hooks for isolated agents) is listed in S
   tokens have to be passed somehow. A mark in Bosun's hidden folder tells sandboxes apart without
   tracking process trees, so a process that left its parent still counts.
 - Change: if the libproc struct offsets ever change, `callers::mac::tests` fails first.
+
+## Daemon writes in agent-writable folders go through `safefs` (2026-12-19)
+A sandboxed agent can write its bot folder and the project's `.bosun`. The daemon runs outside
+the wall, so any write or read it does there could be redirected by a link the agent planted.
+Rather than open every file relative to a directory handle (`openat`), Bosun removes links
+between a trusted root (the project, or `~/.bosun`) and the file, replaces files by rename and
+appends with `O_NOFOLLOW`. Before each sandboxed run the same folders are cleaned of links and
+pinned, so they can't be swapped while it runs. A race with a still-running process of the agent
+remains possible in theory; the run's folders are pinned, so it needs a process outside a run.
+
+## Sandboxed bots get their own package caches (2026-12-19)
+Shared caches are code the owner runs later (an edited crate in `~/.cargo/registry/src`, a
+Gradle distribution, a pnpm store hardlinked into every project). Each sandboxed bot gets
+`bots/<id>/cache` through the tools' own variables; builds download again once per bot. macOS's
+`~/Library/Caches` stays writable (the compiler's module cache needs it) except the program
+caches. DerivedData stays shared so iOS builds work.
+
+## Nested repositories: refused on macOS, moved aside on Linux (2026-12-19)
+A `.git` the agent makes below the project, with `core.fsmonitor` set, runs when the owner's
+`git status` sees it as a gitlink. Seatbelt refuses writes to any `.git` below the project.
+bubblewrap can't match by name, so on Linux a new one is renamed when the run ends. A sandboxed
+agent can't clone a repo inside the project; outside it (temp) it can.

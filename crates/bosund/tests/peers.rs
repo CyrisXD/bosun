@@ -57,6 +57,23 @@ async fn the_main_bot_manages_bots_on_a_linked_server() {
     assert_eq!(listed.as_array().unwrap().len(), 1);
     assert!(!listed.to_string().contains("token"), "{listed}");
     assert!(devices(&cb).await.iter().any(|n| n.starts_with("Main Bosun on ")), "it is a device there");
+    // A change the server never asked about is not carried out there, whoever sends it.
+    let forged =
+        cb.call("manage.remote_run", json!({ "change": { "tool": "bot_create", "args": {} } })).await;
+    assert!(forged.is_err(), "{forged:?}");
+    let reused = cb.call("manage.remote_run", json!({ "change": { "held": "00ff" } })).await;
+    assert!(reused.is_err(), "{reused:?}");
+    // The token is sealed in the database, and the home is the owner's alone.
+    let db = rusqlite::Connection::open(home_a.path().join("bosun.db")).unwrap();
+    let kept: String = db.query_row("SELECT value FROM kv WHERE key = 'peers'", [], |r| r.get(0)).unwrap();
+    assert!(kept.starts_with("sealed:") && !kept.contains("lab"), "{kept}");
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        let mode = |p: &std::path::Path| std::fs::metadata(p).unwrap().permissions().mode() & 0o777;
+        assert_eq!(mode(home_a.path()), 0o700);
+        assert_eq!(mode(&home_a.path().join("bosun.db")), 0o600);
+    }
     // A server cannot link itself to the host that manages it.
     let own = ca.call("host.pair_link", json!({ "address": "127.0.0.1:1" })).await.unwrap();
     assert!(ca.call("peer.add", json!({ "link": own["link"] })).await.is_err());

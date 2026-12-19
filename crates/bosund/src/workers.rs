@@ -263,18 +263,22 @@ async fn git(repo: &Path, args: &[&str]) -> Result<String, String> {
 /// Create `.bosun/` in a project with its gitignore. Safe to call again.
 pub fn ensure_project_dir(repo: &Path) -> std::io::Result<PathBuf> {
     let dir = repo.join(".bosun");
-    std::fs::create_dir_all(dir.join("memory"))?;
+    crate::safefs::make_dir(repo, &dir.join("memory"))?;
     let ignore = dir.join(".gitignore");
-    match std::fs::read_to_string(&ignore) {
+    match crate::safefs::read(repo, &ignore).ok_or(()) {
         Ok(text) => {
             let missing: Vec<&str> =
                 GITIGNORE_ADDED.iter().copied().filter(|l| !text.lines().any(|t| t.trim() == *l)).collect();
             if !missing.is_empty() {
                 let sep = if text.is_empty() || text.ends_with('\n') { "" } else { "\n" };
-                std::fs::write(&ignore, format!("{text}{sep}{}\n", missing.join("\n")))?;
+                crate::safefs::write(
+                    repo,
+                    &ignore,
+                    format!("{text}{sep}{}\n", missing.join("\n")).as_bytes(),
+                )?;
             }
         }
-        Err(_) => std::fs::write(&ignore, PROJECT_GITIGNORE)?,
+        Err(_) => crate::safefs::write(repo, &ignore, PROJECT_GITIGNORE.as_bytes())?,
     }
     Ok(dir)
 }
@@ -1509,6 +1513,15 @@ async fn worker_hook(
 ) -> Response {
     // Workers run on this machine: nothing else has a reason to call this.
     if !d.is_local_peer(peer.ip()) || !d.caller_ok(&token, peer).await {
+        return StatusCode::NOT_FOUND.into_response();
+    }
+    // Only a worker whose program is running now: a token from an earlier run (or from before
+    // the daemon restarted, when no sandbox check is set up for it) is taken by no one.
+    let live =
+        d.db.worker_by_hook(&token)
+            .ok()
+            .is_some_and(|r| lock(&d.terms).get(&r.w.id).is_some_and(|t| t.exit_code().is_none()));
+    if !live {
         return StatusCode::NOT_FOUND.into_response();
     }
     let body: Value = serde_json::from_slice(&body).unwrap_or(Value::Null);

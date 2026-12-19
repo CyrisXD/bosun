@@ -1,6 +1,6 @@
 # Bosun status
 
-Updated 2026-12-19.
+Updated 2026-12-19. Launch work follows `docs/LAUNCH-PLAN.md` (v1 beta, phases 1 to 9).
 
 | Milestone | Status | Notes |
 |---|---|---|

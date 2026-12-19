@@ -90,8 +90,10 @@ Second round, from three reviews (agents and isolation, secrets and connectors, 
 - Tests: `isolation::links_nested_repos_and_shared_caches_dont_widen_the_wall`, `safefs`,
   `vm::with_a_state_folder_no_value_is_in_msbs_environment`, `cdp::address_tests`,
   `vault::vault_requests_keep_their_shape`, peers (sealed, 0700, forged change refused),
-  `markdown.test.ts`. Linux bubblewrap: the "Bosun Linux Tests" VMPal VM (a container) can't
-  make user namespaces; run on the "Bosun Ubuntu" VM.
+  `markdown.test.ts`. Linux: the `isolation` tests and the lib wall tests pass for real on an
+  Ubuntu 26.04 VM (arm64; AppArmor's user-namespace limit on, Ubuntu's own `bwrap` profile lets
+  bubblewrap through). VMPal's Agent OS VM is a container that can't make user namespaces, so
+  the sandbox tests skip themselves there.
 - Left as known: Host agents can read everything the owner can (the vault key file on Linux
   too); a command MCP server's variables are readable by its agent; Xcode's DerivedData stays
   shared; paired devices have full control and pairing over plain `ws://` (decision pending).

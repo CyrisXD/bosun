@@ -364,9 +364,13 @@ const PLAIN_WITHIN: std::time::Duration = std::time::Duration::from_secs(1);
 async fn handle(
     State(d): State<Arc<Daemon>>,
     Path(token): Path<String>,
+    axum::extract::ConnectInfo(peer): axum::extract::ConnectInfo<std::net::SocketAddr>,
     headers: HeaderMap,
     Json(body): Json<Value>,
 ) -> Response {
+    if !d.caller_ok(&token, peer).await {
+        return (StatusCode::UNAUTHORIZED, "unknown or finished turn").into_response();
+    }
     let ctx = lock(&d.turns.mcp).get(&token).cloned();
     let Some(ctx) = ctx else {
         return (StatusCode::UNAUTHORIZED, "unknown or finished turn").into_response();

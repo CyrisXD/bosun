@@ -207,11 +207,15 @@ fn refuse(status: StatusCode, message: &str) -> Response {
 async fn forward(
     State(d): State<Arc<Daemon>>,
     Path((token, name)): Path<(String, String)>,
+    axum::extract::ConnectInfo(peer): axum::extract::ConnectInfo<std::net::SocketAddr>,
     method: Method,
     headers: HeaderMap,
     RawQuery(query): RawQuery,
     body: Bytes,
 ) -> Response {
+    if !d.caller_ok(&token, peer).await {
+        return refuse(StatusCode::UNAUTHORIZED, "unknown or finished turn");
+    }
     let Some(ctx) = lock(&d.turns.mcp).get(&token).cloned() else {
         return refuse(StatusCode::UNAUTHORIZED, "unknown or finished turn");
     };

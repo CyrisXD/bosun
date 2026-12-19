@@ -3,6 +3,7 @@
 pub mod agents;
 pub mod avatars;
 pub mod botcfg;
+pub mod callers;
 pub mod cards;
 pub mod cdp;
 pub mod choices;
@@ -95,6 +96,11 @@ pub struct Daemon {
     pub terms: Mutex<HashMap<String, Arc<term::Terminal>>>,
     /// What running workers are asking the owner, by worker id.
     pub worker_asks: Mutex<HashMap<String, workers::WorkerAsk>>,
+    /// Sandboxed runs' tokens (turn, worker hook) and the mark of the run each belongs to: such
+    /// a token is taken only from a process in that run's sandbox (see `callers`).
+    pub run_marks: Mutex<HashMap<String, Option<Arc<callers::Mark>>>>,
+    /// Connections already found to come from the run of a token: (peer, token).
+    pub run_callers: Mutex<HashMap<(std::net::SocketAddr, String), i64>>,
     /// Held while a scheduler pass runs.
     pub scheduler_lock: tokio::sync::Mutex<()>,
     /// Held while the bot list's layout is checked and saved.
@@ -251,6 +257,8 @@ pub async fn start(config: Config) -> anyhow::Result<Handle> {
         turns: turns::Turns::default(),
         terms: Mutex::new(HashMap::new()),
         worker_asks: Mutex::new(HashMap::new()),
+        run_marks: Mutex::new(HashMap::new()),
+        run_callers: Mutex::new(HashMap::new()),
         scheduler_lock: tokio::sync::Mutex::new(()),
         side_lock: Mutex::new(()),
         vault: vault::VaultState::default(),

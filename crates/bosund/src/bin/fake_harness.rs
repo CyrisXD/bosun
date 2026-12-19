@@ -257,7 +257,14 @@ async fn turn(args: &Args, sid: &str, prompt: &str, context: &str) {
     let config = std::env::var_os("CLAUDE_CONFIG_DIR").map(std::path::PathBuf::from);
     // A setup token (`CLAUDE_CODE_OAUTH_TOKEN`) signs it in whatever the folder says; one with
     // "expired" in it no longer works.
-    let token = std::env::var("CLAUDE_CODE_OAUTH_TOKEN").ok().filter(|t| t.starts_with("sk-ant-oat01-"));
+    let token = std::env::var("CLAUDE_CODE_OAUTH_TOKEN")
+        .ok()
+        .or_else(|| {
+            // As Claude Code does: the token on the descriptor this names.
+            let fd = std::env::var("CLAUDE_CODE_OAUTH_TOKEN_FILE_DESCRIPTOR").ok()?;
+            std::fs::read_to_string(format!("/dev/fd/{}", fd.trim())).ok().map(|t| t.trim().to_string())
+        })
+        .filter(|t| t.starts_with("sk-ant-oat01-"));
     let signed_out = match &token {
         Some(t) => t.contains("expired"),
         None => config.as_ref().is_some_and(|d| d.join("signed-out").exists()),

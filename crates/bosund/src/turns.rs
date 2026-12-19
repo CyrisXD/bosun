@@ -136,6 +136,9 @@ pub struct Turns {
     pub waiters: Mutex<HashMap<String, oneshot::Sender<String>>>,
     /// Messages of hidden turns: no events go out for them.
     hidden: Mutex<std::collections::HashSet<String>>,
+    /// The end of a message's streamed text, held back while it could be the start of a secret
+    /// the vault handed out (the rest may come in the next piece), by message id.
+    held: Mutex<HashMap<String, String>>,
     /// A quiet `/compact` waiting to run, by `chat/bot`. A new turn of that bot there cancels it.
     compacts: Mutex<HashMap<String, CancellationToken>>,
     /// Chats being cleared: new messages wait until it is done.
@@ -365,7 +368,18 @@ impl Daemon {
             HarnessEvent::Session(_) | HarnessEvent::Limit { .. } | HarnessEvent::Context(_) => {}
             HarnessEvent::Usage(u) => usage.push(u),
             HarnessEvent::Text(text) => {
-                let text = self.redact(&text);
+                let text = {
+                    let mut held = lock(&self.turns.held);
+                    let so_far = held.remove(message_id).unwrap_or_default() + &text;
+                    let (out, keep) = self.redact_piece(&so_far);
+                    if !keep.is_empty() {
+                        held.insert(message_id.to_string(), keep);
+                    }
+                    out
+                };
+                if text.is_empty() {
+                    return;
+                }
                 if let Some(m) = lock(&self.turns.live).get_mut(message_id) {
                     match m.blocks.last_mut() {
                         Some(Block::Text { text: t }) => t.push_str(&text),
@@ -658,6 +672,20 @@ impl Daemon {
                             local_model = true;
                         }
                     }
+                    // Sandboxed: its agent's folder is its own, never the owner's; Claude Code
+                    // signs in there with the setup token of the sign-in the turn runs on.
+                    if self.isolation_of(&bot) == crate::isolation::SANDBOXED {
+                        let api = route.account.as_ref().is_some_and(|a| a.kind == "api");
+                        let signin = route
+                            .account
+                            .as_ref()
+                            .filter(|a| a.kind != "api")
+                            .map(|a| a.id.clone())
+                            .unwrap_or_default();
+                        let (dir, more) = self.sandbox_agent(&bot.id, &bot.harness, &signin, api);
+                        account_dir = Some(dir);
+                        env.extend(more);
+                    }
                     let account_dir = &account_dir;
                     // A project's folder must be trusted by this Claude Code account first.
                     if bot.harness == "claude" && bot.project_id.is_some() {
@@ -770,7 +798,13 @@ impl Daemon {
                         )
                         .await
                     {
-                        Ok(f) => f.map(std::sync::Arc::new),
+                        Ok(f) => {
+                            // Its token is taken only from its own sandbox (macOS: see `callers`).
+                            if let Some(f) = &f {
+                                self.mark_token(&token, f);
+                            }
+                            f.map(std::sync::Arc::new)
+                        }
                         Err(e) => {
                             error = Some(e.message);
                             break;
@@ -965,6 +999,15 @@ impl Daemon {
             let _ = self.db.set_memory_told(&spec.chat_id, &bot.id, &bot.harness, account, &now.to_json());
         }
 
+        // What was held back of the text was not a secret after all (or it is redacted below).
+        if let Some(rest) = lock(&self.turns.held).remove(&msg.id)
+            && let Some(m) = lock(&self.turns.live).get_mut(&msg.id)
+        {
+            match m.blocks.last_mut() {
+                Some(Block::Text { text }) => text.push_str(&rest),
+                _ => m.blocks.push(Block::Text { text: rest }),
+            }
+        }
         // Finish: store the message as it stands and tell everyone.
         let mut done = lock(&self.turns.live).remove(&msg.id).unwrap_or(msg);
         if let Some(Block::Tools { duration_ms, .. }) = done.blocks.first_mut() {
@@ -999,6 +1042,7 @@ impl Daemon {
             let _ = self.db.save_message(&done);
         }
         lock(&self.turns.mcp).remove(&token);
+        self.unmark_token(&token);
         self.close_turn_cards(&done.id);
         lock(&self.usage.proxy).remove(&token);
         lock(&self.usage.allowed).remove(&done.id);

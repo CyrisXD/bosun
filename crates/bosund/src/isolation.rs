@@ -139,10 +139,17 @@ pub struct Fence {
     /// May not be moved, removed or replaced, though what is inside may change (a repository's
     /// `.git`: moved away, a new one with hooks of the agent's own would take its place).
     pub pin: Vec<PathBuf>,
-    /// `~/.claude.json` and its backups: Claude Code rewrites them, under this prefix.
-    pub write_prefix: Vec<PathBuf>,
+    /// May not read or write any file whose path starts with one of these (the owner's
+    /// `~/.claude.json` and its backups beside it).
+    pub hide_prefix: Vec<PathBuf>,
     /// Its only way out to the network. Kept alive as long as the fence.
     pub gate: Option<Arc<Gate>>,
+    /// macOS: the file only this run's sandbox may read, which tells its processes apart from
+    /// every other's when they present its tokens (see `callers`).
+    pub mark: Option<Arc<crate::callers::Mark>>,
+    /// The run's own scratch folder, where a token is handed over in a file (never in the
+    /// environment or arguments, which other processes on a Mac can read).
+    pub scratch: Option<PathBuf>,
     /// Linux: the network of its own, with only these ports of this machine carried in, by
     /// `bosund` (the program) as the relay inside.
     pub relay: Option<(Arc<crate::netrelay::HostRelay>, PathBuf)>,
@@ -160,8 +167,10 @@ impl Fence {
             read: vec![],
             lock: vec![],
             pin: vec![],
-            write_prefix: vec![],
+            hide_prefix: vec![],
             gate: None,
+            mark: None,
+            scratch: None,
             relay: None,
             vm: Some(run),
         }
@@ -179,8 +188,50 @@ impl Fence {
         if let Some(vm) = &self.vm {
             return Ok(vm.command(program, args, set, tty));
         }
-        let (p, a) = self.wrap(program, args)?;
-        Ok((p, a, self.env(set)))
+        let (program, args, set) = self.token_by_file(program, args, set);
+        let (p, a) = self.wrap(&program, &args)?;
+        Ok((p, a, self.env(&set)))
+    }
+
+    /// Claude Code's setup token goes over in a file in the run's own scratch folder, which a
+    /// small shell opens as descriptor 3 and removes before Claude Code starts
+    /// (`CLAUDE_CODE_OAUTH_TOKEN_FILE_DESCRIPTOR`): the environment and arguments of a process
+    /// can be read by others on a Mac, a file in the scratch folder by no other sandbox.
+    fn token_by_file(
+        &self,
+        program: &str,
+        args: &[String],
+        set: &[(String, String)],
+    ) -> (String, Vec<String>, Vec<(String, String)>) {
+        const VAR: &str = "CLAUDE_CODE_OAUTH_TOKEN";
+        let token = set.iter().find(|(k, _)| k == VAR).map(|(_, v)| v.clone());
+        let (Some(token), Some(scratch)) = (token, &self.scratch) else {
+            return (program.to_string(), args.to_vec(), set.to_vec());
+        };
+        let file = scratch.join(format!(".token-{}", uuid::Uuid::new_v4().simple()));
+        let wrote = {
+            use std::os::unix::fs::OpenOptionsExt;
+            std::fs::OpenOptions::new()
+                .write(true)
+                .create_new(true)
+                .mode(0o600)
+                .open(&file)
+                .and_then(|mut f| std::io::Write::write_all(&mut f, token.as_bytes()))
+        };
+        let mut set: Vec<(String, String)> = set.iter().filter(|(k, _)| k != VAR).cloned().collect();
+        if wrote.is_err() {
+            return (program.to_string(), args.to_vec(), set);
+        }
+        set.push((format!("{VAR}_FILE_DESCRIPTOR"), "3".into()));
+        set.push(("BOSUN_TOKEN_FILE".into(), file.to_string_lossy().into_owned()));
+        let mut a = vec![
+            "-c".to_string(),
+            "exec 3<\"$BOSUN_TOKEN_FILE\" && rm -f \"$BOSUN_TOKEN_FILE\" && unset BOSUN_TOKEN_FILE && exec \"$0\" \"$@\""
+                .to_string(),
+            program.to_string(),
+        ];
+        a.extend(args.iter().cloned());
+        ("/bin/sh".into(), a, set)
     }
 
     /// The command to run instead of `program args`.
@@ -278,7 +329,7 @@ impl Fence {
             format!("({verb} {op} {})\n", list.join(" "))
         };
         let prefixes: Vec<String> = self
-            .write_prefix
+            .hide_prefix
             .iter()
             .map(|p| format!("(regex #\"^{}\")", regex_escape(&p.to_string_lossy())))
             .collect();
@@ -302,7 +353,10 @@ impl Fence {
         p += &rules("allow", "file-read*", &self.read);
         p += &rules("allow", "file-read* file-write*", &self.own);
         if !prefixes.is_empty() {
-            p += &format!("(allow file-read* file-write* {})\n", prefixes.join(" "));
+            p += &format!("(deny file-read* file-write* {})\n", prefixes.join(" "));
+        }
+        if let Some(m) = &self.mark {
+            p += &format!("(allow file-read* (literal {}))\n", sb_str(&m.path));
         }
         p += &rules("deny", "file-write*", &self.lock);
         if !self.pin.is_empty() {
@@ -350,14 +404,18 @@ impl Fence {
         for p in self.own.iter().filter(|p| p.exists()) {
             a.extend(["--bind".into(), path(p), path(p)]);
         }
-        for prefix in &self.write_prefix {
+        // Hidden files by prefix: an empty file over each (the folder they are in is read-only
+        // here, so no new one can be made).
+        for prefix in &self.hide_prefix {
             if let (Some(dir), Some(name)) = (prefix.parent(), prefix.file_name())
                 && let Ok(entries) = std::fs::read_dir(dir)
             {
                 for e in entries.flatten() {
-                    if e.file_name().to_string_lossy().starts_with(&*name.to_string_lossy()) {
+                    if e.file_name().to_string_lossy().starts_with(&*name.to_string_lossy())
+                        && e.file_type().is_ok_and(|t| !t.is_dir())
+                    {
                         let p = e.path();
-                        a.extend(["--bind".into(), path(&p), path(&p)]);
+                        a.extend(["--ro-bind".into(), "/dev/null".into(), path(&p)]);
                     }
                 }
             }
@@ -569,6 +627,20 @@ fn placeholder(p: &Path) {
     }
 }
 
+/// Write a file in a folder an agent can write: to a new file beside it, then renamed over it,
+/// so a link put there is replaced rather than followed.
+fn replace_file(file: &Path, body: &[u8]) {
+    let tmp = file.with_file_name(format!(".bosun-{}", uuid::Uuid::new_v4().simple()));
+    let wrote = std::fs::OpenOptions::new()
+        .write(true)
+        .create_new(true)
+        .open(&tmp)
+        .and_then(|mut f| std::io::Write::write_all(&mut f, body));
+    if wrote.is_err() || std::fs::rename(&tmp, file).is_err() {
+        let _ = std::fs::remove_file(&tmp);
+    }
+}
+
 /// "~/x" → the home folder's x.
 pub(crate) fn expand(home: &Path, s: &str) -> PathBuf {
     match s.trim().strip_prefix("~/") {
@@ -593,6 +665,70 @@ pub struct RunPlace<'a> {
 }
 
 impl Daemon {
+    /// Whether a bot runs in a sandbox on this machine.
+    pub fn sandboxed(&self, bot_id: &str) -> bool {
+        self.db.bot(bot_id).is_ok_and(|b| b.settings.isolation == SANDBOXED)
+    }
+
+    /// A sandboxed agent's own folder for `harness` (`CLAUDE_CONFIG_DIR`, `CODEX_HOME`, Pi's
+    /// agent folder): never the owner's own, which the owner's own sessions load (settings,
+    /// shell snapshots, memory), and never one shared with another bot.
+    pub fn sandbox_agent_dir(&self, bot_id: &str, harness: &str) -> PathBuf {
+        let name = match harness {
+            "codex" => "codex",
+            "pi" => "pi",
+            _ => "claude",
+        };
+        self.config.home.join("bots").join(bot_id).join("agent").join(name)
+    }
+
+    /// Ready a sandboxed run's own agent folder: made, Claude Code's first-run questions
+    /// answered, and the setup token of `signin` (`""`: this machine's own) when the run signs
+    /// in with one (not on an API account). The folder and what to add to the environment.
+    pub fn sandbox_agent(
+        &self,
+        bot_id: &str,
+        harness: &str,
+        signin: &str,
+        api: bool,
+    ) -> (PathBuf, Vec<(String, String)>) {
+        let dir = self.sandbox_agent_dir(bot_id, harness);
+        let _ = std::fs::create_dir_all(&dir);
+        let mut env = vec![];
+        if !matches!(harness, "codex" | "pi") {
+            let file = dir.join(".claude.json");
+            // The agent writes this folder: a link there is never followed (it would read or
+            // write a file of the owner's), it is replaced.
+            let plain = std::fs::symlink_metadata(&file).is_ok_and(|m| m.is_file());
+            let mut v: serde_json::Value = plain
+                .then(|| std::fs::read_to_string(&file).ok())
+                .flatten()
+                .and_then(|t| serde_json::from_str(&t).ok())
+                .filter(serde_json::Value::is_object)
+                .unwrap_or_else(|| serde_json::json!({}));
+            if !plain || v.get("hasCompletedOnboarding").is_none() {
+                v["hasCompletedOnboarding"] = true.into();
+                if v.get("theme").is_none() {
+                    v["theme"] = "dark".into();
+                }
+                replace_file(&file, format!("{v:#}\n").as_bytes());
+            }
+            if !api && let Some(t) = self.claude_token(signin) {
+                env.push(("CLAUDE_CODE_OAUTH_TOKEN".to_string(), t));
+            }
+        }
+        (dir, env)
+    }
+
+    /// A sandboxed agent's Codex sign-in, made in `fresh`, goes to its own folder.
+    pub(crate) fn sandbox_signin_keep(&self, bot_id: &str, fresh: &Path) -> bool {
+        let dir = self.sandbox_agent_dir(bot_id, "codex");
+        let _ = std::fs::create_dir_all(&dir);
+        let from = fresh.join("auth.json");
+        // A rename replaces whatever is there, a link too, without following it.
+        from.is_file() && std::fs::rename(&from, dir.join("auth.json")).is_ok()
+    }
+
     /// What this machine can run.
     pub fn isolation_support(&self) -> IsolationSupport {
         let sandboxed = if cfg!(target_os = "macos") {
@@ -655,7 +791,7 @@ impl Daemon {
         own.extend(place.account_dir.map(Path::to_path_buf));
         let used = dirs.used(place.harness);
         if used.starts_with(&self.config.home) {
-            own.push(used);
+            own.push(used.clone());
         }
         let mut write = vec![];
         let temp = std::env::temp_dir();
@@ -666,7 +802,6 @@ impl Daemon {
                 .unwrap_or(temp),
         );
         write.push(PathBuf::from("/tmp"));
-        write.extend([dirs.claude.clone(), dirs.codex.clone(), dirs.pi_root.clone()]);
         write.extend(home_writes(&home));
         write.extend(
             bot.settings.allow_dirs.iter().filter(|d| !d.trim().is_empty()).map(|d| expand(&home, d)),
@@ -676,7 +811,14 @@ impl Daemon {
             write.push(g.common.clone());
         }
 
-        let mut lock = dirs.locks(&home);
+        // Its agent's folder is its own (`sandbox_agent_dir`, or a Bosun-made account's): what
+        // it writes there (settings, shell snapshots, transcripts, memory) is never loaded by
+        // the owner's own sessions. Claude Code keeps its file in the folder it is given.
+        let mut lock: Vec<PathBuf> = dirs
+            .locks(&home)
+            .into_iter()
+            .filter(|p| p.starts_with(&used) && *p != dirs.claude.join(".claude.json"))
+            .collect();
         let mut pin = vec![place.cwd.join(".git")];
         if let Some(g) = &git {
             lock.extend(g.locks());
@@ -696,12 +838,29 @@ impl Daemon {
 
         let mut hide: Vec<PathBuf> = SECRET_PATHS.iter().map(|p| home.join(p)).collect();
         hide.push(self.config.home.clone());
+        // The owner's own agent folders: their sessions, settings, memory and sign-ins. Only
+        // the programs some installs keep inside them stay readable.
+        let owner = AgentDirs::new(&home, self.config.claude_config_dir.as_deref(), place.harness, None);
+        for d in [&owner.claude, &owner.codex, &owner.pi_root] {
+            if !own.iter().any(|o| o.starts_with(d)) {
+                hide.push(d.clone());
+            }
+        }
 
-        let read = place.read_dirs.to_vec();
+        let mut read = place.read_dirs.to_vec();
+        read.extend([owner.claude.join("local"), owner.pi.join("bin")].into_iter().filter(|p| p.exists()));
 
-        let gate = egress::start(Policy::new(&bot.settings.allow_sites))
-            .await
-            .map_err(|e| RpcErr::internal(format!("could not start the network gate: {e}")))?;
+        let mark = match cfg!(target_os = "macos") {
+            true => Some(Arc::new(
+                crate::callers::Mark::new(&self.config.home.join("run").join("marks"))
+                    .map_err(|e| RpcErr::internal(format!("could not mark the sandbox: {e}")))?,
+            )),
+            false => None,
+        };
+        let gate =
+            egress::start(Policy::new(&bot.settings.allow_sites), mark.as_ref().map(|m| m.path.clone()))
+                .await
+                .map_err(|e| RpcErr::internal(format!("could not start the network gate: {e}")))?;
         // Linux: a network of its own; the gate and the daemon's port are carried in. The sockets
         // sit in Bosun's own folder (hidden from every other sandbox, unlike /tmp), in this
         // run's own folder there.
@@ -729,8 +888,10 @@ impl Daemon {
             read: norm(read),
             lock: norm(lock),
             pin: norm(pin),
-            write_prefix: vec![real(&home).join(".claude.json")],
+            hide_prefix: vec![real(&home).join(".claude.json")],
             gate: Some(Arc::new(gate)),
+            mark,
+            scratch: Some(place.scratch.to_path_buf()),
             relay,
             vm: None,
         }))
@@ -750,8 +911,10 @@ mod tests {
             read: vec![],
             lock: vec![root.join("work/.git/hooks"), root.join("home/.claude.json")],
             pin: vec![root.join("work/.git")],
-            write_prefix: vec![root.join("home/.claude.json")],
-            gate: Some(Arc::new(egress::start(Policy::default()).await.unwrap())),
+            hide_prefix: vec![root.join("home/.claude.json")],
+            gate: Some(Arc::new(egress::start(Policy::default(), None).await.unwrap())),
+            mark: None,
+            scratch: None,
             relay: None,
             vm: None,
         }
@@ -789,11 +952,12 @@ mod tests {
         std::fs::write(root.join("home/.ssh/id"), "secret").unwrap();
         std::fs::write(root.join("home/.bosun/vault/k"), "secret").unwrap();
         std::fs::write(root.join("home/.bosun/bots/b1/m"), "mine").unwrap();
+        std::fs::write(root.join("home/.claude.json.old"), "secret").unwrap();
         let f = fence(&root).await;
         let script = format!(
             "cat {r}/home/.ssh/id; cat {r}/home/.bosun/vault/k; cat {r}/home/.bosun/bots/b1/m; \
              echo ok > {r}/work/a && echo wrote; mkdir {r}/work/.git/hooks; echo x > {r}/home/x; echo z > {r}/home/.bosun/vault/z; echo own > {r}/home/.bosun/bots/b1/n; \
-             echo y > {r}/home/.claude.json.backup && echo prefix; echo y > {r}/home/.claude.json || echo json-locked; \
+             cat {r}/home/.claude.json.old; echo y > {r}/home/.claude.json.backup || echo prefix-hidden; echo y > {r}/home/.claude.json || echo json-locked; \
              mv {r}/work/.git {r}/work/.git-away || echo git-pinned; echo o > {r}/work/.git/objects-ok && echo git-inside; \
              /usr/bin/curl -s -m 5 -o /dev/null --noproxy '*' http://1.1.1.1 || echo no-net",
             r = root.display()
@@ -803,7 +967,8 @@ mod tests {
         let text =
             format!("{}{}", String::from_utf8_lossy(&out.stdout), String::from_utf8_lossy(&out.stderr));
         assert!(!text.contains("secret"), "{text}");
-        assert!(text.contains("mine") && text.contains("wrote") && text.contains("prefix"), "{text}");
+        assert!(text.contains("mine") && text.contains("wrote") && text.contains("prefix-hidden"), "{text}");
+        assert!(!root.join("home/.claude.json.backup").exists(), "{text}");
         assert!(text.contains("json-locked") && !root.join("home/.claude.json").exists(), "{text}");
         assert!(text.contains("git-pinned") && root.join("work/.git").is_dir(), "{text}");
         assert!(text.contains("git-inside"), "{text}");
@@ -853,8 +1018,10 @@ mod tests {
             read: vec![],
             lock: vec![],
             pin: vec![],
-            write_prefix: vec![],
-            gate: Some(Arc::new(egress::start(Policy::default()).await.unwrap())),
+            hide_prefix: vec![],
+            gate: Some(Arc::new(egress::start(Policy::default(), None).await.unwrap())),
+            mark: None,
+            scratch: None,
             relay: None,
             vm: None,
         };

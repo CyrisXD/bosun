@@ -82,6 +82,9 @@ const QUICK: std::time::Duration = std::time::Duration::from_secs(60);
 const CREATE_TIME: std::time::Duration = std::time::Duration::from_secs(10 * 60);
 const INSTALL_TIME: std::time::Duration = std::time::Duration::from_secs(15 * 60);
 
+/// Builds a sign-in's command: program, arguments, whether it runs in a terminal.
+type LaunchFn = dyn Fn(&str, &[String], bool) -> crate::isolation::Launch + Send;
+
 /// How one run reaches the bot's VM.
 #[derive(Debug, Clone)]
 pub struct VmRun {
@@ -704,8 +707,8 @@ impl Daemon {
         self.db.bot(bot_id).is_ok_and(|b| b.settings.isolation == crate::isolation::VM)
     }
 
-    /// "Sign in again" on the card of a bot in a VM: the agent's own login runs inside the VM,
-    /// where its sign-in is kept. The card shows the page to open (and Codex's one-time code);
+    /// "Sign in again" on the card of a bot in a VM or a sandbox: the agent's own login runs
+    /// inside the VM, where its sign-in is kept, or on this machine for a sandboxed agent. The card shows the page to open (and Codex's one-time code);
     /// Claude Code's page ends with a code the owner pastes back on the card.
     pub fn vm_signin_start(self: &std::sync::Arc<Self>, card: &crate::db::Card) -> RpcResult<()> {
         let harness = card.payload["harness"].as_str().unwrap_or("").to_string();
@@ -713,34 +716,67 @@ impl Daemon {
             // The fake agent plays Claude Code's login.
             "claude" | "fake" => ("claude", vec!["auth".into(), "login".into(), "--claudeai".into()]),
             "codex" => ("codex", vec!["login".into(), "--device-auth".into()]),
-            other => return Err(RpcErr::refused(format!("{other} can't sign in inside a VM"))),
+            other => {
+                return Err(RpcErr::refused(format!(
+                    "{other} can't sign in here: give the agent an API account"
+                )));
+            }
         };
-        let msb = find_msb(self.config.msb_bin.as_deref())
-            .filter(|p| p.is_file())
-            .ok_or_else(|| RpcErr::refused("the microsandbox runtime is not set up"))?;
-        let run = VmRun {
-            msb,
-            name: vm_name(&card.bot_id),
-            cwd: GUEST_HOME.into(),
-            mounts: vec![],
-            git_user: None,
-            claude_token: None,
+        // Sandboxed: the login runs on this machine, outside the agent's sandbox, and nothing of
+        // the folder the agent writes is read by it. Claude Code's token is kept by Bosun;
+        // Codex signs in to a fresh folder whose sign-in then goes to the agent's own.
+        let sandboxed = !self.in_vm(&card.bot_id);
+        let signin_id = card.payload["signin_id"].as_str().unwrap_or("").to_string();
+        let fresh = self.config.home.join("run").join(format!("signin-{}", card.id));
+        let launch: Box<LaunchFn> = if sandboxed {
+            let bin = self.agent_bin(&harness).to_string_lossy().into_owned();
+            let fresh = fresh.clone();
+            let codex = harness == "codex";
+            Box::new(move |_program: &str, args: &[String], _tty: bool| {
+                let mut env: Vec<(String, String)> = std::env::vars().collect();
+                env.retain(|(k, _)| k != "CODEX_HOME" && k != "BROWSER");
+                env.push(("BROWSER".into(), "false".into()));
+                if codex {
+                    env.push(("CODEX_HOME".into(), fresh.to_string_lossy().into_owned()));
+                }
+                (bin.clone(), args.to_vec(), env)
+            })
+        } else {
+            let msb = find_msb(self.config.msb_bin.as_deref())
+                .filter(|p| p.is_file())
+                .ok_or_else(|| RpcErr::refused("the microsandbox runtime is not set up"))?;
+            let run = VmRun {
+                msb,
+                name: vm_name(&card.bot_id),
+                cwd: GUEST_HOME.into(),
+                mounts: vec![],
+                git_user: None,
+                claude_token: None,
+            };
+            Box::new(move |program: &str, args: &[String], tty: bool| {
+                run.command(program, args, &[("BROWSER".into(), "false".into())], tty)
+            })
         };
-        // Claude Code: one long-lived token for every VM on this host (`vm_token.rs`).
+        if sandboxed && harness == "codex" {
+            let _ = std::fs::remove_dir_all(&fresh);
+            std::fs::create_dir_all(&fresh).map_err(RpcErr::internal)?;
+        }
+        // Claude Code: one long-lived token for every VM on this host (`vm_token.rs`), and for
+        // sandboxed agents on the sign-in their turn ran on.
         if program == "claude" {
-            let exec =
-                run.command("claude", &["setup-token".into()], &[("BROWSER".into(), "false".into())], true);
+            let exec = launch("claude", &["setup-token".into()], true);
             let (tx, codes) = tokio::sync::mpsc::channel::<String>(4);
             signins().get_or_insert_with(Default::default).insert(card.id.clone(), tx);
             let (d, card) = (self.clone(), card.clone());
+            let signin = if sandboxed { signin_id } else { String::new() };
             tokio::spawn(async move {
-                let worked = d.vm_setup_token(&card, exec, codes, SIGNIN_TIMEOUT).await;
+                let worked = d.vm_setup_token(&card, exec, codes, SIGNIN_TIMEOUT, &signin).await;
                 d.vm_signin_done(&card, worked);
             });
             return Ok(());
         }
         // No browser inside: the CLI prints the page instead.
-        let (p, a, e) = run.command(program, &args, &[("BROWSER".into(), "false".into())], false);
+        let (p, a, e) = launch(program, &args, false);
         let mut child = Command::new(p)
             .args(a)
             .env_clear()
@@ -750,7 +786,7 @@ impl Daemon {
             .stderr(std::process::Stdio::piped())
             .kill_on_drop(true)
             .spawn()
-            .map_err(|e| RpcErr::internal(format!("could not start the sign-in in the VM: {e}")))?;
+            .map_err(|e| RpcErr::internal(format!("could not start the sign-in: {e}")))?;
         let (tx, mut codes) = tokio::sync::mpsc::channel::<String>(4);
         signins().get_or_insert_with(Default::default).insert(card.id.clone(), tx);
 
@@ -821,6 +857,10 @@ impl Daemon {
                     _ = &mut deadline => { let _ = child.kill().await; break false; }
                 }
             };
+            let worked = worked && (!sandboxed || d.sandbox_signin_keep(&card.bot_id, &fresh));
+            if sandboxed {
+                let _ = std::fs::remove_dir_all(&fresh);
+            }
             d.vm_signin_done(&card, worked);
         });
         Ok(())

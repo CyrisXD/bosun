@@ -117,8 +117,9 @@ impl std::fmt::Debug for Gate {
     }
 }
 
-/// Start a gate on a free loopback port.
-pub async fn start(policy: Policy) -> std::io::Result<Gate> {
+/// Start a gate on a free loopback port. With a run's `mark` (macOS), it takes connections
+/// only from processes in that run's sandbox: its token alone can be read by others there.
+pub async fn start(policy: Policy, mark: Option<std::path::PathBuf>) -> std::io::Result<Gate> {
     let listener = TcpListener::bind((std::net::Ipv4Addr::LOCALHOST, 0)).await?;
     let addr = listener.local_addr()?;
     let policy = Arc::new(policy);
@@ -130,9 +131,19 @@ pub async fn start(policy: Policy) -> std::io::Result<Gate> {
         base64::engine::general_purpose::STANDARD.encode(format!("bosun:{token}")).into()
     };
     let task = tokio::spawn(async move {
-        while let Ok((conn, _)) = listener.accept().await {
-            let (policy, seen, auth) = (policy.clone(), seen.clone(), auth.clone());
+        while let Ok((conn, peer)) = listener.accept().await {
+            let (policy, seen, auth, mark) = (policy.clone(), seen.clone(), auth.clone(), mark.clone());
             tokio::spawn(async move {
+                if let Some(mark) = mark {
+                    let port = addr.port();
+                    let ok = tokio::task::spawn_blocking(move || crate::callers::from_run(peer, port, &mark))
+                        .await
+                        .unwrap_or(false);
+                    if !ok {
+                        tracing::warn!("network gate: refused a connection from outside its run");
+                        return;
+                    }
+                }
                 let _ = serve(conn, &policy, &seen, &auth).await;
             });
         }
@@ -402,7 +413,7 @@ mod tests {
 
     #[tokio::test]
     async fn the_gate_refuses_this_machine_and_names_off_the_list() {
-        let gate = start(Policy::new(&["example.com".into()])).await.unwrap();
+        let gate = start(Policy::new(&["example.com".into()]), None).await.unwrap();
         let auth = auth_line(&gate);
         for (req, want) in [
             (format!("CONNECT 127.0.0.1:22 HTTP/1.1\r\n{auth}\r\n"), "not on this agent's list"),
@@ -415,7 +426,7 @@ mod tests {
             assert!(out.starts_with("HTTP/1.1 403") || out.starts_with("HTTP/1.1 502"), "{out}");
             assert!(out.contains(want), "{out}");
         }
-        let open = start(Policy::default()).await.unwrap();
+        let open = start(Policy::default(), None).await.unwrap();
         let out = ask(&open, &format!("CONNECT 127.0.0.1:22 HTTP/1.1\r\n{}\r\n", auth_line(&open))).await;
         assert!(out.contains("on this machine or its network"), "{out}");
         assert_eq!(open.blocked(), vec!["127.0.0.1"]);
@@ -425,7 +436,7 @@ mod tests {
     #[tokio::test]
     async fn a_gate_takes_only_its_own_runs_token() {
         let (mine, other) =
-            (start(Policy::default()).await.unwrap(), start(Policy::default()).await.unwrap());
+            (start(Policy::default(), None).await.unwrap(), start(Policy::default(), None).await.unwrap());
         assert!(mine.url().starts_with(&format!("http://bosun:{}@127.0.0.1:", mine.token)));
         for req in [
             "CONNECT example.com:443 HTTP/1.1\r\n\r\n".to_string(),

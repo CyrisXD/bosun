@@ -177,6 +177,7 @@ impl Daemon {
 async fn forward(
     State(d): State<Arc<Daemon>>,
     Path((account_id, rest)): Path<(String, String)>,
+    axum::extract::ConnectInfo(peer): axum::extract::ConnectInfo<std::net::SocketAddr>,
     method: Method,
     headers: HeaderMap,
     RawQuery(query): RawQuery,
@@ -184,6 +185,11 @@ async fn forward(
 ) -> Response {
     let text = |name: &str| headers.get(name).and_then(|v| v.to_str().ok());
     let token = text("authorization").and_then(|v| v.strip_prefix("Bearer ")).or_else(|| text("x-api-key"));
+    if let Some(t) = token
+        && !d.caller_ok(t, peer).await
+    {
+        return refuse(StatusCode::UNAUTHORIZED, "this token is not for a running turn of this account");
+    }
     let ctx = token.and_then(|t| lock(&d.usage.proxy).get(t).cloned()).filter(|c| c.account_id == account_id);
     let Some(ctx) = ctx else {
         return refuse(StatusCode::UNAUTHORIZED, "this token is not for a running turn of this account");

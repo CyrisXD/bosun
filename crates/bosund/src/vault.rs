@@ -312,6 +312,24 @@ pub fn redact_with(text: &str, secrets: &[String]) -> String {
     out
 }
 
+/// Redact streamed text: the part that can go out now, and the end held back because it could
+/// be the start of a secret that the next piece finishes.
+pub fn redact_stream(text: &str, secrets: &[String]) -> (String, String) {
+    let out = redact_with(text, secrets);
+    let longest = secrets.iter().filter(|s| s.chars().count() >= 4).map(|s| s.len()).max().unwrap_or(0);
+    // The longest end of the text that begins some secret (and is not all of it).
+    let cut = out
+        .char_indices()
+        .map(|(i, _)| i)
+        .filter(|i| out.len() - i < longest)
+        .find(|&i| {
+            let end = &out[i..];
+            secrets.iter().any(|s| s.chars().count() >= 4 && s.len() > end.len() && s.starts_with(end))
+        })
+        .unwrap_or(out.len());
+    (out[..cut].to_string(), out[cut..].to_string())
+}
+
 impl Daemon {
     pub(crate) fn vault_key(&self) -> RpcResult<[u8; 32]> {
         if let Some(key) = *lock(&self.vault.key) {
@@ -603,6 +621,11 @@ impl Daemon {
     }
 
     /// Hide every value the vault has handed out.
+    /// `redact_stream` with the values handed out so far.
+    pub fn redact_piece(&self, text: &str) -> (String, String) {
+        redact_stream(text, &lock(&self.vault.used))
+    }
+
     pub fn redact(&self, text: &str) -> String {
         let used = lock(&self.vault.used);
         if used.is_empty() { text.to_string() } else { redact_with(text, &used) }
@@ -612,6 +635,23 @@ impl Daemon {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// A secret that comes in two pieces is never shown: the first piece's end waits for the
+    /// next, and what turns out not to be a secret goes on.
+    #[test]
+    fn a_secret_split_across_pieces_is_held_back() {
+        let secrets = vec!["hunter2-but-longer".to_string()];
+        let (out, keep) = redact_stream("the key is hunter2-b", &secrets);
+        assert_eq!((out.as_str(), keep.as_str()), ("the key is ", "hunter2-b"));
+        let (out, keep) = redact_stream(&format!("{keep}ut-longer, done"), &secrets);
+        assert_eq!(out, format!("{REDACTED}, done"));
+        assert!(keep.is_empty());
+        let (out, keep) = redact_stream("hunter is a word", &secrets);
+        assert_eq!((out.as_str(), keep.as_str()), ("hunter is a word", ""));
+        let (out, keep) = redact_stream("ends in h", &secrets);
+        assert_eq!((out.as_str(), keep.as_str()), ("ends in ", "h"));
+        assert_eq!(redact_stream("no secrets", &[]), ("no secrets".to_string(), String::new()));
+    }
 
     #[test]
     fn sealed_values_open_only_with_the_same_key_and_row() {

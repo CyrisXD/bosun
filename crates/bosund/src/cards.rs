@@ -500,8 +500,8 @@ impl Daemon {
                 }
                 if answer == "signin" {
                     // The login starts first: a refused one leaves the card open to try again.
-                    // A bot in its own VM signs in there.
-                    if self.in_vm(&card.bot_id) {
+                    // A bot in its own VM signs in there; a sandboxed one to its own folder.
+                    if self.in_vm(&card.bot_id) || self.sandboxed(&card.bot_id) {
                         self.vm_signin_start(&card)?;
                     } else {
                         self.signin_card_start(&card)?;

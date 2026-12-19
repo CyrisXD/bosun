@@ -396,14 +396,17 @@ async fn clone_installed(repo: &Path, worktree: &Path) -> usize {
     cloned
 }
 
-async fn run_setup(worktree: &Path, script: &str) -> Result<(), String> {
-    let run = tokio::process::Command::new("sh")
-        .arg("-c")
-        .arg(script)
-        .current_dir(worktree)
-        .stdin(std::process::Stdio::null())
-        .kill_on_drop(true)
-        .output();
+async fn run_setup(
+    worktree: &Path,
+    script: &str,
+    fence: Option<&crate::isolation::Fence>,
+) -> Result<(), String> {
+    let mut cmd = tokio::process::Command::new("sh");
+    cmd.arg("-c").arg(script).current_dir(worktree);
+    if let Some(f) = fence {
+        f.apply(&mut cmd)?;
+    }
+    let run = cmd.stdin(std::process::Stdio::null()).kill_on_drop(true).output();
     match tokio::time::timeout(std::time::Duration::from_secs(300), run).await {
         Err(_) => Err("it ran for more than five minutes".into()),
         Ok(Err(e)) => Err(format!("it did not start: {e}")),
@@ -645,16 +648,6 @@ impl Daemon {
                 tracing::info!("worker {name}: cloned {n} installed package folders into its worktree");
             }
         }
-        // The project's setup script runs in the new worktree before the agent starts.
-        if repo == home
-            && !project.setup_script.trim().is_empty()
-            && let Err(e) = run_setup(&worktree, &project.setup_script).await
-        {
-            let _ = git(&repo, &["worktree", "remove", "--force", &worktree.to_string_lossy()]).await;
-            let _ = git(&repo, &["branch", "-D", &branch]).await;
-            return Err(RpcErr::refused(format!("the project's setup script failed: {e}")));
-        }
-
         // The owner's worker settings on the manager win over the manager's own agent.
         let set = &bot.settings;
         let harness = p
@@ -692,6 +685,22 @@ impl Daemon {
                 ..Default::default()
             },
         );
+        // Sandboxed: its agent's folder is its manager's own (`sandbox_agent`), not the owner's.
+        let sandboxed = self.isolation_of(&bot) == crate::isolation::SANDBOXED;
+        let (agent_dir, agent_env) = if sandboxed {
+            let (d, e) = self.sandbox_agent(&bot.id, &harness, "", false);
+            (Some(d), e)
+        } else {
+            (self.config.claude_config_dir.clone().filter(|_| harness == "claude"), vec![])
+        };
+        if sandboxed
+            && harness == "claude"
+            && let Err(e) = self.ensure_claude_trust(agent_dir.as_deref(), &repo)
+        {
+            let _ = git(&repo, &["worktree", "remove", "--force", &worktree.to_string_lossy()]).await;
+            let _ = git(&repo, &["branch", "-D", &branch]).await;
+            return Err(e);
+        }
         // Sandboxed: the same wall as its manager's chat turns, around the worker's terminal.
         let fence = match self
             .fence_for(
@@ -700,7 +709,7 @@ impl Daemon {
                     cwd: &worktree,
                     scratch: &scratch_dir(&self.config.home, &id),
                     read_dirs: &[self.memory_dir(&bot)],
-                    account_dir: self.config.claude_config_dir.as_deref().filter(|_| harness == "claude"),
+                    account_dir: agent_dir.as_deref(),
                     harness: &harness,
                     note: None,
                 },
@@ -715,6 +724,18 @@ impl Daemon {
                 return Err(e);
             }
         };
+        // The project's setup script runs in the new worktree before the agent starts, inside
+        // the agent's own wall: it runs what the branch says (package scripts, a Makefile),
+        // which the agent may have written.
+        if repo == home
+            && !project.setup_script.trim().is_empty()
+            && let Err(e) = run_setup(&worktree, &project.setup_script, fence.as_ref()).await
+        {
+            lock(&self.worker_asks).remove(&id);
+            let _ = git(&repo, &["worktree", "remove", "--force", &worktree.to_string_lossy()]).await;
+            let _ = git(&repo, &["branch", "-D", &branch]).await;
+            return Err(RpcErr::refused(format!("the project's setup script failed: {e}")));
+        }
         let spawned = self.worker_command(&harness, &model, oneshot, &task, true, &perms).and_then(
             |(program, mut args)| {
                 let mut env = vec![
@@ -724,9 +745,20 @@ impl Daemon {
                     ),
                     ("BOSUN_WORKER".to_string(), id.clone()),
                 ];
-                if let Some(dir) = &self.config.claude_config_dir {
-                    env.push(("CLAUDE_CONFIG_DIR".to_string(), dir.to_string_lossy().into()));
+                match (&agent_dir, harness.as_str()) {
+                    (Some(dir), "codex") if sandboxed => {
+                        env.push(("CODEX_HOME".to_string(), dir.to_string_lossy().into()))
+                    }
+                    (Some(dir), _) => {
+                        env.push(("CLAUDE_CONFIG_DIR".to_string(), dir.to_string_lossy().into()))
+                    }
+                    (None, _) => {
+                        if let Some(dir) = &self.config.claude_config_dir {
+                            env.push(("CLAUDE_CONFIG_DIR".to_string(), dir.to_string_lossy().into()));
+                        }
+                    }
                 }
+                env.extend(agent_env.iter().cloned());
                 let mut program = program;
                 let mut remove: Vec<String> =
                     ["CLAUDECODE", "CLAUDE_CODE_ENTRYPOINT", "CLAUDE_CODE_SSE_PORT"]
@@ -769,11 +801,14 @@ impl Daemon {
             }
         };
         lock(&self.terms).insert(id.clone(), term.clone());
-        // The network gate lives as long as the worker's program.
+        // The network gate lives as long as the worker's program, and its hook token is taken
+        // only from its own sandbox.
         if let Some(f) = fence {
-            let t = term.clone();
+            self.mark_token(&hook_token, &f);
+            let (t, d, hook) = (term.clone(), self.clone(), hook_token.clone());
             tokio::spawn(async move {
                 t.wait().await;
+                d.unmark_token(&hook);
                 drop(f);
             });
         }
@@ -1473,7 +1508,7 @@ async fn worker_hook(
     body: axum::body::Bytes,
 ) -> Response {
     // Workers run on this machine: nothing else has a reason to call this.
-    if !d.is_local_peer(peer.ip()) {
+    if !d.is_local_peer(peer.ip()) || !d.caller_ok(&token, peer).await {
         return StatusCode::NOT_FOUND.into_response();
     }
     let body: Value = serde_json::from_slice(&body).unwrap_or(Value::Null);

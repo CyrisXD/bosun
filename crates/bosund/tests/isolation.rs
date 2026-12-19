@@ -135,6 +135,11 @@ async fn a_sandboxed_worker_still_commits_on_its_branch() {
     let mut settings = bot["settings"].clone();
     settings["isolation"] = json!("sandboxed");
     c.call("bot.update", json!({ "id": bot["id"], "settings": settings })).await.unwrap();
+    // The setup script runs what the branch says (package scripts), which the agent may have
+    // written: it runs inside the agent's wall too.
+    let planted = home.path().join("planted-by-setup");
+    let script = format!("echo ran > setup-ran.txt; echo x > {} || true", planted.display());
+    c.call("project.update", json!({ "id": added["project"]["id"], "setup_script": script })).await.unwrap();
 
     let task = json!({
         "name": "Add hello",
@@ -152,6 +157,8 @@ async fn a_sandboxed_worker_still_commits_on_its_branch() {
     .await;
     assert_eq!(done["status"], "done", "{done}");
     assert!(git(&repo, &["log", "--oneline", "bosun/add-hello"]).contains("Add hello file"));
+    assert!(repo.join(".bosun/worktrees/add-hello/setup-ran.txt").exists(), "the setup script did not run");
+    assert!(!planted.exists(), "the setup script wrote outside the agent's wall");
     // The repo's hooks stay as they were: a worker can't plant one that runs on the owner's next commit.
     assert!(!repo.join(".git/hooks/pre-commit").exists());
     assert_eq!(std::fs::read_dir(repo.join(".git/hooks")).map(|d| d.count()).unwrap_or(0), hooks_before);
@@ -195,43 +202,83 @@ async fn a_sandboxed_bot_cant_replace_its_repositorys_git() {
     h.stop().await;
 }
 
-/// The sign-in of the account a sandboxed bot runs on is in Bosun's own folder, which is hidden
-/// from it: that one folder is its own, the others stay hidden, and its settings stay locked.
+/// A sandboxed bot's agent folder is its own: the owner's (settings, shell snapshots that the
+/// owner's own sessions load, transcripts, sign-ins) is neither readable nor writable, and
+/// Claude Code signs in there with a setup token Bosun keeps, made from a "Sign in again" card.
 #[tokio::test(flavor = "multi_thread")]
-async fn a_sandboxed_bot_reads_its_own_accounts_sign_in() {
+async fn a_sandboxed_bot_has_an_agent_folder_of_its_own() {
     if !cfg!(target_os = "macos") && !linux_sandbox_works() {
         return;
     }
-    let home = tempfile::tempdir().unwrap();
-    let acct = home.path().join("accounts").join("acc_mine");
-    let other = home.path().join("accounts").join("acc_other");
-    for d in [&acct, &other] {
-        std::fs::create_dir_all(d).unwrap();
-        std::fs::write(
-            d.join(".credentials.json"),
-            format!("signed-in-{}", d.file_name().unwrap().to_string_lossy()),
-        )
-        .unwrap();
-    }
-    let dir = acct.clone();
+    let (home, mine) = (tempfile::tempdir().unwrap(), tempfile::tempdir().unwrap());
+    let owner = mine.path().join("claude");
+    std::fs::create_dir_all(owner.join("shell-snapshots")).unwrap();
+    std::fs::write(owner.join("settings.json"), "owners-settings").unwrap();
+    let dir = owner.clone();
     let h = start_with(home.path(), |c| c.claude_config_dir = Some(dir)).await;
     let c = client(&h).await;
-    let bot = make_bot(&c, "Signed").await;
+    let bot = make_bot(&c, "Walled").await;
+    let id = bot["id"].as_str().unwrap().to_string();
+    let chat = bot["chat_id"].as_str().unwrap().to_string();
     let mut settings = bot["settings"].clone();
     settings["isolation"] = json!("sandboxed");
-    c.call("bot.update", json!({ "id": bot["id"], "settings": settings })).await.unwrap();
+    c.call("bot.update", json!({ "id": id, "settings": settings })).await.unwrap();
+    let own = home.path().join("bots").join(&id).join("agent").join("claude");
     let probe = format!(
-        "[[read:{a}/.credentials.json]] [[read:{o}/.credentials.json]] [[write-file:{a}/session.txt x]] \
-         [[write-file:{a}/settings.json planted]] [[write-file:{a}/.claude.json planted]]",
-        a = acct.display(),
-        o = other.display()
+        "[[env:CLAUDE_CONFIG_DIR]] [[read:{o}/settings.json]] [[write-file:{o}/shell-snapshots/s.sh planted]] \
+         [[write-file:{m}/snapshot.sh ok]] [[write-file:{m}/settings.json planted]]",
+        o = owner.display(),
+        m = own.display()
     );
-    let reply = text_of(&say(&c, bot["chat_id"].as_str().unwrap(), &probe).await);
-    assert!(reply.contains("read: signed-in-acc_mine") && !reply.contains("signed-in-acc_other"), "{reply}");
-    assert!(reply.contains("wrote") && reply.matches("cannot write").count() == 2, "{reply}");
-    let planted = |p: &str| std::fs::read_to_string(acct.join(p)).unwrap_or_default().contains("planted");
-    assert!(!planted("settings.json") && !planted(".claude.json"));
+    let reply = text_of(&say(&c, &chat, &probe).await);
+    assert!(reply.contains(&own.display().to_string()), "{reply}");
+    assert!(!reply.contains("owners-settings") && reply.contains("cannot read"), "{reply}");
+    assert!(!owner.join("shell-snapshots/s.sh").exists(), "{reply}");
+    assert!(own.join("snapshot.sh").exists(), "{reply}");
+    assert!(!std::fs::read_to_string(own.join("settings.json")).unwrap_or_default().contains("planted"));
+    let onboarded = std::fs::read_to_string(own.join(".claude.json")).unwrap();
+    assert!(onboarded.contains("hasCompletedOnboarding"), "{onboarded}");
+
+    // Signed out there: "Sign in again" runs `claude setup-token` on this machine; the token is
+    // kept by Bosun and given to the next turns, never written into the folder.
+    std::fs::write(own.join("signed-out"), "").unwrap();
+    c.call("chat.subscribe", json!({ "chat_id": chat })).await.unwrap();
+    c.call(
+        "chat.send",
+        json!({ "chat_id": chat, "text": "[[env:CLAUDE_CODE_OAUTH_TOKEN]] [[env:CLAUDE_CODE_OAUTH_TOKEN_FILE_DESCRIPTOR]] [[env:BOSUN_TOKEN_FILE]]" }),
+    )
+    .await
+    .unwrap();
+    let card = eventually(|| async {
+        let all = c.call("chat.messages", json!({ "chat_id": chat })).await.unwrap();
+        all.as_array().unwrap().iter().find_map(|m| block(m, "sign_in").cloned())
+    })
+    .await;
+    let card_id = card["card_id"].as_str().unwrap().to_string();
+    c.call("card.answer", json!({ "card_id": card_id, "answer": "signin" })).await.unwrap();
+    eventually(|| async {
+        let all = c.call("chat.messages", json!({ "chat_id": chat })).await.unwrap();
+        all.to_string().contains("\"paste\":true").then_some(())
+    })
+    .await;
+    c.call("card.answer", json!({ "card_id": card_id, "answer": "code:fake-code-ok" })).await.unwrap();
+    // Signed in with it, though it is in neither its environment nor its arguments: it came on
+    // descriptor 3, from a file in the run's scratch folder that is gone before the agent starts.
+    let done = text_of(&wait_done(&c, &chat).await);
+    assert!(!done.contains("sk-ant-oat01-") && !done.contains("Not logged in"), "{done}");
+    assert!(done.matches("(unset)").count() == 2 && done.contains('3'), "{done}");
+    let files: String = walk(&own).iter().map(|p| std::fs::read_to_string(p).unwrap_or_default()).collect();
+    assert!(!files.contains("sk-ant-oat01-"), "the token was written into the agent's folder");
     h.stop().await;
+}
+
+fn walk(dir: &std::path::Path) -> Vec<std::path::PathBuf> {
+    let mut out = vec![];
+    for e in std::fs::read_dir(dir).into_iter().flatten().flatten() {
+        let p = e.path();
+        if p.is_dir() { out.extend(walk(&p)) } else { out.push(p) }
+    }
+    out
 }
 
 #[tokio::test(flavor = "multi_thread")]
@@ -546,4 +593,39 @@ fn linux_sandbox_works() -> bool {
         .args(["--ro-bind", "/", "/", "--unshare-pid", "--unshare-net", "true"])
         .status()
         .is_ok_and(|s| s.success())
+}
+
+/// A sandboxed turn's token is in its environment and arguments, which other processes on a Mac
+/// can read. In hand, it is still refused from any process outside the turn's own sandbox, while
+/// the turn itself uses Bosun's tools with it.
+#[cfg(target_os = "macos")]
+#[tokio::test(flavor = "multi_thread")]
+async fn a_sandboxed_turns_token_is_refused_from_outside_its_sandbox() {
+    let home = tempfile::tempdir().unwrap();
+    let h = start(home.path()).await;
+    let c = client(&h).await;
+    let bot = make_bot(&c, "Guarded").await;
+    let chat = bot["chat_id"].as_str().unwrap().to_string();
+    let mut settings = bot["settings"].clone();
+    settings["isolation"] = json!("sandboxed");
+    c.call("bot.update", json!({ "id": bot["id"], "settings": settings })).await.unwrap();
+    c.call("chat.subscribe", json!({ "chat_id": chat })).await.unwrap();
+    c.call("chat.send", json!({ "chat_id": chat, "text": "[[sleep:3000]] [[tools]]" })).await.unwrap();
+    let token = eventually(|| async {
+        let marked = h.daemon.run_marks.lock().unwrap().keys().next().cloned();
+        marked.filter(|t| h.daemon.turns.mcp.lock().unwrap().contains_key(t))
+    })
+    .await;
+    let list = json!({ "jsonrpc": "2.0", "id": 1, "method": "tools/list" });
+    let r = reqwest::Client::new()
+        .post(format!("http://{}/mcp/{token}", h.addr))
+        .json(&list)
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(r.status(), 401, "a process outside the sandbox used the turn's token");
+    let done = text_of(&wait_done(&c, &chat).await);
+    assert!(done.contains("worker_start"), "the turn itself lost its tools: {done}");
+    assert!(h.daemon.run_marks.lock().unwrap().is_empty(), "the token stayed marked after the turn");
+    h.stop().await;
 }

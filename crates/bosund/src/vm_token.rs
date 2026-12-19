@@ -23,29 +23,44 @@ const KEY: &str = "vm_claude_token";
 /// What a setup token starts with.
 const PREFIX: &str = "sk-ant-oat01-";
 
+/// Where the token of a sign-in is kept: `""` is this machine's own sign-in (every VM's, and
+/// sandboxed agents on it); an account id is a Bosun-made sign-in, for sandboxed agents on it.
+fn key_for(signin: &str) -> String {
+    if signin.is_empty() { KEY.to_string() } else { format!("{KEY}:{signin}") }
+}
+
 impl Daemon {
     /// The Claude Code token every VM uses, if the owner has made one.
     pub fn vm_claude_token(&self) -> Option<String> {
-        let stored = self.db.kv_get(KEY).ok()??;
+        self.claude_token("")
+    }
+
+    /// The setup token of a sign-in (`""`: this machine's own), if one was made.
+    pub fn claude_token(&self, signin: &str) -> Option<String> {
+        let key = key_for(signin);
+        let stored = self.db.kv_get(&key).ok()??;
         let sealed = base64::Engine::decode(&base64::engine::general_purpose::STANDARD, stored).ok()?;
-        let plain = crate::vault::open(&self.vault_key().ok()?, KEY.as_bytes(), &sealed).ok()?;
+        let plain = crate::vault::open(&self.vault_key().ok()?, key.as_bytes(), &sealed).ok()?;
         String::from_utf8(plain).ok().filter(|t| t.starts_with(PREFIX))
     }
 
-    pub(crate) fn set_vm_claude_token(&self, token: &str) -> RpcResult<()> {
-        let sealed = crate::vault::seal(&self.vault_key()?, KEY.as_bytes(), token.as_bytes())?;
-        self.db.kv_set(KEY, &base64::Engine::encode(&base64::engine::general_purpose::STANDARD, sealed))
+    pub(crate) fn set_claude_token(&self, signin: &str, token: &str) -> RpcResult<()> {
+        let key = key_for(signin);
+        let sealed = crate::vault::seal(&self.vault_key()?, key.as_bytes(), token.as_bytes())?;
+        self.db.kv_set(&key, &base64::Engine::encode(&base64::engine::general_purpose::STANDARD, sealed))
     }
 
-    /// Run `claude setup-token` in a terminal inside a VM for a sign-in card. `exec` is the
-    /// `msb exec -t` command. Shows the page on the card, types pasted codes in, and keeps the
-    /// token it prints. True when a token was kept.
+    /// Run `claude setup-token` in a terminal for a sign-in card: inside a VM (`exec` is the
+    /// `msb exec -t` command) or on this machine for a sandboxed agent. Shows the page on the
+    /// card, types pasted codes in, and keeps the token it prints as `signin`'s. True when a
+    /// token was kept.
     pub(crate) async fn vm_setup_token(
         self: &Arc<Self>,
         card: &crate::db::Card,
         exec: crate::isolation::Launch,
         mut codes: tokio::sync::mpsc::Receiver<String>,
         timeout: std::time::Duration,
+        signin: &str,
     ) -> bool {
         let (program, args, env) = exec;
         let pty = match native_pty_system().openpty(PtySize {
@@ -131,7 +146,7 @@ impl Daemon {
         };
         let _ = killer.kill();
         match token {
-            Some(t) => self.set_vm_claude_token(&t).is_ok(),
+            Some(t) => self.set_claude_token(signin, &t).is_ok(),
             None => false,
         }
     }

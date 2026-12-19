@@ -287,6 +287,13 @@ struct Bots {
     qa: Bot,
     price: Bot,
     release: Bot,
+    // The Product section: everything here went well.
+    forge: Bot,
+    pipeline: Bot,
+    pixel: Bot,
+    echo: Bot,
+    beacon: Bot,
+    compass: Bot,
     lumen_project: Project,
     harbor_project: Project,
     tide_project: Project,
@@ -630,7 +637,58 @@ impl Seeder<'_> {
             "gpt-5-codex",
             "Write release notes from merged pull requests.",
         )?;
+        let p = |name: &str, colour: &str, harness: &str, model: &str, what: &str| {
+            self.bot(BotKind::Personal, name, colour, harness, model, what)
+        };
+        let forge = p(
+            "Forge",
+            "#3d8bff",
+            "claude",
+            "claude-opus-4-5",
+            "You review pull requests for Lumen and Harbor: correctness first, then clarity. Fix small things yourself.",
+        )?;
+        let pipeline = p(
+            "Pipeline",
+            "#2fd9c4",
+            "codex",
+            "gpt-5-codex",
+            "You run builds and deploys, and watch the first hour after every release.",
+        )?;
+        let pixel = p(
+            "Pixel",
+            "#ff7ab6",
+            "claude",
+            "claude-sonnet-4-5",
+            "You check built screens against the Figma designs and fix spacing, type and colour.",
+        )?;
+        let echo = p(
+            "Echo",
+            "#c58cff",
+            "claude",
+            "claude-haiku-4-5",
+            "You answer Lumen's support queue in Maya's voice and turn repeat questions into docs.",
+        )?;
+        let beacon = p(
+            "Beacon",
+            "#44e3ff",
+            "claude",
+            "claude-sonnet-4-5",
+            "You track Lumen's product numbers and explain what moved and why.",
+        )?;
+        let compass = p(
+            "Compass",
+            "#6f74ff",
+            "claude",
+            "claude-opus-4-5",
+            "You research markets and competitors. Lead with the answer, cite sources.",
+        )?;
         Ok(Bots {
+            forge,
+            pipeline,
+            pixel,
+            echo,
+            beacon,
+            compass,
             main,
             lumen,
             harbor,
@@ -750,6 +808,7 @@ impl Seeder<'_> {
         self.notes_chat(b)?;
         self.personal_chats(b)?;
         self.automation_chats(b)?;
+        self.product_chats(b)?;
         Ok(lumen_start)
     }
 
@@ -1109,19 +1168,29 @@ impl Seeder<'_> {
             ],
         )?;
         self.user(c, 50 * MIN, "Log in to Vercel and download last month's invoice.")?;
-        self.card(
-            &b.scout,
+        self.say(
             c,
+            Some(&b.scout),
             48 * MIN,
-            "vault",
-            json!({ "entry": "Vercel", "origin": "https://vercel.com", "from_owner": true }),
-            vec![text("I need your Vercel login for that.")],
-            |id| Block::Vault {
-                card_id: id.into(),
-                entry: "Vercel".into(),
-                origin: "https://vercel.com".into(),
-                decision: None,
-            },
+            vec![
+                text("I need your Vercel login for that."),
+                Block::Vault {
+                    card_id: new_id("card"),
+                    entry: "Vercel".into(),
+                    origin: "https://vercel.com".into(),
+                    decision: Some("allow".into()),
+                },
+            ],
+        )?;
+        self.say(
+            c,
+            Some(&b.scout),
+            45 * MIN,
+            vec![
+                tools(&[("browser_open", "https://vercel.com/account/invoices"), ("browser_click", "November 2026"), ("browser_download", "invoice.pdf")], 38),
+                text("Done. November's invoice is **$412.80**, the same plan as October. I filed it with Ledger."),
+                Block::Attachment { name: "vercel-invoice-2026-11.pdf".into(), path: "~/.bosun/bots/scout/work/vercel-invoice-2026-11.pdf".into() },
+            ],
         )?;
 
         let c = &b.quill.chat_id;
@@ -1228,6 +1297,198 @@ impl Seeder<'_> {
         self.say(c, Some(&b.release), 30 * HOUR, vec![
             Block::RoutineEvent { routine_id: String::new(), name: "Release notes".into(), trigger: "github maya/lumen pr_merged".into() },
             text("**Lumen 2.4 (draft)**\n\n### New\n- Onboarding checklist for new teammates (#128)\n- Filter notes by tag (#121)\n\n### Fixed\n- Scroll no longer jumps on long notes (#119)\n- Tag colours read well in light mode (#124)"),
+        ])?;
+        Ok(())
+    }
+
+    /// The Product section: a working team of agents where everything went well, for pictures
+    /// of Bosun at its calmest.
+    fn product_chats(&self, b: &Bots) -> RpcResult<()> {
+        let pass = |names: &[&str]| -> Vec<PrCheck> {
+            names.iter().map(|n| PrCheck { name: n.to_string(), status: "pass".into() }).collect()
+        };
+
+        // Forge: a careful review, small fixes pushed, merged green.
+        let c = &b.forge.chat_id;
+        self.user(c, 3 * HOUR, "Review Priya's payments refactor before I merge it.")?;
+        self.say(c, Some(&b.forge), 3 * HOUR - 9 * MIN, vec![
+            tools(&[("Bash", "gh pr checkout 214"), ("Read", "src/billing/invoice.rs"), ("Grep", "round_cents"), ("Bash", "cargo test billing::"), ("Bash", "cargo clippy -- -D warnings")], 284),
+            text("**Approved.** The refactor is solid: invoices now go through one `Ledger` type instead of three helpers, and every amount stays in integer cents. I pushed three small fixes so it could merge today:"),
+            Block::Table {
+                title: Some("Review of #214".into()),
+                columns: strs(&["Area", "Finding", "Status"]),
+                rows: vec![
+                    row(&["Rounding", "Tax was rounded per line, not per invoice", "✓ Fixed"]),
+                    row(&["Retries", "Webhook retry could double-charge on timeout", "✓ Fixed, idempotency key"]),
+                    row(&["Tests", "No test for a 0-cent invoice", "✓ Added"]),
+                    row(&["Naming", "`calc2` and `calc_new`", "✓ Renamed"]),
+                ],
+            },
+            Block::Diff {
+                files: vec![
+                    DiffFile { path: "src/billing/ledger.rs".into(), added: 214, removed: 0 },
+                    DiffFile { path: "src/billing/invoice.rs".into(), added: 38, removed: 94 },
+                    DiffFile { path: "src/webhooks/stripe.rs".into(), added: 12, removed: 4 },
+                    DiffFile { path: "tests/billing.rs".into(), added: 96, removed: 7 },
+                ],
+            },
+        ])?;
+        self.user(c, 2 * HOUR, "Great. Merge it.")?;
+        self.say(c, Some(&b.forge), 2 * HOUR - 2 * MIN, vec![
+            tools(&[("Bash", "gh pr merge 214 --squash"), ("Bash", "gh run watch")], 166),
+            text("Merged. All checks passed on main, and the coverage of `billing` went from 71% to **94%**."),
+            Block::Pr {
+                title: "One ledger for invoices, refunds and credits".into(),
+                url: "https://github.com/maya/harbor-api/pull/214".into(),
+                branch: "priya/ledger".into(),
+                number: 214,
+                state: "merged".into(),
+                checks: pass(&["build", "test", "clippy", "coverage", "deploy preview"]),
+            },
+            Block::Chart {
+                title: Some("Billing test coverage (%)".into()),
+                kind: "line".into(),
+                labels: strs(&["Nov 3", "Nov 10", "Nov 17", "Nov 24", "Dec 1", "Dec 8", "Today"]),
+                series: vec![series("billing", &[58.0, 61.0, 64.0, 66.0, 71.0, 83.0, 94.0]), series("whole service", &[79.0, 80.0, 81.0, 82.0, 84.0, 86.0, 88.0])],
+            },
+        ])?;
+        self.d.memory_write(&b.forge.id, "# Forge\n\n- Money is always integer cents.\n- Fix nits myself; ask only about behaviour changes.\n- Priya owns billing, Jonas owns sync.\n")?;
+
+        // Pipeline: a release that rolled out cleanly.
+        let c = &b.pipeline.chat_id;
+        self.user(c, 90 * MIN, "Ship Harbor 3.2 to production.")?;
+        self.say(c, Some(&b.pipeline), 85 * MIN, vec![
+            tools(&[("Bash", "cargo build --release"), ("Bash", "fly deploy --strategy canary"), ("Bash", "curl -s https://api.harbor.dev/health")], 412),
+            text("3.2 is on the canary, 5% of traffic, in all four regions. Errors are flat and p95 is **12% lower** than 3.1."),
+            Block::Decision {
+                card_id: new_id("card"),
+                question: "Roll 3.2 out to everyone?".into(),
+                options: strs(&["Roll out to 100%", "Hold at 5%", "Roll back"]),
+                answer: Some("Roll out to 100%".into()),
+            },
+        ])?;
+        self.say(c, Some(&b.pipeline), 35 * MIN, vec![
+            tools(&[("Bash", "fly scale count 8 --region syd,sin,iad,fra"), ("Bash", "fly logs --since 30m | grep -c ERROR")], 1840),
+            text("**Harbor 3.2 is live everywhere.** 30 minutes in: zero errors, no restarts, and latency settled lower than before."),
+            Block::Chart {
+                title: Some("Requests served by 3.2 (%)".into()),
+                kind: "line".into(),
+                labels: strs(&["09:10", "09:15", "09:20", "09:25", "09:30", "09:35", "09:40"]),
+                series: vec![series("3.2", &[0.0, 5.0, 5.0, 5.0, 25.0, 60.0, 100.0]), series("3.1", &[100.0, 95.0, 95.0, 95.0, 75.0, 40.0, 0.0])],
+            },
+            Block::Table {
+                title: Some("Regions".into()),
+                columns: strs(&["Region", "Machines", "p95", "Health"]),
+                rows: vec![
+                    row(&["Sydney", "2", "96 ms", "✓ Healthy"]),
+                    row(&["Singapore", "2", "121 ms", "✓ Healthy"]),
+                    row(&["Virginia", "2", "118 ms", "✓ Healthy"]),
+                    row(&["Frankfurt", "2", "124 ms", "✓ Healthy"]),
+                ],
+            },
+            Block::Item { item_id: new_id("item"), title: "Release Harbor 3.2".into(), status: ItemStatus::Done },
+        ])?;
+
+        // Pixel: design QA against Figma, all fixed.
+        let c = &b.pixel.chat_id;
+        self.user(c, 5 * HOUR, "Check the new home page against the Figma file.")?;
+        self.say(c, Some(&b.pixel), 5 * HOUR - 14 * MIN, vec![
+            tools(&[("figma.get_frame", "Lumen / Home / Desktop"), ("browser_open", "https://staging.lumen.app"), ("browser_screenshot", "1440 × 900"), ("Edit", "src/pages/Home.vue")], 523),
+            text("The home page now matches the design. I found five differences and fixed all of them; here it is on staging after the fixes:"),
+            Block::Image { url: self.shot(LUMEN_PNG)?, alt: "Lumen's home page on staging, matching the Figma design".into() },
+            Block::Table {
+                title: Some("Against Figma".into()),
+                columns: strs(&["Check", "Was", "Now"]),
+                rows: vec![
+                    row(&["Hero heading", "48 px / 600", "✓ 56 px / 650"]),
+                    row(&["Card gap", "20 px", "✓ 24 px"]),
+                    row(&["Button radius", "6 px", "✓ 10 px"]),
+                    row(&["Muted text contrast", "3.9 : 1", "✓ 4.8 : 1 (AA)"]),
+                    row(&["Mobile nav", "Wrapped at 375 px", "✓ One line"]),
+                ],
+            },
+            Block::Pr {
+                title: "Home page matches the new design".into(),
+                url: "https://github.com/maya/lumen/pull/142".into(),
+                branch: "bosun/home-polish".into(),
+                number: 142,
+                state: "merged".into(),
+                checks: pass(&["test", "lint", "visual", "a11y"]),
+            },
+        ])?;
+
+        // Echo: the support queue, cleared.
+        let c = &b.echo.chat_id;
+        self.user(c, 26 * HOUR, "How did support go this week?")?;
+        self.say(c, Some(&b.echo), 26 * HOUR - 3 * MIN, vec![
+            tools(&[("helpscout.list", "this week"), ("helpscout.reply", "41 conversations"), ("Write", "docs/faq/import.md")], 96),
+            text("The queue is empty. I answered **41 conversations**, median first reply 6 minutes, and customers rated the replies **4.9 / 5**. Import from Notion came up nine times, so I wrote an FAQ page for it."),
+            Block::Chart {
+                title: Some("Conversations resolved per day".into()),
+                kind: "bar".into(),
+                labels: strs(&["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"]),
+                series: vec![series("resolved", &[9.0, 8.0, 7.0, 6.0, 6.0, 3.0, 2.0])],
+            },
+            Block::Table {
+                title: Some("Top topics".into()),
+                columns: strs(&["Topic", "Conversations", "Outcome"]),
+                rows: vec![
+                    row(&["Import from Notion", "9", "✓ FAQ written"]),
+                    row(&["Sync between devices", "7", "✓ Answered"]),
+                    row(&["Team billing", "6", "✓ Answered"]),
+                    row(&["Feature requests", "5", "✓ Added to the roadmap"]),
+                ],
+            },
+            Block::Attachment { name: "import-from-notion.md".into(), path: "docs/faq/import.md".into() },
+        ])?;
+
+        // Beacon: the launch numbers.
+        let c = &b.beacon.chat_id;
+        self.user(c, 50 * MIN, "How did the 2.4 launch go?")?;
+        self.say(c, Some(&b.beacon), 47 * MIN, vec![
+            tools(&[("posthog.query", "weekly active users, 8 weeks"), ("posthog.funnel", "sign up → first note → invite"), ("stripe.revenue", "MRR")], 74),
+            text("**The best launch Lumen has had.** Weekly active users are up **22%** in a week, and more of them stay: day-7 retention rose from 41% to 48%. The onboarding checklist is the main reason: people who finish it invite a teammate twice as often."),
+            Block::Chart {
+                title: Some("Weekly active users".into()),
+                kind: "line".into(),
+                labels: strs(&["Oct 27", "Nov 3", "Nov 10", "Nov 17", "Nov 24", "Dec 1", "Dec 8", "Dec 15"]),
+                series: vec![series("2.4", &[8120.0, 8390.0, 8610.0, 8950.0, 9400.0, 9870.0, 10230.0, 12480.0])],
+            },
+            Block::Table {
+                title: Some("Before and after 2.4".into()),
+                columns: strs(&["", "2.3", "2.4", "Change"]),
+                rows: vec![
+                    row(&["Sign-up to first note", "64%", "79%", "+15 pts"]),
+                    row(&["Day-7 retention", "41%", "48%", "+7 pts"]),
+                    row(&["Invites per new user", "0.31", "0.62", "2×"]),
+                    row(&["MRR", "$7,900", "$8,400", "+6%"]),
+                ],
+            },
+        ])?;
+
+        // Compass: a sized market, with sources.
+        let c = &b.compass.chat_id;
+        self.user(c, 2 * DAY, "Is team note-taking worth a push in New Zealand and Australia?")?;
+        self.say(c, Some(&b.compass), 2 * DAY - 11 * MIN, vec![
+            tools(&[("WebSearch", "ANZ knowledge worker count 2026"), ("WebFetch", "abs.gov.au/labour-force"), ("WebFetch", "stats.govt.nz/business-demography"), ("Bash", "python size_market.py")], 641),
+            text("**Yes, start with design and software studios of 5 to 50 people.** They are about 38,000 teams across both countries, most already pay for a notes tool, and none of the big players price for teams that size."),
+            Block::Table {
+                title: Some("Market size, teams of 5 to 50".into()),
+                columns: strs(&["Segment", "Teams", "Seats", "Yearly value"]),
+                rows: vec![
+                    row(&["Software studios", "14,200", "160k", "$11.5M"]),
+                    row(&["Design agencies", "9,800", "84k", "$6.0M"]),
+                    row(&["Consultancies", "13,900", "190k", "$13.7M"]),
+                    row(&["Total", "37,900", "434k", "$31.2M"]),
+                ],
+            },
+            Block::Chart {
+                title: Some("Teams by country (thousands)".into()),
+                kind: "bar".into(),
+                labels: strs(&["Software", "Design", "Consulting"]),
+                series: vec![series("Australia", &[11.1, 7.4, 11.2]), series("New Zealand", &[3.1, 2.4, 2.7])],
+            },
+            Block::Attachment { name: "anz-market-sizing.xlsx".into(), path: "~/.bosun/bots/compass/work/anz-market-sizing.xlsx".into() },
         ])?;
         Ok(())
     }
@@ -1402,19 +1663,33 @@ impl Seeder<'_> {
             place(bot(&b.notes), "s_work", Some("f_clients")),
             place(bot(&b.ledger), "s_personal", Some("f_studio")),
             place(bot(&b.scout), "s_personal", Some("f_studio")),
+            place(bot(&b.forge), "s_product", Some("f_eng")),
+            place(bot(&b.pipeline), "s_product", Some("f_eng")),
+            place(bot(&b.pixel), "s_product", Some("f_design")),
+            place(bot(&b.echo), "s_product", Some("f_design")),
+            place(bot(&b.beacon), "s_product", Some("f_growth")),
+            place(bot(&b.compass), "s_product", Some("f_growth")),
         ];
         for g in self.d.list_groups()? {
-            let home = if g.name == "Ops room" { "s_work" } else { "s_personal" };
+            let home = match g.name.as_str() {
+                "Ops room" => "s_work",
+                "Release room" => "s_product",
+                _ => "s_personal",
+            };
             places.push(place(format!("group:{}", g.id), home, None));
         }
         self.d.set_side_layout(SideLayout {
             rev: self.d.side_layout()?.rev,
             sections: vec![
+                section("s_product", "Product", &[], "rocket"),
                 section("s_work", "Work", &["project"], "briefcase"),
                 section("s_personal", "Personal", &["bot", "group"], "house"),
                 section("s_automations", "Automations", &["automation"], "clock"),
             ],
             folders: vec![
+                folder("f_eng", "Engineering", "s_product"),
+                folder("f_design", "Design & Support", "s_product"),
+                folder("f_growth", "Growth & Research", "s_product"),
                 folder("f_clients", "Client work", "s_work"),
                 folder("f_studio", "Studio", "s_personal"),
             ],
@@ -1477,6 +1752,47 @@ impl Seeder<'_> {
             tools(&[("Bash", "grep 02:1 logs/harbor.log | grep billing")], 4),
             text("Yes: one query on `invoices` took 28 s while a migration held a lock. It is a one-off; the migration is done."),
         ])?;
+
+        let room = self.d.create_group(
+            "Release room",
+            &[b.forge.id.clone(), b.pipeline.id.clone(), b.beacon.id.clone(), b.pixel.id.clone()],
+        )?;
+        let c = &room.id;
+        self.user(c, 30 * MIN, "Morning team. Where is Harbor 3.2?")?;
+        self.say(c, Some(&b.forge), 29 * MIN, vec![text("Reviewed and merged: #214 (the ledger) and #209 (rate limits). Nothing open blocks the release.")])?;
+        self.say(
+            c,
+            Some(&b.pipeline),
+            28 * MIN,
+            vec![
+                text("Live in all four regions since 09:40. Zero errors, p95 down 12%."),
+                Block::Table {
+                    title: None,
+                    columns: strs(&["Check", "Result"]),
+                    rows: vec![
+                        row(&["Canary (5%)", "✓ 30 min clean"]),
+                        row(&["Full rollout", "✓ 8 machines healthy"]),
+                        row(&["Smoke tests", "✓ 24 / 24"]),
+                    ],
+                },
+            ],
+        )?;
+        self.say(
+            c,
+            Some(&b.pixel),
+            27 * MIN,
+            vec![text("Visual tests pass on every page. The new home page shipped with it.")],
+        )?;
+        self.say(c, Some(&b.beacon), 26 * MIN, vec![
+            text("Early numbers look good: API errors at a 30-day low, and sync is **18% faster** for Lumen users."),
+            Block::BotMessage {
+                direction: "handoff".into(),
+                peer_bot_id: b.pipeline.id.clone(),
+                peer_name: "Pipeline".into(),
+                text: "Thanks for the clean rollout. I'll post the one-week numbers on Monday.".into(),
+            },
+        ])?;
+        self.d.group_memory_write(c, "# Release room\n\n- Releases: canary 5% for 30 min, then everyone.\n- Never deploy on Fridays.\n")?;
         Ok(())
     }
 
@@ -1504,6 +1820,15 @@ impl Seeder<'_> {
         add(&b.ledger, "Reconcile December invoices", "", InProgress, 3 * HOUR)?;
         add(&b.ledger, "File GST return", "Due Jan 28.", Waiting, 4 * DAY)?;
         add(&b.qa, "Checkout timeout on staging", "Once in 10 runs.", InProgress, 8 * HOUR)?;
+        add(&b.forge, "Review #214, the payments ledger", "Merged with three fixes.", Done, 3 * HOUR)?;
+        add(&b.forge, "Review #209, rate limits", "Merged.", Done, DAY)?;
+        add(&b.pipeline, "Release Harbor 3.2", "Live in four regions.", Done, 90 * MIN)?;
+        add(&b.pipeline, "Move CI to bigger runners", "Builds 2.4× faster.", Done, 3 * DAY)?;
+        add(&b.pixel, "Home page matches Figma", "Merged in #142.", Done, 5 * HOUR)?;
+        add(&b.echo, "Clear this week's support queue", "41 answered, 4.9 / 5.", Done, DAY)?;
+        add(&b.echo, "FAQ: import from Notion", "", Done, DAY)?;
+        add(&b.beacon, "2.4 launch report", "", Done, 50 * MIN)?;
+        add(&b.compass, "Size the ANZ market", "$31M a year in teams of 5 to 50.", Done, 2 * DAY)?;
         Ok(())
     }
 
@@ -1697,6 +2022,39 @@ impl Seeder<'_> {
                 "reported",
             ),
         ];
+        let mut plans = plans;
+        for (bot, model, inp, usd) in [
+            (&b.forge, "claude-opus-4-5", 1_100_000, 6.4),
+            (&b.pixel, "claude-sonnet-4-5", 600_000, 2.1),
+            (&b.echo, "claude-haiku-4-5", 900_000, 0.9),
+            (&b.beacon, "claude-sonnet-4-5", 400_000, 1.6),
+            (&b.compass, "claude-opus-4-5", 500_000, 3.1),
+        ] {
+            plans.push((
+                bot,
+                None,
+                "claude",
+                "anthropic",
+                "Claude Max",
+                model,
+                inp,
+                inp / 14,
+                usd,
+                "included",
+            ));
+        }
+        plans.push((
+            &b.pipeline,
+            None,
+            "codex",
+            "openai",
+            "ChatGPT Pro",
+            "gpt-5-codex",
+            700_000,
+            50_000,
+            2.4,
+            "included",
+        ));
         let mut seed: u64 = 0x5eed;
         let mut rand = move || {
             seed = seed.wrapping_mul(6364136223846793005).wrapping_add(1442695040888963407);

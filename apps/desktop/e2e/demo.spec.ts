@@ -48,7 +48,12 @@ test('demo mode shows a full sample setup and leaves the owner’s data alone', 
     await setDemo(page, true)
     await expect
       .poll(() => page.getByTestId('section-tile').evaluateAll((els) => els.map((e) => e.getAttribute('data-section'))))
-      .toEqual(['Work', 'Personal', 'Automations'])
+      .toEqual(['Product', 'Work', 'Personal', 'Automations'])
+    // Product: agents in folders, everything finished well.
+    await tile(page, 'Product').click()
+    for (const name of ['Forge', 'Pipeline', 'Pixel', 'Echo', 'Beacon', 'Compass']) await expect(botRow(page, name)).toBeVisible()
+    for (const name of ['Engineering', 'Design & Support', 'Growth & Research']) await expect(page.getByText(name, { exact: true })).toBeVisible()
+    await expect(page.locator('[data-testid="group-row"][data-group="Release room"]')).toBeVisible()
     await tile(page, 'Work').click()
     for (const name of ['Lumen', 'Harbor API', 'Tidewater', 'Field Notes']) await expect(projectRow(page, name)).toBeVisible()
     await expect(page.getByText('Client work', { exact: true })).toBeVisible()
@@ -62,6 +67,18 @@ test('demo mode shows a full sample setup and leaves the owner’s data alone', 
     // Both themes only for the pictures; one walk is enough to check the screens.
     for (const theme of DIR ? (['dark', 'light'] as const) : (['light'] as const)) {
       await setTheme(page, theme)
+
+      // The calm Product section, one picture per agent.
+      if (DIR) {
+        for (const name of ['Forge', 'Pipeline', 'Pixel', 'Echo', 'Beacon', 'Compass']) {
+          await tile(page, 'Product').click()
+          await botRow(page, name).click()
+          await picture(page, `${theme}-product-${name.toLowerCase()}.png`)
+        }
+        await tile(page, 'Product').click()
+        await page.locator('[data-testid="group-row"][data-group="Release room"]').click()
+        await picture(page, `${theme}-product-room.png`)
+      }
 
       // A project: the chat with charts and a waiting decision, workers in the panel.
       await tile(page, 'Work').click()

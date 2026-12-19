@@ -26,6 +26,17 @@ Updated 2026-12-19. Launch work follows `docs/LAUNCH-PLAN.md` (v1 beta, phases 1
 
 The computer work that was not committed when phase 2 started is on `main`: `8aebffa` (desktops with a live screen, seats and control leases) and `b1fd87d` (M8 follow-up: shell and desktop in separate containers). There is no `wip/computers` branch. Nothing was pushed; the repo has no remote.
 
+## Demo: a calm Product section for screenshots (2026-12-20)
+- The demo opens on a new **Product** section: six agents in three folders (Engineering: Forge,
+  Pipeline; Design & Support: Pixel, Echo; Growth & Research: Beacon, Compass) and a Release room
+  group. Every chat there ends in finished work: merged PRs with green checks, a clean rollout,
+  charts, tables, diffs, answered decisions. Scout's Vercel login is now answered, so fewer agents
+  wait on Maya.
+- Sidebar previews show plain words (no `**` or backticks). Chart axes shorten big numbers
+  (12.5k) and line charts keep their first and last labels inside the frame.
+- Pictures: `docs/screenshots/showcase-*-{dark,light}.png`. `DEMO_SHOTS=<dir> npx playwright test
+  e2e/demo.spec.ts` takes them again.
+
 ## Launch phase 1: security (2026-12-19, in progress)
 - Sandboxed agents have an agent folder of their own, `~/.bosun/bots/<id>/agent/<claude|codex|pi>`
   (`CLAUDE_CONFIG_DIR`, `CODEX_HOME`). The owner's `~/.claude`, `~/.codex`, `~/.pi`, a custom

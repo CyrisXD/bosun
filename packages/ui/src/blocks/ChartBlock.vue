@@ -8,6 +8,20 @@ const W = 520
 const H = 180
 const PAD = { l: 36, r: 8, t: 8, b: 22 }
 
+/** An axis number short enough for the margin: 12480 → 12.5k, 2400000 → 2.4M. */
+function tick(v: number): string {
+  const a = Math.abs(v)
+  const short = (n: number, unit: string) => `${Math.round(n * 10) / 10}${unit}`
+  if (a >= 1e6) return short(v / 1e6, 'M')
+  if (a >= 1e4) return short(v / 1e3, 'k')
+  return a >= 100 ? Math.round(v).toString() : (Math.round(v * 10) / 10).toString()
+}
+/** Line charts start and end at the edges, so their first and last labels lean inward. */
+function anchor(i: number): string {
+  if (props.kind === 'bar' || props.labels.length < 2) return 'middle'
+  return i === 0 ? 'start' : i === props.labels.length - 1 ? 'end' : 'middle'
+}
+
 const view = computed(() => {
   const all = props.series.flatMap((s) => s.values)
   const max = Math.max(1, ...all)
@@ -19,7 +33,7 @@ const view = computed(() => {
   const y = (v: number) => PAD.t + ih - ((v - min) / (max - min || 1)) * ih
   const ticks = [0, 0.5, 1].map((t) => {
     const v = min + (max - min) * t
-    return { y: y(v), label: Math.abs(v) >= 100 ? Math.round(v).toString() : (Math.round(v * 10) / 10).toString() }
+    return { y: y(v), label: tick(v) }
   })
   const band = iw / n
   const bar = (band * 0.7) / Math.max(1, props.series.length)
@@ -51,7 +65,7 @@ const colour = (i: number) => (i === 0 ? (props.accent ?? 'var(--ring)') : 'var(
       </template>
       <text
         v-for="(l, i) in labels" :key="i" :x="kind === 'bar' ? PAD.l + i * view.band + view.band / 2 : view.x(i)" :y="H - 6"
-        text-anchor="middle" font-size="11" fill="var(--faint-foreground)">{{ l }}</text>
+        :text-anchor="anchor(i)" font-size="11" fill="var(--faint-foreground)">{{ l }}</text>
     </svg>
     <div v-if="series.length > 1" class="mt-1 flex gap-4 text-[13px] text-muted-foreground">
       <span v-for="(s, si) in series" :key="s.name" class="inline-flex items-center gap-1.5"><i class="size-2 rounded-full" :style="{ background: colour(si) }" />{{ s.name }}</span>

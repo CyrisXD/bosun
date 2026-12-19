@@ -54,6 +54,18 @@ pub fn default_branch(dir: &std::path::Path) -> String {
 }
 
 /// One line that stands for a message in lists.
+/// A line of Markdown as plain words, for a one-line preview: no `**`, `_`, backticks, heading
+/// marks or list bullets.
+fn plain(line: &str) -> String {
+    let line = line.trim().trim_start_matches('#').trim_start();
+    let line = line
+        .strip_prefix("- ")
+        .or_else(|| line.strip_prefix("* "))
+        .or_else(|| line.strip_prefix("> "))
+        .unwrap_or(line);
+    line.replace("**", "").replace("__", "").replace('`', "").trim().to_string()
+}
+
 pub fn preview(blocks: &[Block]) -> String {
     let text = blocks.iter().find_map(|b| match b {
         Block::Text { text } if !text.trim().is_empty() => Some(text.trim().to_string()),
@@ -73,7 +85,7 @@ pub fn preview(blocks: &[Block]) -> String {
         Some(Block::Cleared { .. }) => "Chat cleared".into(),
         _ => String::new(),
     });
-    let line = text.lines().next().unwrap_or("").to_string();
+    let line = plain(text.lines().find(|l| !l.trim().is_empty()).unwrap_or(""));
     if line.chars().count() > 120 { line.chars().take(119).collect::<String>() + "…" } else { line }
 }
 
@@ -652,5 +664,17 @@ impl Daemon {
     pub fn memory_write(&self, bot_id: &str, text: &str) -> RpcResult<()> {
         let bot = self.db.bot(bot_id)?;
         self.mem_save(&crate::memory::Owner::Bot(Box::new(bot)), text, "owner")
+    }
+}
+
+#[cfg(test)]
+mod preview_tests {
+    #[test]
+    fn previews_are_plain_words() {
+        let p = |t: &str| super::preview(&[bosun_proto::Block::Text { text: t.into() }]);
+        assert_eq!(p("**Approved.** The `Ledger` type"), "Approved. The Ledger type");
+        assert_eq!(p("## Lumen 2.4\n\nNotes"), "Lumen 2.4");
+        assert_eq!(p("- first point"), "first point");
+        assert_eq!(p("2 * 3 = 6"), "2 * 3 = 6");
     }
 }

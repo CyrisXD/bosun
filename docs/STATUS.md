@@ -48,9 +48,13 @@ with the `.deb` built here.
 - **The window.** The desktop's own title bar, the menu bar hidden until Alt, no gap for the
   traffic lights. No tray icon: the daemon keeps working when the window is closed, and the
   app's icon opens it again.
-- **Names.** The package is `bosun` (it was `desktop`, from the workspace's name), the app's
-  data folder is `Bosun` (it was `desktop`; an old folder's files are moved over once), and the
-  window is tied to its launcher entry (`desktopName`).
+- **Names and icon.** The package is `bosun` (it was `desktop`, from the workspace's name), the
+  app's data folder is `Bosun` (it was `desktop`; an old folder's files are moved over once,
+  seen working on Ubuntu), the window is tied to its launcher entry (`desktopName`), and the
+  icon ships in the sizes an icon theme has (16 to 512 px): the lone 1024 px picture landed in a
+  folder no desktop reads, so the dock showed a gear.
+- **Start at login** on Ubuntu: the button wrote and enabled the systemd user service, and the
+  service started the daemon with the app closed (`host.info` answered).
 - Not done: Fedora and x86_64 were not looked at on a real desktop (the x64 packages are built
   and their daemon is static); KWallet was not run, only GNOME Keyring.
 

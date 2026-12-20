@@ -36,7 +36,8 @@ export default {
   dmg: { sign: false },
   linux: {
     category: 'Development',
-    icon: 'resources/icon.png',
+    // One file per size the icon theme knows: a lone 1024 px picture lands in a folder no desktop looks in.
+    icon: 'resources/icons',
     target: ['AppImage', 'deb'],
     maintainer: 'Sudolabs <bosun@sudolabs.nz>',
     synopsis: 'Run and manage AI coding agents',

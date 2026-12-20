@@ -763,6 +763,36 @@ export function onChanged(heard: (hostKey: string, topic: string) => void): () =
 
 // ---- hosts ----
 
+/** Topics being read, per host: true once another signal for the topic came during its read. */
+const reading = new WeakMap<HostConn, Map<string, boolean>>()
+
+/** A change signal: read the topic again, one read of a topic at a time. Two reads at once could
+ * answer out of order, and the older answer would stay on screen; a signal that comes during a
+ * read asks for one more after it, so the last read always starts after the last signal. A read
+ * of everything (`*`, after connecting) goes first. */
+function heard(host: HostConn, topic: string): void {
+  let topics = reading.get(host)
+  if (!topics) reading.set(host, (topics = new Map()))
+  if (topics.has(topic)) {
+    topics.set(topic, true)
+    return
+  }
+  topics.set(topic, false)
+  const mine = topics
+  void (async () => {
+    do {
+      mine.set(topic, false)
+      if (topic !== '*') await everything.get(host)
+      const run = refresh(host, topic).catch(() => {})
+      if (topic === '*') everything.set(host, run)
+      await run
+    } while (mine.get(topic))
+    mine.delete(topic)
+  })()
+}
+/** The read of everything under way for a host, which the reads of single topics wait for. */
+const everything = new WeakMap<HostConn, Promise<void>>()
+
 async function refresh(host: HostConn, topic: string): Promise<void> {
   const c = host.client
   const all = topic === '*'
@@ -864,7 +894,7 @@ export function addHost(def: { key: string; url: string; token: string; local: b
   }) as HostConn
   app.hosts.push(host)
   client.on('state', (s) => (host.state = s))
-  client.on('changed', (topic) => void refresh(host, topic))
+  client.on('changed', (topic) => heard(host, topic))
   client.on('chat', (chatId, event) => onChatEvent(host, chatId, event))
   void client
     .connect()

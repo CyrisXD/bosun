@@ -639,7 +639,7 @@ async fn a_restart_during_a_limit_wait_says_what_it_waited_for() {
     let c = client(&h).await;
     let msgs = c.call("chat.messages", json!({ "chat_id": chat })).await.unwrap();
     let last = msgs.as_array().unwrap().last().unwrap().clone();
-    let err = block(&last, "error").unwrap();
+    let err = block(&last, "error").unwrap_or_else(|| panic!("no error on the message: {msgs}"));
     let text = err["message"].as_str().unwrap();
     assert!(
         text.contains("waited for the usage limit (resets ") && text.ends_with("Send it again."),

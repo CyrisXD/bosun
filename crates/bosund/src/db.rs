@@ -36,6 +36,14 @@ pub fn new_id(prefix: &str) -> String {
     format!("{prefix}_{}", &hex[..12])
 }
 
+/// What a message says when the daemon stopped while its turn waited for a usage limit.
+pub fn limit_interrupted(resets_at: Option<i64>) -> String {
+    format!(
+        "Interrupted: the daemon stopped while this waited for the usage limit{}. Send it again.",
+        resets_at.map(|t| format!(" (resets {})", local_time(t))).unwrap_or_default()
+    )
+}
+
 /// A time as the owner reads it: "3:00 pm", with the day when it is not today.
 pub fn local_time(ms: i64) -> String {
     let tz: chrono_tz::Tz = crate::routines::host_timezone().parse().unwrap_or(chrono_tz::UTC);
@@ -1053,10 +1061,7 @@ impl Db {
             })?
             .map(|p| serde_json::from_str::<serde_json::Value>(&p).ok().and_then(|v| v["resets_at"].as_i64()));
             let message = match waited {
-                Some(resets_at) => format!(
-                    "Interrupted: the daemon stopped while this waited for the usage limit{}. Send it again.",
-                    resets_at.map(|t| format!(" (resets {})", local_time(t))).unwrap_or_default()
-                ),
+                Some(resets_at) => limit_interrupted(resets_at),
                 None => "Interrupted: the daemon stopped during this turn.".into(),
             };
             m.blocks.push(Block::Error { message });

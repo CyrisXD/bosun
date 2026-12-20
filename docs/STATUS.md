@@ -26,6 +26,38 @@ Updated 2026-12-20. Launch work follows `docs/LAUNCH-PLAN.md` (v1 beta, phases 1
 
 The computer work that was not committed when phase 2 started is on `main`: `8aebffa` (desktops with a live screen, seats and control leases) and `b1fd87d` (M8 follow-up: shell and desktop in separate containers). There is no `wip/computers` branch. Nothing was pushed; the repo has no remote.
 
+## The whole check on Linux, before the first CI run (2026-12-20)
+No GitHub workflow has run yet (CI runs on pull requests and by hand; the release workflow on a
+tag). So the Linux half of CI was run here: `pnpm check` in the packaging container (Debian 12,
+arm64) as an ordinary user with `zip` installed, as a GitHub runner has. It passes, and the Rust
+tests pass a second time. What it found:
+- **A limit wait looped when the daemon stopped.** Stopping the daemon ended the wait for a
+  usage limit as if the limit had reset, so the turn started the agent again, hit the limit,
+  and went round until the process was gone; the card closed as "resumed", so the next start
+  could not say what the turn had waited for. Now the turn ends with the same line the next
+  start writes ("Interrupted: the daemon stopped while this waited for the usage limit…").
+- **A pasted sign-in code could be lost.** `claude setup-token` prints the token and exits; when
+  the exit was seen before the last of its screen was read, the token was missed and the card
+  said the sign-in failed. The screen is now read until the terminal closes (two seconds at most).
+- The list of an agent's models was kept by program only, so one program standing in for two
+  agents (the tests' stand-in for Pi and Antigravity) could answer with the other's list. Kept
+  by agent and program now.
+- A Linux-only clippy lint in `pane.rs`; a test that made its bad tarball with BSD tar's `-s`
+  (GNU tar reads that as another option) now makes it with Python.
+- Both workflows pass `actionlint`. The patched `msb` in `third_party/microsandbox/dist` matches
+  the pin in `vm.rs`, so `build.sh publish` uploads it without a rebuild.
+- Not run as root: a test that takes write permission from a folder means nothing to root.
+
+The end-to-end run on a busy Mac then found two more, in the app:
+- **A starting daemon had ten seconds.** A demo daemon seeds its data before it answers (7 s
+  with six starting at once), so demo mode could open on "The demo daemon did not start". The
+  app now waits thirty seconds while the daemon is alive, three once it has gone.
+- **An older answer could stay on screen.** Two change signals close together started two reads
+  of the same topic; answered out of order, the older list won (a sign-in menu without the
+  sign-in just added). One read of a topic at a time now, and a signal during a read asks for
+  one more after it.
+- `pnpm check` passes on macOS and Linux; the full e2e passes twice in a row (83 passed).
+
 ## Launch phases 6, 8 and 9: Linux desktop, the install count, reports, the launch pieces (2026-12-20)
 **Linux desktop (phase 6).** Looked at on a real Ubuntu 26.04 desktop (arm64, GNOME on Wayland),
 with the `.deb` built here.

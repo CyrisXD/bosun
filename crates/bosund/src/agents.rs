@@ -950,6 +950,12 @@ impl Daemon {
         let wake = resets_at.map(|t| t + 5_000).unwrap_or(now + LIMIT_RETRY_MS);
         let answer = self.wait_card_as(&card_id, Some(wake), "resumed").await;
         lock(&self.agents.limited).remove(&bot.id);
+        // The daemon is stopping, which ends the wait early: going again now would start the
+        // agent over and over until the process is gone. The message says what the next start
+        // would say.
+        if self.shutdown.is_cancelled() {
+            return After::Stop(crate::db::limit_interrupted(resets_at));
+        }
         self.set_going(&bot.id, BotStatus::Thinking);
         self.hub.changed("bots");
         match answer.as_str() {

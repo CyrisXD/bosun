@@ -782,11 +782,9 @@ impl Daemon {
             out.push_str(&format!("\nThe page did not load: {failed}"));
             // A server the agent started itself lives in its own VM or Linux sandbox, which the
             // owner's browser cannot reach: run commands start on this machine instead.
-            let walled = match self.isolation_of(&bot).as_str() {
-                crate::isolation::VM => true,
-                crate::isolation::SANDBOXED => cfg!(target_os = "linux"),
-                _ => false,
-            };
+            let level = self.isolation_of(&bot);
+            let walled = level == crate::isolation::VM
+                || (cfg!(target_os = "linux") && level == crate::isolation::SANDBOXED);
             let local = reqwest::Url::parse(&t.url)
                 .ok()
                 .is_some_and(|u| u.host_str().is_some_and(|h| is_local_host(h.trim_matches(['[', ']']))));

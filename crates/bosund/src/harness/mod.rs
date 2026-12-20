@@ -235,13 +235,17 @@ impl Daemon {
         if !matches!(harness, "pi" | "antigravity") || self.config.demo {
             return Some(vec![]);
         }
-        type Kept =
-            std::collections::HashMap<PathBuf, (std::time::Instant, Option<Vec<bosun_proto::ServedModel>>)>;
+        type Kept = std::collections::HashMap<
+            (String, PathBuf),
+            (std::time::Instant, Option<Vec<bosun_proto::ServedModel>>),
+        >;
         static KEPT: std::sync::LazyLock<tokio::sync::Mutex<Kept>> =
             std::sync::LazyLock::new(Default::default);
         let mut kept = KEPT.lock().await;
         let bin = self.agent_bin(harness);
-        if let Some((at, list)) = kept.get(&bin) {
+        // By agent as well as program: one program can stand in for two agents (the tests' does).
+        let key = (harness.to_string(), bin.clone());
+        if let Some((at, list)) = kept.get(&key) {
             let full = list.as_ref().is_some_and(|l| !l.is_empty());
             let ttl = std::time::Duration::from_secs(if full { 300 } else { 30 });
             if at.elapsed() < ttl {
@@ -252,7 +256,7 @@ impl Daemon {
             "antigravity" => antigravity::list_models(&bin, None).await,
             _ => pi::list_models(&bin, None).await,
         };
-        kept.insert(bin, (std::time::Instant::now(), list.clone()));
+        kept.insert(key, (std::time::Instant::now(), list.clone()));
         list
     }
 

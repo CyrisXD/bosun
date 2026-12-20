@@ -189,8 +189,12 @@ async function startLocalDaemon(appPath: string, resourcesPath: string, mode: Mo
   const pid = started.pid
   let gone = false
   started.once('exit', () => (gone = true))
-  for (let i = 0; i < 100; i++) {
+  // Thirty seconds while it is still starting: a demo seeds its data before it answers, which
+  // takes a few seconds on a quick machine and far longer on a slow or busy one. Three more
+  // seconds once it has gone, for the one it gave way to.
+  for (let i = 0, after = 0; i < 300 && after < 30; i++) {
     await new Promise((r) => setTimeout(r, 100))
+    if (gone) after++
     const ep = readEndpoint(home)
     // Ours, or, when ours gave way to one that had the port first (the start-at-login service
     // bringing its own back), that one.

@@ -445,14 +445,19 @@ async fn skills_are_imported_from_folders_zips_github_and_claude_but_nothing_esc
     assert!(!home.path().join("library/skills/brand/README.md").exists());
     // A tarball with a path that climbs out is refused.
     std::fs::write(src.path().join("gh/escape.txt"), "x").unwrap();
-    tar(&[
-        "-czPf",
-        tarball.to_str().unwrap(),
-        "-s",
-        ",^escape.txt,../escape.txt,",
-        "owner-skills-abc123",
-        "escape.txt",
-    ]);
+    // Written with Python: renaming a member is spelt differently by BSD and GNU tar.
+    let py = format!(
+        "import tarfile\nt=tarfile.open({:?},'w:gz')\nt.add('owner-skills-abc123')\nt.add('escape.txt','../escape.txt')\nt.close()",
+        tarball.display().to_string()
+    );
+    assert!(
+        Command::new("python3")
+            .current_dir(src.path().join("gh"))
+            .args(["-I", "-c", &py])
+            .status()
+            .unwrap()
+            .success()
+    );
     let e = import("https://github.com/owner/skills/tree/main/skills/brand".into()).await.unwrap_err();
     assert!(e.message.contains("refused"), "{e:?}");
     assert!(import("https://github.com/owner/skills/tree/main/../x".into()).await.is_err());

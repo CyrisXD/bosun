@@ -222,10 +222,17 @@ impl Daemon {
                     let _ = writer.flush();
                 }
                 _ = &mut ended => {
-                    // The last of its screen may still be on its way.
-                    while let Ok(chunk) = screen.try_recv() {
-                        seen.push_str(&chunk);
-                    }
+                    // The last of its screen may still be on its way: read until the terminal
+                    // closes (the reader may not have handed over what it printed last).
+                    let rest = async {
+                        while let Some(chunk) = screen.recv().await {
+                            seen.push_str(&chunk);
+                            if find_token(&screen_text(&seen)).is_some() {
+                                break;
+                            }
+                        }
+                    };
+                    let _ = tokio::time::timeout(std::time::Duration::from_secs(2), rest).await;
                     break find_token(&screen_text(&seen));
                 }
                 _ = self.shutdown.cancelled() => break None,

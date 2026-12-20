@@ -108,7 +108,7 @@ jobs:
       - name: Checksums
         working-directory: files
         run: |
-          sha256sum * > SHA256SUMS
+          sha256sum -- * > SHA256SUMS
           cat SHA256SUMS
       - name: Draft the release
         working-directory: files

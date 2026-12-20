@@ -77,6 +77,9 @@ pub struct Config {
     /// The Pi program (`pi`). Tests point this at the fake agent, which speaks Pi's JSON mode
     /// when started with `--mode json`.
     pub pi_bin: PathBuf,
+    /// Google's Antigravity CLI (`agy`). Tests point this at the fake agent, which speaks ACP
+    /// when started with `acp`.
+    pub agy_bin: PathBuf,
     /// Claude Code's config dir for the default account (`CLAUDE_CONFIG_DIR`). `None` = `~`.
     pub claude_config_dir: Option<PathBuf>,
     /// Codex's home for the default account (`CODEX_HOME`). `None` = `~/.codex`.
@@ -169,6 +172,7 @@ impl Config {
             claude_bin: PathBuf::from("claude"),
             codex_bin: PathBuf::from("codex"),
             pi_bin: PathBuf::from("pi"),
+            agy_bin: PathBuf::from("agy"),
             claude_config_dir: None,
             codex_home: None,
             uv_bin: None,
@@ -246,6 +250,9 @@ impl Config {
         }
         if let Some(pi) = std::env::var_os("BOSUN_PI") {
             c.pi_bin = PathBuf::from(pi);
+        }
+        if let Some(agy) = std::env::var_os("BOSUN_AGY") {
+            c.agy_bin = PathBuf::from(agy);
         }
         if let Some(ms) = std::env::var("BOSUN_MCP_KEEPALIVE_MS").ok().and_then(|v| v.parse::<u64>().ok()) {
             // 0 turns the stream off. Anything else is kept between a second and five minutes.
@@ -337,6 +344,7 @@ impl Config {
                 c.claude_bin = fake.clone();
                 c.codex_bin = fake.clone();
                 c.pi_bin = fake.clone();
+                c.agy_bin = fake.clone();
             }
         }
         c

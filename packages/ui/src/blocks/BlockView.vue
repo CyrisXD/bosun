@@ -22,7 +22,7 @@ defineProps<{ block: Block; accent?: string }>()
 defineEmits<{ 'show-earlier': []; 'library-undo': []; answer: [cardId: string, answer: string]; 'open-url': [url: string]; 'open-worker': [workerId: string]; 'review-worker': [workerId: string] }>()
 const open = ref(false)
 const STATUS: Record<string, string> = { needs_you: 'Needs you', in_progress: 'In progress', waiting: 'Waiting', done: 'Done' }
-const AGENTS: Record<string, string> = { claude: 'Claude Code', codex: 'Codex', pi: 'Pi', fake: 'Claude Code' }
+const AGENTS: Record<string, string> = { claude: 'Claude Code', codex: 'Codex', pi: 'Pi', antigravity: 'Antigravity', fake: 'Claude Code' }
 </script>
 
 <template>

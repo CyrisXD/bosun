@@ -19,7 +19,7 @@ const emit = defineEmits<{
 
 const open = ref(false)
 defineExpose({ show: () => (open.value = true) })
-const AGENT: Record<string, string> = { claude: 'Claude Code', codex: 'Codex', pi: 'Pi', fake: 'Fake harness' }
+const AGENT: Record<string, string> = { claude: 'Claude Code', codex: 'Codex', pi: 'Pi', antigravity: 'Antigravity', fake: 'Fake harness' }
 const agentName = (h: string): string => AGENT[h] ?? h
 
 // ---- what is saved ----

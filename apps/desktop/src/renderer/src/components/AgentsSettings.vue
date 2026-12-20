@@ -172,7 +172,7 @@ const CARD = 'rounded-xl border border-border px-4 py-3'
             </div>
           </div>
           <button
-            v-if="a.can_sign_in && a.state !== 'missing'" type="button" class="mt-1 flex h-8 items-center gap-1.5 text-[13px] text-muted-foreground hover:text-foreground disabled:opacity-50"
+            v-if="a.can_sign_in && a.state !== 'missing' && a.harness !== 'antigravity'" type="button" class="mt-1 flex h-8 items-center gap-1.5 text-[13px] text-muted-foreground hover:text-foreground disabled:opacity-50"
             :disabled="signin?.state === 'waiting'" data-testid="agent-signin-add" @click="signIn(a.harness, null)">
             <Plus :size="14" />Add another sign-in
           </button>

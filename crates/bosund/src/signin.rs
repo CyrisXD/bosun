@@ -134,6 +134,28 @@ pub fn claude_identity(status_json: &str) -> Identity {
 }
 
 /// The plan as people say it: "max" → "Max".
+/// Who `agy login --status` says is signed in: the first email address in what it prints, and
+/// the plan when it names one.
+pub fn agy_identity(text: &str) -> Identity {
+    let email = text
+        .split(|c: char| c.is_whitespace() || matches!(c, '(' | ')' | '<' | '>' | ',' | '"' | '\''))
+        .map(|w| w.trim_end_matches(['.', ':']))
+        .find(|w| w.contains('@') && w.contains('.') && !w.starts_with('@'))
+        .unwrap_or("")
+        .to_string();
+    let lower = text.to_lowercase();
+    let plan = ["ultra", "pro", "free"]
+        .iter()
+        .find(|p| {
+            lower.contains(&format!("ai {p}"))
+                || lower.contains(&format!("{p} plan"))
+                || lower.contains(&format!("tier: {p}"))
+        })
+        .map(|p| p.to_string())
+        .unwrap_or_default();
+    Identity { email, plan }
+}
+
 fn plan_label(plan: &str) -> String {
     let mut c = plan.chars();
     c.next().map(|f| f.to_uppercase().chain(c).collect()).unwrap_or_default()
@@ -174,9 +196,13 @@ impl Daemon {
         match harness {
             "claude" => Ok((self.agent_bin("claude"), "CLAUDE_CONFIG_DIR")),
             "codex" => Ok((self.agent_bin("codex"), "CODEX_HOME")),
+            // agy keeps its sign-in where `agy login` puts it (the system keyring): no folder.
+            "antigravity" => Ok((self.agent_bin("antigravity"), "")),
             // Tests: the fake agent signs in the way Claude Code does.
             "fake" if self.config.fake_harness.is_some() => Ok((self.agent_bin("fake"), "CLAUDE_CONFIG_DIR")),
-            other => Err(RpcErr::invalid(format!("{other} has no sign-in: use claude or codex"))),
+            other => {
+                Err(RpcErr::invalid(format!("{other} has no sign-in: use claude, codex or antigravity")))
+            }
         }
     }
 
@@ -210,6 +236,31 @@ impl Daemon {
                     .and_then(|v| v.get("loggedIn").and_then(Value::as_bool))
                     .unwrap_or(false);
                 (logged_in, claude_identity(&text))
+            }
+            _ => (false, Identity::default()),
+        }
+    }
+
+    /// Whether Antigravity is signed in on this computer (`agy login --status`), and as whom when
+    /// it says. Only the computer's own sign-in counts: Bosun makes no Antigravity folders.
+    pub(crate) async fn agy_signed_in(&self, dir: Option<&Path>) -> (bool, Identity) {
+        if dir.is_some() {
+            return (false, Identity::default());
+        }
+        let mut cmd = Command::new(self.agent_bin("antigravity"));
+        cmd.args(["login", "--status"])
+            .env("AGY_CLI_DISABLE_AUTO_UPDATE", "true")
+            .current_dir(std::env::temp_dir())
+            .stdin(Stdio::null())
+            .kill_on_drop(true);
+        match tokio::time::timeout(CLI_TIMEOUT, cmd.output()).await {
+            Ok(Ok(out)) if out.status.success() => {
+                let text = format!(
+                    "{}\n{}",
+                    String::from_utf8_lossy(&out.stdout),
+                    String::from_utf8_lossy(&out.stderr)
+                );
+                (true, agy_identity(&text))
             }
             _ => (false, Identity::default()),
         }
@@ -284,6 +335,11 @@ impl Daemon {
     /// in again; `Some(Some(a))` signs `a`'s folder in again.
     fn signin_begin(self: &Arc<Self>, harness: &str, again: Option<Option<Account>>) -> RpcResult<SignIn> {
         let (bin, dir_var) = self.cli_for(harness)?;
+        if harness == "antigravity" && !matches!(again, Some(None)) {
+            return Err(RpcErr::refused(
+                "Antigravity uses this computer's own Google sign-in. Use Sign in on its System default.",
+            ));
+        }
         {
             // One sign-in per agent at a time: another start gets the one that is waiting.
             // Finished ones are kept ten minutes for the app to show.
@@ -335,15 +391,17 @@ impl Daemon {
         let url_file = root.join("signin-url");
 
         let mut cmd = Command::new(&bin);
-        if harness == "codex" {
+        if matches!(harness, "codex" | "antigravity") {
             cmd.arg("login");
         } else {
             cmd.args(["auth", "login", "--claudeai"]);
         }
-        match &dir {
-            Some(dir) => cmd.env(dir_var, dir),
-            None => cmd.env_remove(dir_var),
-        };
+        if !dir_var.is_empty() {
+            match &dir {
+                Some(dir) => cmd.env(dir_var, dir),
+                None => cmd.env_remove(dir_var),
+            };
+        }
         cmd.env("BROWSER", &script)
             .env("BOSUN_SIGNIN_URL_FILE", &url_file)
             .env("BOSUN_SIGNIN_OPEN", self.config.open_bin.clone().unwrap_or_default())
@@ -478,7 +536,7 @@ impl Daemon {
     /// The owner's own sign-in of each agent that has one: what a bot without an account uses.
     pub async fn default_accounts(&self) -> Vec<bosun_proto::DefaultAccount> {
         let mut out = Vec::new();
-        for harness in ["claude", "codex"] {
+        for harness in ["claude", "codex", "antigravity"] {
             let who = self.signin_identity(harness, None).await;
             out.push(bosun_proto::DefaultAccount {
                 harness: harness.into(),
@@ -493,6 +551,7 @@ impl Daemon {
     pub async fn signin_identity(&self, harness: &str, dir: Option<&Path>) -> Identity {
         match harness {
             "claude" | "fake" => self.claude_signed_in(harness, dir).await.1,
+            "antigravity" => self.agy_signed_in(dir).await.1,
             "codex" => {
                 let home = dir.map(Path::to_path_buf).or_else(|| self.own_setup("codex"));
                 home.and_then(|h| std::fs::read_to_string(h.join("auth.json")).ok())
@@ -566,6 +625,13 @@ impl Daemon {
         lock(&self.agents.who).clear();
         let who = match harness {
             "codex" => self.signin_identity(harness, dir).await,
+            "antigravity" => {
+                let (ok, who) = self.agy_signed_in(dir).await;
+                if !ok {
+                    return Err("the sign-in finished, but agy still says it is signed out".into());
+                }
+                who
+            }
             _ => {
                 let (ok, who) = self.claude_signed_in(harness, dir).await;
                 if !ok {

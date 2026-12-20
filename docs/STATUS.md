@@ -1,6 +1,6 @@
 # Bosun status
 
-Updated 2026-12-19. Launch work follows `docs/LAUNCH-PLAN.md` (v1 beta, phases 1 to 9).
+Updated 2026-12-20. Launch work follows `docs/LAUNCH-PLAN.md` (v1 beta, phases 1 to 9).
 
 | Milestone | Status | Notes |
 |---|---|---|
@@ -25,6 +25,25 @@ Updated 2026-12-19. Launch work follows `docs/LAUNCH-PLAN.md` (v1 beta, phases 1
 | M18 Finish | done | The whole app ran once more with screenshots on (desktop 18 passed, phone 1 passed) and every picture in `docs/screenshots` is from that run, except the six simulator pictures from M17's trial. The "Remove first" pass over the phase 2 screens took out two things: the header's worker chip while the panel is open (the panel says it), and a second "Project" heading in a project's settings list; what was kept on purpose is listed in `docs/DESIGN.md`. `docs/PROTOCOL.md` names all 112 methods (the 14 from M1 to M3 that it never named have a table now) and every change topic the daemon sends; `docs/DESIGN.md` describes the phase 2 layout. Gaps: the review was done from screenshots, not by using the app with real agents; no new features, by the plan |
 
 The computer work that was not committed when phase 2 started is on `main`: `8aebffa` (desktops with a live screen, seats and control leases) and `b1fd87d` (M8 follow-up: shell and desktop in separate containers). There is no `wip/computers` branch. Nothing was pushed; the repo has no remote.
+
+## Antigravity as an agent (2026-12-20)
+- New agent **Antigravity**: Google's `agy` CLI through `agy acp` (the Agent Client Protocol),
+  learned from Rakazo's `antigravity-agent.ts`. It runs on this computer's own Google sign-in, so
+  a free, Google AI Pro or AI Ultra plan pays (a Gemini API key or Vertex set in agy's own
+  settings also work). Accounts shows it with Install (Google's installer, `~/.local/bin/agy`),
+  Update (`agy update`) and Sign in (`agy login`, which opens Google in the browser).
+- A turn opens or resumes agy's session with Bosun's MCP server and the agent's others, appends
+  Bosun's instructions (`_meta.antigravity.systemPrompt.append`) and sets the exact model,
+  thinking level and mode. Auto approval is agy's Auto mode. What agy asks becomes a card, named
+  `shell`/`edit` like Codex's, so one rule covers both. Text, tool steps, context size and usage
+  (cached tokens apart) come back as with the other agents. A quota error waits for the limit.
+- Models come from `agy models`. Thinking levels: none, low, medium, high, xhigh (agy's
+  Extra), max.
+- Gaps: on the host only (Sandboxed and VM are refused with what to do, because agy keeps its
+  sign-in in the system keyring); no workers; one sign-in per computer (no second Antigravity
+  account); no Gemini API key through Bosun's proxy. Tested against a fake `agy acp`
+  (`tests/m43_antigravity.rs`); the real run is `cargo test -p bosund --test smoke_real
+  antigravity -- --ignored` after `agy login`.
 
 ## Demo: a calm Product section for screenshots (2026-12-20)
 - The demo opens on a new **Product** section: six agents in three folders (Engineering: Forge,

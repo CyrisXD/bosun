@@ -877,6 +877,12 @@ impl Daemon {
     /// The fence for one run of `bot`'s agent, or `None` when it runs on the host. Refuses a
     /// level this machine cannot run, rather than running it unwalled.
     pub async fn fence_for(&self, bot: &Bot, place: RunPlace<'_>) -> RpcResult<Option<Fence>> {
+        // agy keeps its Google sign-in in the system keyring, which a wall would cut it off from.
+        if place.harness == "antigravity" && self.isolation_of(bot) != HOST {
+            return Err(RpcErr::refused(
+                "Antigravity runs on this computer only for now. In this agent's Isolation settings, pick On this computer.",
+            ));
+        }
         match self.isolation_of(bot).as_str() {
             HOST => return Ok(None),
             SANDBOXED => {}

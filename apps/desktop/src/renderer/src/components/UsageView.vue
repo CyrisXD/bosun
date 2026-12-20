@@ -42,7 +42,7 @@ const shownTables = computed(() => tables.value.filter((t) => t.id !== 'accounts
 const accounts = computed(() => accountNames())
 
 // ---- accounts: OpenRouter balances and the limits the CLIs reported ----
-const AGENT: Record<string, string> = { claude: 'Claude Code', codex: 'Codex', pi: 'Pi' }
+const AGENT: Record<string, string> = { claude: 'Claude Code', codex: 'Codex', pi: 'Pi', antigravity: 'Antigravity' }
 const balances = computed(() =>
   pageHosts().flatMap((h) =>
     h.accounts

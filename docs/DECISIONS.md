@@ -2206,3 +2206,11 @@ agent can't clone a repo inside the project; outside it (temp) it can.
 Devices connect over `ws://`. On loopback and Tailscale (WireGuard) that is private. On any other
 address the pairing link still works but comes with a warning; refusing would break pairing on a
 home network the owner trusts. TLS can come later without changing links.
+
+## Antigravity through ACP, on the computer's own sign-in (2026-12-20)
+`agy acp` gives what `agy -p` does not: permission requests Bosun can answer with cards, a
+system prompt appended per session, model and thinking set per session, and session resume. Its
+own tools stay on, as with Claude Code and Codex (Rakazo turns them off; Bosun's agents code).
+agy's sign-in lives in the system keyring and `agy login` has no folder flag, so Bosun uses the
+computer's own sign-in only: no Bosun-made Antigravity accounts, and no sandbox or VM until the
+sign-in can be handed to a walled run.

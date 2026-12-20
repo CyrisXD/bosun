@@ -135,6 +135,8 @@ pub fn levels(harness: &str) -> Vec<String> {
         "claude" => &["low", "medium", "high", "xhigh", "max"],
         "codex" => &["low", "medium", "high"],
         "pi" => &["off", "minimal", "low", "medium", "high", "xhigh"],
+        // agy's `--effort`; each model takes some of them.
+        "antigravity" => &["none", "low", "medium", "high", "xhigh", "max"],
         _ => &["low", "medium", "high"],
     };
     l.iter().map(|s| s.to_string()).collect()
@@ -225,7 +227,7 @@ impl Daemon {
             return Some(vec![]);
         }
         let bin = match harness {
-            "claude" | "codex" | "pi" => self.agent_bin(harness),
+            "claude" | "codex" | "pi" | "antigravity" => self.agent_bin(harness),
             "fake" => self.config.fake_harness.clone()?,
             _ => return Some(vec![]),
         };
@@ -245,6 +247,7 @@ impl Daemon {
         }
         let list = match harness {
             "pi" => crate::harness::pi::list_models(&bin, dir).await,
+            "antigravity" => crate::harness::antigravity::list_models(&bin, dir).await,
             "codex" => codex_models(&bin, dir).await,
             _ => claude_models(&bin, dir).await.map(|l| {
                 // Claude Code takes these names too, though it lists some by version.

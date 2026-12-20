@@ -539,7 +539,7 @@ async fn agents_say_what_they_need_and_install_with_one_click() {
 
     let list = c.call("agent.list", json!({})).await.unwrap();
     let names: Vec<&str> = list.as_array().unwrap().iter().map(|a| a["harness"].as_str().unwrap()).collect();
-    assert_eq!(names, ["claude", "codex", "pi", "fake"]);
+    assert_eq!(names, ["claude", "codex", "pi", "antigravity", "fake"]);
     let claude = state(&list, "claude");
     assert_eq!((claude["state"].as_str(), claude["version"].as_str()), (Some("old"), Some("1.0.3")));
     assert!(claude["hint"].as_str().unwrap().contains("2.0.0"), "{claude}");
@@ -550,6 +550,9 @@ async fn agents_say_what_they_need_and_install_with_one_click() {
     );
     let pi = state(&list, "pi");
     assert_eq!((pi["state"].as_str(), pi["version"].as_str()), (Some("ready"), Some("9.9.9")));
+    // Antigravity installs with Google's own installer, not npm, and signs in with Google.
+    let agy = state(&list, "antigravity");
+    assert_eq!((agy["can_install"].as_bool(), agy["can_sign_in"].as_bool()), (Some(true), Some(true)));
 
     // One click installs it, in the background, with what it printed.
     let job = c.call("agent.install", json!({ "harness": "codex" })).await.unwrap();

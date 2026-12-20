@@ -14,7 +14,8 @@ use serde_json::json;
 async fn start_real(home: &std::path::Path) -> bosund::Handle {
     start_with(home, |c| {
         let real = bosund::Config::for_home(home);
-        (c.claude_bin, c.codex_bin, c.pi_bin) = (real.claude_bin, real.codex_bin, real.pi_bin);
+        (c.claude_bin, c.codex_bin, c.pi_bin, c.agy_bin) =
+            (real.claude_bin, real.codex_bin, real.pi_bin, real.agy_bin);
     })
     .await
 }
@@ -54,6 +55,13 @@ async fn claude_code_round_trips_pong() {
 #[ignore = "spends real Codex quota"]
 async fn codex_round_trips_pong() {
     pong("codex").await;
+}
+
+/// On the Google sign-in of this computer (`agy login`): the subscription, not an API key.
+#[tokio::test]
+#[ignore = "spends real Antigravity quota"]
+async fn antigravity_round_trips_pong() {
+    pong("antigravity").await;
 }
 
 /// M4: a real Claude Code worker writes a file in its own worktree and exits. The bot that starts

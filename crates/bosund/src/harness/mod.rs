@@ -3,6 +3,7 @@
 //! A harness runs one chat turn in structured (non-interactive) mode and reports what happens as
 //! [`HarnessEvent`]s. Interactive runs in a terminal (workers) live in the `workers` module.
 
+pub mod antigravity;
 pub mod claude;
 pub mod codex;
 pub mod pi;
@@ -207,7 +208,7 @@ pub(crate) fn summarize_input(input: &serde_json::Value) -> String {
 }
 
 impl Daemon {
-    /// The harness called `name`: "claude", "codex", "pi", or "fake" when a fake binary is configured.
+    /// The harness called `name`: "claude", "codex", "pi", "antigravity", or "fake" when a fake binary is configured.
     pub fn harness(&self, name: &str) -> RpcResult<Arc<dyn Harness>> {
         // A demo's bots say Claude Code or Codex, but every turn is the fake agent.
         let name = if self.config.demo { "fake" } else { name };
@@ -215,6 +216,9 @@ impl Daemon {
             "claude" => Ok(Arc::new(claude::ClaudeHarness::new("claude", self.agent_bin("claude")))),
             "codex" => Ok(Arc::new(codex::CodexHarness::new(self.agent_bin("codex")))),
             "pi" => Ok(Arc::new(pi::PiHarness::new(self.agent_bin("pi")))),
+            "antigravity" => {
+                Ok(Arc::new(antigravity::AntigravityHarness::new(self.agent_bin("antigravity"))))
+            }
             "fake" => match &self.config.fake_harness {
                 Some(bin) => Ok(Arc::new(claude::ClaudeHarness::new("fake", bin.clone()))),
                 None => Err(RpcErr::invalid("the fake harness is not configured")),
@@ -228,7 +232,7 @@ impl Daemon {
     /// is not installed. Kept five minutes (thirty seconds when empty); calls at the same time
     /// share one run.
     pub async fn harness_models(&self, harness: &str) -> Option<Vec<bosun_proto::ServedModel>> {
-        if harness != "pi" || self.config.demo {
+        if !matches!(harness, "pi" | "antigravity") || self.config.demo {
             return Some(vec![]);
         }
         type Kept =
@@ -236,7 +240,7 @@ impl Daemon {
         static KEPT: std::sync::LazyLock<tokio::sync::Mutex<Kept>> =
             std::sync::LazyLock::new(Default::default);
         let mut kept = KEPT.lock().await;
-        let bin = self.agent_bin("pi");
+        let bin = self.agent_bin(harness);
         if let Some((at, list)) = kept.get(&bin) {
             let full = list.as_ref().is_some_and(|l| !l.is_empty());
             let ttl = std::time::Duration::from_secs(if full { 300 } else { 30 });
@@ -244,13 +248,16 @@ impl Daemon {
                 return list.clone();
             }
         }
-        let list = pi::list_models(&bin, None).await;
+        let list = match harness {
+            "antigravity" => antigravity::list_models(&bin, None).await,
+            _ => pi::list_models(&bin, None).await,
+        };
         kept.insert(bin, (std::time::Instant::now(), list.clone()));
         list
     }
 
     pub fn harness_names(&self) -> Vec<&'static str> {
-        let mut names = vec!["claude", "codex", "pi"];
+        let mut names = vec!["claude", "codex", "pi", "antigravity"];
         if self.config.fake_harness.is_some() {
             names.push("fake");
         }

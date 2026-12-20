@@ -563,6 +563,9 @@ impl Daemon {
             "pi" => Err(RpcErr::invalid(
                 "Pi cannot run workers yet. Pick Claude Code or Codex as the worker harness in the agent's Workers settings.",
             )),
+            "antigravity" => Err(RpcErr::invalid(
+                "Antigravity cannot run workers yet. Pick Claude Code or Codex as the worker harness in the agent's Workers settings.",
+            )),
             other => Err(RpcErr::invalid(format!("no worker support for harness {other}"))),
         }
     }

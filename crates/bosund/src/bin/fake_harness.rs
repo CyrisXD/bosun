@@ -37,6 +37,14 @@
 //! Bosun as Bash/Edit/Write or an MCP tool's name) and `[[api]]` (one call to the extension's
 //! provider with `$BOSUN_API_TOKEN`).
 //!
+//! Started with `acp` it plays Antigravity's `agy acp` instead: ACP over stdin/stdout, with
+//! `[[say]]`, `[[args]]`, `[[mcp]]` (the servers of the session), `[[do]]`/`[[show]]`, `[[error]]`,
+//! `[[config]]` (the model, thinking level and mode set), `[[system]]` (the system prompt
+//! appended), `[[permission:COMMAND]]` (asks the client to run a command, replies
+//! "allowed"/"denied") and `[[limit]]` (the prompt fails as an exhausted quota does). A file
+//! `agy-signed-out` in `BOSUN_FAKE_STATE` makes every session fail as agy does signed out.
+//! `login --status` and `models` answer as agy does.
+//!
 //! With `BOSUN_FAKE_SCENES` set a few plain sentences are scripted too, so demos and app tests read like a real chat:
 //! "status report" (table, chart and PR card), "should we ship" (a decision card), "track X" (an
 //! item), "start a worker to X" and the answer to a card.
@@ -867,6 +875,23 @@ async fn main() {
     if argv.first().map(String::as_str) == Some("setup-token") {
         std::process::exit(fake_setup_token());
     }
+    if argv.first().map(String::as_str) == Some("acp") {
+        return acp_server(&argv).await;
+    }
+    if argv.first().map(String::as_str) == Some("login") && argv.iter().any(|a| a == "--status") {
+        if state_dir().join("agy-signed-out").exists() {
+            eprintln!("Error: not signed in; run 'agy login' to sign in");
+            std::process::exit(1);
+        }
+        println!("Signed in as owner@example.com (Google AI Pro)");
+        return;
+    }
+    if argv.first().map(String::as_str) == Some("models") {
+        println!("Fetching available models...");
+        println!("fake-gemini       Fake Gemini");
+        println!("fake-gemini-mini  Fake Gemini Mini");
+        return;
+    }
     if argv.first().map(String::as_str) == Some("--mcp-server") {
         return mcp_server();
     }
@@ -1068,4 +1093,179 @@ async fn pi_turn(argv: &[String]) {
         "usage": { "input": prompt.len() / 4 + 1, "output": full.len() / 4 + 1, "cacheRead": 0, "cacheWrite": 0, "cost": { "total": 0.0 } } } }));
     emit(json!({ "type": "agent_end" }));
     emit(json!({ "type": "agent_settled", "aborted": false }));
+}
+
+/// `agy acp`: one ACP connection on stdin and stdout.
+async fn acp_server(argv: &[String]) {
+    use tokio::io::AsyncBufReadExt;
+    let mut lines = tokio::io::BufReader::new(tokio::io::stdin()).lines();
+    let send = |v: Value| emit(v);
+    let options = |model: &str, level: &str, mode: &str| {
+        json!([
+            { "id": "model", "name": "Model", "category": "model", "type": "select", "currentValue": model,
+              "options": [{ "value": "fake-gemini", "name": "Fake Gemini" }, { "value": "fake-gemini-mini", "name": "Fake Gemini Mini" }] },
+            { "id": "thought_level", "name": "Thinking", "category": "thought_level", "type": "select", "currentValue": level,
+              "options": [{ "value": "low", "name": "Low" }, { "value": "high", "name": "High" }, { "value": "extra", "name": "Extra" }] },
+            { "id": "mode", "name": "Mode", "category": "mode", "type": "select", "currentValue": mode,
+              "options": [{ "value": "default", "name": "Default" }, { "value": "auto", "name": "Auto" }] },
+        ])
+    };
+    let (mut model, mut level, mut mode) =
+        ("fake-gemini".to_string(), "low".to_string(), "default".to_string());
+    let mut servers: Vec<Value> = vec![];
+    let mut system = String::new();
+    let mut next_id = 1000u64;
+    while let Ok(Some(line)) = lines.next_line().await {
+        let Ok(v) = serde_json::from_str::<Value>(&line) else { continue };
+        let id = v["id"].clone();
+        let p = &v["params"];
+        match v["method"].as_str().unwrap_or("") {
+            "initialize" => send(json!({ "jsonrpc": "2.0", "id": id, "result": {
+                "protocolVersion": 1,
+                "agentCapabilities": { "loadSession": true, "sessionCapabilities": { "resume": {} }, "mcpCapabilities": { "http": true },
+                    "_meta": { "antigravity": { "systemPrompt": { "append": true }, "turnUsage": true } } },
+                "agentInfo": { "name": "Antigravity ACP Server", "version": "9.9.9" },
+                "authMethods": [{ "id": "oauth-personal", "name": "Continue with Google" }] } })),
+            m @ ("session/new" | "session/resume") => {
+                if state_dir().join("agy-signed-out").exists() {
+                    send(
+                        json!({ "jsonrpc": "2.0", "id": id, "error": { "code": -32000, "message": "Authentication required" } }),
+                    );
+                    continue;
+                }
+                servers = p["mcpServers"].as_array().cloned().unwrap_or_default();
+                system =
+                    p["_meta"]["antigravity"]["systemPrompt"]["append"].as_str().unwrap_or("").to_string();
+                let sid = if m == "session/new" {
+                    uuid::Uuid::new_v4().to_string()
+                } else {
+                    p["sessionId"].as_str().unwrap_or("").to_string()
+                };
+                send(
+                    json!({ "jsonrpc": "2.0", "id": id, "result": { "sessionId": sid, "configOptions": options(&model, &level, &mode) } }),
+                );
+            }
+            "session/set_config_option" => {
+                let value = p["value"].as_str().unwrap_or("").to_string();
+                match p["configId"].as_str().unwrap_or("") {
+                    "model" => model = value,
+                    "thought_level" => level = value,
+                    "mode" => mode = value,
+                    _ => {}
+                }
+                send(
+                    json!({ "jsonrpc": "2.0", "id": id, "result": { "configOptions": options(&model, &level, &mode) } }),
+                );
+            }
+            "session/prompt" => {
+                let sid = p["sessionId"].as_str().unwrap_or("").to_string();
+                let prompt: String =
+                    p["prompt"].as_array().into_iter().flatten().filter_map(|b| b["text"].as_str()).collect();
+                let prompt = match prompt.rsplit_once("\n---\n") {
+                    Some((_, after)) => after.to_string(),
+                    None => prompt,
+                };
+                let update = |u: Value| {
+                    emit(
+                        json!({ "jsonrpc": "2.0", "method": "session/update", "params": { "sessionId": sid, "update": u } }),
+                    )
+                };
+                let bosun = servers
+                    .iter()
+                    .find(|s| s["name"] == "bosun")
+                    .and_then(|s| s["url"].as_str())
+                    .unwrap_or("")
+                    .to_string();
+                let (plain, found) = directives(&prompt);
+                let mut parts: Vec<String> = vec![];
+                let mut failed: Option<(i64, String)> = None;
+                for (kind, body) in &found {
+                    let part = match kind.as_str() {
+                        "say" => Some(body.clone()),
+                        "args" => Some(argv.join(" ")),
+                        "mcp" => Some(
+                            servers.iter().filter_map(|s| s["name"].as_str()).collect::<Vec<_>>().join(" "),
+                        ),
+                        "config" => Some(format!("model={model} thinking={level} mode={mode}")),
+                        "system" => Some(system.clone()),
+                        "do" | "show" => {
+                            let (tool, args) = split_tool(body);
+                            update(
+                                json!({ "sessionUpdate": "tool_call", "toolCallId": "t1", "title": format!("bosun_{tool}"), "kind": "other", "status": "in_progress", "rawInput": args }),
+                            );
+                            let result = mcp_call(&bosun, &tool, args).await;
+                            update(
+                                json!({ "sessionUpdate": "tool_call_update", "toolCallId": "t1", "status": "completed" }),
+                            );
+                            let text = match &result {
+                                Ok(t) | Err(t) => t.clone(),
+                            };
+                            (kind == "show" || result.is_err()).then(|| format!("{tool} → {text}"))
+                        }
+                        "permission" => {
+                            next_id += 1;
+                            let call = json!({ "toolCallId": "t2", "title": body, "kind": "execute", "rawInput": { "command": body } });
+                            emit(
+                                json!({ "jsonrpc": "2.0", "id": next_id, "method": "session/request_permission", "params": {
+                                "sessionId": sid, "toolCall": call,
+                                "options": [{ "optionId": "allow", "name": "Allow", "kind": "allow_once" }, { "optionId": "deny", "name": "Deny", "kind": "reject_once" }] } }),
+                            );
+                            // Wait for the client's answer to this request.
+                            let mut verdict = "denied".to_string();
+                            while let Ok(Some(l)) = lines.next_line().await {
+                                let Ok(a) = serde_json::from_str::<Value>(&l) else { continue };
+                                if a["id"].as_u64() == Some(next_id) && a.get("method").is_none() {
+                                    if a["result"]["outcome"]["optionId"] == "allow" {
+                                        verdict = "allowed".into();
+                                        update(
+                                            json!({ "sessionUpdate": "tool_call", "toolCallId": "t2", "title": body, "kind": "execute", "rawInput": { "command": body } }),
+                                        );
+                                    }
+                                    break;
+                                }
+                            }
+                            Some(verdict)
+                        }
+                        "limit" => {
+                            failed = Some((
+                                -32603,
+                                "RESOURCE_EXHAUSTED: You have exhausted your capacity on this model.".into(),
+                            ));
+                            None
+                        }
+                        "error" => {
+                            failed = Some((-32603, body.clone()));
+                            None
+                        }
+                        _ => None,
+                    };
+                    if let Some(p) = part {
+                        parts.push(p);
+                    }
+                }
+                if let Some((code, message)) = failed {
+                    send(
+                        json!({ "jsonrpc": "2.0", "id": id, "error": { "code": code, "message": message } }),
+                    );
+                    continue;
+                }
+                let full = if parts.is_empty() { format!("You said: {plain}") } else { parts.join("\n") };
+                update(
+                    json!({ "sessionUpdate": "agent_thought_chunk", "content": { "type": "text", "text": "thinking" } }),
+                );
+                update(
+                    json!({ "sessionUpdate": "agent_message_chunk", "content": { "type": "text", "text": full } }),
+                );
+                update(json!({ "sessionUpdate": "usage_update", "used": 4096, "size": 1000000 }));
+                let input = (prompt.len() / 4 + 1) as i64;
+                send(json!({ "jsonrpc": "2.0", "id": id, "result": { "stopReason": "end_turn",
+                    "usage": { "inputTokens": input + 100, "cachedReadTokens": 100, "outputTokens": (full.len() / 4 + 1) as i64, "thoughtTokens": 3 } } }));
+            }
+            "session/cancel" => {}
+            _ if !id.is_null() => send(
+                json!({ "jsonrpc": "2.0", "id": id, "error": { "code": -32601, "message": "Method not found" } }),
+            ),
+            _ => {}
+        }
+    }
 }

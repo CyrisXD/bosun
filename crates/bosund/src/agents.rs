@@ -35,10 +35,12 @@ const AGENTS: &[(&str, &str, &str, &str)] = &[
     ("claude", "Claude Code", "@anthropic-ai/claude-code", "2.0.0"),
     ("codex", "Codex", "@openai/codex", "0.40.0"),
     ("pi", "Pi", "@earendil-works/pi-coding-agent", "1.8.0"),
+    // Not on npm: Google's own installer puts it in ~/.local/bin.
+    ("antigravity", "Antigravity", "", "1.5.0"),
 ];
 
 /// The order a new bot gets its agent in: the first that is ready.
-const PRIORITY: &[&str] = &["claude", "codex", "pi"];
+const PRIORITY: &[&str] = &["claude", "codex", "pi", "antigravity"];
 
 /// How long what a CLI said about itself is kept.
 const PROBE_TTL: Duration = Duration::from_secs(60);
@@ -62,6 +64,7 @@ pub(crate) fn signin_label(harness: &str) -> &'static str {
         "claude" | "fake" => "Claude subscription",
         "codex" => "ChatGPT subscription",
         "pi" => "Pi’s own sign-ins and keys",
+        "antigravity" => "Google subscription",
         _ => "Own sign-in",
     }
 }
@@ -174,6 +177,7 @@ impl Daemon {
             "claude" => &self.config.claude_bin,
             "codex" => &self.config.codex_bin,
             "pi" => &self.config.pi_bin,
+            "antigravity" => &self.config.agy_bin,
             "fake" => match &self.config.fake_harness {
                 Some(b) => b,
                 None => return PathBuf::from("bosun-fake-harness"),
@@ -243,7 +247,10 @@ impl Daemon {
 
     /// The newest version of an agent on npm, asked at most every six hours. Empty: not known.
     async fn latest(&self, harness: &str) -> String {
-        let Some(package) = AGENTS.iter().find(|a| a.0 == harness).map(|a| a.2) else { return String::new() };
+        let Some(package) = AGENTS.iter().find(|a| a.0 == harness).map(|a| a.2).filter(|p| !p.is_empty())
+        else {
+            return String::new();
+        };
         let Some(registry) = self.config.npm_registry.clone() else { return String::new() };
         if let Some((at, v)) = lock(&self.agents.latest).get(harness)
             && at.elapsed() < LATEST_TTL
@@ -279,6 +286,7 @@ impl Daemon {
                 (auth.is_some(), auth.map(|a| crate::signin::codex_identity(&a)).unwrap_or_default())
             }
             "claude" | "fake" => self.claude_signed_in(harness, dir).await,
+            "antigravity" => self.agy_signed_in(dir).await,
             _ => (true, crate::signin::Identity::default()),
         };
         lock(&self.agents.who).insert(
@@ -647,7 +655,7 @@ impl Daemon {
             Some(a) => (a.1.to_string(), a.3.to_string()),
             None => (agent_name(harness).to_string(), String::new()),
         };
-        let can_sign_in = matches!(harness, "claude" | "codex" | "fake");
+        let can_sign_in = matches!(harness, "claude" | "codex" | "antigravity" | "fake");
         let probe = if self.config.demo {
             Probe { installed: true, version: String::new() }
         } else {
@@ -730,6 +738,10 @@ impl Daemon {
                 "Pi has nothing to run yet. Run pi in a terminal and type /login, or add an API key below."
                     .into()
             }
+            "signin" if harness == "antigravity" => {
+                "Antigravity is not signed in. Sign in with your Google account (free, AI Pro or AI Ultra)."
+                    .into()
+            }
             "signin" => format!("{name} is not signed in."),
             _ => String::new(),
         };
@@ -771,6 +783,11 @@ impl Daemon {
         Ok(match (harness, action) {
             ("claude", "install") => "curl -fsSL https://claude.ai/install.sh | bash".into(),
             ("claude", _) => format!("{:?} update", self.agent_bin("claude")),
+            // Google's installer: a checked binary in ~/.local/bin, no sudo.
+            ("antigravity", "install") => {
+                "curl -fsSL https://antigravity.google/cli/install.sh | bash".into()
+            }
+            ("antigravity", _) => format!("{:?} update", self.agent_bin("antigravity")),
             ("codex", _) if npm.is_none() && brew.is_some() => {
                 format!(
                     "{:?} {} codex",

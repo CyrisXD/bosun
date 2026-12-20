@@ -93,7 +93,7 @@ limit: AccountLimit | null, };
  */
 export type AgentStatus = { 
 /**
- * "claude", "codex", "pi" (or "fake" in tests).
+ * "claude", "codex", "pi", "antigravity" (or "fake" in tests).
  */
 harness: string, 
 /**
@@ -1392,7 +1392,7 @@ image: string, };
  */
 export type ServerAgent = { 
 /**
- * "claude", "codex" or "pi".
+ * "claude", "codex", "pi" or "antigravity".
  */
 harness: string, name: string, path: string, version: string, 
 /**

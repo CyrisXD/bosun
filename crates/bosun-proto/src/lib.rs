@@ -1464,7 +1464,7 @@ proto! {
 
     /// An agent CLI found on a server.
     pub struct ServerAgent {
-        /// "claude", "codex" or "pi".
+        /// "claude", "codex", "pi" or "antigravity".
         pub harness: String,
         pub name: String,
         pub path: String,
@@ -1725,7 +1725,7 @@ proto! {
 
     /// One coding agent on this machine: whether it is there, its version, its sign-ins.
     pub struct AgentStatus {
-        /// "claude", "codex", "pi" (or "fake" in tests).
+        /// "claude", "codex", "pi", "antigravity" (or "fake" in tests).
         pub harness: String,
         /// "Claude Code", "Codex", "Pi".
         pub name: String,

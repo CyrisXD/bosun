@@ -42,6 +42,7 @@ import type {
   GitCommitDetail,
   GitDiff,
   GitLog,
+  GitOutcome,
   GitRefs,
   GitStash,
   GitStatus,
@@ -214,6 +215,13 @@ export interface Methods {
   'git.stash.push': [GitScope & { message?: string }, null]
   'git.stash.pop': [GitScope & { index?: number }, null]
   'git.push': [GitScope, string]
+  'git.fetch': [GitScope, null]
+  'git.pull': [GitScope & { mode?: 'merge' | 'rebase' }, GitOutcome]
+  'git.merge': [GitScope & { name: string }, GitOutcome]
+  'git.rebase': [GitScope & { name: string }, GitOutcome]
+  'git.resolve': [GitScope & { paths: string[]; side?: 'ours' | 'theirs' }, null]
+  'git.op.continue': [GitScope, GitOutcome]
+  'git.op.abort': [GitScope, null]
   'file.tree': [FileScope & { path?: string }, FileEntry[]]
   'file.read': [FileScope & { path: string }, FileText]
   'file.write': [FileScope & { path: string; text: string; base_hash?: string }, FileText]

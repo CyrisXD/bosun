@@ -7,8 +7,8 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use bosun_proto::{
-    GitBranch, GitCommit, GitCommitDetail, GitDiff, GitDiffFile, GitDiffLine, GitHunk, GitLog, GitRef,
-    GitRefs, GitStash, GitStatus, GitTag, GraphLine, ProjectStatus, Worktree,
+    GitBranch, GitCommit, GitCommitDetail, GitDiff, GitDiffFile, GitDiffLine, GitHunk, GitLog, GitOp,
+    GitOutcome, GitRef, GitRefs, GitStash, GitStatus, GitTag, GraphLine, ProjectStatus, Worktree,
 };
 use serde::Deserialize;
 
@@ -208,6 +208,15 @@ fn git_common(dot: &Path) -> Option<PathBuf> {
 
 /// Run git in a folder and return what it printed, untouched. `Err` carries git's own words.
 pub async fn git_raw(dir: &Path, args: &[&str]) -> Result<String, String> {
+    git_run(dir, args, false).await
+}
+
+/// How long a fetch or a pull may take.
+const NET_WAIT: std::time::Duration = std::time::Duration::from_secs(120);
+
+/// `stop`: git is killed when the caller gives up on it (only for commands that wait on a remote;
+/// a local write is left to finish, so it leaves no lock behind).
+async fn git_run(dir: &Path, args: &[&str], stop: bool) -> Result<String, String> {
     let out = tokio::process::Command::new("git")
         .arg("-C")
         .arg(dir)
@@ -224,6 +233,7 @@ pub async fn git_raw(dir: &Path, args: &[&str]) -> Result<String, String> {
         .env("GIT_PROXY_COMMAND", "")
         .env("GIT_OPTIONAL_LOCKS", "0")
         .stdin(std::process::Stdio::null())
+        .kill_on_drop(stop)
         .output()
         .await
         .map_err(|e| format!("git did not run: {e}"))?;
@@ -435,6 +445,25 @@ pub struct NameP {
     #[serde(flatten)]
     pub scope: GitScope,
     pub name: String,
+}
+
+#[derive(Deserialize)]
+pub struct PullP {
+    #[serde(flatten)]
+    pub scope: GitScope,
+    /// "merge" (the default) or "rebase".
+    #[serde(default)]
+    pub mode: Option<String>,
+}
+
+#[derive(Deserialize)]
+pub struct ResolveP {
+    #[serde(flatten)]
+    pub scope: GitScope,
+    pub paths: Vec<String>,
+    /// Take one side whole: "ours" or "theirs", as git names them. None: the file as it is now.
+    #[serde(default)]
+    pub side: Option<String>,
 }
 
 #[derive(Deserialize)]
@@ -776,14 +805,69 @@ impl Daemon {
             .await
             .map(|t| t.lines().count() as u32)
             .unwrap_or(0);
+        let conflicts = s.files.iter().filter(|f| f.conflicted).count() as u32;
+        let (op, rebased) = match Self::git_op(&dir, conflicts).await {
+            Some((op, branch)) => (Some(op), branch),
+            None => (None, None),
+        };
         Ok(GitStatus {
-            branch: s.branch,
+            // In a rebase no branch is checked out; the one being moved is the one to name.
+            branch: if s.branch.is_empty() { rebased.unwrap_or_default() } else { s.branch },
             upstream: s.upstream,
             ahead: s.ahead,
             behind: s.behind,
             files: s.files,
             stashes,
+            op,
         })
+    }
+
+    /// What git stopped in the middle of in this folder, read from its own state files; and for
+    /// a rebase, the branch it is moving.
+    async fn git_op(dir: &Path, conflicts: u32) -> Option<(GitOp, Option<String>)> {
+        let at = PathBuf::from(git(dir, &["rev-parse", "--absolute-git-dir"]).await.ok()?);
+        let read = |name: &str| std::fs::read_to_string(at.join(name)).ok().map(|t| t.trim().to_string());
+        // A branch's name for a commit, else its short id.
+        let named = |rev: String| async move {
+            let name = git(
+                dir,
+                &[
+                    "name-rev",
+                    "--name-only",
+                    "--no-undefined",
+                    "--refs=refs/heads/*",
+                    "--refs=refs/remotes/*",
+                    "--exclude=refs/remotes/*/HEAD",
+                    &rev,
+                ],
+            )
+            .await
+            .ok()
+            .filter(|n| !n.is_empty() && !n.contains(['~', '^']));
+            match name {
+                Some(n) => n.strip_prefix("remotes/").unwrap_or(&n).to_string(),
+                None => rev.chars().take(7).collect(),
+            }
+        };
+        let rebase = ["rebase-merge", "rebase-apply"].into_iter().find(|d| at.join(d).is_dir());
+        let mut branch = None;
+        let (kind, with, step, steps) = if let Some(d) = rebase {
+            let num = |f: &str, g: &str| {
+                read(&format!("{d}/{f}")).or_else(|| read(&format!("{d}/{g}")))?.parse::<u32>().ok()
+            };
+            let onto = read(&format!("{d}/onto")).unwrap_or_default();
+            branch = read(&format!("{d}/head-name"))
+                .and_then(|n| n.strip_prefix("refs/heads/").map(str::to_string));
+            ("rebase", named(onto).await, num("msgnum", "next"), num("end", "last"))
+        } else if let Some(head) = read("MERGE_HEAD") {
+            ("merge", named(head.lines().next().unwrap_or_default().to_string()).await, None, None)
+        } else if let Some(head) = read("CHERRY_PICK_HEAD") {
+            ("cherry-pick", head.chars().take(7).collect(), None, None)
+        } else {
+            let head = read("REVERT_HEAD")?;
+            ("revert", head.chars().take(7).collect(), None, None)
+        };
+        Some((GitOp { kind: kind.into(), with, step, steps, conflicts }, branch))
     }
 
     /// A diff: of edits not staged yet, of what is staged, of one commit, between two commits, or
@@ -1059,6 +1143,194 @@ impl Daemon {
             self.git_write(&scope, &["push", "-q", "-u", &remote, &branch]).await?;
         }
         Ok(branch)
+    }
+
+    /// A git command that talks to a remote: given up on after a while, and stopped then.
+    async fn git_net(&self, scope: &GitScope, args: &[&str]) -> RpcResult<String> {
+        let dir = self.git_dir(scope)?;
+        let out = match tokio::time::timeout(NET_WAIT, git_run(&dir, args, true)).await {
+            Ok(out) => out.map(|s| s.trim_end().to_string()).map_err(refused),
+            Err(_) => Err(RpcErr::refused("the remote did not answer in time")),
+        };
+        self.git_changed(scope);
+        out
+    }
+
+    /// Read every remote again, and forget branches that are gone there.
+    pub async fn git_fetch(&self, scope: GitScope) -> RpcResult<()> {
+        let dir = self.git_dir(&scope)?;
+        if git(&dir, &["remote"]).await.unwrap_or_default().is_empty() {
+            return Err(RpcErr::refused("this repo has no remote to fetch from"));
+        }
+        self.git_net(&scope, &["fetch", "--all", "--prune", "--quiet"]).await.map(|_| ())
+    }
+
+    /// How a command that moves the branch ended: finished, nothing to do, or stopped on conflicts.
+    /// Any other failure is git's refusal, in its own words.
+    async fn outcome(&self, scope: &GitScope, before: &str, ran: RpcResult<String>) -> RpcResult<GitOutcome> {
+        let dir = self.git_dir(scope)?;
+        let status = self.git_status(scope.clone()).await?;
+        if let Some(op) = status.op {
+            // Stopped part way. Without a file in conflict it only waits to go on.
+            return Ok(GitOutcome { state: "conflicts".into(), commits: 0, conflicts: op.conflicts });
+        }
+        ran?;
+        let after = git(&dir, &["rev-parse", "HEAD"]).await.unwrap_or_default();
+        if after == before {
+            return Ok(GitOutcome { state: "nothing".into(), commits: 0, conflicts: 0 });
+        }
+        let commits = git(&dir, &["rev-list", "--count", &format!("{before}..{after}")])
+            .await
+            .ok()
+            .and_then(|n| n.parse().ok())
+            .unwrap_or(0);
+        Ok(GitOutcome { state: "done".into(), commits, conflicts: 0 })
+    }
+
+    async fn head(&self, scope: &GitScope) -> RpcResult<String> {
+        let dir = self.git_dir(scope)?;
+        if let Some(op) = self.git_status(scope.clone()).await?.op {
+            return Err(RpcErr::refused(format!(
+                "a {} is under way here. Finish or cancel it first.",
+                op.kind
+            )));
+        }
+        git(&dir, &["rev-parse", "HEAD"]).await.map_err(|_| RpcErr::refused("this repo has no commit yet"))
+    }
+
+    /// Bring in what the branch follows: merged in, or with this branch's own commits put on top.
+    pub async fn git_pull(&self, p: PullP) -> RpcResult<GitOutcome> {
+        let dir = self.git_dir(&p.scope)?;
+        let before = self.head(&p.scope).await?;
+        if git(&dir, &["rev-parse", "--abbrev-ref", "--symbolic-full-name", "@{upstream}"]).await.is_err() {
+            return Err(RpcErr::refused("this branch follows no remote branch yet. Push it first."));
+        }
+        let args: &[&str] = match p.mode.as_deref().unwrap_or("merge") {
+            "merge" => &["pull", "--no-rebase", "--no-edit", "--autostash", "--quiet"],
+            "rebase" => &["pull", "--rebase", "--autostash", "--quiet"],
+            other => {
+                return Err(RpcErr::invalid(format!("mode is \"merge\" or \"rebase\", not \"{other}\"")));
+            }
+        };
+        let ran = self.git_net(&p.scope, args).await;
+        self.outcome(&p.scope, &before, ran).await
+    }
+
+    /// A branch to merge or rebase onto: a local one, or a remote's (`origin/x`).
+    async fn other_branch<'a>(dir: &Path, name: &'a str) -> RpcResult<&'a str> {
+        let name = Self::branch_name(dir, name).await?;
+        for kind in ["heads", "remotes"] {
+            if git(dir, &["show-ref", "--verify", "--quiet", &format!("refs/{kind}/{name}")]).await.is_ok() {
+                return Ok(name);
+            }
+        }
+        Err(RpcErr::not_found("branch"))
+    }
+
+    /// Merge a branch into the one checked out.
+    pub async fn git_merge(&self, p: NameP) -> RpcResult<GitOutcome> {
+        let dir = self.git_dir(&p.scope)?;
+        let before = self.head(&p.scope).await?;
+        let name = Self::other_branch(&dir, &p.name).await?;
+        let ran = self.git_write(&p.scope, &["merge", "--no-edit", "--autostash", "--quiet", name]).await;
+        self.outcome(&p.scope, &before, ran).await
+    }
+
+    /// Put the checked-out branch's own commits on top of another branch.
+    pub async fn git_rebase(&self, p: NameP) -> RpcResult<GitOutcome> {
+        let dir = self.git_dir(&p.scope)?;
+        let before = self.head(&p.scope).await?;
+        let name = Self::other_branch(&dir, &p.name).await?;
+        let onto = git(&dir, &["rev-parse", name]).await.map_err(refused)?;
+        let ran = self.git_write(&p.scope, &["rebase", "--autostash", "--quiet", name]).await;
+        let mut out = self.outcome(&p.scope, &before, ran).await?;
+        // A rebase moves the branch even when it gains nothing new; count what it now sits on.
+        if out.state == "done" {
+            out.commits = git(&dir, &["rev-list", "--count", &format!("{before}..{onto}")])
+                .await
+                .ok()
+                .and_then(|n| n.parse().ok())
+                .unwrap_or(0);
+        }
+        Ok(out)
+    }
+
+    /// Say a file in conflict is settled: as it stands now, or with one side taken whole.
+    pub async fn git_resolve(&self, p: ResolveP) -> RpcResult<()> {
+        let dir = self.git_dir(&p.scope)?;
+        let side = match p.side.as_deref() {
+            None | Some("") => None,
+            Some(s @ ("ours" | "theirs")) => Some(s),
+            Some(other) => {
+                return Err(RpcErr::invalid(format!("side is \"ours\" or \"theirs\", not \"{other}\"")));
+            }
+        };
+        // Paths the taken side deleted: removed here, so there is nothing left to add.
+        let mut gone = vec![];
+        if let Some(side) = side {
+            // Stage 2 is ours, 3 is theirs. A side that deleted the file has no entry there.
+            let stage = if side == "ours" { "2" } else { "3" };
+            for path in &p.paths {
+                let path = checked_path(path)?;
+                let listed = git_raw(&dir, &["ls-files", "-u", "-z", "--", path]).await.map_err(refused)?;
+                if listed.is_empty() {
+                    return Err(RpcErr::refused(format!("{path} is not in conflict")));
+                }
+                let has = listed
+                    .split('\0')
+                    .any(|l| l.split('\t').next().is_some_and(|m| m.ends_with(&format!(" {stage}"))));
+                let done = if has {
+                    git(&dir, &["checkout", &format!("--{side}"), "--", path]).await
+                } else {
+                    gone.push(path);
+                    git(&dir, &["rm", "-q", "--", path]).await
+                };
+                if let Err(e) = done {
+                    self.git_changed(&p.scope);
+                    return Err(refused(e));
+                }
+            }
+        }
+        let rest: Vec<String> = p.paths.iter().filter(|x| !gone.contains(&x.as_str())).cloned().collect();
+        if rest.is_empty() && !gone.is_empty() {
+            self.git_changed(&p.scope);
+            return Ok(());
+        }
+        self.git_write(&p.scope, &Self::with_paths(&["add", "-A"], &rest)?).await.map(|_| ())
+    }
+
+    /// Go on with what git stopped in the middle of, once its conflicts are settled.
+    pub async fn git_op_continue(&self, scope: GitScope) -> RpcResult<GitOutcome> {
+        let dir = self.git_dir(&scope)?;
+        let status = self.git_status(scope.clone()).await?;
+        let op = status.op.ok_or_else(|| RpcErr::refused("nothing is waiting to go on here"))?;
+        if op.conflicts > 0 {
+            let n = op.conflicts;
+            return Err(RpcErr::refused(format!(
+                "{n} file{} still in conflict",
+                if n == 1 { " is" } else { "s are" }
+            )));
+        }
+        let before = match op.kind.as_str() {
+            // A rebase's own commits are counted from where it started.
+            "rebase" => git(&dir, &["rev-parse", "ORIG_HEAD"]).await.unwrap_or_default(),
+            _ => git(&dir, &["rev-parse", "HEAD"]).await.unwrap_or_default(),
+        };
+        let args: &[&str] = match op.kind.as_str() {
+            "merge" => &["commit", "--no-edit", "--quiet"],
+            "rebase" => &["rebase", "--continue"],
+            "cherry-pick" => &["cherry-pick", "--continue"],
+            _ => &["revert", "--continue"],
+        };
+        let ran = self.git_write(&scope, args).await;
+        self.outcome(&scope, &before, ran).await
+    }
+
+    /// Give up what git stopped in the middle of: the branch is as it was before.
+    pub async fn git_op_abort(&self, scope: GitScope) -> RpcResult<()> {
+        let status = self.git_status(scope.clone()).await?;
+        let op = status.op.ok_or_else(|| RpcErr::refused("nothing is under way here"))?;
+        self.git_write(&scope, &[op.kind.as_str(), "--abort"]).await.map(|_| ())
     }
 
     // Watching the folder, so the app hears about edits made outside it.

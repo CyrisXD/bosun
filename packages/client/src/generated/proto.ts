@@ -635,6 +635,40 @@ more: boolean,
 total: number | null, };
 
 /**
+ * Something git stopped in the middle of, until the owner goes on or gives up.
+ */
+export type GitOp = { 
+/**
+ * "merge", "rebase", "cherry-pick" or "revert".
+ */
+kind: string, 
+/**
+ * What is coming in: the branch merged or rebased onto, else a short commit id.
+ */
+with: string, 
+/**
+ * A rebase's commit in hand and how many there are, from 1.
+ */
+step: number | null, steps: number | null, 
+/**
+ * Files still in conflict.
+ */
+conflicts: number, };
+
+/**
+ * How a pull, merge, rebase or "continue" ended.
+ */
+export type GitOutcome = { 
+/**
+ * "done", "nothing" (already up to date) or "conflicts" (stopped; see `git.status`'s `op`).
+ */
+state: string, 
+/**
+ * Commits the branch gained.
+ */
+commits: number, conflicts: number, };
+
+/**
  * A name that points at a commit.
  */
 export type GitRef = { 
@@ -663,7 +697,11 @@ head: string, branches: Array<GitBranch>, tags: Array<GitTag>, };
 
 export type GitStash = { index: number, message: string, time: number, };
 
-export type GitStatus = { branch: string, upstream: string | null, ahead: number, behind: number, files: Array<GitFile>, stashes: number, };
+export type GitStatus = { branch: string, upstream: string | null, ahead: number, behind: number, files: Array<GitFile>, stashes: number, 
+/**
+ * A merge, rebase, cherry-pick or revert that stopped part way.
+ */
+op: GitOp | null, };
 
 export type GitTag = { name: string, head: string, };
 

@@ -98,6 +98,9 @@ Check: e2e walks every branch with the fake harness; screenshots of each step.
 
 ## Phase 4: finish the app's missing pieces
 
+**Done 2026-12-20**; see "Launch phase 4" in `docs/STATUS.md`. The routine form and the fence
+switch were already built.
+
 1. **Source control:**
    - fetch, pull (merge or rebase), merge a branch, rebase onto a branch;
    - conflict view: list the files, open each in the diff, mark resolved, continue or abort;

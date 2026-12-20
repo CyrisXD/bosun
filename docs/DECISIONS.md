@@ -2243,3 +2243,13 @@ The day the ID exists, nothing changes in the code.
   trial the daemon itself refuses real installs and sign-ins and points every agent's files into
   the trial's home.
 
+## Source control: conflicts are a state, not an error (2026-12-20)
+- A pull, merge or rebase that stops on conflicts returns `state: conflicts`, and `git.status`
+  says what is under way. The app draws that state; it never parses git's messages.
+- Sides are git's (`ours`, `theirs`) on the wire and named by branch in the app, because in a
+  rebase they are the other way round from what people expect.
+- Pull asks "merge or rebase" only when the branch has diverged; otherwise both do the same.
+- `--autostash` on all three, so a dirty folder is not a reason to refuse.
+- Only commands that wait on a remote are killed when given up on (two minutes). A local write
+  is left to finish, so no `index.lock` is left behind.
+

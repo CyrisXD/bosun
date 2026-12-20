@@ -1,6 +1,6 @@
 // The Source control view's state: one repo folder at a time (a project's, or one worker's
 // worktree), its changes, its history and the diff on screen. The daemon does all the git.
-import type { GitCommit, GitCommitDetail, GitDiff, GitRefs, GitScope, GitStatus } from '@bosun/client'
+import type { GitCommit, GitCommitDetail, GitDiff, GitOutcome, GitRefs, GitScope, GitStatus } from '@bosun/client'
 import { reactive } from 'vue'
 import { type HostConn, mode, onChanged, selectedHost, selectedProject, setView } from '../store'
 
@@ -40,6 +40,8 @@ export const src = reactive({
   whole: false,
   split: localStorage.getItem('bosun.diffSplit') === '1',
   error: '',
+  /** How the last pull, merge or rebase ended, in a line. */
+  note: '',
   busy: false,
 })
 
@@ -66,7 +68,7 @@ export async function loadSource(): Promise<void> {
   if (!c) return
   const key = `${c.host.key}:${c.scope.project_id}:${c.scope.worker_id ?? ''}`
   if (key !== src.key) {
-    Object.assign(src, { key, status: null, refs: null, commits: [], more: false, total: null, search: '', picked: [], detail: null, view: null, diff: null, error: '' })
+    Object.assign(src, { key, status: null, refs: null, commits: [], more: false, total: null, search: '', picked: [], detail: null, view: null, diff: null, error: '', note: '' })
   }
   await Promise.all([loadStatus(), loadLog(false), loadRefs()])
   if (src.view && (src.view.kind === 'worktree' || src.view.kind === 'index')) void loadDiff()
@@ -189,6 +191,7 @@ async function act<T>(run: (host: HostConn, scope: GitScope) => Promise<T>): Pro
   if (!c || src.busy) return null
   src.busy = true
   src.error = ''
+  src.note = ''
   try {
     return await run(c.host, c.scope)
   } catch (e) {
@@ -208,6 +211,30 @@ export const createBranch = (name: string): Promise<unknown> => act((h, s) => h.
 export const stash = (): Promise<unknown> => act((h, s) => h.client.call('git.stash.push', s))
 export const popStash = (): Promise<unknown> => act((h, s) => h.client.call('git.stash.pop', s))
 export const push = (): Promise<string | null> => act((h, s) => h.client.call('git.push', s))
+
+export const fetchRemote = (): Promise<unknown> => act((h, s) => h.client.call('git.fetch', s))
+export const resolve = (paths: string[], side?: 'ours' | 'theirs'): Promise<unknown> => act((h, s) => h.client.call('git.resolve', { ...s, paths, ...(side ? { side } : {}) }))
+export const abortOp = (): Promise<unknown> => act((h, s) => h.client.call('git.op.abort', s))
+
+const plural = (n: number, one: string): string => `${n} ${one}${n === 1 ? '' : 's'}`
+/** Say how it ended. A stop on conflicts needs no line: the status shows it. */
+function told(out: GitOutcome | null, done: (n: number) => string): void {
+  if (out?.state === 'nothing') src.note = 'Already up to date.'
+  else if (out?.state === 'done') src.note = done(out.commits)
+}
+export async function pull(mode: 'merge' | 'rebase'): Promise<void> {
+  told(await act((h, s) => h.client.call('git.pull', { ...s, mode })), (n) => `Pulled ${plural(n, 'commit')}.`)
+}
+export async function mergeBranch(name: string): Promise<void> {
+  told(await act((h, s) => h.client.call('git.merge', { ...s, name })), () => `Merged ${name}.`)
+}
+export async function rebaseOnto(name: string): Promise<void> {
+  told(await act((h, s) => h.client.call('git.rebase', { ...s, name })), () => `Rebased onto ${name}.`)
+}
+export async function continueOp(): Promise<void> {
+  const kind = src.status?.op?.kind ?? ''
+  told(await act((h, s) => h.client.call('git.op.continue', s)), () => `The ${kind} is finished.`)
+}
 
 /** Commit what is staged, and push after it when asked. Gives whether the commit was made. */
 export async function commit(message: string, andPush: boolean): Promise<boolean> {

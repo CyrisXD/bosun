@@ -5,17 +5,25 @@ import type { GitCommit } from '@bosun/client'
 import { useVirtualizer } from '@tanstack/vue-virtual'
 import { Search } from 'lucide-vue-next'
 import { computed, ref, watch } from 'vue'
-import { laneColour, loadLog, pick, resetLog, src } from '../../lib/source'
+import { laneColour, loadLog, mergeBranch, pick, rebaseOnto, resetLog, src } from '../../lib/source'
 import { fullTime, shortTime } from '@bosun/ui/lib/time'
 import { type MenuEntry, SEP, copyText } from '../../lib/menu'
 import RowMenu from '../RowMenu.vue'
 import RefPill from './RefPill.vue'
 
 function commitMenu(c: GitCommit): MenuEntry[] {
+  // Other branches that end here can be merged in or rebased onto (the project folder only).
+  const here = src.status?.branch
+  const joins = !src.worker && here && !src.status?.op && !c.refs.some((r) => r.kind === 'head') ? c.refs.filter((r) => r.kind === 'branch' || r.kind === 'remote') : []
   return [
     { label: 'Show what it changed', id: 'commit-open', run: () => pick(c.id, false) },
     { label: 'Compare with the selected commit', id: 'commit-compare', disabled: src.picked.length !== 1 || src.picked[0] === c.id, run: () => pick(c.id, true) },
     SEP,
+    ...joins.flatMap((r) => [
+      { label: `Merge ${r.name} into ${here}`, id: 'commit-merge', run: () => void mergeBranch(r.name) },
+      { label: `Rebase ${here} onto ${r.name}`, id: 'commit-rebase', run: () => void rebaseOnto(r.name) },
+    ]),
+    ...(joins.length ? [SEP] : []),
     { label: 'Copy commit hash', id: 'commit-copy-hash', run: () => copyText(c.id) },
     { label: 'Copy message', id: 'commit-copy-subject', run: () => copyText(c.subject) },
   ]

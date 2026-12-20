@@ -26,6 +26,30 @@ Updated 2026-12-20. Launch work follows `docs/LAUNCH-PLAN.md` (v1 beta, phases 1
 
 The computer work that was not committed when phase 2 started is on `main`: `8aebffa` (desktops with a live screen, seats and control leases) and `b1fd87d` (M8 follow-up: shell and desktop in separate containers). There is no `wip/computers` branch. Nothing was pushed; the repo has no remote.
 
+## Launch phase 4: source control with a remote, and conflicts (done 2026-12-20)
+- Source control gained a row under the branch: what it follows and how far apart they are
+  ("origin/main · 1 behind, 1 ahead"), with Fetch, Pull and Push. Pull asks "merge or rebase?"
+  only when both sides have new commits; Push asks first.
+- **Merge or rebase a branch**: the merge button beside the branch picks another branch (local or
+  a remote's), then "Merge in" or "Rebase onto it"; the same two are in the right-click menu of a
+  commit that a branch ends on.
+- **Conflicts**: when git stops, a box says what is under way ("Rebasing main onto origin/main
+  (commit 2 of 3)", "Merging feature into main") and how many files are in conflict, with
+  Continue and "Cancel the merge" (asks first). The files sit in their own "In conflict" list:
+  each opens in the diff, is marked as resolved with one click, or takes one side whole from its
+  menu, named by branch. The commit box, the sync row and the branch switch are away until it ends.
+- Edits not committed are kept through a pull, merge or rebase. A fetch or pull that gets no
+  answer is given up after two minutes.
+- Daemon: `git.fetch`, `git.pull`, `git.merge`, `git.rebase`, `git.resolve`, `git.op.continue`,
+  `git.op.abort`; `git.status` carries `op`. Not for limited devices.
+- The other two items of the phase were already there: the routine form (presets, cron, once,
+  webhook, GitHub, watch; `RoutineForm.vue`) and the repo fence switch (project Settings, "Keep
+  workers inside this project").
+- Tests, on temp repos only: `m13_git.rs` (`fetch_pull_merge_rebase_and_conflicts_settled_or_given_up`),
+  `source-sync.spec.ts`. Screenshots: `source-conflict-*`.
+- Known: rebasing onto a branch that was merged in before flattens that merge (git's own
+  behaviour); the app does not warn.
+
 ## Launch phase 3: onboarding (done 2026-12-20)
 - **First run** (`FirstRun.vue`), shown until it is finished or skipped: what Bosun is; what runs
   the agents (Claude Code, OpenRouter, or a model on this computer), with install and sign-in on

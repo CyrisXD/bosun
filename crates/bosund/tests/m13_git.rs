@@ -476,3 +476,163 @@ async fn push_goes_to_a_bare_repo_and_outside_edits_are_noticed() {
     assert!(heard.is_none(), "{heard:?}");
     h.stop().await;
 }
+
+/// Fetch, pull (merged in, or rebased), merge and rebase a branch, and a stop on conflicts that
+/// is settled and gone on with, or given up. The "remote" is a bare repo in the temp folder and
+/// "someone else" is a second clone of it.
+#[tokio::test]
+async fn fetch_pull_merge_rebase_and_conflicts_settled_or_given_up() {
+    let tmp = tempfile::tempdir().unwrap();
+    let home = tmp.path().join("home");
+    let repo = tmp.path().join("repo");
+    let remote = tmp.path().join("remote.git");
+    let other = tmp.path().join("other");
+    repo_at(&repo);
+    let h = start(&home).await;
+    let c = client(&h).await;
+    let (pid, _) = project(&c, &repo).await;
+    let scope = json!({ "project_id": pid });
+    let with = |extra: Value| {
+        let mut v = scope.clone();
+        v.as_object_mut().unwrap().extend(extra.as_object().unwrap().clone());
+        v
+    };
+    let words = |e: bosun_cli::ClientError| e.to_string();
+
+    // No remote yet: fetch and pull say so in plain words.
+    assert!(words(c.call("git.fetch", scope.clone()).await.unwrap_err()).contains("no remote"));
+    assert!(words(c.call("git.pull", scope.clone()).await.unwrap_err()).contains("follows no remote branch"));
+
+    git(tmp.path(), &["init", "-q", "--bare", "-b", "main", remote.to_str().unwrap()]);
+    git(&repo, &["remote", "add", "origin", remote.to_str().unwrap()]);
+    c.call("git.push", scope.clone()).await.unwrap();
+    git(tmp.path(), &["clone", "-q", remote.to_str().unwrap(), other.to_str().unwrap()]);
+    for (k, v) in
+        [("user.name", "Other"), ("user.email", "other@example.invalid"), ("commit.gpgsign", "false")]
+    {
+        git(&other, &["config", k, v]);
+    }
+    let theirs = |file: &str, text: &str, message: &str, at: i64| {
+        std::fs::write(other.join(file), text).unwrap();
+        commit_at(&other, message, at);
+        git(&other, &["push", "-q"]);
+    };
+
+    // Someone pushes. Nothing here knows until a fetch; then the branch is one behind.
+    theirs("NOTES.md", "notes\n", "add notes", 10);
+    assert_eq!(c.call("git.status", scope.clone()).await.unwrap()["behind"], 0);
+    c.call("git.fetch", scope.clone()).await.unwrap();
+    assert_eq!(c.call("git.status", scope.clone()).await.unwrap()["behind"], 1);
+    let out = c.call("git.pull", scope.clone()).await.unwrap();
+    assert_eq!((out["state"].as_str(), out["commits"].as_u64()), (Some("done"), Some(1)), "{out}");
+    assert!(repo.join("NOTES.md").exists());
+    assert_eq!(c.call("git.pull", scope.clone()).await.unwrap()["state"], "nothing");
+    let no = words(c.call("git.pull", with(json!({ "mode": "squash" }))).await.unwrap_err());
+    assert!(no.contains("mode is"), "{no}");
+
+    // Both sides change the same line. A pull with rebase stops; the status says where.
+    theirs("README.md", "# demo\n\nline two, theirs\n", "theirs on line two", 20);
+    std::fs::write(repo.join("README.md"), "# demo\n\nline two, mine\n").unwrap();
+    commit_at(&repo, "mine on line two", 21);
+    let out = c.call("git.pull", with(json!({ "mode": "rebase" }))).await.unwrap();
+    assert_eq!((out["state"].as_str(), out["conflicts"].as_u64()), (Some("conflicts"), Some(1)), "{out}");
+    let st = c.call("git.status", scope.clone()).await.unwrap();
+    assert_eq!(st["op"]["kind"], "rebase", "{st}");
+    assert_eq!(st["op"]["with"], "origin/main", "{st}");
+    assert_eq!(st["branch"], "main", "{st}");
+    assert_eq!((st["op"]["step"].as_u64(), st["op"]["steps"].as_u64()), (Some(1), Some(1)), "{st}");
+    assert_eq!(file(&st, "README.md")["conflicted"], true);
+    // Nothing else starts meanwhile, and it does not go on with a conflict left.
+    let no = words(c.call("git.merge", with(json!({ "name": "main" }))).await.unwrap_err());
+    assert!(no.contains("a rebase is under way"), "{no}");
+    let no = words(c.call("git.op.continue", scope.clone()).await.unwrap_err());
+    assert!(no.contains("1 file is still in conflict"), "{no}");
+    // In a rebase "theirs" is the commit being put on top: this branch's own.
+    let no = words(
+        c.call("git.resolve", with(json!({ "paths": ["README.md"], "side": "left" }))).await.unwrap_err(),
+    );
+    assert!(no.contains("side is"), "{no}");
+    let no = words(
+        c.call("git.resolve", with(json!({ "paths": ["NOTES.md"], "side": "ours" }))).await.unwrap_err(),
+    );
+    assert!(no.contains("not in conflict"), "{no}");
+    c.call("git.resolve", with(json!({ "paths": ["README.md"], "side": "theirs" }))).await.unwrap();
+    assert_eq!(c.call("git.status", scope.clone()).await.unwrap()["op"]["conflicts"], 0);
+    let out = c.call("git.op.continue", scope.clone()).await.unwrap();
+    assert_eq!(out["state"], "done", "{out}");
+    let st = c.call("git.status", scope.clone()).await.unwrap();
+    assert!(st["op"].is_null(), "{st}");
+    assert_eq!((st["ahead"].as_u64(), st["behind"].as_u64()), (Some(1), Some(0)), "{st}");
+    assert_eq!(std::fs::read_to_string(repo.join("README.md")).unwrap(), "# demo\n\nline two, mine\n");
+    assert_eq!(git(&repo, &["log", "--format=%s", "-2"]), "mine on line two\ntheirs on line two");
+
+    // A branch that changes the same line as main: merging it stops.
+    git(&repo, &["switch", "-q", "-c", "feature"]);
+    std::fs::write(repo.join("src/app.rs"), "fn main() {\n    feature();\n}\n").unwrap();
+    std::fs::write(repo.join("src/extra.rs"), "pub fn extra() {}\n").unwrap();
+    commit_at(&repo, "feature work", 30);
+    git(&repo, &["switch", "-q", "main"]);
+    std::fs::write(repo.join("src/app.rs"), "fn main() {\n    newer();\n}\n").unwrap();
+    let main_tip = commit_at(&repo, "main work", 31);
+    assert!(
+        words(c.call("git.merge", with(json!({ "name": "nope" }))).await.unwrap_err()).contains("branch")
+    );
+    let out = c.call("git.merge", with(json!({ "name": "feature" }))).await.unwrap();
+    assert_eq!(out["state"], "conflicts", "{out}");
+    let st = c.call("git.status", scope.clone()).await.unwrap();
+    assert_eq!(
+        (st["op"]["kind"].as_str(), st["op"]["with"].as_str()),
+        (Some("merge"), Some("feature")),
+        "{st}"
+    );
+    // The diff of a file in conflict opens (against our side).
+    let diff = c.call("git.diff", with(json!({ "kind": "worktree", "path": "src/app.rs" }))).await.unwrap();
+    assert_eq!(diff["files"].as_array().unwrap().len(), 1, "{diff}");
+    // Given up: the branch is where it was, with nothing left over.
+    c.call("git.op.abort", scope.clone()).await.unwrap();
+    let st = c.call("git.status", scope.clone()).await.unwrap();
+    assert!(st["op"].is_null() && st["files"].as_array().unwrap().is_empty(), "{st}");
+    assert_eq!(git(&repo, &["rev-parse", "HEAD"]), main_tip);
+    assert!(words(c.call("git.op.abort", scope.clone()).await.unwrap_err()).contains("nothing is under way"));
+
+    // Again, settled by hand this time: the file is edited, marked, and the merge is finished.
+    c.call("git.merge", with(json!({ "name": "feature" }))).await.unwrap();
+    std::fs::write(repo.join("src/app.rs"), "fn main() {\n    newer();\n    feature();\n}\n").unwrap();
+    c.call("git.resolve", with(json!({ "paths": ["src/app.rs"] }))).await.unwrap();
+    let out = c.call("git.op.continue", scope.clone()).await.unwrap();
+    assert_eq!(out["state"], "done", "{out}");
+    assert_eq!(git(&repo, &["log", "-1", "--format=%p"]).split(' ').count(), 2, "a merge commit");
+    assert!(repo.join("src/extra.rs").exists());
+    assert_eq!(c.call("git.merge", with(json!({ "name": "feature" }))).await.unwrap()["state"], "nothing");
+
+    // One side deleted the file, the other changed it: taking the deleting side removes it.
+    git(&repo, &["switch", "-q", "-c", "tidy"]);
+    std::fs::remove_file(repo.join("src/extra.rs")).unwrap();
+    commit_at(&repo, "drop extra", 40);
+    git(&repo, &["switch", "-q", "main"]);
+    std::fs::write(repo.join("src/extra.rs"), "pub fn extra() { more() }\n").unwrap();
+    commit_at(&repo, "more in extra", 41);
+    assert_eq!(c.call("git.merge", with(json!({ "name": "tidy" }))).await.unwrap()["state"], "conflicts");
+    c.call("git.resolve", with(json!({ "paths": ["src/extra.rs"], "side": "theirs" }))).await.unwrap();
+    assert_eq!(c.call("git.op.continue", scope.clone()).await.unwrap()["state"], "done");
+    assert!(!repo.join("src/extra.rs").exists());
+
+    // Rebase onto a branch, with an edit not committed yet: it is kept through it.
+    git(&repo, &["switch", "-q", "-c", "topic", "HEAD~1"]);
+    std::fs::write(repo.join("topic.txt"), "topic\n").unwrap();
+    commit_at(&repo, "topic work", 50);
+    std::fs::write(repo.join("NOTES.md"), "notes, being edited\n").unwrap();
+    let out = c.call("git.rebase", with(json!({ "name": "main" }))).await.unwrap();
+    // It now sits on two more commits: the merge and what it brought in.
+    assert_eq!((out["state"].as_str(), out["commits"].as_u64()), (Some("done"), Some(2)), "{out}");
+    assert_eq!(git(&repo, &["log", "--format=%s", "-1"]), "topic work");
+    assert_eq!(git(&repo, &["merge-base", "main", "HEAD"]), git(&repo, &["rev-parse", "main"]));
+    assert_eq!(std::fs::read_to_string(repo.join("NOTES.md")).unwrap(), "notes, being edited\n");
+    assert_eq!(c.call("git.rebase", with(json!({ "name": "main" }))).await.unwrap()["state"], "nothing");
+    // A remote's branch works too, by its full name.
+    assert_eq!(
+        c.call("git.merge", with(json!({ "name": "origin/main" }))).await.unwrap()["state"],
+        "nothing"
+    );
+    h.stop().await;
+}

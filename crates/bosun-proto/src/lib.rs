@@ -327,6 +327,30 @@ proto! {
         pub behind: u32,
         pub files: Vec<GitFile>,
         pub stashes: u32,
+        /// A merge, rebase, cherry-pick or revert that stopped part way.
+        pub op: Option<GitOp>,
+    }
+
+    /// Something git stopped in the middle of, until the owner goes on or gives up.
+    pub struct GitOp {
+        /// "merge", "rebase", "cherry-pick" or "revert".
+        pub kind: String,
+        /// What is coming in: the branch merged or rebased onto, else a short commit id.
+        pub with: String,
+        /// A rebase's commit in hand and how many there are, from 1.
+        pub step: Option<u32>,
+        pub steps: Option<u32>,
+        /// Files still in conflict.
+        pub conflicts: u32,
+    }
+
+    /// How a pull, merge, rebase or "continue" ended.
+    pub struct GitOutcome {
+        /// "done", "nothing" (already up to date) or "conflicts" (stopped; see `git.status`'s `op`).
+        pub state: String,
+        /// Commits the branch gained.
+        pub commits: u32,
+        pub conflicts: u32,
     }
 
     pub struct GitDiffLine {

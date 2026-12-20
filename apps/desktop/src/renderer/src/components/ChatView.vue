@@ -40,7 +40,8 @@ const group = selectedGroup
 const unready = computed(() => {
   const b = bot.value
   const a = b && selectedHost.value?.agents.find((x) => x.harness === b.harness)
-  if (!b || !a || a.state === 'ready') return null
+  // The tests' stand-in agent answers whether or not it is "signed in".
+  if (!b || !a || a.state === 'ready' || a.harness === 'fake') return null
   if (a.state === 'signin' && b.source) return null
   return a
 })

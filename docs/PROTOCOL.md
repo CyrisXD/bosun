@@ -316,7 +316,7 @@ Every call takes `{project_id, worker_id?}`: the project's folder, or that worke
 - `git.refs` → `{head, branches[{name, remote, head, upstream, ahead, behind, current,
   worker_id}], tags[{name, head}]}`.
 - `git.status` → `{branch, upstream, ahead, behind, files[{path, orig_path, staged, unstaged,
-  conflicted}], stashes}`. `staged`/`unstaged` are git's letters; `?` is a new file.
+  conflicted}], stashes, op?}`. `staged`/`unstaged` are git's letters; `?` is a new file.
 - `git.diff {kind: worktree|index|commit|range, path?, commit?, from?, to?, context?}` →
   `{files[{path, old_path, status, binary, insertions, deletions, hunks[{header, old_start,
   new_start, lines[{kind, text, old, new}]}]}], truncated}`.
@@ -326,6 +326,15 @@ Every call takes `{project_id, worker_id?}`: the project's folder, or that worke
   {message}` → the new commit's id, `git.branch.create {name}`, `git.branch.switch {name}`,
   `git.stash.push {message?}`, `git.stash.pop {index?}`, `git.push` → the branch pushed. A
   refusal carries git's own words.
+- With a remote and with other branches: `git.fetch` (every remote, pruned), `git.pull {mode?:
+  merge|rebase}`, `git.merge {name}`, `git.rebase {name}` (a local branch or `origin/x`). The last
+  three give `{state: done|nothing|conflicts, commits, conflicts}`; edits not committed are kept
+  through them (`--autostash`). A stop on conflicts is not an error: `git.status` then carries
+  `op {kind: merge|rebase|cherry-pick|revert, with, step?, steps?, conflicts}`, and nothing else
+  starts until it ends. `git.resolve {paths, side?: ours|theirs}` settles files (as they are now,
+  or one side whole; git's names, so in a rebase `theirs` is the commit being moved),
+  `git.op.continue` goes on (same result as above) and `git.op.abort` puts the branch back. A
+  fetch or pull is given up after two minutes.
 - `changed {topic: "git:<project_id>"}` is sent after every write and when files in the
   project's folder change.
 

@@ -308,7 +308,10 @@ impl Daemon {
                 }
             }
         }
-        std::fs::write(&target, p.text.as_bytes()).map_err(|e| RpcErr::refused(e.to_string()))?;
+        // Never through a link, and never outside the project: an agent working in the folder
+        // may swap the file or its folder for a link while the owner saves.
+        crate::safefs::write_in_place(&root, &target, p.text.as_bytes())
+            .map_err(|e| RpcErr::refused(e.to_string()))?;
         let meta = std::fs::metadata(&target).map_err(|e| RpcErr::refused(e.to_string()))?;
         if let Some(id) = self.files_project(&p.scope) {
             self.hub.changed(format!("files:{id}"));

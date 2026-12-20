@@ -235,7 +235,7 @@ dependencies = [
 
 [[package]]
 name = "bosun-cli"
-version = "0.1.0"
+version = "0.1.0-beta.1"
 dependencies = [
  "anyhow",
  "bosun-proto",
@@ -247,7 +247,7 @@ dependencies = [
 
 [[package]]
 name = "bosun-proto"
-version = "0.1.0"
+version = "0.1.0-beta.1"
 dependencies = [
  "serde",
  "serde_json",
@@ -256,7 +256,7 @@ dependencies = [
 
 [[package]]
 name = "bosund"
-version = "0.1.0"
+version = "0.1.0-beta.1"
 dependencies = [
  "aes",
  "alacritty_terminal",

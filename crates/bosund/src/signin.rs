@@ -85,9 +85,13 @@ const SIGNIN_HOSTS: &[&str] = &["claude.ai", "claude.com", "anthropic.com", "ope
 
 /// A sign-in page's address: `https://` on one of the sign-in hosts (`.test` hosts for the fakes).
 fn signin_url(url: &str) -> bool {
-    let Some(rest) = url.strip_prefix("https://") else { return false };
-    let host = rest.split(['/', '?', '#']).next().unwrap_or("").to_ascii_lowercase();
-    !host.contains('@')
+    // Read as a browser reads it (a backslash is a slash there), with no name and password part.
+    let Ok(u) = reqwest::Url::parse(url) else { return false };
+    let host = u.host_str().unwrap_or("").to_ascii_lowercase();
+    u.scheme() == "https"
+        && u.username().is_empty()
+        && u.password().is_none()
+        && !url.contains('\\')
         && (host.ends_with(".test")
             || SIGNIN_HOSTS.iter().any(|h| host == *h || host.ends_with(&format!(".{h}"))))
 }
@@ -719,6 +723,9 @@ mod tests {
         );
         assert!(find_url("Update available: https://example.com/release").is_none());
         assert!(!signin_url("https://claude.ai@evil.example/x"));
+        // A browser reads a backslash as a slash: this one opens evil.example.
+        assert!(!signin_url("https://evil.example\\.claude.ai/x"));
+        assert!(!signin_url("http://claude.ai/x"));
         assert!(signin_url("https://auth.openai.com/oauth/authorize?x=1"));
         assert_eq!(find_url("Opening browser to sign in…"), None);
         assert_eq!(plan_label("max"), "Max");

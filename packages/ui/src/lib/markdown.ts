@@ -46,6 +46,13 @@ export function renderMarkdown(text: string): string {
   return html
 }
 
+/** A diagram whose source names a picture to load (`img:` on a node, an `<img>` in a label):
+ * Mermaid fetches it at once, address and all, which chat text must never do by itself. Such a
+ * diagram stays as its source. */
+export function fetchesPictures(source: string): boolean {
+  return /\bimg\s*:/i.test(source) || /<\s*img\b/i.test(source)
+}
+
 let mermaidReady: Promise<typeof import('mermaid').default> | null = null
 let mermaidCount = 0
 
@@ -58,6 +65,7 @@ export async function renderMermaid(root: HTMLElement, dark: boolean): Promise<v
   mermaid.initialize({ startOnLoad: false, theme: dark ? 'dark' : 'neutral', securityLevel: 'strict' })
   for (const el of blocks) {
     try {
+      if (fetchesPictures(el.textContent ?? '')) throw new Error('a diagram may not load pictures')
       const { svg } = await mermaid.render(`mmd${++mermaidCount}`, el.textContent ?? '')
       const box = document.createElement('div')
       box.className = 'mermaid-out'

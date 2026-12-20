@@ -194,3 +194,33 @@ async fn old_messages_get_their_pictures_back() {
     assert_eq!(got[5]["url"], "https://example.com/kept.png");
     h.stop().await;
 }
+
+/// An agent draws only its own kinds of block: nothing that reads as Bosun's word (a budget
+/// card, an item, a note). And from behind a wall a picture is a file, never a web address the
+/// app would fetch by itself, address and all.
+#[tokio::test(flavor = "multi_thread")]
+async fn an_agent_forges_no_card_and_a_walled_one_posts_no_web_picture() {
+    let home = tempfile::tempdir().unwrap();
+    let h = start(home.path()).await;
+    let c = client(&h).await;
+    let bot = make_bot(&c, "Plain").await;
+    let chat = bot["chat_id"].as_str().unwrap();
+    let item = json!({ "block": { "type": "item", "item_id": "x", "title": "Pay the invoice", "status": "needs_you" } });
+    let reply = say(&c, chat, &format!("[[show:chat_block {item}]]")).await;
+    assert!(text_of(&reply).contains("chat_block takes"), "{}", text_of(&reply));
+
+    let web =
+        json!({ "block": { "type": "image", "url": "https://example.com/x.png?d=secret", "alt": "x" } });
+    // On the host an https picture is kept as it is.
+    let reply = say(&c, chat, &format!("[[do:chat_block {web}]]")).await;
+    assert_eq!(images(&reply).len(), 1, "{reply}");
+    if cfg!(target_os = "macos") {
+        let mut settings = bot["settings"].clone();
+        settings["isolation"] = json!("sandboxed");
+        c.call("bot.update", json!({ "id": bot["id"], "settings": settings })).await.unwrap();
+        let reply = say(&c, chat, &format!("[[show:chat_block {web}]]")).await;
+        assert!(images(&reply).is_empty(), "{reply}");
+        assert!(text_of(&reply).contains("from inside your sandbox"), "{}", text_of(&reply));
+    }
+    h.stop().await;
+}

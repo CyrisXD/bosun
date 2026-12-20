@@ -839,15 +839,21 @@ pub async fn call_tool(d: &Arc<Daemon>, ctx: &TurnCtx, name: &str, args: Value) 
         "chat_block" => {
             let block: Block = serde_json::from_value(args.get("block").cloned().unwrap_or(Value::Null))
                 .map_err(|e| format!("not a valid block: {e}"))?;
-            if matches!(
+            // Only the kinds an agent shows work with. Cards, and the notes Bosun itself posts
+            // (signed out, over budget, cleared), are never an agent's to draw: a made-up one
+            // would read as Bosun's word.
+            if !matches!(
                 block,
-                Block::Decision { .. }
-                    | Block::Approval { .. }
-                    | Block::Vault { .. }
-                    | Block::Code { .. }
-                    | Block::Tools { .. }
+                Block::Text { .. }
+                    | Block::Table { .. }
+                    | Block::Chart { .. }
+                    | Block::Diff { .. }
+                    | Block::Pr { .. }
+                    | Block::Image { .. }
             ) {
-                return Err("use card_ask or card_approve for cards".into());
+                return Err("chat_block takes a table, chart, diff, pr, image or text. \
+                            Use card_ask or card_approve for cards."
+                    .into());
             }
             let block = d.settle_image(&ctx.bot_id, block).await?;
             d.push_block(&ctx.chat_id, &ctx.message_id, block).map_err(err)?;
@@ -883,7 +889,8 @@ pub async fn call_tool(d: &Arc<Daemon>, ctx: &TurnCtx, name: &str, args: Value) 
                             .into());
                     }
                     // A watch runs a command (or reads a file) on the owner's computer itself,
-                    // outside any agent: it is asked for like any other command there.
+                    // outside any agent and any wall: the owner sees exactly what, whatever the
+                    // agent's approval mode.
                     bosun_proto::Trigger::Watch { command, file, every_secs } => {
                         let what = match (command.as_deref().filter(|c| !c.is_empty()), file.as_deref()) {
                             (Some(c), _) => format!("Run on this computer every {every_secs} s:\n{c}"),
@@ -891,7 +898,7 @@ pub async fn call_tool(d: &Arc<Daemon>, ctx: &TurnCtx, name: &str, args: Value) 
                         };
                         let name = d.db.bot(&ctx.bot_id).map(|b| b.name).map_err(err)?;
                         let intent = format!("{name} wants a routine that watches this computer");
-                        let (ok, why) = d.ask_once(ctx, intent, what).await.map_err(err)?;
+                        let (ok, why) = d.ask_card(ctx, intent, what).await.map_err(err)?;
                         if !ok {
                             return Err(format!("The watch was not added. {why}"));
                         }

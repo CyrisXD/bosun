@@ -258,14 +258,19 @@ mod tests {
 
 impl crate::Daemon {
     /// Tie a run's token to its fence: a sandboxed run's to its mark; a VM's (its calls come
-    /// through `msb` on this machine) to "never from a sandbox". On the host: nothing to check.
+    /// through `msb` on this machine) to "never from a sandbox".
     pub fn mark_token(&self, token: &str, fence: &crate::isolation::Fence) {
         let who = match (&fence.mark, &fence.vm) {
             (Some(m), _) => Some(m.clone()),
-            (None, Some(_)) => None,
-            (None, None) => return,
+            (None, _) => None,
         };
         crate::lock(&self.run_marks).insert(token.to_string(), who);
+    }
+
+    /// A run on the host itself: its token is in its environment or arguments, which a
+    /// sandboxed process of the same user can read on macOS. So it is never taken from one.
+    pub fn mark_host_token(&self, token: &str) {
+        crate::lock(&self.run_marks).insert(token.to_string(), None);
     }
 
     /// The run of a token ended.
@@ -274,9 +279,9 @@ impl crate::Daemon {
         crate::lock(&self.run_callers).retain(|(_, t), _| t != token);
     }
 
-    /// Whether a request with `token`, on a connection from `peer`, may be taken: always, unless
-    /// the token is a sandboxed run's; then only from a process in that run's sandbox. A
-    /// connection found good is remembered for a minute.
+    /// Whether a request with `token`, on a connection from `peer`, may be taken: a sandboxed
+    /// run's only from a process in that run's sandbox; a host or VM run's from no sandboxed
+    /// process. A connection found good is remembered for a minute.
     pub async fn caller_ok(&self, token: &str, peer: SocketAddr) -> bool {
         let Some(mark) = crate::lock(&self.run_marks).get(token).cloned() else { return true };
         if !cfg!(target_os = "macos") {
@@ -291,7 +296,8 @@ impl crate::Daemon {
             // Remembered: the same process must still hold this very connection.
             (Some(m), Some(pid)) if pid > 0 => still_run_pid(pid, peer, port, &m.path).then_some(pid),
             (Some(m), _) => run_pid(peer, port, &m.path),
-            // A VM's calls come through `msb`: no sandboxed process may hold the connection.
+            // A VM's calls come through `msb`, a host run's from the agent itself: no sandboxed
+            // process may hold the connection.
             (None, _) => from_no_sandbox(peer, port).then_some(0),
         })
         .await

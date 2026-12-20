@@ -529,6 +529,14 @@ impl Daemon {
         input: &Value,
     ) -> RpcResult<(bool, String)> {
         let bot = self.db.bot(&ctx.bot_id)?;
+        // Harnesses that take no block list (Codex, Antigravity) ask here for their own shell
+        // and edit tools: a turn without tools gets none, and a workers-only agent no edits.
+        if ctx.no_tools {
+            return Ok((false, "This turn has no tools.".into()));
+        }
+        if tool == "edit" && crate::library::workers_only(&bot) {
+            return Ok((false, "This agent changes files through workers only.".into()));
+        }
         match self.db.approval_rule(&bot.id, tool)?.as_deref() {
             Some("block") => return Ok((false, format!("{tool} is on this agent's block list."))),
             Some("allow") => return Ok((true, String::new())),

@@ -4,6 +4,7 @@ packages:
 allowBuilds:
   electron: true
   esbuild: true
+  electron-winstaller: false
 minimumReleaseAgeExclude:
   - '@playwright/test@1.66.0'
   - playwright-core@1.66.0

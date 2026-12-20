@@ -6,7 +6,7 @@ import type { PaneRequest } from '@bosun/client'
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { type LivePane, isFront, partitionFor, servePane, slot, toHost, toLoad } from '../lib/pane'
 import { DESKTOP_AGENT, PHONE_AGENT, PHONE_BELOW, isLocalSite } from '../lib/paneDevice'
-import { APP_DEVICE } from '../lib/paneUrl'
+import { APP_DEVICE, hostOwn, ownName } from '../lib/paneUrl'
 import type { HostConn } from '../store'
 
 /** The parts of Electron's <webview> used here. */
@@ -66,6 +66,12 @@ function originOf(url: string): string {
 
 function go(url: string): void {
   const e = props.entry
+  // Web pages only: never a file of this computer or another kind of address, whoever asks.
+  if (!/^https?:\/\//i.test(url) && url !== 'about:blank') {
+    e.loading = false
+    e.failed = 'Only web pages (http and https) open here.'
+    return
+  }
   e.loading = true
   e.failed = ''
   if (!ready) return void (waiting = url)
@@ -102,6 +108,7 @@ interface WebEvent extends Event {
 const on: Record<string, (e: WebEvent) => void> = {
   'dom-ready': () => {
     ready = true
+    tellWall()
     if (waiting) {
       const url = waiting
       waiting = ''
@@ -136,7 +143,11 @@ const on: Record<string, (e: WebEvent) => void> = {
  * each under its address. A frame on this computer is left out, as the page itself would be. */
 async function frameText(w: Web): Promise<string> {
   const frames = await window.bosunShell.paneFrames(w.getWebContentsId()).catch(() => [])
+  // A page an agent wrote itself (a project file, its dev server) could frame any site to have
+  // it read here with the pane's sign-ins: of such a page, only its own frames are read.
+  const own = hostOwn(props.host, w.getURL())
   return frames
+    .filter((f) => !own || hostOwn(props.host, f.url))
     .filter((f) => !originOf(toHost(props.host, f.url)).includes(APP_DEVICE))
     .map((f) => `--- Frame: ${toHost(props.host, f.url)} ---\n${f.text.trim()}`)
     .join('\n\n')
@@ -219,6 +230,15 @@ watch(shownWidth, async (width) => {
     : loadedAsPhone
   if (reload && phoneNow.value === phone) w.reload()
 })
+
+// A walled agent's own pages (project files, its dev server) reach nothing but themselves: the
+// main process holds them to it, so a page it wrote is no road around its wall.
+const walled = computed(() => !!props.host.bots.find((b) => b.id === props.entry.botId)?.settings.isolation)
+function tellWall(): void {
+  const w = web.value
+  if (w && ready) void window.bosunShell.paneWall(w.getWebContentsId(), walled.value ? ownName(props.host) : null)
+}
+watch(walled, tellWall)
 
 // Pointed at a new page (by the owner or the bot): load it.
 watch(

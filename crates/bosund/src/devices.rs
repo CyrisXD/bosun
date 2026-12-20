@@ -198,10 +198,26 @@ impl Daemon {
         if !self.db.set_device_full_control(id, on)? {
             return Err(RpcErr::not_found(&format!("device {id}")));
         }
-        for kick in lock(&self.devices.live).remove(id).unwrap_or_default() {
-            // Its connections start again under the new rule.
-            kick.cancel();
+        // Taking it away also takes it from every device this one's links added (and theirs):
+        // they came in on its word.
+        let mut changed = vec![id.to_string()];
+        let mut i = 0;
+        while !on && i < changed.len() {
+            for child in self.db.devices_added_by(&changed[i])? {
+                if !changed.contains(&child) && self.db.set_device_full_control(&child, false)? {
+                    changed.push(child);
+                }
+            }
+            i += 1;
         }
+        let mut live = lock(&self.devices.live);
+        for d in &changed {
+            for kick in live.remove(d).unwrap_or_default() {
+                // Its connections start again under the new rule.
+                kick.cancel();
+            }
+        }
+        drop(live);
         self.hub.changed("devices");
         Ok(())
     }

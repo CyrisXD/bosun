@@ -9,3 +9,6 @@ declare module '*.vue' {
 interface Window {
   bosunShell: import('./src/preload/index').BosunShell
 }
+
+/** apps/desktop/package.json's version, set by electron.vite.config.ts. */
+declare const __APP_VERSION__: string

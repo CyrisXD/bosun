@@ -20,6 +20,26 @@ export function isLoop(name: string): boolean {
   return n === 'localhost' || n.endsWith('.localhost') || n === '::1' || n === '::' || n === '0.0.0.0' || /^127(\.\d+){3}$/.test(n) || /^::ffff:(127\.|7f)/.test(n)
 }
 
+/** A page the host's own agents can write: one on the host's machine (a project file, a dev server). */
+export function hostOwn(host: PaneHost, url: string): boolean {
+  try {
+    const name = new URL(url).hostname
+    return host.local ? isLoop(name) : name === new URL(httpBase(host)).hostname
+  } catch {
+    return false
+  }
+}
+
+/** The name of the machine a host's own pages come from, for the main process: '' for this computer. */
+export function ownName(host: PaneHost): string {
+  if (host.local) return ''
+  try {
+    return new URL(httpBase(host)).hostname
+  } catch {
+    return ''
+  }
+}
+
 /** What the browser loads for a pane's `src`. On another machine's host, its `localhost` is that machine. */
 export function toLoad(host: PaneHost, src: string): string {
   if (src.startsWith('/')) return httpBase(host) + src

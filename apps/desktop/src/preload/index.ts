@@ -1,12 +1,27 @@
 import { contextBridge, ipcRenderer, webUtils } from 'electron'
+import type { UpdateState } from '../main/updates'
 
 const shell = {
   platform: process.platform,
   /** Address and token of the local daemon (started if needed). */
-  local: (demo = false) => ipcRenderer.invoke('bosun:local', demo) as Promise<{ url: string; token: string } | { error: string }>,
+  local: (demo = false) => ipcRenderer.invoke('bosun:local', demo) as Promise<{ url: string; token: string; stale?: { daemon: string; app: string } } | { error: string }>,
   /** Stop the demo daemon (demo mode was switched off, or its data should start over). */
   stopDemo: () => ipcRenderer.invoke('bosun:stop-demo') as Promise<void>,
-  restartAll: () => ipcRenderer.invoke('bosun:restart-all') as Promise<void>,
+  /** Stop this computer's daemon and start everything again. `quiet`: the window only reloads. */
+  restartAll: (quiet = false) => ipcRenderer.invoke('bosun:restart-all', quiet) as Promise<void>,
+  /** This app's version. */
+  version: __APP_VERSION__,
+  /** What is known about a newer version. */
+  update: () => ipcRenderer.invoke('bosun:update-state') as Promise<UpdateState>,
+  checkUpdate: () => ipcRenderer.invoke('bosun:update-check') as Promise<UpdateState>,
+  /** Quit, install the downloaded version and start again. False when there is nothing to install. */
+  installUpdate: () => ipcRenderer.invoke('bosun:update-install') as Promise<boolean>,
+  /** Hear every change of the update's state. Returns a function that stops listening. */
+  onUpdate: (run: (s: UpdateState) => void) => {
+    const heard = (_e: unknown, s: UpdateState) => run(s)
+    ipcRenderer.on('bosun:update', heard)
+    return () => void ipcRenderer.off('bosun:update', heard)
+  },
   /** Remote hosts the owner added earlier. */
   hosts: () => ipcRenderer.invoke('bosun:hosts') as Promise<{ key: string; url: string; token: string }[]>,
   saveHosts: (list: { key: string; url: string; token: string }[]) => ipcRenderer.invoke('bosun:save-hosts', list) as Promise<void>,
@@ -35,6 +50,8 @@ const shell = {
   paneShot: (id: number) => ipcRenderer.invoke('bosun:pane-shot', id) as Promise<string | null>,
   /** The text of the frames inside a browser pane's page, by its web contents id. */
   paneFrames: (id: number) => ipcRenderer.invoke('bosun:pane-frames', id) as Promise<{ url: string; text: string }[]>,
+  /** A pane of a walled agent: its own pages (served from `own`, '' for this computer) reach only themselves. `null`: not walled. */
+  paneWall: (id: number, own: string | null) => ipcRenderer.invoke('bosun:pane-wall', id, own) as Promise<void>,
   /** Forget the browser pane's cookies, storage and cache. */
   paneClear: () => ipcRenderer.invoke('bosun:pane-clear') as Promise<void>,
   /** The number on the Dock icon: chats that need the owner or have replies not yet read. 0 clears it. */
@@ -50,5 +67,6 @@ const shell = {
   installService: () => ipcRenderer.invoke('bosun:install-service') as Promise<{ path: string } | { error: string }>,
 }
 
+export type { UpdateState }
 export type BosunShell = typeof shell
 contextBridge.exposeInMainWorld('bosunShell', shell)

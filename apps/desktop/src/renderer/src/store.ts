@@ -1,5 +1,6 @@
 // App state. The daemon owns the truth; this is a cache of what the app shows, refreshed when the
 // daemon signals a change. Several hosts can be connected at once.
+import type { UpdateState } from '../../preload/index'
 import { applyChatLook } from './lib/chatLook'
 import { keepAvatars } from './lib/avatars'
 import { soundIfFinished } from './lib/sounds'
@@ -93,6 +94,10 @@ export const app = reactive({
   demoSwitching: false,
   /** Bosun is restarting (Settings › General): the app is about to start again. */
   restarting: false,
+  /** What the app knows about a newer version of itself (null until asked). */
+  update: null as UpdateState | null,
+  /** This computer's daemon is older than the app: the app was updated while it ran. */
+  staleDaemon: null as { daemon: string; app: string } | null,
   error: '',
   hosts: [] as HostConn[],
   /** What is open: a bot's chat, or a group (then `botId` is empty). */
@@ -1281,6 +1286,9 @@ export async function boot(): Promise<void> {
     return
   }
   const host = addHost({ key: app.demo ? 'demo' : 'local', url: local.url, token: local.token, local: true })
+  app.staleDaemon = local.stale ?? null
+  void window.bosunShell.update().then((u) => (app.update = u))
+  window.bosunShell.onUpdate((u) => (app.update = u))
   if (!app.demo) for (const saved of await window.bosunShell.hosts().catch(() => [])) addHost({ ...saved, local: false })
   const off = host.client.on('changed', () => {
     off()
@@ -1289,6 +1297,7 @@ export async function boot(): Promise<void> {
     // First read done (or under way): the app is usable.
     app.error = ''
     setTimeout(() => (app.ready = true), 0)
+    if (app.staleDaemon) setTimeout(() => void swapStaleDaemon(host), 2000)
   })
   // Never a blank window: a daemon that refuses the app, or never answers, is said so.
   const offState = host.client.on('state', (state) => {
@@ -1315,14 +1324,28 @@ export async function setDemo(on: boolean): Promise<void> {
   location.reload()
 }
 
-/** Start the demo over with fresh sample data. */
-/** Restart Bosun: this Mac's daemon stops and the app starts again with a fresh one. */
-export async function restartAll(): Promise<void> {
+/** Restart Bosun: this Mac's daemon stops and the app starts again with a fresh one. `quiet`:
+ * only the daemon starts again and the window reloads. */
+export async function restartAll(quiet = false): Promise<void> {
   if (app.restarting) return
   app.restarting = true
-  await window.bosunShell.restartAll()
+  await window.bosunShell.restartAll(quiet)
 }
 
+/** After an update the old daemon still runs. When nothing is working, the new one takes over
+ * by itself, once per version; otherwise the owner picks the moment (the notice in the list). */
+async function swapStaleDaemon(host: HostConn): Promise<void> {
+  const stale = app.staleDaemon
+  if (!stale || app.restarting) return
+  const tried = 'bosun.daemonSwap'
+  if (localStorage.getItem(tried) === stale.app) return
+  const busy = host.bots.some((b) => RUNNING.includes(b.status)) || host.workers.some((w) => RUNNING.includes(w.status))
+  if (busy) return
+  localStorage.setItem(tried, stale.app)
+  await restartAll(true)
+}
+
+/** Start the demo over with fresh sample data. */
 export async function restartDemo(): Promise<void> {
   if (app.demoSwitching) return
   app.demoSwitching = true

@@ -175,8 +175,20 @@ fn http() -> &'static reqwest::Client {
                         Err(_) => h.is_empty() || h == "localhost" || h.ends_with(".localhost"),
                     }
                 };
+                // A name that is public to read but points at a private address counts as
+                // private too, and a public server sends the daemon on to https only.
+                let lands_private = |u: &Url| {
+                    use std::net::ToSocketAddrs;
+                    let h = u.host_str().unwrap_or("").trim_start_matches('[').trim_end_matches(']');
+                    private(u)
+                        || u.scheme() != "https"
+                        || (h, u.port_or_known_default().unwrap_or(443))
+                            .to_socket_addrs()
+                            .map(|mut all| all.any(|s| !crate::egress::is_public(s.ip())))
+                            .unwrap_or(true)
+                };
                 let first_public = a.previous().first().is_some_and(|u| !private(u));
-                if a.previous().len() >= 3 || (first_public && private(a.url())) {
+                if a.previous().len() >= 3 || (first_public && lands_private(a.url())) {
                     a.stop()
                 } else {
                     a.follow()
@@ -389,6 +401,10 @@ async fn discover(url: &str) -> Result<Option<AuthServer>, String> {
     }
     if let Some(r) = &found.register {
         endpoint_ok(r)?;
+        // Signing up posts to it: the same rule as the token address.
+        if !reachable(r, private_ok).await {
+            return Err(format!("{url}'s sign-in server gives a sign-up address Bosun may not call"));
+        }
     }
     Ok(Some(found))
 }

@@ -470,6 +470,33 @@ async fn a_project_bot_adds_and_starts_run_commands_with_the_owners_say() {
     let list = c.call("command.list", json!({ "project_id": pid })).await.unwrap();
     assert_eq!(list[0]["status"], "stopped");
 
+    // Behind a wall, starting one asks every time, whatever was said before ("always" above):
+    // the command runs on this computer, outside the wall, and may run what the agent wrote.
+    if cfg!(target_os = "macos") {
+        let mut settings = bot["settings"].clone();
+        settings["isolation"] = json!("sandboxed");
+        c.call("bot.update", json!({ "id": bot["id"], "settings": settings, "approval_mode": "never" }))
+            .await
+            .unwrap();
+        c.call("chat.send", json!({ "chat_id": chat, "text": "[[show:run_start {}]]" })).await.unwrap();
+        let (_, p) = c
+            .wait_note(WAIT, |m, p| m == "chat.event" && p["event"]["block"]["type"] == "approval")
+            .await
+            .expect("a walled agent started a run command without asking");
+        assert!(p["event"]["block"]["intent"].as_str().unwrap().contains("outside its sandbox"), "{p}");
+        c.call("card.answer", json!({ "card_id": p["event"]["block"]["card_id"], "answer": "deny" }))
+            .await
+            .unwrap();
+        wait_done(&c, chat).await;
+        let list = c.call("command.list", json!({ "project_id": pid })).await.unwrap();
+        assert_eq!(list[0]["status"], "stopped");
+        let mut settings = bot["settings"].clone();
+        settings["isolation"] = json!("");
+        c.call("bot.update", json!({ "id": bot["id"], "settings": settings, "approval_mode": "ask" }))
+            .await
+            .unwrap();
+    }
+
     // A bot that is not a project's has no run commands.
     let pal = make_bot(&c, "Pal").await;
     let text = text_of(&say(&c, pal["chat_id"].as_str().unwrap(), "[[show:run_list {}]]").await);

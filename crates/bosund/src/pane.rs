@@ -921,7 +921,19 @@ impl Daemon {
                     return Ok(format!("Running already. {}", Self::run_line(&c)));
                 }
                 let what = json!({ "command": format!("{}: {}", c.name, c.command) });
-                let (yes, why) = self.ask_permission(ctx, "run_start", &what).await.map_err(|e| e.message)?;
+                // A run command runs on the computer itself, outside the agent's wall, and may
+                // run files the agent wrote: for a walled agent the owner is asked every time.
+                let asked = if self.isolation_of(&bot) != crate::isolation::HOST {
+                    let intent = format!("{} wants to start \"{}\" outside its sandbox", bot.name, c.name);
+                    let preview = format!(
+                        "{}\n\nThis runs on this computer, not inside the agent's sandbox.",
+                        c.command
+                    );
+                    self.ask_card(ctx, intent, preview).await
+                } else {
+                    self.ask_permission(ctx, "run_start", &what).await
+                };
+                let (yes, why) = asked.map_err(|e| e.message)?;
                 if !yes {
                     return Err(if why.is_empty() { "The owner said no.".into() } else { why });
                 }

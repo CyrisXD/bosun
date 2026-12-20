@@ -28,6 +28,7 @@ import RowMenu from './RowMenu.vue'
 import SideDialog, { type SideAsk } from './SideDialog.vue'
 import SupportDialog from './SupportDialog.vue'
 import { FEEDBACK_URL } from '../lib/support'
+import UpdateNotice from './UpdateNotice.vue'
 
 interface Row extends SideEntry {
   host: HostConn
@@ -894,6 +895,7 @@ const ICON_BUTTON = 'grid size-8 shrink-0 place-items-center rounded-lg text-mut
           <p class="sr-only" aria-live="polite">{{ announce }}</p>
         </nav>
       </RowMenu>
+      <UpdateNotice />
       <div class="flex h-11 shrink-0 items-center px-3">
         <button
           type="button" data-testid="rail-toggle" :class="ICON_BUTTON" :aria-label="app.rail ? 'Hide sections' : 'Show sections'" :aria-pressed="app.rail"

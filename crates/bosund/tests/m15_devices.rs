@@ -231,3 +231,85 @@ async fn a_pairing_link_on_a_shared_network_comes_with_a_warning() {
         assert_eq!(got["warning"].is_string(), warned, "{address:?}: {got}");
     }
 }
+
+/// A limited device chats and says yes or no once. It reaches nothing full control gives by
+/// another road: the cross-server change calls, a rule made with "always", a file path of its
+/// choosing as an attachment. And limiting a device limits the ones it added.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_limited_device_finds_no_other_road_to_full_control() {
+    let home = tempfile::tempdir().unwrap();
+    let h = start(home.path()).await;
+    let local = client(&h).await;
+    let bot = make_bot(&local, "Watcher").await;
+    let chat = bot["chat_id"].as_str().unwrap().to_string();
+
+    // A laptop that added a phone: limiting the laptop limits the phone too.
+    let (url, code) = link(&local).await;
+    let (laptop, lap_token) = Client::pair(&url, &code, "Laptop").await.unwrap();
+    let (u2, c2) = link(&laptop).await;
+    let (_phone, _) = Client::pair(&u2, &c2, "Phone").await.unwrap();
+    let ids = |list: &Value, name: &str| {
+        list.as_array().unwrap().iter().find(|d| d["name"] == name).unwrap().clone()
+    };
+    let listed = local.call("device.list", Value::Null).await.unwrap();
+    local
+        .call("device.set_full_control", json!({ "id": ids(&listed, "Laptop")["id"], "on": false }))
+        .await
+        .unwrap();
+    let listed = local.call("device.list", Value::Null).await.unwrap();
+    assert_eq!(ids(&listed, "Phone")["full_control"], json!(false), "the phone kept full control");
+    let laptop = Client::connect(&url, &lap_token).await.unwrap();
+
+    // The calls a linked server's main agent makes are not a limited device's.
+    for (method, params) in [
+        ("manage.remote", json!({ "tool": "bot_create", "args": { "name": "X" }, "from_owner": true })),
+        ("manage.remote_run", json!({ "change": { "held": "00" } })),
+    ] {
+        let e = laptop.call(method, params).await.err().unwrap_or_else(|| panic!("{method} worked"));
+        assert!(e.message.contains("limited access"), "{method}: {e:?}");
+    }
+
+    // An attachment is a file it uploaded, never a path it names.
+    let secret = home.path().join("secret.png");
+    std::fs::write(&secret, b"\x89PNG\r\n\x1a\nnot for the phone").unwrap();
+    let e = laptop
+        .call(
+            "chat.send",
+            json!({ "chat_id": chat, "text": "look", "attachments": [{ "name": "s.png", "path": secret }] }),
+        )
+        .await
+        .expect_err("a path outside uploads was attached");
+    assert!(e.message.contains("limited access"), "{e:?}");
+    let up = laptop.call("file.upload", json!({ "name": "note.txt", "data": "aGk=" })).await.unwrap();
+    laptop.call("chat.subscribe", json!({ "chat_id": chat })).await.unwrap();
+    laptop
+        .call("chat.send", json!({ "chat_id": chat, "text": "hello", "attachments": [{ "name": "note.txt", "path": up["path"] }] }))
+        .await
+        .unwrap();
+    wait_done(&laptop, &chat).await;
+
+    // A watch runs a command on this computer: it asks with a card even when the agent never
+    // asks. The limited device may say yes once, not "always".
+    local.call("bot.update", json!({ "id": bot["id"], "approval_mode": "never" })).await.unwrap();
+    let make = json!({ "name": "Peek", "prompt": "say what changed", "triggers": [{ "type": "watch", "command": "echo hi", "file": null, "every_secs": 30 }] });
+    laptop
+        .call("chat.send", json!({ "chat_id": chat, "text": format!("[[show:routine_create {make}]]") }))
+        .await
+        .unwrap();
+    let (_, p) = laptop
+        .wait_note(WAIT, |m, p| m == "chat.event" && p["event"]["block"]["type"] == "approval")
+        .await
+        .expect("a watch was added in Never mode without asking");
+    assert!(p["event"]["block"]["preview"].as_str().unwrap().contains("echo hi"));
+    let card = p["event"]["block"]["card_id"].clone();
+    let e = laptop
+        .call("card.answer", json!({ "card_id": card, "answer": "always" }))
+        .await
+        .expect_err("always worked");
+    assert!(e.message.contains("limited access"), "{e:?}");
+    laptop.call("card.answer", json!({ "card_id": card, "answer": "deny" })).await.unwrap();
+    let text = text_of(&wait_done(&laptop, &chat).await);
+    assert!(text.contains("The watch was not added"), "{text}");
+    assert_eq!(local.call("routine.list", json!({ "bot_id": bot["id"] })).await.unwrap(), json!([]));
+    h.stop().await;
+}

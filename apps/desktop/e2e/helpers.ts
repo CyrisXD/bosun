@@ -77,7 +77,8 @@ export async function launch(extraEnv: Record<string, string> = {}, sameHome?: s
   delete (env as Record<string, string | undefined>).BOSUN_TOKEN
   delete (env as Record<string, string | undefined>).BOSUN_DEMO
   const app = await electron.launch({
-    args: [join(import.meta.dirname, '../out/main/index.js'), `--user-data-dir=${join(home, 'electron')}`],
+    // `--mute-audio`: the finish sound really plays in the app under test; nobody wants to hear it.
+    args: [join(import.meta.dirname, '../out/main/index.js'), `--user-data-dir=${join(home, 'electron')}`, '--mute-audio'],
     env,
   })
   const page = await app.firstWindow()

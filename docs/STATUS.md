@@ -56,7 +56,7 @@ The computer work that was not committed when phase 2 started is on `main`: `8ae
 - Pictures: `docs/screenshots/showcase-*-{dark,light}.png`. `DEMO_SHOTS=<dir> npx playwright test
   e2e/demo.spec.ts` takes them again.
 
-## Launch phase 1: security (2026-12-19, in progress)
+## Launch phase 1: security (done 2026-12-20)
 - Sandboxed agents have an agent folder of their own, `~/.bosun/bots/<id>/agent/<claude|codex|pi>`
   (`CLAUDE_CONFIG_DIR`, `CODEX_HOME`). The owner's `~/.claude`, `~/.codex`, `~/.pi`, a custom
   `CLAUDE_CONFIG_DIR` and `~/.claude.json` (and its backups) are hidden: no shell snapshots,
@@ -137,6 +137,52 @@ Turning it off closes its connections; a link it made earlier stops working. A p
 an address that isn't loopback or Tailscale (IP or `*.ts.net`) comes with a warning, in the app
 and the CLI. Tests: `m15_devices` (who added whom, cascade, limited methods, local-only switch,
 warning).
+
+Third round (2026-12-20), the plan's last read-through before launch: two fresh reviews (daemon
+RPC, devices, peers, routes, the newest harness; vault, connectors, files, the Electron shell and
+what the app draws). Everything found is fixed, with a test that failed before:
+- A watch routine runs a command (or reads a file) on the computer itself. An agent adding one
+  is asked with a card whatever its approval mode; before, an agent on "never ask" behind a wall
+  got a host command that way. The same for a walled agent starting a run command: it asks every
+  time, and the card says it runs outside the sandbox (`pane` test).
+- A limited device finds no other road to full control: the cross-server change calls
+  (`manage.remote`, `manage.remote_run`) are not on its list; it answers a card with yes or no
+  once, never "always" or "never" (a rule), a budget raise, or a card about Bosun itself, the
+  vault or folder trust; its messages are not the owner's word to the main agent (what the main
+  agent would do unasked becomes a card, and stays so when the message is sent or queued
+  again); it attaches only files it uploaded. Taking Full control from a device takes it from
+  the devices it added (`m15_devices`).
+- A host run's token (and a host worker's hook token) is never taken from a sandboxed process:
+  on macOS a walled agent can read another process's environment and arguments
+  (`isolation::a_host_turns_token_is_refused_from_a_sandboxed_process`).
+- Codex and Antigravity take no block list, so a turn without tools (the memory tidy) and an
+  agent set to workers only are held to it where they ask (`ask_permission`).
+- The browser pane shows web pages only: a host on another machine could point it at
+  `file://` and have the page's text sent back. The page's own check, a stop in the main
+  process and a refused `file:` scheme in every pane session all say no. Another machine's host
+  also no longer reaches this computer's servers through a public name that resolves here.
+- A walled agent's own pages (a project file, its dev server) in the owner's pane load, frame,
+  fetch, redirect and go to nothing but themselves, so a page it wrote is no road around its
+  wall; the owner still goes anywhere from the address bar. Of a page an agent wrote, only its
+  own frames are read back to it (`pane-wall.spec.ts`).
+- `chat_block` takes a table, chart, diff, PR, picture or text and nothing else: an agent could
+  draw a real-looking "signed out, open this page" or budget card. A walled agent's picture is
+  a file, not an https address the app would fetch by itself; a diagram that names a picture to
+  load stays as its source (`chat_images`, `markdown.test.ts`).
+- A sign-in address is read as a browser reads it (`https://evil\.claude.ai` is evil's).
+  Connector discovery: the sign-up address gets the token address's rule, and a public server's
+  redirect is followed to https on public addresses only, names that resolve privately included.
+- A save from the Files editor never goes through a link or out of the project, even when the
+  file or its folder is swapped for a link as it is saved (`safefs::write_in_place`).
+- Read and found sound: tokens and pairing, the limited gate before every method, local-only
+  methods, `/term`, `/screen`, `/files`, the OAuth callbacks, peers, the proxy, the vault
+  (sealing, `http_request`, redaction), cookie import, uploads and avatars, the app's IPC and
+  navigation guards, what the app draws (one `innerHTML`, behind DOMPurify), and the logs (no
+  token, header or body in any).
+- Left as known, besides the list above: a webhook's signed body can be sent again by whoever
+  captured it (put it behind https; "remember items" drops repeats); another user account on the
+  same Mac can read a host Codex run's address from its arguments; connector discovery checks a
+  name's addresses a moment before it calls, not at the call.
 
 ## Bug pass (2026-12-19)
 Three read-through reviews (daemon core, daemon edges, app); fixed:

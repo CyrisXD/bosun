@@ -7,6 +7,8 @@ import icon from '../../resources/icon.png?asset'
 import { bosunHome, daemonBinary, ensureLocalDaemon, stopDemoDaemon, demoWasUsed, stopLocalDaemon, stopOwnDaemon } from './daemon'
 import { loadHosts, saveHosts } from './hosts'
 import { installService } from './service'
+import { checkForUpdates, installUpdate, updateState, watchUpdates } from './updates'
+import { APP_VERSION } from './version'
 
 // The main process stays thin: window, deep links, daemon launch. Everything else is in the daemon.
 const started = Date.now()
@@ -107,9 +109,10 @@ handle('bosun:set-badge', (_e, n: unknown) => {
 handle('bosun:stop-demo', () => stopDemoDaemon())
 // Restart everything: this Mac's daemon (and the demo one) stops, then the app starts again and
 // starts a fresh daemon. In development the app reloads instead (electron-vite ends with it).
-handle('bosun:restart-all', async () => {
+// `quiet`: only the daemon starts again and the window reloads (after an update, when no agent is working).
+handle('bosun:restart-all', async (_e, quiet: unknown) => {
   await Promise.all([stopLocalDaemon(), stopDemoDaemon()])
-  if (process.env.ELECTRON_RENDERER_URL || process.env.BOSUN_E2E) {
+  if (quiet === true || process.env.ELECTRON_RENDERER_URL || process.env.BOSUN_E2E) {
     for (const w of BrowserWindow.getAllWindows()) w.webContents.reloadIgnoringCache()
     return
   }
@@ -118,6 +121,9 @@ handle('bosun:restart-all', async () => {
   app.exit(0)
 })
 handle('bosun:started', () => started)
+handle('bosun:update-state', () => updateState())
+handle('bosun:update-check', () => checkForUpdates())
+handle('bosun:update-install', () => installUpdate())
 handle('bosun:hosts', () => loadHosts(app.getPath('userData')))
 handle('bosun:save-hosts', (_e, list: unknown) => saveHosts(app.getPath('userData'), list))
 handle('bosun:pick-folder', async () => {
@@ -228,14 +234,52 @@ app.on('web-contents-created', (_e, contents) => {
   if (contents.getType() !== 'webview') return
   // A link that asks for a new window opens in the pane itself.
   contents.setWindowOpenHandler(({ url }) => {
-    if (/^https?:\/\//.test(url)) void contents.loadURL(url).catch(() => {})
+    if (/^https?:\/\//.test(url) && !leavesWall(contents.id, contents.getURL(), url)) void contents.loadURL(url).catch(() => {})
     return { action: 'deny' }
   })
   const httpOnly = (event: Electron.Event, url: string): void => {
     if (!/^https?:\/\//.test(url)) event.preventDefault()
   }
-  contents.on('will-navigate', httpOnly)
+  contents.on('will-navigate', (event, url) => {
+    httpOnly(event, url)
+    // A page a walled agent wrote does not send the pane elsewhere by itself.
+    if (leavesWall(contents.id, contents.getURL(), url)) event.preventDefault()
+  })
   contents.on('will-redirect', httpOnly)
+  // `loadURL` asks nobody above: a page that is not a web page is stopped as it starts.
+  contents.on('did-start-navigation', (_event, url, _inPlace, isMainFrame) => {
+    // Not in this same step: stopping a load from inside its own start takes the app down.
+    if (isMainFrame && !/^https?:\/\//.test(url) && url !== 'about:blank') setImmediate(() => !contents.isDestroyed() && contents.stop())
+  })
+  contents.once('destroyed', () => walledPanes.delete(contents.id))
+})
+
+/** Panes of walled agents, by guest id: the machine their own pages come from ('' is this computer). */
+const walledPanes = new Map<number, string>()
+/** A name for this computer, in any spelling. */
+const loopName = (n: string): boolean => {
+  n = n.toLowerCase().replace(/^\[|\]$/g, '').replace(/\.$/, '')
+  return n === 'localhost' || n.endsWith('.localhost') || n === '::1' || n === '::' || n === '0.0.0.0' || /^127(\.\d+){3}$/.test(n) || /^::ffff:(127\.|7f)/.test(n)
+}
+/** Is `url` a page the walled agent can write itself (on its host's machine)? */
+function agentPage(own: string, url: string): boolean {
+  try {
+    const name = new URL(url).hostname
+    return own ? name === own : loopName(name)
+  } catch {
+    return false
+  }
+}
+/** Would going from `from` to `to` take a walled agent's own page out to another machine? */
+function leavesWall(guest: number | undefined, from: string, to: string): boolean {
+  const own = guest === undefined ? undefined : walledPanes.get(guest)
+  return own !== undefined && agentPage(own, from) && !agentPage(own, to)
+}
+handle('bosun:pane-wall', (e, id: unknown, own: unknown) => {
+  const guest = typeof id === 'number' ? webContents.fromId(id) : undefined
+  if (!guest || guest.getType() !== 'webview' || guest.hostWebContents !== e.sender) return
+  if (typeof own === 'string' && own.length < 256) walledPanes.set(guest.id, own.toLowerCase())
+  else walledPanes.delete(guest.id)
 })
 
 // A picture of a pane's page, as base64 PNG. Only for a pane of the window that asks.
@@ -294,6 +338,49 @@ function paneSession(name: string): void {
   pane.setPermissionRequestHandler((_contents, _permission, done) => done(false))
   pane.setPermissionCheckHandler(() => false)
   pane.on('will-download', (event) => event.preventDefault())
+  // Nothing in a pane reads this computer's files.
+  try {
+    pane.protocol.handle('file', () => new Response(null, { status: 403 }))
+  } catch {
+    // Already handled for this session.
+  }
+  // What each request started as, to tell a redirect that leaves a walled agent's own page.
+  const began = new Map<number, string>()
+  /** Names another machine's host was found pointing at this computer, and when. */
+  const resolved = new Map<string, { at: number; here: boolean }>()
+  pane.webRequest.onBeforeRequest((details, done) => {
+    const { url } = details
+    if (!/^(https?|wss?):/i.test(url)) return done({})
+    const first = began.get(details.id) ?? url
+    if (!began.has(details.id)) {
+      if (began.size > 2000) began.clear()
+      began.set(details.id, url)
+    }
+    // A walled agent's own pages load, frame, fetch and redirect to nothing but themselves.
+    const guest = details.webContentsId
+    const from = details.resourceType === 'mainFrame' ? first : (details.frame?.top?.url ?? (guest === undefined ? '' : (webContents.fromId(guest)?.getURL() ?? '')))
+    if (leavesWall(guest, from, url)) return done({ cancel: true })
+    // Another machine's host never reaches this computer's own servers under another name (a
+    // public name that resolves here): only by `localhost`, which the app keeps from it.
+    if (name === PANE_PARTITION) return done({})
+    let host = ''
+    try {
+      host = new URL(url).hostname
+    } catch {
+      return done({})
+    }
+    if (loopName(host) || /^[\d.]+$|:/.test(host)) return done({})
+    const known = resolved.get(host)
+    if (known && Date.now() - known.at < 30_000) return done(known.here ? { cancel: true } : {})
+    void pane
+      .resolveHost(host)
+      .then((r) => r.endpoints.some((p) => loopName(p.address)), () => false)
+      .then((here) => {
+        if (resolved.size > 500) resolved.clear()
+        resolved.set(host, { at: Date.now(), here })
+        done(here ? { cancel: true } : {})
+      })
+  })
   // A pane that is a phone (narrow; see the renderer's paneDevice) says so in the client hints
   // too, as Chrome on Android does: sites that ask them, not the user agent, then agree.
   pane.webRequest.onBeforeSendHeaders((details, done) => {
@@ -312,8 +399,16 @@ function paneSession(name: string): void {
 
 void app.whenReady().then(() => {
   paneSession(PANE_PARTITION)
-  // The app is not packaged, so the Dock would show Electron's own icon.
-  if (process.platform === 'darwin') app.dock?.setIcon(icon)
+  app.setAboutPanelOptions({
+    applicationName: 'Bosun',
+    applicationVersion: `${APP_VERSION} (beta)`,
+    version: '',
+    copyright: 'Free software under the AGPL-3.0.\nhttps://github.com/CyrisXD/bosun',
+    website: 'https://bosun.sudolabs.nz',
+    iconPath: icon,
+  })
+  // In development the app is not packaged, so the Dock would show Electron's own icon.
+  if (process.platform === 'darwin' && !app.isPackaged) app.dock?.setIcon(icon)
   // An accessory app has no Dock icon and is not made active when its window opens.
   if (QUIET && process.platform === 'darwin') app.setActivationPolicy('accessory')
   // ⌘` as a menu accelerator: macOS takes the key for "cycle windows" before a page sees it, but
@@ -332,6 +427,7 @@ void app.whenReady().then(() => {
     Menu.setApplicationMenu(menu)
   }
   createWindow()
+  watchUpdates()
   app.on('activate', () => {
     if (BrowserWindow.getAllWindows().length === 0) createWindow()
   })

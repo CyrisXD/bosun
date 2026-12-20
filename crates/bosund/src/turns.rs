@@ -61,6 +61,8 @@ pub struct TurnOpts {
 }
 
 /// Messages a catch-up carries, and characters of each.
+/// Key prefix of the note kept with a message a limited device sent.
+const LIMITED_MSG: &str = "limited_msg:";
 const CATCH_UP_MESSAGES: i64 = 20;
 const CATCH_UP_CHARS: usize = 600;
 /// A turn that ended with more context than this is compacted when the chat goes quiet.
@@ -800,8 +802,9 @@ impl Daemon {
                     {
                         Ok(f) => {
                             // Its token is taken only from its own sandbox (macOS: see `callers`).
-                            if let Some(f) = &f {
-                                self.mark_token(&token, f);
+                            match &f {
+                                Some(f) => self.mark_token(&token, f),
+                                None => self.mark_host_token(&token),
                             }
                             f.map(std::sync::Arc::new)
                         }
@@ -1259,6 +1262,21 @@ impl Daemon {
         mentions: &[MentionRef],
         skill: Option<&str>,
     ) -> RpcResult<Message> {
+        self.user_message_from(chat_id, text, files, mentions, skill, false)
+    }
+
+    /// A message typed into a chat. `limited`: it comes from a paired device without full
+    /// control, so it is not the owner's word for a change: what the main agent would do
+    /// unasked for the owner becomes a card (which such a device cannot answer).
+    pub fn user_message_from(
+        self: &Arc<Self>,
+        chat_id: &str,
+        text: &str,
+        files: Vec<(String, String)>,
+        mentions: &[MentionRef],
+        skill: Option<&str>,
+        limited: bool,
+    ) -> RpcResult<Message> {
         let chat = self.db.chat(chat_id)?;
         if self.chat_is_clearing(chat_id) {
             return Err(crate::error::RpcErr::refused(
@@ -1301,7 +1319,11 @@ impl Daemon {
         // Writing in a chat means the owner has read it.
         self.db.mark_read(chat_id, None)?;
         let msg = self.post_message(chat_id, Role::User, None, blocks)?;
-        let specs = self.owner_specs(chat_id, responders, text, &paths, &tags, skill);
+        if limited {
+            // Remembered with the message: sent again or queued again, it stays a limited one.
+            self.db.kv_set(&format!("{LIMITED_MSG}{}", msg.id), "1")?;
+        }
+        let specs = self.owner_specs(chat_id, responders, text, &paths, &tags, skill, !limited);
         self.enqueue(chat_id, &msg.id, specs, false);
         if chat.kind == ChatKind::Group {
             self.hub.changed("groups");
@@ -1310,6 +1332,7 @@ impl Daemon {
     }
 
     /// The turns of an owner's message: one per bot that answers, each told about the tags.
+    #[allow(clippy::too_many_arguments)]
     fn owner_specs(
         &self,
         chat_id: &str,
@@ -1318,6 +1341,7 @@ impl Daemon {
         paths: &[String],
         tags: &[crate::mentions::Tagged],
         skill: Option<&str>,
+        from_owner: bool,
     ) -> Vec<TurnSpec> {
         let mut prompt = text.to_string();
         if !paths.is_empty() {
@@ -1341,7 +1365,7 @@ impl Daemon {
                 unattended: false,
                 approval_mode: None,
                 run_id: None,
-                from_owner: true,
+                from_owner,
             })
             .collect()
     }
@@ -1378,7 +1402,9 @@ impl Daemon {
             .collect();
         let responders: Vec<String> =
             self.responders(&chat, &text).into_iter().filter(|b| !answered.contains(b)).collect();
-        let specs = self.owner_specs(&msg.chat_id, responders, &text, &paths, &tags, skill.as_deref());
+        let from_owner = self.db.kv_get(&format!("{LIMITED_MSG}{}", msg.id))?.is_none();
+        let specs =
+            self.owner_specs(&msg.chat_id, responders, &text, &paths, &tags, skill.as_deref(), from_owner);
         if specs.is_empty() {
             return Err(crate::error::RpcErr::invalid("no agent answers in that chat"));
         }

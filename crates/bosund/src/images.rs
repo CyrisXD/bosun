@@ -185,10 +185,20 @@ impl Daemon {
     pub async fn settle_image(&self, bot_id: &str, block: Block) -> Result<Block, String> {
         let Block::Image { url, alt } = block else { return Ok(block) };
         let src = source(&url)?;
+        let bot = self.db.bot(bot_id).map_err(|e| e.message)?;
         if src == Source::Keep {
+            // The app fetches an https picture by itself, address and all: from behind a wall
+            // that would be a way to send anything out. A walled agent's pictures are files.
+            if url.trim().to_ascii_lowercase().starts_with("https://")
+                && self.isolation_of(&bot) != crate::isolation::HOST
+            {
+                return Err(format!(
+                    "from inside your sandbox a picture is a file in your folder or a \
+                     browser_screenshot, not a web address. {NOTHING}"
+                ));
+            }
             return Ok(Block::Image { url, alt });
         }
-        let bot = self.db.bot(bot_id).map_err(|e| e.message)?;
         // An automation's files and servers are in its computer, not on this one.
         if bot.kind == BotKind::Automation {
             return Err(format!(

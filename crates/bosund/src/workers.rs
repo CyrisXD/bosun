@@ -810,13 +810,17 @@ impl Daemon {
         lock(&self.terms).insert(id.clone(), term.clone());
         // The network gate lives as long as the worker's program, and its hook token is taken
         // only from its own sandbox.
-        if let Some(f) = fence {
-            self.mark_token(&hook_token, &f);
+        // A host worker's is never taken from a sandboxed process.
+        match &fence {
+            Some(f) => self.mark_token(&hook_token, f),
+            None => self.mark_host_token(&hook_token),
+        }
+        {
             let (t, d, hook) = (term.clone(), self.clone(), hook_token.clone());
             tokio::spawn(async move {
                 t.wait().await;
                 d.unmark_token(&hook);
-                drop(f);
+                drop(fence);
             });
         }
 

@@ -10,3 +10,5 @@ playwright-report/
 .env.*
 *.tsbuildinfo
 demo-shots/
+apps/desktop/release/
+apps/desktop/build/bin/

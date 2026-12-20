@@ -35,6 +35,23 @@ const open = computed(() => NAV.find((t) => t.id === app.settingsTab) ?? NAV[0]!
 const service = ref('')
 const restartAsked = ref(false)
 
+// ---- this app's version and what is newer ----
+const version = window.bosunShell.version
+const versionHint = computed(() => {
+  const u = app.update
+  if (!u || u.status === 'idle') return ''
+  if (u.status === 'off') return 'A development build does not look for updates.'
+  if (u.status === 'checking') return 'Looking for a newer version…'
+  if (u.status === 'none') return 'This is the newest version.'
+  if (u.status === 'downloading') return `Getting version ${u.version}… ${u.percent ?? 0}%`
+  if (u.status === 'ready') return `Version ${u.version} is ready to install.`
+  if (u.status === 'available') return u.self ? `Version ${u.version} is out, but it could not be fetched here. Download it instead.` : `Version ${u.version} is out.`
+  return 'Could not look for updates just now.'
+})
+const checkUpdate = async (): Promise<void> => void (app.update = await window.bosunShell.checkUpdate())
+const installUpdate = (): void => void window.bosunShell.installUpdate()
+const openRelease = (): void => void (app.update?.url && window.bosunShell.openExternal(app.update.url))
+
 async function install(): Promise<void> {
   const r = await window.bosunShell.installService()
   service.value = 'error' in r ? r.error : 'Installed. Bosun now starts when you log in.'
@@ -217,6 +234,14 @@ const ITEM = 'flex h-8 w-full items-center gap-2.5 rounded-lg px-2 text-left'
                   </SettingsRow>
                   <SettingsRow v-if="app.demo" label="Start the demo over">
                     <UiButton size="sm" :disabled="app.demoSwitching" data-testid="demo-restart" @click="restartDemo">Start over</UiButton>
+                  </SettingsRow>
+                  <SettingsRow label="Version" :hint="versionHint">
+                    <div class="flex items-center gap-2">
+                      <span class="text-[13px] text-muted-foreground tabular-nums" data-testid="app-version">{{ version }} beta</span>
+                      <UiButton v-if="app.update?.status === 'ready' && app.update.self" size="sm" variant="primary" data-testid="update-install" @click="installUpdate">Restart to update</UiButton>
+                      <UiButton v-else-if="app.update?.status === 'available' && app.update.url" size="sm" variant="primary" data-testid="update-download" @click="openRelease">Download</UiButton>
+                      <UiButton v-else size="sm" :disabled="!app.update || ['off', 'checking', 'downloading'].includes(app.update.status)" data-testid="update-check" @click="checkUpdate">Check for updates</UiButton>
+                    </div>
                   </SettingsRow>
                   <SettingsRow label="Restart Bosun" :hint="restartAsked ? 'Replies that are running now stop. Their chats stay.' : 'Stops Bosun on this Mac and starts it and the app again.'">
                     <UiButton v-if="app.restarting" size="sm" disabled data-testid="restart-all">Restarting…</UiButton>

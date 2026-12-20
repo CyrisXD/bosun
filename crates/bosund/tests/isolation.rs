@@ -689,3 +689,50 @@ async fn a_sandboxed_turns_token_is_refused_from_outside_its_sandbox() {
     assert!(h.daemon.run_marks.lock().unwrap().is_empty(), "the token stayed marked after the turn");
     h.stop().await;
 }
+
+/// A run on the host has no wall, but its token is in its environment: a sandboxed process of
+/// the same user can read that on macOS, so the token is never taken from one.
+#[cfg(target_os = "macos")]
+#[tokio::test(flavor = "multi_thread")]
+async fn a_host_turns_token_is_refused_from_a_sandboxed_process() {
+    let home = tempfile::tempdir().unwrap();
+    let h = start(home.path()).await;
+    let c = client(&h).await;
+    let bot = make_bot(&c, "Open").await;
+    let chat = bot["chat_id"].as_str().unwrap().to_string();
+    c.call("chat.subscribe", json!({ "chat_id": chat })).await.unwrap();
+    c.call("chat.send", json!({ "chat_id": chat, "text": "[[sleep:4000]] [[tools]]" })).await.unwrap();
+    let token = eventually(|| async {
+        let marked = h.daemon.run_marks.lock().unwrap().keys().next().cloned();
+        marked.filter(|t| h.daemon.turns.mcp.lock().unwrap().contains_key(t))
+    })
+    .await;
+    let url = format!("http://{}/mcp/{token}", h.addr);
+    let body = r#"{"jsonrpc":"2.0","id":1,"method":"tools/list"}"#;
+    let curl = |sandboxed: bool| {
+        let mut cmd = if sandboxed {
+            let mut c = std::process::Command::new("/usr/bin/sandbox-exec");
+            c.args(["-p", "(version 1)(allow default)", "/usr/bin/curl"]);
+            c
+        } else {
+            std::process::Command::new("/usr/bin/curl")
+        };
+        cmd.args([
+            "-s",
+            "-o",
+            "/dev/null",
+            "-w",
+            "%{http_code}",
+            "-H",
+            "content-type: application/json",
+            "-d",
+            body,
+            &url,
+        ]);
+        String::from_utf8_lossy(&cmd.output().unwrap().stdout).to_string()
+    };
+    assert_eq!(curl(true), "401", "a sandboxed process used a host turn's token");
+    assert_eq!(curl(false), "200", "the agent's own kind of call was refused");
+    wait_done(&c, &chat).await;
+    h.stop().await;
+}

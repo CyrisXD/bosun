@@ -35,8 +35,6 @@ pub const LIMITED: &[&str] = &[
     "pair",
     "device.list",
     "device.leave",
-    "manage.remote",
-    "manage.remote_run",
     "project.list",
     "project.get",
     "project.status",
@@ -651,13 +649,12 @@ pub async fn dispatch(
     method: &str,
     params: Value,
 ) -> RpcResult<Value> {
-    if let Some(dev) = conn.and_then(|c| c.device_id())
-        && !LIMITED.contains(&method)
-        && !d.device_full(Some(&dev))
-    {
-        return Err(RpcErr::refused(
-            "This device has limited access. Turn on Full control for it in Settings › Devices on the host.",
-        ));
+    // A paired device without full control.
+    let limited = conn.and_then(|c| c.device_id()).is_some_and(|dev| !d.device_full(Some(&dev)));
+    const LIMITED_SAYS: &str =
+        "This device has limited access. Turn on Full control for it in Settings › Devices on the host.";
+    if limited && !LIMITED.contains(&method) {
+        return Err(RpcErr::refused(LIMITED_SAYS));
     }
     match method {
         "auth" => ok(json!({ "host": d.host_info() })),
@@ -1365,8 +1362,19 @@ pub async fn dispatch(
             if text.trim().is_empty() && attachments.is_empty() && skill.is_none() {
                 return Err(RpcErr::invalid("empty message"));
             }
+            // A limited device attaches only what it uploaded: never a path of its choosing.
+            if limited {
+                let uploads = std::fs::canonicalize(d.config.home.join("uploads")).ok();
+                let ours = |path: &str| {
+                    let real = std::fs::canonicalize(path).ok();
+                    matches!((&real, &uploads), (Some(r), Some(u)) if r.starts_with(u))
+                };
+                if !attachments.iter().all(|a| ours(&a.path)) {
+                    return Err(RpcErr::refused(LIMITED_SAYS));
+                }
+            }
             let files = attachments.into_iter().map(|a| (a.name, a.path)).collect();
-            ok(d.user_message(&chat_id, &text, files, &mentions, skill.as_deref())?)
+            ok(d.user_message_from(&chat_id, &text, files, &mentions, skill.as_deref(), limited)?)
         }
         "chat.subscribe" => {
             let chat_id = p::<ChatP>(params)?.chat_id;
@@ -1512,6 +1520,17 @@ pub async fn dispatch(
                 answer: String,
             }
             let P { card_id, answer } = p(params)?;
+            // A limited device says yes or no once. It makes no rule ("always", "never"),
+            // raises no budget, and does not decide a change to Bosun itself, the vault or
+            // what folders an agent is trusted in.
+            if limited {
+                let kind = d.db.card(&card_id)?.kind;
+                if matches!(kind.as_str(), "manage" | "vault" | "trust")
+                    || matches!(answer.as_str(), "always" | "never" | "raise")
+                {
+                    return Err(RpcErr::refused(LIMITED_SAYS));
+                }
+            }
             ok(d.answer_card(&card_id, &answer)?)
         }
         "card.pending" => ok(d.pending_card_list()?),

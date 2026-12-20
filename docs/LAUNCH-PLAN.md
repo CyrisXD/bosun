@@ -21,6 +21,8 @@ Already settled, not to be redone:
 
 ## Phase 1: close every security gap
 
+**Done 2026-12-20.** Three rounds; see "Launch phase 1" in `docs/STATUS.md`.
+
 Security comes first: nothing ships with a known gap.
 
 1. **Agent folders for sandboxed agents.** Each sandboxed agent gets its own agent folder

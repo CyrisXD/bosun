@@ -1,12 +1,20 @@
 // Find the local daemon, or start it. The app only connects; the daemon owns everything else.
 import { type ChildProcess, spawn } from 'node:child_process'
-import { existsSync, readFileSync, rmSync } from 'node:fs'
+import { chmodSync, copyFileSync, existsSync, mkdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs'
 import { homedir } from 'node:os'
 import { dirname, join } from 'node:path'
+import { APP_VERSION, compareVersions } from './version'
 
 export interface LocalHost {
   url: string
   token: string
+  /** The daemon that answers is older than this app (the app was updated while it ran). */
+  stale?: { daemon: string; app: string }
+}
+
+/** This app's version, as the daemon check sees it. Tests may say another. */
+function appVersion(): string {
+  return (process.env.BOSUN_E2E && process.env.BOSUN_APP_VERSION) || APP_VERSION
 }
 
 let child: ChildProcess | null = null
@@ -15,11 +23,11 @@ export function bosunHome(): string {
   return process.env.BOSUN_HOME || join(homedir(), '.bosun')
 }
 
-function readEndpoint(home: string): { port: number; pid: number; token: string } | null {
+function readEndpoint(home: string): { port: number; pid: number; token: string; version: string } | null {
   try {
-    const info = JSON.parse(readFileSync(join(home, 'daemon.json'), 'utf8')) as { port: number; pid: number }
+    const info = JSON.parse(readFileSync(join(home, 'daemon.json'), 'utf8')) as { port: number; pid: number; version?: string }
     const token = readFileSync(join(home, 'token'), 'utf8').trim()
-    return info.port && token ? { port: info.port, pid: info.pid, token } : null
+    return info.port && token ? { port: info.port, pid: info.pid, token, version: info.version ?? '' } : null
   } catch {
     return null
   }
@@ -34,10 +42,44 @@ async function healthy(port: number): Promise<boolean> {
   }
 }
 
+/** The programs that ship beside the app. */
+const SHIPPED = ['bosund', 'bosun', 'bosun-fake-harness']
+
+/** An AppImage is a disk image that goes away when the app quits, but the daemon outlives the
+ * app. So its programs are copied to `<home>/bin` and run from there. Copied again when the
+ * app's version or the file changed; a running daemon keeps its old file until it restarts. */
+function unpackedBinary(resourcesPath: string): string | null {
+  const from = join(resourcesPath, 'bosund')
+  if (!process.env.APPIMAGE || !existsSync(from)) return null
+  const dir = join(bosunHome(), 'bin')
+  const mark = join(dir, 'version')
+  const want = `${APP_VERSION} ${statSync(from).size}`
+  let have = ''
+  try {
+    have = readFileSync(mark, 'utf8')
+  } catch {
+    // first run
+  }
+  if (have !== want || !existsSync(join(dir, 'bosund'))) {
+    mkdirSync(dir, { recursive: true })
+    for (const name of SHIPPED) {
+      if (!existsSync(join(resourcesPath, name))) continue
+      // Write beside it, then rename: a program that is running cannot be written over.
+      const part = join(dir, `${name}.new`)
+      copyFileSync(join(resourcesPath, name), part)
+      chmodSync(part, 0o755)
+      renameSync(part, join(dir, name))
+    }
+    writeFileSync(mark, want)
+  }
+  return join(dir, 'bosund')
+}
+
 /** Where the `bosund` binary is: `BOSUN_BIN`, the packaged resources, or the repo's target dir. */
 export function daemonBinary(appPath: string, resourcesPath: string): string | null {
   const candidates = [
     process.env.BOSUN_BIN,
+    unpackedBinary(resourcesPath),
     join(resourcesPath, 'bosund'),
     join(appPath, '../../target/release/bosund'),
     join(appPath, '../../target/debug/bosund'),
@@ -94,9 +136,7 @@ async function startLocalDaemon(appPath: string, resourcesPath: string, demo: bo
   }
   const home = demo ? demoHome() : bosunHome()
   const running = readEndpoint(home)
-  if (running && (await healthy(running.port))) {
-    return { url: `ws://127.0.0.1:${running.port}/rpc`, token: running.token }
-  }
+  if (running && (await healthy(running.port))) return found(running, demo)
   const bin = daemonBinary(appPath, resourcesPath)
   if (!bin) throw new Error('Could not find the bosund binary. Build it with `cargo build -p bosund`.')
   if (demo) rmSync(`${demoHome()}-error.log`, { force: true })
@@ -109,18 +149,27 @@ async function startLocalDaemon(appPath: string, resourcesPath: string, demo: bo
   // Only the owner's daemon is remembered here; the demo one is found by its endpoint file.
   if (!demo) child = started
   const pid = started.pid
+  let gone = false
+  started.once('exit', () => (gone = true))
   for (let i = 0; i < 100; i++) {
     await new Promise((r) => setTimeout(r, 100))
     const ep = readEndpoint(home)
-    if (ep && ep.pid === pid && (await healthy(ep.port))) {
-      return { url: `ws://127.0.0.1:${ep.port}/rpc`, token: ep.token }
-    }
+    // Ours, or, when ours gave way to one that had the port first (the start-at-login service
+    // bringing its own back), that one.
+    if (ep && (ep.pid === pid || gone) && (await healthy(ep.port))) return found(ep, demo)
   }
   if (demo) {
     const why = readDemoError()
     throw new Error(`The demo daemon did not start${why ? `: ${why}` : '.'} See ${join(home, 'logs', 'bosund.log')}.`)
   }
   throw new Error('The Bosun daemon did not start. See ~/.bosun/logs/bosund.log.')
+}
+
+function found(ep: { port: number; token: string; version: string }, demo: boolean): LocalHost {
+  const host: LocalHost = { url: `ws://127.0.0.1:${ep.port}/rpc`, token: ep.token }
+  const app = appVersion()
+  if (!demo && ep.version && compareVersions(ep.version, app) < 0) host.stale = { daemon: ep.version, app }
+  return host
 }
 
 /** Why the last demo daemon refused to start, if it said (it writes this before its log exists). */

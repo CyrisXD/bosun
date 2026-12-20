@@ -81,7 +81,7 @@ async fn a_picked_skill_is_checked_stored_and_put_in_each_agents_prompt() {
     assert!(said.ends_with("to staging"), "{said}");
     let mut cx = h.daemon.db.bot(pi["id"].as_str().unwrap()).unwrap();
     cx.harness = "codex".into();
-    assert!(h.daemon.skill_prompt(&cx, "deploy", "go").starts_with("Use your skill `deploy` ("));
+    assert_eq!(h.daemon.skill_prompt(&cx, "deploy", "go"), "$deploy go");
 
     // In a group every bot that answers must have it.
     let bo = make_bot(&c, "Bo").await;

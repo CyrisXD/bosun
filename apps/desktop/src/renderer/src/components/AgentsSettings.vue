@@ -43,7 +43,6 @@ async function remove(s: AgentSignIn): Promise<void> {
 
 /** Harnesses that work but are not finished, and what is missing. */
 const PREVIEW: Record<string, string> = {
-  codex: 'Chats work. Workers that report back, some request cards and worker usage are not finished.',
   antigravity: 'Chats work on this computer. Not yet behind a wall (sandbox or VM).',
 }
 const signinName = (harness: string): string => agents.value.find((a) => a.harness === harness)?.name ?? harness

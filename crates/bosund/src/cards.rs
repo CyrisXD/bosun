@@ -569,6 +569,31 @@ impl Daemon {
         })
     }
 
+    /// Put a question of the agent's to the owner and wait for the option they pick. `None`:
+    /// nobody picked one (the card expired or closed), or the turn has nobody to ask.
+    pub async fn ask_question(
+        &self,
+        ctx: &TurnCtx,
+        question: String,
+        options: Vec<String>,
+    ) -> RpcResult<Option<String>> {
+        if ctx.no_tools || options.is_empty() {
+            return Ok(None);
+        }
+        let payload = json!({ "question": question, "options": options });
+        let mut expiry = None;
+        let asked = options.clone();
+        let card_id = self.post_card(ctx, "decision", payload, |id, expires_at| {
+            expiry = expires_at;
+            Block::Decision { card_id: id.into(), question, options: asked, answer: None }
+        })?;
+        let answer = self.wait_card(&card_id, expiry).await;
+        self.set_going(&ctx.bot_id, BotStatus::Working);
+        // Only an option the owner picked on this card: a closed card's value is not one.
+        let picked = self.db.card(&card_id).is_ok_and(|c| c.status == "answered");
+        Ok((picked && options.contains(&answer)).then_some(answer))
+    }
+
     /// Ask about one exact thing, through the bot's approval mode. Unlike a tool's permission
     /// there is no "always": a yes covers what the card shows and nothing after it.
     pub async fn ask_once(

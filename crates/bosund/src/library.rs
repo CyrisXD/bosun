@@ -11,8 +11,9 @@
 //! A turn gets the bot's items: its MCP servers as before (`mcp_for_turn`), and its skills where
 //! its agent loads skills itself. Claude Code: a plugin folder of the bot's own
 //! (`<home>/bots/<id>/agent-skills`, passed with `--plugin-dir`, so the owner's `~/.claude` is never
-//! touched). Pi: each skill with `--skill`. Codex has no per-run skill folder, so it keeps the
-//! index in the system prompt.
+//! touched). Pi: each skill with `--skill`. Codex: the same folder's `skills/` as an extra skills
+//! root of its app-server (`skills/extraRoots/set`, for that one process). Antigravity has no
+//! per-run skill folder, so it keeps the index in the system prompt.
 
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::path::{Path, PathBuf};
@@ -1484,7 +1485,7 @@ impl Daemon {
 
     /// Does this agent load skills itself? Then the system prompt does not list them.
     pub fn loads_skills(&self, harness: &str) -> bool {
-        matches!(harness, "claude" | "pi" | "fake") || self.config.demo
+        matches!(harness, "claude" | "codex" | "pi" | "fake") || self.config.demo
     }
 
     /// What a bot whose agent does not load skills itself is told about them, by path.

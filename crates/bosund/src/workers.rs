@@ -55,14 +55,13 @@ const ASK_TIMEOUT_SECS: u64 = 24 * 60 * 60;
 /// refuses: turn it off in the worker's arguments.
 fn no_inner_sandbox(harness: &str, args: &mut Vec<String>) {
     match harness {
-        "codex" => {
-            // `--full-auto` is on-request approvals in Codex's workspace sandbox.
-            if let Some(i) = args.iter().position(|a| a == "--full-auto") {
-                args.splice(i..=i, ["-a".to_string(), "on-request".to_string()]);
+        "codex" => match args.iter().position(|a| a == "-s") {
+            Some(i) if i + 1 < args.len() => args[i + 1] = "danger-full-access".into(),
+            _ => {
+                let at = usize::from(args.first().is_some_and(|a| a == "exec"));
+                args.splice(at..at, ["-s".to_string(), "danger-full-access".to_string()]);
             }
-            let at = usize::from(args.first().is_some_and(|a| a == "exec"));
-            args.splice(at..at, ["-s".to_string(), "danger-full-access".to_string()]);
-        }
+        },
         "claude" => match args.iter().position(|a| a == "--settings") {
             Some(i) if i + 1 < args.len() => {
                 let mut v: serde_json::Value =
@@ -109,11 +108,122 @@ fn claude_hook_settings() -> String {
     .to_string()
 }
 
+/// A string as TOML writes it. JSON's escapes are TOML's.
+fn toml_str(s: &str) -> String {
+    serde_json::to_string(s).unwrap_or_default()
+}
+
+/// Hooks that tell the daemon what a Codex worker is doing: Codex's own hooks, whose events and
+/// answers are Claude Code's. This is the inside of its `hooks` setting, in TOML, for `-c`.
+/// A request for permission waits in the hook for the daemon's answer; with none, Codex's own
+/// question in the terminal follows.
+fn codex_hook_table() -> String {
+    let hook = |event: &str, command: &str, more: &str| {
+        format!("{event}=[{{hooks=[{{type=\"command\",command={}{more}}}]}}]", toml_str(command))
+    };
+    let tell = |to: &str| {
+        format!(
+            "curl -s -m 5 -X POST -H 'content-type: application/json' --data-binary @- \"$BOSUN_WORKER_HOOK/{to}\" >/dev/null 2>&1 || true"
+        )
+    };
+    let ask = format!(
+        "exec curl -s -m {ASK_TIMEOUT_SECS} -X POST -H 'content-type: application/json' --data-binary @- \"$BOSUN_WORKER_HOOK/permission\" 2>/dev/null"
+    );
+    [
+        hook("Stop", &tell("stop"), ",timeout=10"),
+        hook("UserPromptSubmit", &tell("working"), ",timeout=10"),
+        hook(
+            "PostToolUse",
+            "curl -s -m 5 -X POST \"$BOSUN_WORKER_HOOK/moved\" >/dev/null 2>&1 || true",
+            ",timeout=10,async=true",
+        ),
+        hook(
+            "PermissionRequest",
+            &ask,
+            &format!(",timeout={ASK_TIMEOUT_SECS},statusMessage=\"Waiting for an answer in Bosun\""),
+        ),
+    ]
+    .join(",")
+}
+
+/// Hook tables whose keys and hashes Codex was already asked for, by program and table.
+static CODEX_HOOK_TRUST: std::sync::Mutex<Vec<(PathBuf, String, String)>> = std::sync::Mutex::new(Vec::new());
+
+/// What a Codex worker is started with beyond its task.
+#[derive(Default)]
+pub struct CodexRun {
+    /// The inside of its `hooks` setting: Bosun's hooks, with their trust when it runs on the
+    /// host. `None`: this Codex could not say how it names them, so only the end of a turn is
+    /// told (its older `notify`).
+    pub hooks: Option<String>,
+    /// Inside a wall: hooks run without stored trust. Whatever a hook there could do, the
+    /// walled agent can do already.
+    pub bypass_hook_trust: bool,
+    /// Folders Codex is told to trust for this run (the worktree and its repository), so its
+    /// "trust this folder?" question does not hold the worker at its first screen.
+    pub trust: Vec<PathBuf>,
+}
+
 /// How a worker's own agent is told to handle permissions: the harness's auto mode (the bot is in
 /// Auto) and the tools on the bot's block list.
+#[derive(Default)]
 pub struct WorkerPerms {
     pub auto: bool,
     pub blocked: Vec<String>,
+    pub codex: CodexRun,
+}
+
+/// A Codex worker's arguments: `codex` in a terminal, or `codex exec` for one shot.
+fn codex_worker_args(oneshot: bool, task: &str, perms: &WorkerPerms) -> Vec<String> {
+    let s = |v: &[&str]| v.iter().map(|x| x.to_string()).collect::<Vec<_>>();
+    let run = &perms.codex;
+    let mut args = if oneshot { s(&["exec"]) } else { vec![] };
+    // Its "update now?" screen would hold a worker at its start (and Enter updates).
+    args.extend(s(&["-c", "check_for_update_on_startup=false"]));
+    if !run.trust.is_empty() {
+        let all: Vec<String> = run
+            .trust
+            .iter()
+            .map(|d| format!("{}={{trust_level=\"trusted\"}}", toml_str(&d.to_string_lossy())))
+            .collect();
+        args.extend(s(&["-c", &format!("projects={{{}}}", all.join(","))]));
+    }
+    match &run.hooks {
+        Some(table) => args.extend(s(&["-c", &format!("hooks={{{table}}}")])),
+        None => {
+            let notify = "notify=[\"sh\",\"-c\",\"curl -s -m 5 -X POST \\\"$BOSUN_WORKER_HOOK/stop\\\" >/dev/null 2>&1 || true\"]";
+            args.extend(s(&["-c", notify]));
+        }
+    }
+    if run.bypass_hook_trust {
+        args.push("--dangerously-bypass-hook-trust".into());
+    }
+    if perms.auto {
+        // Auto: Codex's own auto review answers its approval requests.
+        args.push("--approve-for-me".into());
+    } else if oneshot {
+        // `exec` asks no one: it works inside its sandbox and stops at its edge.
+        args.extend(s(&["-s", "workspace-write"]));
+    } else {
+        // It works freely in the worktree and asks to leave it; the hook answers.
+        args.extend(s(&["-a", "on-request", "-s", "workspace-write"]));
+    }
+    if oneshot {
+        args.push("--skip-git-repo-check".into());
+    }
+    args.push(task.into());
+    args
+}
+
+/// The names a worker's tool goes by in its bot's rules. Codex calls its shell `Bash` and its
+/// patch tool `apply_patch` in hooks; a Codex bot's own rules say `shell` and `edit`, a Claude
+/// Code bot's `Bash` and `Edit`.
+fn rule_names<'a>(harness: &str, tool: &'a str) -> Vec<&'a str> {
+    match (harness, tool) {
+        ("codex", "Bash") => vec!["shell", "Bash"],
+        ("codex", "apply_patch") => vec!["edit", "Edit", "apply_patch"],
+        _ => vec![tool],
+    }
 }
 
 /// What the daemon keeps in mind about a running worker's questions (not stored).
@@ -168,6 +278,8 @@ fn describe_request(worker: &str, tool: &str, input: &Value) -> (String, String)
     let (what, main) = match tool {
         "Bash" => ("wants to run a command".to_string(), "command"),
         "Edit" | "Write" | "MultiEdit" => ("wants to change a file".into(), "file_path"),
+        // Codex's patch: the files and their changes are in one text.
+        "apply_patch" => ("wants to change files".into(), "command"),
         "NotebookEdit" => ("wants to change a file".into(), "notebook_path"),
         "Read" => ("wants to read a file".into(), "file_path"),
         "WebFetch" => ("wants to open a web page".into(), "url"),
@@ -543,22 +655,14 @@ impl Daemon {
                 }
                 Ok((self.config.claude_bin.to_string_lossy().into(), args))
             }
-            "codex" => Ok((
-                "codex".into(),
-                if oneshot {
-                    // Auto: Codex's own auto review answers its approval requests.
-                    let approve = if perms.auto { "--approve-for-me" } else { "--full-auto" };
-                    s(&["exec", approve, "--skip-git-repo-check", task])
-                } else {
-                    let notify = "notify=[\"sh\",\"-c\",\"curl -s -m 5 -X POST \\\"$BOSUN_WORKER_HOOK/stop\\\" >/dev/null 2>&1 || true\"]";
-                    let mut args = s(&["-c", notify]);
-                    if perms.auto {
-                        args.push("--approve-for-me".into());
-                    }
-                    args.push(task.into());
-                    args
-                },
-            )),
+            "codex" => {
+                // Inside a wall the program is the wall's own; on the host, the installed one.
+                let bin = match perms.codex.bypass_hook_trust {
+                    true => PathBuf::from("codex"),
+                    false => self.agent_bin("codex"),
+                };
+                Ok((bin.to_string_lossy().into(), codex_worker_args(oneshot, task, perms)))
+            }
             // Pi asks no one before a command, and a worker's terminal has no Bosun extension.
             "pi" => Err(RpcErr::invalid(
                 "Pi cannot run workers yet. Pick Claude Code or Codex as the worker harness in the agent's Workers settings.",
@@ -567,6 +671,50 @@ impl Daemon {
                 "Antigravity cannot run workers yet. Pick Claude Code or Codex as the worker harness in the agent's Workers settings.",
             )),
             other => Err(RpcErr::invalid(format!("no worker support for harness {other}"))),
+        }
+    }
+
+    /// What a Codex worker in `worktree` is started with: Bosun's hooks, trusted for this run,
+    /// and the folders it need not ask about.
+    async fn codex_run(&self, worktree: &Path, repo: &Path, walled: bool) -> CodexRun {
+        let mut trust: Vec<PathBuf> = vec![];
+        for d in [worktree, repo] {
+            for d in [Some(d.to_path_buf()), std::fs::canonicalize(d).ok()].into_iter().flatten() {
+                if !trust.contains(&d) {
+                    trust.push(d);
+                }
+            }
+        }
+        let table = codex_hook_table();
+        if walled {
+            return CodexRun { hooks: Some(table), bypass_hook_trust: true, trust };
+        }
+        let bin = self.agent_bin("codex");
+        let known =
+            lock(&CODEX_HOOK_TRUST).iter().find(|(b, t, _)| *b == bin && *t == table).map(|k| k.2.clone());
+        let state = match known {
+            Some(state) => Some(state),
+            None => {
+                let scratch = self.config.home.join("run");
+                let found = crate::harness::codex::hook_trust(&bin, &table, &scratch).await.map(|hooks| {
+                    hooks
+                        .iter()
+                        .map(|(key, hash)| format!("{}={{trusted_hash={}}}", toml_str(key), toml_str(hash)))
+                        .collect::<Vec<_>>()
+                        .join(",")
+                });
+                if let Some(state) = &found {
+                    lock(&CODEX_HOOK_TRUST).push((bin.clone(), table.clone(), state.clone()));
+                } else {
+                    tracing::warn!("codex did not list Bosun's hooks: a worker tells only when a turn ends");
+                }
+                found
+            }
+        };
+        CodexRun {
+            hooks: state.map(|state| format!("{table},state={{{state}}}")),
+            bypass_hook_trust: false,
+            trust,
         }
     }
 
@@ -677,10 +825,11 @@ impl Daemon {
             let _ = git(&repo, &["branch", "-D", &branch]).await;
             return Err(e);
         }
-        let perms = WorkerPerms {
+        let mut perms = WorkerPerms {
             auto: ctx.approval_mode.as_ref().unwrap_or(&bot.approval_mode)
                 == &bosun_proto::ApprovalMode::Auto,
             blocked: self.blocked_tools(&bot.id),
+            codex: CodexRun::default(),
         };
         // How its requests are decided comes from the turn that started it. In place before the
         // program runs: its first request must not be decided by anything else.
@@ -743,6 +892,9 @@ impl Daemon {
             let _ = git(&repo, &["branch", "-D", &branch]).await;
             return Err(RpcErr::refused(format!("the project's setup script failed: {e}")));
         }
+        if harness == "codex" && !self.config.demo {
+            perms.codex = self.codex_run(&worktree, &repo, fence.is_some()).await;
+        }
         let spawned = self.worker_command(&harness, &model, oneshot, &task, true, &perms).and_then(
             |(program, mut args)| {
                 let mut env = vec![
@@ -758,6 +910,11 @@ impl Daemon {
                     }
                     (Some(dir), _) => {
                         env.push(("CLAUDE_CONFIG_DIR".to_string(), dir.to_string_lossy().into()))
+                    }
+                    (None, "codex") => {
+                        if let Some(dir) = &self.config.codex_home {
+                            env.push(("CODEX_HOME".to_string(), dir.to_string_lossy().into()));
+                        }
                     }
                     (None, _) => {
                         if let Some(dir) = &self.config.claude_config_dir {
@@ -966,7 +1123,7 @@ impl Daemon {
         }
     }
 
-    /// A Claude Code worker is about to ask for permission (its PermissionRequest hook). Returns
+    /// A worker is about to ask for permission (Claude Code's or Codex's PermissionRequest hook). Returns
     /// what the hook should print: a decision, or nothing to leave it to the worker's terminal.
     ///
     /// The worker is its bot's hands, so the bot's block and allow lists and its approval mode
@@ -1002,10 +1159,15 @@ impl Daemon {
         if tool == "ExitPlanMode" {
             return Ok(None);
         }
-        match self.db.approval_rule(&bot.id, &tool)?.as_deref() {
-            Some("block") => return Ok(deny(&format!("{tool} is on this agent's block list."))),
-            Some("allow") => return Ok(allow()),
-            _ => {}
+        let mut rules = vec![];
+        for name in rule_names(&r.w.harness, &tool) {
+            rules.extend(self.db.approval_rule(&bot.id, name)?);
+        }
+        if rules.iter().any(|rule| rule == "block") {
+            return Ok(deny(&format!("{tool} is on this agent's block list.")));
+        }
+        if rules.iter().any(|rule| rule == "allow") {
+            return Ok(allow());
         }
         // Decided as the turn that started the worker would be: its approval mode (a routine may
         // set a stricter one than the bot's).
@@ -1181,7 +1343,7 @@ impl Daemon {
         self.save_and_show(&r)?;
         self.close_worker_cards(id);
         lock(&self.worker_asks).remove(id);
-        self.record_worker_usage(&r.w.bot_id, &r.w.id, Path::new(&r.w.worktree));
+        self.record_worker_usage(&r);
         if was == "working" || was == "waiting" {
             self.report(&r);
             self.spawn_pr_check(id);
@@ -1206,7 +1368,7 @@ impl Daemon {
                 self.save_and_show(&r)?;
                 // Its turn is over: nothing it asked is still open.
                 self.close_worker_cards(&r.w.id);
-                self.record_worker_usage(&r.w.bot_id, &r.w.id, Path::new(&r.w.worktree));
+                self.record_worker_usage(&r);
                 self.report(&r);
                 self.spawn_pr_check(&r.w.id);
             }
@@ -1743,6 +1905,81 @@ mod tests {
             let moved = v["hooks"][event][0]["hooks"][0]["command"].as_str().unwrap();
             assert!(moved.contains("/moved\""), "a late tool hook must not wake a finished worker: {moved}");
         }
+    }
+
+    #[test]
+    fn a_codex_workers_hooks_are_codexs_own_and_ask_the_daemon() {
+        let table: toml::Table = format!("hooks={{{}}}", codex_hook_table()).parse().unwrap();
+        let hook = |event: &str| table["hooks"][event][0]["hooks"][0].clone();
+        let ask = hook("PermissionRequest");
+        let command = ask["command"].as_str().unwrap();
+        // As for Claude Code: curl is the hook's own process and its output is the answer.
+        assert!(command.starts_with("exec curl "), "{command}");
+        assert!(command.contains("\"$BOSUN_WORKER_HOOK/permission\""), "{command}");
+        assert!(!command.contains(">/dev/null 2>&1") && !command.contains("||"), "{command}");
+        assert_eq!(ask["timeout"].as_integer(), Some(ASK_TIMEOUT_SECS as i64));
+        assert!(ask.get("async").is_none());
+        // The end of a turn carries its body (the last message); nothing is printed back, which
+        // Codex would read as an answer.
+        for (event, to) in [("Stop", "stop"), ("UserPromptSubmit", "working")] {
+            let command = hook(event)["command"].as_str().unwrap().to_string();
+            assert!(
+                command.contains("--data-binary @-") && command.contains(&format!("/{to}\"")),
+                "{command}"
+            );
+            assert!(command.ends_with(">/dev/null 2>&1 || true"), "{command}");
+        }
+        assert_eq!(hook("PostToolUse")["async"].as_bool(), Some(true));
+        assert!(hook("PostToolUse")["command"].as_str().unwrap().contains("/moved\""));
+    }
+
+    #[test]
+    fn a_codex_worker_starts_past_codexs_own_questions() {
+        let run = |oneshot: bool, auto: bool, codex: CodexRun| {
+            codex_worker_args(oneshot, "Fix it", &WorkerPerms { auto, blocked: vec![], codex })
+        };
+        let hooks = || CodexRun {
+            hooks: Some(format!("{},state={{\"k\"={{trusted_hash=\"h\"}}}}", codex_hook_table())),
+            bypass_hook_trust: false,
+            trust: vec![PathBuf::from("/w/tree"), PathBuf::from("/w")],
+        };
+        let args = run(false, false, hooks());
+        // No update screen, no "trust this folder?", and its settings parse as Codex reads them.
+        assert_eq!(&args[..2], ["-c", "check_for_update_on_startup=false"]);
+        let set: Vec<toml::Table> = args
+            .iter()
+            .zip(args.iter().skip(1))
+            .filter(|(f, _)| *f == "-c")
+            .map(|(_, v)| v.parse().unwrap())
+            .collect();
+        assert_eq!(set[1]["projects"]["/w/tree"]["trust_level"].as_str(), Some("trusted"));
+        assert_eq!(set[1]["projects"]["/w"]["trust_level"].as_str(), Some("trusted"));
+        assert_eq!(set[2]["hooks"]["state"]["k"]["trusted_hash"].as_str(), Some("h"));
+        assert!(set[2]["hooks"]["Stop"].is_array());
+        // It asks before it leaves the worktree; the task comes last (the model goes before it).
+        assert_eq!(&args[args.len() - 5..], ["-a", "on-request", "-s", "workspace-write", "Fix it"]);
+        assert!(!args.iter().any(|a| a == "--full-auto" || a.starts_with("notify=")), "{args:?}");
+        // Auto: Codex's own reviewer. One shot: `exec`, which asks no one.
+        assert!(run(false, true, hooks()).contains(&"--approve-for-me".to_string()));
+        let once = run(true, false, hooks());
+        assert_eq!(once[0], "exec");
+        assert_eq!(&once[once.len() - 4..], ["-s", "workspace-write", "--skip-git-repo-check", "Fix it"]);
+        assert!(!once.iter().any(|a| a == "-a"), "{once:?}");
+        // Inside a wall its own sandbox is off and its hooks need no stored trust.
+        let mut walled = run(false, false, CodexRun { bypass_hook_trust: true, ..hooks() });
+        no_inner_sandbox("codex", &mut walled);
+        assert!(walled.contains(&"--dangerously-bypass-hook-trust".to_string()));
+        assert_eq!(walled.iter().filter(|a| *a == "-s").count(), 1);
+        assert!(walled.windows(2).any(|w| w == ["-s", "danger-full-access"]), "{walled:?}");
+        // A Codex that could not list the hooks still tells when a turn ends.
+        let plain = run(false, false, CodexRun::default());
+        assert!(
+            plain.iter().any(|a| a.starts_with("notify=")) && !plain.iter().any(|a| a.starts_with("hooks="))
+        );
+        // A Codex worker's shell and patch tool go by the names its bot's rules use.
+        assert_eq!(rule_names("codex", "Bash"), ["shell", "Bash"]);
+        assert_eq!(rule_names("codex", "apply_patch"), ["edit", "Edit", "apply_patch"]);
+        assert_eq!(rule_names("claude", "Bash"), ["Bash"]);
     }
 
     #[test]

@@ -1,8 +1,10 @@
 //! Codex through `codex app-server`: JSON-RPC over the child's stdin and stdout, one JSON value
 //! per line. Unlike `codex exec`, the app-server asks before it runs a command outside its
 //! sandbox or changes a file it may not, and Bosun answers from the bot's approval rules or a
-//! card. The shapes here follow the protocol the CLI itself documents (`codex app-server
-//! generate-ts`, read from codex-cli 0.153).
+//! card. Its questions (`item/tool/requestUserInput`) become decision cards, and the bot's library
+//! skills are given to Codex itself as an extra skills folder for this one process. The shapes
+//! here follow the protocol the CLI itself documents (`codex app-server generate-ts`, read from
+//! codex-cli 0.153 and checked against 0.179).
 
 use std::path::PathBuf;
 use std::process::Stdio;
@@ -51,6 +53,33 @@ pub fn approval_request(method: &str, params: &Value) -> Option<(String, Value)>
             }
             "edit"
         }
+        // More access for the rest of the turn: the network, or folders outside its sandbox.
+        "item/permissions/requestApproval" => {
+            let asked = &params["permissions"];
+            let paths = |k: &str| -> Vec<&str> {
+                asked["fileSystem"][k].as_array().into_iter().flatten().filter_map(Value::as_str).collect()
+            };
+            let (write, read) = (paths("write"), paths("read"));
+            let network = asked["network"]["enabled"] == true;
+            if !write.is_empty() {
+                input.insert("write_under".into(), json!(write.join(", ")));
+            }
+            if !read.is_empty() {
+                input.insert("read_under".into(), json!(read.join(", ")));
+            }
+            if network {
+                input.insert("network".into(), json!("any host"));
+            }
+            // What is asked beyond these lists is shown as it came, so nothing is granted unseen.
+            if asked["fileSystem"]["entries"].as_array().is_some_and(|e| !e.is_empty()) {
+                input.insert("entries".into(), asked["fileSystem"]["entries"].clone());
+            }
+            match (write.is_empty(), network) {
+                (false, _) => "edit",
+                (true, true) => "network",
+                (true, false) => "read",
+            }
+        }
         "applyPatchApproval" => {
             let files: Vec<&String> =
                 params["fileChanges"].as_object().map(|m| m.keys().collect()).unwrap_or_default();
@@ -73,9 +102,19 @@ pub fn approval_request(method: &str, params: &Value) -> Option<(String, Value)>
     Some((tool.into(), Value::Object(input)))
 }
 
-/// The answer the app-server expects to an approval request.
-pub fn approval_response(method: &str, allowed: bool, reason: &str) -> Value {
+/// The answer the app-server expects to an approval request. `params` is the request: a grant of
+/// more access names what is granted, which is what was asked or nothing.
+pub fn approval_response(method: &str, params: &Value, allowed: bool, reason: &str) -> Value {
     match method {
+        "item/permissions/requestApproval" => {
+            let mut granted = serde_json::Map::new();
+            for k in ["network", "fileSystem"] {
+                if allowed && params["permissions"][k].is_object() {
+                    granted.insert(k.into(), params["permissions"][k].clone());
+                }
+            }
+            json!({ "permissions": granted, "scope": "turn" })
+        }
         "execCommandApproval" | "applyPatchApproval" => {
             if allowed {
                 json!({ "decision": "approved" })
@@ -85,6 +124,40 @@ pub fn approval_response(method: &str, allowed: bool, reason: &str) -> Value {
         }
         _ => json!({ "decision": if allowed { "accept" } else { "decline" } }),
     }
+}
+
+/// One question of `item/tool/requestUserInput` as a card: its id, the text shown (the question,
+/// then what each option means) and the options. `None` for a question a card cannot carry: a
+/// secret, free text, or options that would read the same.
+pub fn card_question(q: &Value) -> Option<(String, String, Vec<String>)> {
+    let line = |s: &str, max: usize| -> String {
+        s.split_whitespace().collect::<Vec<_>>().join(" ").chars().take(max).collect()
+    };
+    let (id, question) = (q["id"].as_str()?, line(q["question"].as_str()?, 600));
+    let asked = q["options"].as_array()?;
+    let options: Vec<String> =
+        asked.iter().filter_map(|o| o["label"].as_str()).map(|l| line(l, 200)).collect();
+    let distinct = options.iter().collect::<std::collections::HashSet<_>>().len() == options.len();
+    if q["isSecret"] == true
+        || question.is_empty()
+        || !(1..=8).contains(&options.len())
+        || options.len() != asked.len()
+        || options.iter().any(String::is_empty)
+        || !distinct
+    {
+        return None;
+    }
+    let mut shown = question;
+    for o in asked {
+        if let Some(about) = o["description"].as_str().filter(|d| !d.trim().is_empty()) {
+            shown.push_str(&format!(
+                "\n{}: {}",
+                line(o["label"].as_str().unwrap_or(""), 200),
+                line(about, 300)
+            ));
+        }
+    }
+    Some((id.to_string(), shown, options))
 }
 
 /// Turns the app-server's notifications into harness events.
@@ -163,6 +236,10 @@ impl CodexParser {
             "thread/tokenUsage/updated" => {
                 let last = &p["tokenUsage"]["last"];
                 let n = |k: &str| last[k].as_i64().unwrap_or(0);
+                // The prompt of the latest model call, cached parts included: the context's size.
+                if n("inputTokens") > 0 {
+                    out.push(HarnessEvent::Context(n("inputTokens")));
+                }
                 let u = self.usage.get_or_insert_with(Usage::default);
                 // Codex counts cached tokens inside the input tokens; they are stored apart.
                 u.input_tokens +=
@@ -348,6 +425,51 @@ impl Harness for CodexHarness {
     }
 }
 
+/// The key and hash Codex gives each hook of `table` (the value of its `hooks` setting, in TOML)
+/// when the table comes from the command line. Codex runs a hook only once it is trusted, and
+/// trust is the hook's hash stored under its key: with these, exactly Bosun's own hooks can be
+/// marked trusted for one run. Asks `codex app-server` (`hooks/list`), with a `CODEX_HOME` of its
+/// own in `scratch`, so the owner's Codex folder is neither read nor written.
+pub async fn hook_trust(
+    bin: &std::path::Path,
+    table: &str,
+    scratch: &std::path::Path,
+) -> Option<Vec<(String, String)>> {
+    let home = scratch.join("codex-hooks");
+    std::fs::create_dir_all(&home).ok()?;
+    let mut cmd = tokio::process::Command::new(bin);
+    cmd.arg("app-server")
+        .arg("-c")
+        .arg(format!("hooks={{{table}}}"))
+        .env("CODEX_HOME", &home)
+        .current_dir(&home)
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::null())
+        .kill_on_drop(true);
+    let mut child = cmd.spawn().ok()?;
+    let mut wire =
+        Wire { stdin: child.stdin.take()?, lines: BufReader::new(child.stdout.take()?).lines(), next_id: 0 };
+    let listed = tokio::time::timeout(std::time::Duration::from_secs(20), async {
+        let client = json!({ "name": "bosun", "title": "Bosun", "version": crate::VERSION });
+        wire.call("initialize", json!({ "clientInfo": client, "capabilities": null })).await?;
+        wire.send(json!({ "method": "initialized" })).await?;
+        wire.call("hooks/list", json!({ "cwds": [home] })).await
+    })
+    .await;
+    let _ = child.kill().await;
+    let _ = std::fs::remove_dir_all(&home);
+    let listed = listed.ok()?.ok()?;
+    let found: Vec<(String, String)> = listed["data"]
+        .as_array()?
+        .iter()
+        .flat_map(|at| at["hooks"].as_array().into_iter().flatten())
+        .filter(|h| h["source"] == "sessionFlags")
+        .filter_map(|h| Some((h["key"].as_str()?.to_string(), h["currentHash"].as_str()?.to_string())))
+        .collect();
+    (!found.is_empty()).then_some(found)
+}
+
 impl CodexHarness {
     /// One turn: open or resume the thread, send the message, then follow what the server says
     /// until the turn is over, answering its approval requests on the way.
@@ -360,6 +482,23 @@ impl CodexHarness {
         let client = json!({ "name": "bosun", "title": "Bosun", "version": crate::VERSION });
         wire.call("initialize", json!({ "clientInfo": client, "capabilities": null })).await?;
         wire.send(json!({ "method": "initialized" })).await?;
+        // The bot's library skills, loaded by Codex itself: an extra skills folder that lasts as
+        // long as this process (nothing is written to `CODEX_HOME`).
+        if let Some(root) = &req.skills_plugin {
+            wire.call("skills/extraRoots/set", json!({ "extraRoots": [root.join("skills")] }))
+                .await
+                .map_err(|e| match e.kind {
+                    // An answer that says no: a Codex from before it took skill folders.
+                    FailKind::Other if !e.message.is_empty() => HarnessError::new(
+                        FailKind::Other,
+                        format!(
+                            "This Codex is too old to load the agent's skills ({}). Update Codex.",
+                            e.message
+                        ),
+                    ),
+                    _ => e,
+                })?;
+        }
 
         // Codex works in the folder and asks before it leaves its sandbox; Bosun answers.
         let mut thread = json!({
@@ -392,10 +531,13 @@ impl CodexHarness {
         };
         let _ = events.send(HarnessEvent::Session(thread_id.clone())).await;
 
-        let mut turn = json!({
-            "threadId": thread_id,
-            "input": [{ "type": "text", "text": req.prompt, "text_elements": [] }],
-        });
+        let mut input = vec![json!({ "type": "text", "text": req.prompt, "text_elements": [] })];
+        // The owner picked a skill (`$<name> …`): name it to Codex outright, so it is not left
+        // to the model to find.
+        if let Some(skill) = picked_skill(&req.prompt, &req.skills) {
+            input.push(skill);
+        }
+        let mut turn = json!({ "threadId": thread_id, "input": input });
         if let Some(effort) = &req.effort {
             turn["effort"] = json!(effort);
         }
@@ -418,7 +560,35 @@ impl CodexHarness {
                                 Some(ask) => (ask.0)(tool, input).await,
                                 None => (false, "Nobody is here to approve this.".into()),
                             };
-                            json!({ "id": id, "result": approval_response(method, allowed, &reason) })
+                            let said = approval_response(method, &v["params"], allowed, &reason);
+                            json!({ "id": id, "result": said })
+                        }
+                        // The agent asks the owner something: a card per question. One a card
+                        // cannot carry, or that nobody answers, goes back without an answer.
+                        None if method == "item/tool/requestUserInput" => {
+                            let mut answers = serde_json::Map::new();
+                            for q in v["params"]["questions"].as_array().into_iter().flatten() {
+                                let (Some((qid, shown, options)), Some(ask)) = (card_question(q), &req.asker)
+                                else {
+                                    continue;
+                                };
+                                let Some(picked) = (ask.0)(shown, options).await else { break };
+                                // Codex matches the answer to the option's own label.
+                                let label = q["options"]
+                                    .as_array()
+                                    .into_iter()
+                                    .flatten()
+                                    .filter_map(|o| o["label"].as_str())
+                                    .find(|l| l.split_whitespace().collect::<Vec<_>>().join(" ") == picked)
+                                    .unwrap_or(&picked)
+                                    .to_string();
+                                answers.insert(qid, json!({ "answers": [label] }));
+                            }
+                            json!({ "id": id, "result": { "answers": answers } })
+                        }
+                        // A form or a page of an MCP server's own: nothing in a chat fills it in.
+                        None if method == "mcpServer/elicitation/request" => {
+                            json!({ "id": id, "result": { "action": "decline", "content": null, "_meta": null } })
                         }
                         None => json!({
                             "id": id,
@@ -447,6 +617,14 @@ impl CodexHarness {
             }
         }
     }
+}
+
+/// The skill a prompt starts with (`$<name> …`), as the turn's input item, when it is one of the
+/// bot's own skill folders.
+fn picked_skill(prompt: &str, skills: &[PathBuf]) -> Option<Value> {
+    let name = prompt.strip_prefix('$')?.split_whitespace().next()?;
+    let dir = skills.iter().find(|d| d.file_name().is_some_and(|n| n == name))?;
+    Some(json!({ "type": "skill", "name": name, "path": dir.join("SKILL.md") }))
 }
 
 /// A server name as part of a variable name: letters, digits and `_` only.
@@ -523,6 +701,12 @@ mod tests {
                 resets_at: Some(1_765_500_000_000)
             })
         );
+        // The size of the context is the latest call's prompt, cached parts included.
+        let sizes: Vec<i64> = events
+            .iter()
+            .filter_map(|e| if let HarnessEvent::Context(n) = e { Some(*n) } else { None })
+            .collect();
+        assert_eq!(sizes, [10, 30]);
         assert!(matches!(p.result, Some(Ok(()))));
     }
 
@@ -571,17 +755,62 @@ mod tests {
         assert_eq!((tool.as_str(), input), ("shell", json!({ "command": "rm -rf build", "cwd": "/w" })));
         assert!(approval_request("item/tool/requestUserInput", &json!({})).is_none());
 
+        // More access for the turn: what is granted is what was asked, or nothing.
+        let more = json!({ "cwd": "/w", "reason": "to install", "permissions": {
+            "network": { "enabled": true }, "fileSystem": { "read": null, "write": ["/opt/tools"] } } });
+        let (tool, input) = approval_request("item/permissions/requestApproval", &more).unwrap();
+        assert_eq!(tool, "edit");
         assert_eq!(
-            approval_response("item/commandExecution/requestApproval", true, ""),
+            input,
+            json!({ "write_under": "/opt/tools", "network": "any host", "cwd": "/w", "reason": "to install" })
+        );
+        assert_eq!(
+            approval_response("item/permissions/requestApproval", &more, true, ""),
+            json!({ "permissions": more["permissions"], "scope": "turn" })
+        );
+        assert_eq!(
+            approval_response("item/permissions/requestApproval", &more, false, "no"),
+            json!({ "permissions": {}, "scope": "turn" })
+        );
+        let net = json!({ "permissions": { "network": { "enabled": true }, "fileSystem": null } });
+        assert_eq!(approval_request("item/permissions/requestApproval", &net).unwrap().0, "network");
+        assert_eq!(
+            approval_response("item/permissions/requestApproval", &net, true, ""),
+            json!({ "permissions": { "network": { "enabled": true } }, "scope": "turn" })
+        );
+    }
+
+    #[test]
+    fn a_question_becomes_a_card_only_when_a_card_can_carry_it() {
+        let q = json!({ "id": "q1", "header": "Drink", "question": "Tea or\ncoffee?", "isOther": false, "isSecret": false,
+            "options": [{ "label": "Tea", "description": "Green." }, { "label": "Coffee", "description": "" }] });
+        let (id, shown, options) = card_question(&q).unwrap();
+        assert_eq!((id.as_str(), shown.as_str()), ("q1", "Tea or coffee?\nTea: Green."));
+        assert_eq!(options, ["Tea", "Coffee"]);
+        let mut secret = q.clone();
+        secret["isSecret"] = json!(true);
+        assert!(card_question(&secret).is_none());
+        let mut open = q.clone();
+        open["options"] = Value::Null;
+        assert!(card_question(&open).is_none());
+        let mut same = q.clone();
+        same["options"][1]["label"] = json!("Tea");
+        assert!(card_question(&same).is_none());
+
+        assert_eq!(
+            approval_response("item/commandExecution/requestApproval", &json!({}), true, ""),
             json!({ "decision": "accept" })
         );
         assert_eq!(
-            approval_response("item/fileChange/requestApproval", false, "no"),
+            approval_response("item/fileChange/requestApproval", &json!({}), false, "no"),
             json!({ "decision": "decline" })
         );
-        assert_eq!(approval_response("execCommandApproval", true, ""), json!({ "decision": "approved" }));
         assert_eq!(
-            approval_response("applyPatchApproval", false, "The owner denied this."),
+            approval_response("execCommandApproval", &json!({}), true, ""),
+            json!({ "decision": "approved" })
+        );
+        assert_eq!(
+            approval_response("applyPatchApproval", &json!({}), false, "The owner denied this."),
             json!({ "decision": { "denied": { "rejection": "The owner denied this." } } })
         );
     }

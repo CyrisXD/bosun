@@ -230,6 +230,16 @@ impl Daemon {
         }))
     }
 
+    /// How a harness whose agent asks the owner something over its own protocol gets the answer:
+    /// a card in the chat with the agent's options.
+    pub fn asker(self: &Arc<Self>, ctx: &TurnCtx) -> crate::harness::Asker {
+        let (d, ctx) = (self.clone(), ctx.clone());
+        crate::harness::Asker(Arc::new(move |question, options| {
+            let (d, ctx) = (d.clone(), ctx.clone());
+            Box::pin(async move { d.ask_question(&ctx, question, options).await.ok().flatten() })
+        }))
+    }
+
     /// Send a chat event, unless it is about a hidden turn's message.
     fn chat_event(&self, chat_id: &str, message_id: &str, event: ChatEvent) {
         if !lock(&self.turns.hidden).contains(message_id) {
@@ -865,6 +875,7 @@ impl Daemon {
                         scratch: scratch.clone(),
                         cancel: cancel.clone(),
                         approver: Some(self.approver(&ctx)),
+                        asker: Some(self.asker(&ctx)),
                         pi_api,
                         codex_config,
                         fence,
@@ -1617,11 +1628,15 @@ impl Daemon {
 
     /// A turn's prompt when the owner picked a skill. Claude Code runs a plugin skill typed as
     /// the prompt's first word (`/bosun:<name> …`, documented for `-p` runs), so it gets that;
+    /// Codex runs a skill named with `$<name>` (its harness adds the skill itself to the turn);
     /// every other agent is told the skill's name and file before the owner's words.
     pub fn skill_prompt(&self, bot: &Bot, name: &str, prompt: &str) -> String {
         // The fake agent stands in for Claude Code in tests.
         if matches!(bot.harness.as_str(), "claude" | "fake") {
             return format!("/{}:{name} {prompt}", crate::library::PLUGIN_NAME);
+        }
+        if bot.harness == "codex" {
+            return format!("${name} {prompt}");
         }
         let file = self
             .bot_skills(&bot.id)

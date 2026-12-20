@@ -33,7 +33,7 @@ use crate::{Daemon, lock};
 /// harness, name, npm package, oldest version Bosun works with.
 const AGENTS: &[(&str, &str, &str, &str)] = &[
     ("claude", "Claude Code", "@anthropic-ai/claude-code", "2.0.0"),
-    ("codex", "Codex", "@openai/codex", "0.40.0"),
+    ("codex", "Codex", "@openai/codex", "0.153.0"),
     ("pi", "Pi", "@earendil-works/pi-coding-agent", "1.8.0"),
     // Not on npm: Google's own installer puts it in ~/.local/bin.
     ("antigravity", "Antigravity", "", "1.5.0"),

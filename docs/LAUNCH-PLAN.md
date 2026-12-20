@@ -7,8 +7,9 @@ ends with its checks passing, a commit, and its line ticked here and in `docs/ST
 
 - **One release, labelled BETA** across the whole app (title bar, About, README, release notes).
 - **Platforms:** macOS and Linux are the main targets. Windows only if there is time.
-- **Agents:** Claude Code, OpenRouter and local models (Ollama and others) are first-class.
-  Codex: open decision (see "Parked"); until then it is shown as "preview".
+- **Agents:** Claude Code, Codex, OpenRouter and local models (Ollama and others) are
+  first-class. Codex was finished on 2026-12-20 (see STATUS, "Codex, finished"); Antigravity
+  is shown as "preview".
 - **Distribution:** GitHub Releases on the public repo. The repo goes public on launch day.
 - **License:** AGPL-3.0, free. Sponsor links only, no paid tier.
 - **Privacy:** anonymous usage count and opt-in crash reports (phase 8). Nothing else leaves the machine.
@@ -200,11 +201,8 @@ Prepared 2026-12-20. The steps that publish something are the owner's.
 
 ## Parked (decide later)
 
-- **Codex.** Finishing it needs a Codex subscription to test (workers that report back, ask
-  and permission cards, worker usage, skills). Options:
-  - keep it as "preview" in v1 with a note;
-  - hide it until it is finished;
-  - test it through an OpenAI API key with a small spend cap instead of a subscription.
+- ~~**Codex.**~~ Done on 2026-12-20, tested on the owner's Codex subscription: workers that
+  report back, ask and permission cards, worker usage, skills. It is no longer "preview".
 - **Windows.** After the macOS and Linux releases. The daemon already builds for Unix only;
   Windows needs PTYs (ConPTY), a sandbox (AppContainer or none), and the WHP build of
   microsandbox.

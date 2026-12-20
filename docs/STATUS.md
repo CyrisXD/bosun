@@ -6,9 +6,9 @@ Updated 2026-12-20. Launch work follows `docs/LAUNCH-PLAN.md` (v1 beta, phases 1
 |---|---|---|
 | M0 Repo and toolchain | done | `pnpm check` passes; `bosund --version` runs; dev opens a window |
 | M1 Daemon core | done | SQLite + migrations, JSON-RPC over WebSocket, token auth, change signals, `bosun` CLI |
-| M2 Agents and MCP | done | Claude Code + Codex harnesses, accounts with fallback, fake harness, Bosun MCP, approval cards. Gap: Codex approvals are not mapped to cards (needs `codex app-server`) |
+| M2 Agents and MCP | done | Claude Code + Codex harnesses, accounts with fallback, fake harness, Bosun MCP, approval cards. Codex approvals became cards later (see "Codex, finished") |
 | M3 Desktop app | done | Electron + Vue app: bot list, chat with streaming and rich blocks, cards, items panel, bot settings, create dialog, palette, find, light/dark. Cold start 0.4 to 1.0 s; typing in a 500-message chat: worst frame 10 ms. Gaps: start-at-login installer written but never run; terminal drawer is empty until M4 |
-| M4 Project bots and workers | done | Project bots with memory/chat index/skills in `.bosun/`, worktree workers in a PTY, terminal stream to the app, worker and PR cards, repo fence, project-manager template (its routines arrive with M5). Gaps: terminal state is `alacritty_terminal` (libghostty-vt needs Zig); interactive Claude Code and Codex workers only ran against the fake agent; no UI for the fence switch |
+| M4 Project bots and workers | done | Project bots with memory/chat index/skills in `.bosun/`, worktree workers in a PTY, terminal stream to the app, worker and PR cards, repo fence, project-manager template (its routines arrive with M5). Gaps: terminal state is `alacritty_terminal` (libghostty-vt needs Zig); interactive Claude Code and Codex workers only ran against the fake agent (both ran for real later); no UI for the fence switch |
 | M5 Automations | done | Routines with cron (timezone), one-off, deadline, webhook (signed), GitHub (polls `gh`) and watch triggers; filters and seen-item memory before any model call; run history; run now, pause, delete in the bot panel; project-manager template adds its four routines. Gaps: no creation form (bots make routines in chat); GitHub trigger tested on recorded `gh` answers only; webhook secret sits in the database until the vault (M7) |
 | M6 Bot groups | done | Group chats of 2 to 10 bots, @mention routing in order, catch-up for each bot, bot-to-bot questions ("Messaged X"), shared group memory, hand-off with an item; groups in the sidebar, a create dialog and a group panel. Gaps: members cannot be changed in the app (RPC only); only tested with the fake agent |
 | M7 Vault, approvals, cookies | done | Vault sealed with XChaCha20-Poly1305 (key in the Keychain or a 0600 key file), `vault_request` card, value injected by the daemon on the entry's origin only, redaction; approval modes Ask / Auto / Never with allow and block lists and 30-minute expiry; Chromium cookie import into the vault; vault section in Settings; 2FA for logins: a sealed one-time code secret (base32 or `otpauth://`, SHA-1/256/512, RFC 6238 vectors), added with the login or later from its 2FA button, and `browser_fill_code`, which fills the made code or asks the owner with a code card for a code sent by text or email (never stored, never shown to the bot; Docker test in m8). Gaps: the Keychain path and the real cookie import were never run (by the plan's rule); Helium and Safari are not supported; no UI for the allow and block lists |
@@ -25,6 +25,80 @@ Updated 2026-12-20. Launch work follows `docs/LAUNCH-PLAN.md` (v1 beta, phases 1
 | M18 Finish | done | The whole app ran once more with screenshots on (desktop 18 passed, phone 1 passed) and every picture in `docs/screenshots` is from that run, except the six simulator pictures from M17's trial. The "Remove first" pass over the phase 2 screens took out two things: the header's worker chip while the panel is open (the panel says it), and a second "Project" heading in a project's settings list; what was kept on purpose is listed in `docs/DESIGN.md`. `docs/PROTOCOL.md` names all 112 methods (the 14 from M1 to M3 that it never named have a table now) and every change topic the daemon sends; `docs/DESIGN.md` describes the phase 2 layout. Gaps: the review was done from screenshots, not by using the app with real agents; no new features, by the plan |
 
 The computer work that was not committed when phase 2 started is on `main`: `8aebffa` (desktops with a live screen, seats and control leases) and `b1fd87d` (M8 follow-up: shell and desktop in separate containers). There is no `wip/computers` branch. Nothing was pushed; the repo has no remote.
+
+## Codex, finished (2026-12-20)
+
+Codex is no longer "preview". Checked against the real Codex CLI 0.153.4 on the owner's
+subscription; its protocol and flags were also compared with 0.179.0, the newest release.
+
+**Two bugs that kept Codex workers from running at all.**
+- One shot used `codex exec --full-auto`. Codex dropped that flag, so the worker ended at once
+  with "unexpected argument". It is now `codex exec -s workspace-write`.
+- In a terminal, Codex stopped at its own first screens and never started: "Update available"
+  (where Enter runs the update) and "Do you trust the contents of this directory?" for a
+  worktree it had not seen. A worker now starts with `check_for_update_on_startup=false` and
+  its worktree and repository marked trusted for that run (`-c projects={…}`); nothing is
+  written to the owner's `~/.codex`.
+
+**Workers report, ask and are counted.** Codex has hooks now, with Claude Code's events and
+answers. A Codex worker gets Bosun's hooks in its own `hooks` setting on the command line:
+- Stop: the worker is done, and its summary is what it said last (before: a cut of its screen).
+- PermissionRequest: a request to leave its sandbox (the network, a file outside the worktree)
+  is a card in its manager's chat. The agent's block and allow lists and approval mode decide
+  first; Codex's `Bash` and `apply_patch` go by the names a Codex agent's rules use (`shell`,
+  `edit`). While a card is open the terminal shows "Waiting for an answer in Bosun"; with no
+  answer from Bosun, Codex asks in its terminal as before.
+- UserPromptSubmit and PostToolUse: working again after the owner types or a tool ran.
+- Codex runs a hook only when it is trusted, and trust is the hook's hash under its key. Bosun
+  asks `codex app-server` (`hooks/list`, in a scratch `CODEX_HOME`) for the keys and hashes of
+  its own hooks once and passes them as `hooks.state` in the same flag, so exactly its hooks
+  are trusted and the owner's own hook reviews stay theirs. Inside a wall (sandbox or VM) the
+  worker gets `--dangerously-bypass-hook-trust` instead: a hook there can do nothing the
+  walled agent cannot.
+- A worker asks before it leaves its worktree (`-a on-request -s workspace-write`); Auto is
+  Codex's own reviewer (`--approve-for-me`).
+- Usage: a worker's tokens come from Codex's session log (`sessions/…/rollout-*.jsonl`) of the
+  session that ran in its worktree, by model, cached tokens apart, marked included. A sandboxed
+  worker's log is read from its manager's own agent folder (Claude Code workers too, which
+  read the owner's before).
+
+**Chats.**
+- Skills are Codex's own to load: the agent's library skills folder is an extra skills root of
+  its app-server for that one process (`skills/extraRoots/set`), and the instructions no
+  longer list them. A skill picked with `/` is sent as `$<name> …` with the skill named in the
+  turn's input.
+- A question from Codex (`item/tool/requestUserInput`) is a decision card with its options and
+  what each means; the answer goes back to the waiting turn. A secret, free text or options
+  that read the same get no card and no answer.
+- A request for more access for the turn (`item/permissions/requestApproval`: the network,
+  folders) is an approval card; Allow grants what was asked, Deny nothing.
+- An MCP server's form is declined instead of refused as an unknown request.
+- The context size of a chat is reported (the latest model call's prompt).
+- Bosun needs Codex 0.153.0 or newer (was 0.40.0): Settings › Agents says so for an older one.
+
+Tests: `m44_codex_workers.rs` (a worker starts past Codex's screens, its requests are cards,
+rules decide, the report and usage; one shot), `m15_codex.rs` (questions, access, forms,
+skills), unit tests for the hook table, the arguments and the session-log reader. The
+stand-in Codex runs hooks the way Codex does: only trusted ones, through a shell, the event
+on stdin. Real Codex, run once each (`cargo test -p bosund --test smoke_real -- --ignored
+codex_`): `codex_round_trips_pong`, `codex_runs_a_library_skill_it_loads_itself`,
+`codex_worker_asks_through_a_card_and_reports_back` (the card was "wants to run a command:
+curl -sI https://example.com"; allowed, the worker finished and its tokens were recorded).
+
+`pnpm check` passes. The full e2e ran twice on a busy Mac (load 20 to 50 from other apps): 78
+passed each time and a different two or three specs timed out each time (faces, library; then
+layout, projects, servers); every one of them passes when run with one or two workers.
+`agents.spec.ts` now checks that Codex has no Preview tag and Antigravity keeps its own.
+
+Not done, and said so:
+- The block list still reaches Codex only where it asks (a request to leave its sandbox). What
+  it does inside its sandbox is not checked tool by tool, in chats or workers.
+- A Codex worker uses this computer's own Codex sign-in, as a Claude Code worker uses Claude
+  Code's: not an API-key account of its manager.
+- A question in a Codex worker's terminal has no card (Codex asks none in its default mode).
+- Not run for real: a Codex worker inside a sandbox or a VM with the new hooks, one shot
+  through Bosun (the stand-in covers it; `codex exec` with the hooks was run by hand), and
+  Codex 0.179 end to end (its `hooks/list`, trust flag and protocol types were checked).
 
 ## The whole check on Linux, before the first CI run (2026-12-20)
 No GitHub workflow has run yet (CI runs on pull requests and by hand; the release workflow on a
@@ -117,7 +191,7 @@ A window that stops by itself is started again (once per 30 s at most) and says 
 
 **Launch pieces (phase 9).**
 - "Beta" tag in the list's footer and on the welcome step; the version row and About already
-  said beta. Codex and Antigravity carry a "Preview" tag in Settings › Agents with what is
+  said beta. Codex (until it was finished, see "Codex, finished") and Antigravity carry a "Preview" tag in Settings › Agents with what is
   missing. Settings › General has About (licence, Source, Privacy).
 - README rewritten for a first visitor: what it is, install on macOS (with the steps for the
   unsigned build) and Linux, a server, privacy, build from source, contributing.
@@ -1193,7 +1267,7 @@ Found by using the app with a real project, a real Claude Code worker and a real
   and the worker got the answer. Allow on a real command was only run against the fake agent.
   A worker's card has Allow and Deny only (no "Always allow"); the manager's own allow list,
   block list and approval mode still decide before a card is made.
-  Not covered: Codex workers (Codex has no such hook), a worker's question with several answers
+  Not covered: Codex workers (done since, see "Codex, finished"), a worker's question with several answers
   allowed and leaving plan mode (both stay in the terminal, with the line in the chat), a
   dialog Claude Code shows before any hook runs (sign-in), and a worker the owner interrupts in
   its terminal (it stays "working" until its next turn ends). A worker started before this
@@ -1672,13 +1746,13 @@ Gaps: no confirmation email, so anyone can add someone else's address.
 - **A bot's Skills and tools section** is switches for what it has, the token total, "Add from
   Library…" and "Open in Library".
 - **Turns**: Claude Code loads its skills natively through a per-bot plugin folder, Pi with
-  `--skill`; Codex keeps a short index in the prompt. MCP servers come from the Library.
+  `--skill`; Codex kept a short index in the prompt (it loads them itself now, see "Codex, finished"). MCP servers come from the Library.
 - **Main bot**: `library_list`, `library_skill_add`, `library_mcp_add`, `library_give`,
   `library_delete`; quiet changes leave an "Added X to Y · Undo" line.
 - **Migration 013** moves old per-bot skills and servers in once (old files kept).
 - Tests: `m31_library.rs` (5), updated m11/m15/m19/m21/m25; e2e `library.spec.ts`, updated bots,
   settings and layout specs. Screenshots `docs/screenshots/library-*.png`.
-- Gaps: Codex has no native skills; a skill's files beside SKILL.md are listed but only SKILL.md
+- Gaps: Codex has no native skills (it has since, see "Codex, finished"); a skill's files beside SKILL.md are listed but only SKILL.md
   is edited in the app; private GitHub repos are not importable.
 
 ## Settings shell and shared parts (2026-12-14, branch `cleanup-settings`)
@@ -1736,8 +1810,8 @@ Gaps: no confirmation email, so anyone can add someone else's address.
   (the bot's spend in one line), `/stop`. Filtered by name, letters in order or description.
 - **Skills**: a picked skill is a chip; `chat.send {skill}` is checked against the bots that
   answer, stored as a `skill_use` block and drawn as a chip in the bubble. Claude Code gets
-  `/bosun:<name> <text>` as its prompt (documented for `-p`); Pi and Codex are told the skill's
-  name and file first. An unknown `/word` is plain text; `//` sends a literal slash.
+  `/bosun:<name> <text>` as its prompt (documented for `-p`); Pi is told the skill's
+  name and file first (Codex too, until it got `$<name>`: see "Codex, finished"). An unknown `/word` is plain text; `//` sends a literal slash.
 - **Phone**: the same list in its composer (skills, `/clear`, `/compact`, `/remember`, `/usage`,
   `/stop`).
 - Tests: `m32_slash.rs` (2), `slash.test.ts` (7), `e2e/slash.spec.ts` (2).

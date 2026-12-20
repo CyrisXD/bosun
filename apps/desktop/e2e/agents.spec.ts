@@ -37,6 +37,9 @@ test('agents: each agent says where it stands, and a sign-in is added and put in
     await expect(card('claude').getByTestId('agent-next')).toHaveCount(0)
     await expect(card('codex')).toHaveAttribute('data-state', 'signin')
     await expect(card('codex').getByTestId('agent-next')).toHaveText('Sign in')
+    // Codex is finished; Antigravity is still a preview and says so.
+    await expect(card('codex').getByTestId('agent-preview')).toHaveCount(0)
+    await expect(card('antigravity').getByTestId('agent-preview')).toHaveText('Preview')
     await expect(card('pi')).toHaveAttribute('data-state', 'missing')
     await expect(card('pi').getByTestId('agent-state')).toHaveText('Not installed')
     await expect(card('pi').getByTestId('agent-next')).toHaveText('Install')

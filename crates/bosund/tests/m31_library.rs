@@ -344,17 +344,19 @@ async fn each_agent_finds_a_bots_skills_its_own_way() {
     let pi_root = home.path().join("bots").join(pi["id"].as_str().unwrap()).join("agent-skills");
     assert!(args.contains(&format!("--skill {}", pi_root.join("skills/draw").display())), "{args}");
 
-    // Codex has no folder for one run's skills: it keeps the list in its instructions.
+    // Antigravity has no folder for one run's skills: it keeps the list in its instructions.
     let d = &h.daemon;
     let mut cx = d.db.bot(pi["id"].as_str().unwrap()).unwrap();
-    cx.harness = "codex".into();
+    cx.harness = "antigravity".into();
     let told = d.skills_context(&cx);
     assert!(
         told.contains("- draw (") && told.contains("library/skills/draw/SKILL.md): Draw pictures."),
         "{told}"
     );
-    cx.harness = "claude".into();
-    assert_eq!(d.skills_context(&cx), "");
+    for loads in ["claude", "codex"] {
+        cx.harness = loads.into();
+        assert_eq!(d.skills_context(&cx), "");
+    }
     h.stop().await;
 }
 

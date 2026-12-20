@@ -25,12 +25,17 @@ async fn codex_bot(c: &Client, name: &str) -> (Value, String) {
 
 /// Send a message and wait for the approval card it brings up.
 async fn card_after(c: &Client, chat: &str, text: &str) -> Value {
+    block_after(c, chat, text, "approval").await
+}
+
+/// Send a message and wait for the card of this kind it brings up.
+async fn block_after(c: &Client, chat: &str, text: &str, kind: &str) -> Value {
     c.call("chat.subscribe", json!({ "chat_id": chat })).await.unwrap();
     c.call("chat.send", json!({ "chat_id": chat, "text": text })).await.unwrap();
     let (_, p) = c
-        .wait_note(WAIT, |m, p| m == "chat.event" && p["event"]["block"]["type"] == "approval")
+        .wait_note(WAIT, |m, p| m == "chat.event" && p["event"]["block"]["type"] == kind)
         .await
-        .expect("an approval card");
+        .expect("a card");
     p["event"]["block"].clone()
 }
 
@@ -159,8 +164,8 @@ async fn codex_approval_requests_become_cards() {
     assert!(text.contains("patched: a.txt") && text.contains("old ran"), "{text}");
 
     // A request Bosun has no answer for is refused, and the turn goes on.
-    let text = text_of(&say(&c, &chat, "[[ask:Which colour?]]").await);
-    assert!(text.starts_with("unanswered: Bosun does not answer item/tool/requestUserInput"), "{text}");
+    let text = text_of(&say(&c, &chat, "[[unknown:paint]]").await);
+    assert!(text.starts_with("unanswered: Bosun does not answer item/tool/call"), "{text}");
 
     // A bot that never asks: no card at all.
     let (free, free_chat) = codex_bot(&c, "Free").await;
@@ -169,5 +174,74 @@ async fn codex_approval_requests_become_cards() {
     assert!(block(&done, "approval").is_none());
     let text = text_of(&done);
     assert!(text.contains("ran: curl https://example.com") && text.contains("patched: /etc/hosts"), "{text}");
+    h.stop().await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn codex_questions_and_access_requests_become_cards() {
+    let home = tempfile::tempdir().unwrap();
+    let h = codex_host(home.path()).await;
+    let c = client(&h).await;
+    let (bot, chat) = codex_bot(&c, "Cody").await;
+    // (Every turn after the first resumes the thread, which the stand-in says.)
+    let said = |m: &Value| text_of(m).trim_end_matches(" (resumed)").to_string();
+
+    // Codex asks the owner something: a card with its options, and what each one means.
+    let card = block_after(&c, &chat, "[[ask:Tea or coffee?|Tea|Coffee]]", "decision").await;
+    assert_eq!(card["question"], "Tea or coffee?\nTea: About Tea.\nCoffee: About Coffee.");
+    assert_eq!(card["options"], json!(["Tea", "Coffee"]));
+    answer(&c, &card, "Coffee").await;
+    let done = wait_done(&c, &chat).await;
+    assert_eq!(said(&done), "answered: Coffee");
+    assert_eq!(block(&done, "decision").unwrap()["answer"], "Coffee");
+    // The answer went to the waiting turn: no second turn is started for it.
+    let all = c.call("chat.messages", json!({ "chat_id": chat })).await.unwrap();
+    assert_eq!(all.as_array().unwrap().len(), 2, "{all}");
+
+    // A question with no options cannot be a card: Codex gets no answer and goes on.
+    assert_eq!(said(&say(&c, &chat, "[[ask:What is your name?]]").await), "unanswered");
+
+    // More access for the turn (the network, a folder): one card that says what; Allow grants
+    // exactly what was asked, Deny nothing.
+    let card = card_after(&c, &chat, "[[access:/opt/tools]]").await;
+    assert_eq!(
+        (card["tool"].as_str(), card["intent"].as_str()),
+        (Some("edit"), Some("Cody wants to use edit"))
+    );
+    let preview = card["preview"].as_str().unwrap();
+    assert!(
+        preview.contains("/opt/tools") && preview.contains("any host") && preview.contains("to install"),
+        "{preview}"
+    );
+    answer(&c, &card, "allow").await;
+    assert_eq!(said(&wait_done(&c, &chat).await), "granted: network true write /opt/tools scope turn");
+    let card = card_after(&c, &chat, "[[access:/etc]]").await;
+    answer(&c, &card, "deny").await;
+    assert_eq!(said(&wait_done(&c, &chat).await), "granted: network false write none scope turn");
+
+    // A form of an MCP server's own is declined, not left hanging.
+    assert_eq!(said(&say(&c, &chat, "[[form:Your name?]]").await), "form: decline");
+
+    // Its library skills are Codex's own to load: the bot's folder is an extra skills folder of
+    // this run, the instructions do not list them, and a picked skill is named in the turn.
+    assert_eq!(said(&say(&c, &chat, "[[skills]]").await), "skills: ");
+    let draw = c
+        .call(
+            "library.skill.write",
+            json!({ "text": "---\nname: draw\ndescription: Draw pictures.\n---\n# draw\n" }),
+        )
+        .await
+        .unwrap();
+    c.call("library.toggle", json!({ "id": draw["id"], "bot_id": bot["id"], "on": true })).await.unwrap();
+    let root = home.path().join("bots").join(bot["id"].as_str().unwrap()).join("agent-skills/skills");
+    assert_eq!(said(&say(&c, &chat, "[[skills]]").await), format!("skills: {}", root.display()));
+    assert!(root.join("draw/SKILL.md").is_file());
+    c.call("chat.send", json!({ "chat_id": chat, "text": "[[input]] a cat", "skill": "draw" }))
+        .await
+        .unwrap();
+    assert_eq!(
+        said(&wait_done(&c, &chat).await),
+        format!("input: text, skill draw {}", root.join("draw/SKILL.md").display())
+    );
     h.stop().await;
 }

@@ -2324,3 +2324,34 @@ of addresses, named secrets, key prefixes, anything 32 or more opaque characters
 other machines' addresses) and errs toward removing. An issue address has a length limit, so a
 long report loses its oldest log lines; Copy gives the whole text.
 
+## Codex workers: Codex's own hooks, trusted by hash for one run (2026-12-20)
+Codex gained hooks with Claude Code's events, so a Codex worker is followed the same way as a
+Claude Code one instead of through a second mechanism. Three ways to make Codex run them were
+looked at. `--dangerously-bypass-hook-trust` is one flag, but on the host it would also run
+hooks of the repository that the owner never reviewed. Writing trust into `~/.codex/config.toml`
+changes the owner's files. The one chosen: hooks and their trust both go in a single
+`-c hooks={…,state={…}}` flag, with the keys and hashes read once from `codex app-server`
+(`hooks/list`) run in a scratch `CODEX_HOME`. Codex merges that flag with the owner's own
+hooks and trust, so theirs still run and still ask for review as before. Inside a wall the
+bypass flag is used: the hashes would have to come from the Codex inside the wall, and a hook
+there can do nothing the walled agent cannot do already. If Codex cannot list the hooks, the
+worker falls back to its older `notify`, which only says a turn ended.
+
+The folder question is answered the same way (`-c projects={"<worktree>"={trust_level="trusted"}}`
+for the run), not by writing the owner's config: the project is already the owner's choice in
+Bosun, and a worktree is thrown away.
+
+## Codex skills: an extra skills root, not the prompt (2026-12-20)
+`skills/extraRoots/set` lasts for one app-server process and Bosun starts one per turn, so the
+agent's library skills reach Codex without touching `CODEX_HOME` and without the list in the
+instructions. The folder is the one already laid out for Claude Code (`agent-skills/skills`,
+copies with harmless front matter). The cost: Codex older than this call fails the turn with
+a line that says to update, so the minimum Codex is now 0.153.0.
+
+## Codex worker usage: the session log, found by folder (2026-12-20)
+A worker runs in a terminal, so its tokens are not on a protocol Bosun reads. Codex's hooks
+give the path of its session log, but that comes from the worker and is not followed: the log
+is found under the Codex folder Bosun gave the worker, by the worktree in the log's first
+line, in the day folders since the worker started. Codex says the log's format may change, so
+lines that do not fit are skipped and a worker then simply shows no usage.
+

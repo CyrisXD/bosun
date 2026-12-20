@@ -333,6 +333,90 @@ pub fn claude_log_usage(config_dir: &Path, cwd: &Path) -> Vec<Usage> {
     by_model.into_values().filter(|u| u.input_tokens + u.output_tokens > 0).collect()
 }
 
+/// Tokens of the Codex sessions that ran in `cwd`, by model, from the logs Codex keeps
+/// (`sessions/YYYY/MM/DD/rollout-*.jsonl`): the first line names the session's folder, each
+/// `turn_context` its model, each `token_count` the session's running total. Only days from
+/// `since` (ms since 1970) on are looked at. Codex does not promise this format: a line that
+/// does not fit is passed over.
+pub fn codex_log_usage(codex_home: &Path, cwd: &Path, since: i64) -> Vec<Usage> {
+    use std::io::BufRead;
+    let same = |a: &Path, b: &Path| {
+        a == b || std::fs::canonicalize(a).ok().is_some_and(|a| Some(a) == std::fs::canonicalize(b).ok())
+    };
+    // A day early: Codex names the folders by local time.
+    let first_day = chrono::DateTime::from_timestamp_millis(since - 24 * 60 * 60 * 1000)
+        .map(|t| t.format("%Y/%m/%d").to_string())
+        .unwrap_or_default();
+    let dirs = |d: &Path| -> Vec<PathBuf> {
+        let mut all: Vec<PathBuf> = std::fs::read_dir(d)
+            .into_iter()
+            .flatten()
+            .flatten()
+            .map(|e| e.path())
+            .filter(|p| p.is_dir())
+            .collect();
+        all.sort();
+        all
+    };
+    let name = |p: &Path| p.file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or_default();
+    let mut by_model: BTreeMap<String, Usage> = BTreeMap::new();
+    for year in dirs(&codex_home.join("sessions")) {
+        for month in dirs(&year) {
+            for day in dirs(&month) {
+                if format!("{}/{}/{}", name(&year), name(&month), name(&day)) < first_day {
+                    continue;
+                }
+                for file in std::fs::read_dir(&day).into_iter().flatten().flatten() {
+                    let path = file.path();
+                    if !name(&path).starts_with("rollout-") || path.extension().is_none_or(|e| e != "jsonl") {
+                        continue;
+                    }
+                    let Ok(f) = std::fs::File::open(&path) else { continue };
+                    let mut lines = std::io::BufReader::new(f).lines().map_while(Result::ok);
+                    let meta: Value =
+                        lines.next().and_then(|l| serde_json::from_str(&l).ok()).unwrap_or(Value::Null);
+                    let ran_here = meta["type"] == "session_meta"
+                        && meta["payload"]["cwd"].as_str().is_some_and(|c| same(Path::new(c), cwd));
+                    if !ran_here {
+                        continue;
+                    }
+                    let (mut model, mut before) = (String::new(), [0i64; 4]);
+                    for line in lines {
+                        let Ok(v) = serde_json::from_str::<Value>(&line) else { continue };
+                        let p = &v["payload"];
+                        if v["type"] == "turn_context" {
+                            if let Some(m) = p["model"].as_str() {
+                                model = m.to_string();
+                            }
+                            continue;
+                        }
+                        let total = &p["info"]["total_token_usage"];
+                        if v["type"] != "event_msg" || p["type"] != "token_count" || !total.is_object() {
+                            continue;
+                        }
+                        let n = |k: &str| total[k].as_i64().unwrap_or(0);
+                        // Codex counts cached tokens inside the input tokens; they are kept apart.
+                        let (read, write) = (n("cached_input_tokens"), n("cache_write_input_tokens"));
+                        let now =
+                            [(n("input_tokens") - read - write).max(0), n("output_tokens"), read, write];
+                        let u = by_model.entry(model.clone()).or_insert(Usage {
+                            model: Some(model.clone()).filter(|m| !m.is_empty()),
+                            ..Usage::default()
+                        });
+                        // The total only grows; what it grew by belongs to the model of this turn.
+                        u.input_tokens += (now[0] - before[0]).max(0);
+                        u.output_tokens += (now[1] - before[1]).max(0);
+                        u.cache_read_tokens += (now[2] - before[2]).max(0);
+                        u.cache_write_tokens += (now[3] - before[3]).max(0);
+                        before = now;
+                    }
+                }
+            }
+        }
+    }
+    by_model.into_values().filter(|u| u.input_tokens + u.output_tokens > 0).collect()
+}
+
 #[derive(Deserialize)]
 pub struct RangeP {
     #[serde(default)]
@@ -1175,22 +1259,41 @@ impl Daemon {
 
     // ---- workers ----
 
-    /// A worker's usage, from the session log Claude Code keeps for its worktree. Read again
-    /// whenever the worker stops; earlier rows from the log are replaced.
-    pub fn record_worker_usage(&self, bot_id: &str, worker_id: &str, worktree: &Path) {
-        let config = self.config.claude_config_dir.clone().unwrap_or_else(|| {
-            std::env::var_os("HOME").map(PathBuf::from).unwrap_or_default().join(".claude")
-        });
-        let found = claude_log_usage(&config, worktree);
+    /// A worker's usage, from the session log its agent keeps for its worktree (Claude Code's
+    /// `projects/`, Codex's `sessions/`). Read again whenever the worker stops; earlier rows from
+    /// the log are replaced.
+    pub fn record_worker_usage(&self, r: &crate::db::WorkerRow) {
+        let (bot_id, worker_id, worktree) = (&r.w.bot_id, &r.w.id, Path::new(&r.w.worktree));
+        let home = || std::env::var_os("HOME").map(PathBuf::from).unwrap_or_default();
+        // A sandboxed worker's agent keeps its folder with its manager, not with the owner.
+        let own = self
+            .db
+            .bot(bot_id)
+            .ok()
+            .filter(|b| self.isolation_of(b) == crate::isolation::SANDBOXED)
+            .map(|_| self.sandbox_agent_dir(bot_id, &r.w.harness));
+        let (harness, provider, found) = match r.w.harness.as_str() {
+            "codex" => {
+                let dir =
+                    own.or_else(|| self.config.codex_home.clone()).unwrap_or_else(|| home().join(".codex"));
+                ("codex", "openai", codex_log_usage(&dir, worktree, r.w.created_at))
+            }
+            _ => {
+                let dir = own
+                    .or_else(|| self.config.claude_config_dir.clone())
+                    .unwrap_or_else(|| home().join(".claude"));
+                ("claude", "anthropic", claude_log_usage(&dir, worktree))
+            }
+        };
         if found.is_empty() {
             return;
         }
         let _ = self.db.with(|c| {
             c.execute("DELETE FROM usage WHERE worker_id = ?1 AND request_id = 'session-log'", [worker_id])
         });
-        let who = Who { bot_id: bot_id.into(), worker_id: worker_id.into(), ..Who::default() };
+        let who = Who { bot_id: bot_id.clone(), worker_id: worker_id.clone(), ..Who::default() };
         for u in found {
-            let _ = self.record_tokens(&who, "claude", "anthropic", "", &u, true, "session-log");
+            let _ = self.record_tokens(&who, harness, provider, "", &u, true, "session-log");
         }
     }
 }
@@ -1278,6 +1381,61 @@ mod tests {
         };
         assert_eq!(over(1.2, 1.0).raise_to(), 2.0);
         assert_eq!(over(5.0, 1.0).raise_to(), 8.0);
+    }
+
+    #[test]
+    fn a_codex_session_log_gives_the_tokens_of_the_folder_it_ran_in() {
+        let dir = tempfile::tempdir().unwrap();
+        let day = dir.path().join("sessions/2026/12/20");
+        std::fs::create_dir_all(&day).unwrap();
+        let count = |input: i64, cached: i64, out: i64| {
+            json!({ "type": "event_msg", "payload": { "type": "token_count", "info": { "total_token_usage": {
+                "input_tokens": input, "cached_input_tokens": cached, "cache_write_input_tokens": 0, "output_tokens": out } } } })
+            .to_string()
+        };
+        let model = |m: &str| json!({ "type": "turn_context", "payload": { "model": m } }).to_string();
+        let meta =
+            |cwd: &str| json!({ "type": "session_meta", "payload": { "id": "s", "cwd": cwd } }).to_string();
+        let mine = [
+            meta("/work/tree"),
+            model("gpt-big"),
+            count(100, 40, 5),
+            // A count with no numbers yet, and a line that is not JSON.
+            json!({ "type": "event_msg", "payload": { "type": "token_count", "info": null } }).to_string(),
+            "not json".into(),
+            count(300, 140, 20),
+            model("gpt-small"),
+            count(350, 140, 21),
+        ]
+        .join("\n");
+        std::fs::write(day.join("rollout-2026-12-20T10-00-00-aaaa.jsonl"), mine).unwrap();
+        // Another folder's session, and one from long before.
+        std::fs::write(
+            day.join("rollout-2026-12-20T11-00-00-bbbb.jsonl"),
+            [meta("/work/other"), model("gpt-big"), count(9, 0, 9)].join("\n"),
+        )
+        .unwrap();
+        let old = dir.path().join("sessions/2026/11/01");
+        std::fs::create_dir_all(&old).unwrap();
+        std::fs::write(
+            old.join("rollout-2026-11-01T10-00-00-cccc.jsonl"),
+            [meta("/work/tree"), model("gpt-big"), count(7, 0, 7)].join("\n"),
+        )
+        .unwrap();
+        let since = chrono::NaiveDate::from_ymd_opt(2026, 12, 20)
+            .unwrap()
+            .and_hms_opt(9, 0, 0)
+            .unwrap()
+            .and_utc()
+            .timestamp_millis();
+        let found = codex_log_usage(dir.path(), Path::new("/work/tree"), since);
+        let got: Vec<(&str, i64, i64, i64)> = found
+            .iter()
+            .map(|u| (u.model.as_deref().unwrap_or(""), u.input_tokens, u.output_tokens, u.cache_read_tokens))
+            .collect();
+        // Cached tokens are taken out of the input; each model gets what the total grew by.
+        assert_eq!(got, [("gpt-big", 160, 20, 140), ("gpt-small", 50, 1, 0)]);
+        assert!(codex_log_usage(dir.path(), Path::new("/nowhere"), since).is_empty());
     }
 
     #[test]

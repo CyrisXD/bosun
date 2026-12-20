@@ -61,6 +61,9 @@ pub struct TurnRequest {
     /// Asks whether the agent may use a tool, for harnesses that ask over their own protocol
     /// (Codex). Claude Code asks through Bosun's MCP server instead. `None` = say no.
     pub approver: Option<Approver>,
+    /// Puts a question of the agent's to the owner as a card, for harnesses whose agent asks
+    /// over their own protocol (Codex). `None` = nobody answers.
+    pub asker: Option<Asker>,
     /// Pi on an API or local account: the provider its extension adds, through Bosun's proxy.
     pub pi_api: Option<pi::PiApi>,
     /// Codex on an API or local account: its provider settings as `-c key=value` pairs (values
@@ -91,6 +94,19 @@ pub struct Approver(pub Arc<dyn Fn(String, serde_json::Value) -> ApprovalFuture 
 impl std::fmt::Debug for Approver {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         f.write_str("Approver")
+    }
+}
+
+pub type AskFuture = std::pin::Pin<Box<dyn std::future::Future<Output = Option<String>> + Send>>;
+
+/// Asks the owner one question: `(question, options)` to the option picked, or `None` when
+/// nobody picked one. It may take as long as the owner takes to answer a card.
+#[derive(Clone)]
+pub struct Asker(pub Arc<dyn Fn(String, Vec<String>) -> AskFuture + Send + Sync>);
+
+impl std::fmt::Debug for Asker {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("Asker")
     }
 }
 

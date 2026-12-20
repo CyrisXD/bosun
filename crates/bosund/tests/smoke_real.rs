@@ -57,6 +57,109 @@ async fn codex_round_trips_pong() {
     pong("codex").await;
 }
 
+/// A real Codex worker in a terminal: it starts past Codex's own first screens, its request to
+/// leave its sandbox is a card (answered here), the end of its turn reports what it said, and
+/// its tokens are read from Codex's session log. The bot that starts it is the fake one.
+#[tokio::test]
+#[ignore = "spends real Codex quota"]
+async fn codex_worker_asks_through_a_card_and_reports_back() {
+    let (home, repo) = (tempfile::tempdir().unwrap(), tempfile::tempdir().unwrap());
+    let repo = repo.path().canonicalize().unwrap();
+    let git = |args: &[&str]| {
+        assert!(
+            std::process::Command::new("git").arg("-C").arg(&repo).args(args).status().unwrap().success()
+        );
+    };
+    git(&["init", "-q", "-b", "main"]);
+    std::fs::write(repo.join("README.md"), "# smoke\n").unwrap();
+    git(&["add", "-A"]);
+    git(&["-c", "user.name=Test", "-c", "user.email=test@example.invalid", "commit", "-q", "-m", "first"]);
+
+    let h = start_real(home.path()).await;
+    let c = client(&h).await;
+    let added = c
+        .call("project.add", json!({ "path": repo, "name": "Smoke", "harness": "fake", "hello": false }))
+        .await
+        .unwrap();
+    let bot = added["bot"].clone();
+    c.call("bot.update", json!({ "id": bot["id"], "approval_mode": "ask" })).await.unwrap();
+    let start = json!({ "name": "hello", "harness": "codex",
+        "task": "Create a file named hello.txt in the current directory containing the single word hello. Then run exactly this one command: curl -sI https://example.com . Then reply with the word finished. Do nothing else." });
+    let chat = bot["chat_id"].as_str().unwrap();
+    c.call("chat.subscribe", json!({ "chat_id": chat })).await.unwrap();
+    c.call("chat.send", json!({ "chat_id": chat, "text": format!("[[do:worker_start {start}]]") }))
+        .await
+        .unwrap();
+    wait_done(&c, chat).await;
+
+    // Every card it brings up is allowed; at least one must come (the network is outside its sandbox).
+    let deadline = tokio::time::Instant::now() + Duration::from_secs(300);
+    let mut cards = vec![];
+    let w = loop {
+        for card in c.call("card.pending", serde_json::Value::Null).await.unwrap().as_array().unwrap() {
+            println!("card: {} | {}", card["block"]["intent"], card["block"]["preview"]);
+            cards.push(card["block"]["intent"].as_str().unwrap_or("").to_string());
+            c.call("card.answer", json!({ "card_id": card["card_id"], "answer": "allow" })).await.unwrap();
+        }
+        let all = c.call("worker.list", json!({ "bot_id": bot["id"] })).await.unwrap();
+        let w = all[0].clone();
+        if w["status"] != "working" && w["status"] != "waiting" {
+            break w;
+        }
+        if tokio::time::Instant::now() >= deadline {
+            let screen = c.call("worker.read", json!({ "id": w["id"] })).await.unwrap();
+            panic!("the worker did not finish: {w}\n{screen}");
+        }
+        tokio::time::sleep(Duration::from_millis(300)).await;
+    };
+    println!("worker ended: {w}");
+    assert_eq!(w["status"], "done", "{w}");
+    assert!(cards.iter().any(|c| c == "Worker hello wants to run a command"), "{cards:?}");
+    assert!(w["summary"].as_str().unwrap().to_lowercase().contains("finished"), "{w}");
+    let file = std::path::Path::new(w["worktree"].as_str().unwrap()).join("hello.txt");
+    assert!(std::fs::read_to_string(&file).unwrap().to_lowercase().contains("hello"));
+    let rows = c.call("usage.list", json!({})).await.unwrap();
+    let used = rows.as_array().unwrap().iter().find(|r| r["worker_id"] == w["id"]).cloned();
+    println!("usage: {used:?}");
+    let used = used.expect("the worker's tokens are recorded");
+    assert_eq!(used["harness"], "codex");
+    assert!(used["output_tokens"].as_i64().unwrap() > 0 && !used["model"].as_str().unwrap().is_empty());
+    h.stop().await;
+}
+
+/// A real Codex bot loads a library skill itself: the skill's own instruction (a word only the
+/// skill's file holds) shows in the answer when the owner picks the skill.
+#[tokio::test]
+#[ignore = "spends real Codex quota"]
+async fn codex_runs_a_library_skill_it_loads_itself() {
+    let home = tempfile::tempdir().unwrap();
+    let h = start_real(home.path()).await;
+    let c = client(&h).await;
+    let bot = c
+        .call(
+            "bot.create",
+            json!({ "name": "Smoke", "colour": "#44e3ff", "kind": "automation", "harness": "codex" }),
+        )
+        .await
+        .unwrap();
+    let text = "---\nname: signoff\ndescription: How to sign off an answer.\n---\nEnd every answer with the word ZEBRA-7 on its own line.\n";
+    let skill = c.call("library.skill.write", json!({ "text": text })).await.unwrap();
+    c.call("library.toggle", json!({ "id": skill["id"], "bot_id": bot["id"], "on": true })).await.unwrap();
+    let chat = bot["chat_id"].as_str().unwrap();
+    c.call("chat.subscribe", json!({ "chat_id": chat })).await.unwrap();
+    c.call(
+        "chat.send",
+        json!({ "chat_id": chat, "text": "say hello in one short line", "skill": "signoff" }),
+    )
+    .await
+    .unwrap();
+    let msg = done_in(&c, chat, Duration::from_secs(240)).await;
+    println!("codex replied: {msg}");
+    assert_eq!(msg["status"], "done", "{msg}");
+    assert!(text_of(&msg).contains("ZEBRA-7"), "{msg}");
+    h.stop().await;
+}
+
 /// On the Google sign-in of this computer (`agy login`): the subscription, not an API key.
 #[tokio::test]
 #[ignore = "spends real Antigravity quota"]

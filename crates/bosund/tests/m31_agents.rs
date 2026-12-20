@@ -511,7 +511,7 @@ async fn agents_say_what_they_need_and_install_with_one_click() {
     let installer = bin.path().join("installer");
     std::fs::write(
         &installer,
-        format!("#!/bin/sh\necho \"installing $2\"\nprintf '#!/bin/sh\\necho codex-cli 0.99.0\\n' > {codex:?}\nchmod +x {codex:?}\necho done\n"),
+        format!("#!/bin/sh\necho \"installing $2\"\nprintf '#!/bin/sh\\necho codex-cli 0.199.0\\n' > {codex:?}\nchmod +x {codex:?}\necho done\n"),
     )
     .unwrap();
     // A Claude Code too old for Bosun.
@@ -567,7 +567,7 @@ async fn agents_say_what_they_need_and_install_with_one_click() {
     .await;
     assert!(done["job"]["log"].as_str().unwrap().contains("installing codex"), "{done}");
     // Installed now, and not signed in: the next step is to sign in.
-    assert_eq!((done["state"].as_str(), done["version"].as_str()), (Some("signin"), Some("0.99.0")));
+    assert_eq!((done["state"].as_str(), done["version"].as_str()), (Some("signin"), Some("0.199.0")));
     // Signed in (the CLI's own file): ready.
     std::fs::write(claude_own.path().join("unused"), "").unwrap();
     std::fs::write(

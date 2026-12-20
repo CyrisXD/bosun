@@ -11,8 +11,8 @@ to workers, each in its own git worktree, and they ask you when they need you.
 
 - **Your machines.** A small daemon does the work and keeps running while the window is closed.
   Add a server and its agents show in the same app. A phone app pairs with it.
-- **Your agents.** Claude Code with your own sign-in, any model on OpenRouter, or a local model
-  (Ollama, LM Studio and others). Codex and Antigravity work in preview.
+- **Your agents.** Claude Code or Codex with your own sign-in, any model on OpenRouter, or a
+  local model (Ollama, LM Studio and others). Antigravity works in preview.
 - **Walls when you want them.** An agent runs on the computer as you do, in a sandbox that sees
   only its folder, or in its own small VM.
 - **The rest.** Routines on a schedule, a vault for keys and sign-ins, source control with a

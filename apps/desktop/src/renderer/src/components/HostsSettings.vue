@@ -14,7 +14,8 @@ import { computed, onBeforeUnmount, ref, watch } from 'vue'
 import { qr } from '../lib/qr'
 import { shortTime } from '@bosun/ui/lib/time'
 import { EMPTY, LIST, ROW } from '../lib/botEdit'
-import { flow, loadServers, openFlow } from '../lib/addServer'
+import { connect, flow, loadServers, openFlow } from '../lib/addServer'
+import { compareVersions } from '../../../main/version'
 import { app, linkErrors, managedHere, onChanged, pairHost, setDeviceShells } from '../store'
 import AddServer from './AddServer.vue'
 import RemoveHostDialog from './RemoveHostDialog.vue'
@@ -45,6 +46,12 @@ async function add(): Promise<void> {
 // ---- servers this Mac installed over SSH: stop and remove them there ----
 watch(() => local.value?.state, (s) => void (props.part === 'hosts' && s === 'open' && loadServers()), { immediate: true })
 const serverOf = (id?: string): Server | null => (id ? flow.servers.find((s) => s.host_id === id) ?? null : null)
+/** Bosun there is older than on this computer: a server added from here is updated from here. */
+const older = (h: (typeof app.hosts)[number]): boolean => !h.local && !!h.info?.version && !!local.value?.info?.version && compareVersions(h.info.version, local.value.info.version) < 0
+function update(server: Server): void {
+  openFlow()
+  if (flow.stage === 'machine') void connect(server.target)
+}
 /** The host whose Remove dialog is open. */
 const removing = ref('')
 const removingHost = computed(() => app.hosts.find((h) => h.key === removing.value) ?? null)
@@ -142,6 +149,10 @@ async function revoke(d: Device): Promise<void> {
         <span class="shrink-0 truncate text-[13px] text-muted-foreground">{{ [h.local ? 'This Mac' : h.url.replace(/^wss?:\/\/|\/rpc$/g, ''), STATE[h.state]].join(' · ') }}</span>
         <span v-if="managedHere(h)" class="shrink-0 text-[13px] text-success" data-testid="host-managed" title="Bosun on this Mac can manage its agents">Managed here</span>
         <span v-else-if="linkErrors[h.key]" class="shrink-0 cursor-help text-[13px] text-warning" data-testid="host-link-error" :title="linkErrors[h.key]">Not managed here</span>
+        <template v-if="older(h)">
+          <UiButton v-if="serverOf(h.info?.id)" size="xs" data-testid="host-update" :title="`Bosun there is ${h.info?.version}. Install ${local?.info?.version} over it; its chats and settings stay.`" @click="update(serverOf(h.info?.id)!)">Update</UiButton>
+          <span v-else class="shrink-0 cursor-help text-[13px] text-warning" data-testid="host-older" :title="`Bosun there is ${h.info?.version}; this computer has ${local?.info?.version}. Update it on that machine.`">Older version</span>
+        </template>
         <button
           v-if="!h.local" type="button" data-testid="host-remove" :aria-label="`Remove ${h.info?.name ?? 'host'}`"
           class="grid size-7 shrink-0 place-items-center rounded-lg bg-destructive/12 text-destructive transition-colors hover:bg-destructive hover:text-white"

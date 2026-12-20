@@ -182,3 +182,110 @@ async fn a_reply_below_a_question_closes_it() {
     assert_eq!(c.call("bot.list", Value::Null).await.unwrap()[0]["status"], "idle");
     h.stop().await;
 }
+
+/// A trial (the app's "Try the first run"): Claude Code is a stand-in that starts out missing,
+/// "installing" it only puts the stand-in in place, and nothing real is signed in to.
+#[tokio::test]
+async fn a_trial_installs_a_stand_in_and_signs_in_to_nothing_real() {
+    let home = tempfile::tempdir().unwrap();
+    let dir = home.path().to_path_buf();
+    let h = start_with(home.path(), move |c| {
+        c.fake_harness = None;
+        c.claude_bin = dir.join("bin/claude");
+        c.pi_bin = dir.join("bin/pi");
+        c.codex_bin = dir.join("bin/codex");
+        c.claude_config_dir = Some(dir.join("claude"));
+        c.npm_registry = None;
+        c.trial = Some(bosund::Trial {
+            state: "missing".into(),
+            agent: env!("CARGO_BIN_EXE_bosun-fake-harness").into(),
+        });
+    })
+    .await;
+    let c = client(&h).await;
+    let state = |list: &Value, harness: &str| {
+        list.as_array().unwrap().iter().find(|a| a["harness"] == harness).unwrap()["state"]
+            .as_str()
+            .unwrap()
+            .to_string()
+    };
+    let list = c.call("agent.list", Value::Null).await.unwrap();
+    assert_eq!(state(&list, "claude"), "missing");
+    assert!(list.as_array().unwrap().iter().all(|a| a["harness"] != "fake"), "{list}");
+
+    // Only Claude Code can be "installed", and it is the stand-in that lands there.
+    let no = c.call("agent.install", json!({ "harness": "pi" })).await.unwrap_err();
+    assert!(no.to_string().contains("Nothing is installed in a trial"), "{no}");
+    c.call("agent.install", json!({ "harness": "claude" })).await.unwrap();
+    let mut now = String::new();
+    for _ in 0..100 {
+        tokio::time::sleep(std::time::Duration::from_millis(100)).await;
+        now = state(&c.call("agent.list", Value::Null).await.unwrap(), "claude");
+        if now != "missing" {
+            break;
+        }
+    }
+    assert_eq!(now, "signin");
+    assert_eq!(
+        std::fs::read(home.path().join("bin/claude")).unwrap().len(),
+        std::fs::read(env!("CARGO_BIN_EXE_bosun-fake-harness")).unwrap().len()
+    );
+    // A new agent runs on it; OpenRouter's sign-in is off.
+    let bot = c
+        .call("bot.create", json!({ "name": "Bosun", "colour": "#44e3ff", "kind": "main", "isolation": "" }))
+        .await
+        .unwrap();
+    assert_eq!(bot["harness"], "claude");
+    let no = c.call("source.openrouter.signin", json!({ "paste": false })).await.unwrap_err();
+    assert!(no.to_string().contains("This is a trial"), "{no}");
+    h.stop().await;
+}
+
+/// A new agent or project can be walled from its first turn; a level this machine cannot run is
+/// refused before anything is made.
+#[tokio::test]
+async fn an_agent_can_be_made_at_an_isolation_level() {
+    let home = tempfile::tempdir().unwrap();
+    let h = start(home.path()).await;
+    let c = client(&h).await;
+    // No microsandbox here (the test config points it nowhere): the VM level is refused.
+    let no = c
+        .call(
+            "bot.create",
+            json!({ "name": "Vee", "colour": "#44e3ff", "kind": "personal", "isolation": "vm" }),
+        )
+        .await
+        .unwrap_err();
+    assert!(no.to_string().contains("can't run here"), "{no}");
+    assert!(c.call("bot.list", Value::Null).await.unwrap().as_array().unwrap().is_empty());
+    let no = c
+        .call(
+            "bot.create",
+            json!({ "name": "Odd", "colour": "#44e3ff", "kind": "personal", "isolation": "moon" }),
+        )
+        .await
+        .unwrap_err();
+    assert!(no.to_string().contains("isolation is"), "{no}");
+    let support = c.call("host.isolation", Value::Null).await.unwrap();
+    if support["sandboxed"].is_null() {
+        let bot = c
+            .call(
+                "bot.create",
+                json!({ "name": "Box", "colour": "#44e3ff", "kind": "personal", "isolation": "sandboxed" }),
+            )
+            .await
+            .unwrap();
+        assert_eq!(bot["settings"]["isolation"], "sandboxed");
+        let repo = home.path().join("repo");
+        std::fs::create_dir_all(&repo).unwrap();
+        let added = c
+            .call(
+                "project.add",
+                json!({ "path": repo, "init_git": true, "hello": false, "isolation": "sandboxed" }),
+            )
+            .await
+            .unwrap();
+        assert_eq!(added["bot"]["settings"]["isolation"], "sandboxed");
+    }
+    h.stop().await;
+}

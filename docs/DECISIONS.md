@@ -2214,3 +2214,32 @@ own tools stay on, as with Claude Code and Codex (Rakazo turns them off; Bosun's
 agy's sign-in lives in the system keyring and `agy login` has no folder flag, so Bosun uses the
 computer's own sign-in only: no Bosun-made Antigravity accounts, and no sandbox or VM until the
 sign-in can be handed to a walled run.
+
+## Packaging: static Linux builds, release binaries for servers (2026-12-20)
+- Linux `bosund` and `bosun` are built for musl (static) with `cargo zigbuild`, so one file runs
+  on any distro and inside the server's Docker image. A glibc build tied the AppImage to the
+  build machine's glibc.
+- A packaged app has no source tree, so "Add a server" can't build the daemon there. It downloads
+  this version's `bosund-<version>-linux-<arch>.tar.gz` from the GitHub release and checks it
+  against the release's `SHA256SUMS` before anything is copied. A dev build (a repo beside it)
+  still builds from source. The address can only be changed in debug builds (tests).
+- Release assets keep electron-builder's names, so `latest*.yml` matches them:
+  `linux-x86_64.AppImage`, `linux-amd64.deb`, `linux-arm64.*`, `mac-arm64.*`.
+
+## Updates: one code path, signed or not (2026-12-20)
+electron-updater checks GitHub Releases. Whether the app installs the update itself is one flag:
+yes for an AppImage and a Developer ID build, no for the ad-hoc signed Mac build (macOS refuses to
+swap an app that isn't signed by an ID) and a `.deb`. Those show the version and a Download link.
+The day the ID exists, nothing changes in the code.
+
+## First run: in the app, and a trial inside the daemon (2026-12-20)
+- The first run is a screen of the app, not a separate window or a wizard dialog: four steps, each
+  skippable, each using the same parts as Settings (agent steps, model sources), so there is one
+  way to install or sign in.
+- It asks where the agent works and passes it at creation (`isolation` on `bot.create` and
+  `project.add`), so a walled agent is walled from its first turn, not after a settings change.
+- "Try the first run" is a daemon mode (`BOSUN_TRIAL`), not test switches: the debug-only
+  stand-ins (`BOSUN_AGENT_INSTALLER`, `BOSUN_OPENROUTER_URL`) don't exist in a release build. In a
+  trial the daemon itself refuses real installs and sign-ins and points every agent's files into
+  the trial's home.
+

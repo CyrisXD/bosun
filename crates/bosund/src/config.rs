@@ -66,6 +66,10 @@ pub struct Config {
     /// A demo daemon (`BOSUN_DEMO=1`): its home is wiped and seeded with sample data on every
     /// start, and every agent is the fake harness. See `demo.rs`.
     pub demo: bool,
+    /// A trial daemon (`BOSUN_TRIAL=ready|signin|missing`, with `BOSUN_FAKE_HARNESS`): a fresh
+    /// home for trying the first run. Claude Code is a stand-in that starts in the named state;
+    /// nothing is installed, signed in to or downloaded for real.
+    pub trial: Option<Trial>,
     /// Name and tag shown for this host. Defaults to the machine's hostname.
     pub host_name: Option<String>,
     /// The `gh` program. Tests point this at a script that prints recorded JSON.
@@ -100,6 +104,10 @@ pub struct Config {
     /// A folder with `bosund` and `bosun` to copy to a server (`BOSUN_SERVER_BINS`, tests only).
     /// `None` = the Bosun repo's release build, built first when it is missing.
     pub server_bins: Option<PathBuf>,
+    /// Where a release's files are fetched from when a server is added (`BOSUN_RELEASE_URL`,
+    /// tests only). `None` = this version's GitHub release, and only when this daemon has no
+    /// source folder to build from (a packaged app). Set, it is used even next to the source.
+    pub release_url: Option<String>,
     /// `ssh-keyscan` (`BOSUN_SSH_KEYSCAN`, tests only).
     pub ssh_keyscan_bin: PathBuf,
     /// The known_hosts a trusted key is added to (`BOSUN_SSH_KNOWN_HOSTS`, tests only; ssh is then
@@ -156,6 +164,15 @@ pub struct Config {
 
 pub const DEFAULT_PORT: u16 = 7717;
 
+/// See [`Config::trial`].
+#[derive(Clone, Debug)]
+pub struct Trial {
+    /// How Claude Code starts out: "ready", "signin" (installed, signed out) or "missing".
+    pub state: String,
+    /// The stand-in agent program.
+    pub agent: PathBuf,
+}
+
 impl Config {
     /// Config for a given home with a free port. What tests use.
     pub fn for_home(home: impl Into<PathBuf>) -> Self {
@@ -167,6 +184,7 @@ impl Config {
             fake_harness: None,
             background: true,
             demo: false,
+            trial: None,
             host_name: None,
             gh_bin: PathBuf::from("gh"),
             claude_bin: PathBuf::from("claude"),
@@ -181,6 +199,7 @@ impl Config {
             ssh_bin: PathBuf::from("ssh"),
             ssh_config: None,
             server_bins: None,
+            release_url: None,
             ssh_keyscan_bin: PathBuf::from("ssh-keyscan"),
             ssh_known_hosts: None,
             local_models: Some(vec![]),
@@ -302,6 +321,7 @@ impl Config {
             c.ssh_config = std::env::var_os("BOSUN_SSH_CONFIG").filter(|v| !v.is_empty()).map(PathBuf::from);
             c.server_bins =
                 std::env::var_os("BOSUN_SERVER_BINS").filter(|v| !v.is_empty()).map(PathBuf::from);
+            c.release_url = std::env::var("BOSUN_RELEASE_URL").ok().filter(|v| !v.is_empty());
             if let Some(k) = std::env::var_os("BOSUN_SSH_KEYSCAN").filter(|v| !v.is_empty()) {
                 c.ssh_keyscan_bin = PathBuf::from(k);
             }
@@ -346,6 +366,36 @@ impl Config {
                 c.pi_bin = fake.clone();
                 c.agy_bin = fake.clone();
             }
+        }
+        let trial = std::env::var("BOSUN_TRIAL")
+            .ok()
+            .filter(|v| matches!(v.as_str(), "ready" | "signin" | "missing"));
+        if let (Some(state), Some(agent), false) = (trial, c.fake_harness.clone(), c.demo) {
+            // The stand-in plays Claude Code; there is no agent called "fake" in a trial.
+            c.fake_harness = None;
+            let bin = c.home.join("bin");
+            c.claude_bin = if state == "missing" { bin.join("claude") } else { agent.clone() };
+            c.codex_bin = bin.join("codex");
+            c.pi_bin = bin.join("pi");
+            c.agy_bin = bin.join("agy");
+            c.claude_config_dir = Some(c.home.join("claude"));
+            c.codex_home = Some(c.home.join("codex"));
+            // As a demo: nothing of the owner's is reached, and nothing is installed or fetched.
+            c.open_bin = None;
+            c.uv_bin = Some(PathBuf::from("false"));
+            c.sim_bin = Some(c.home.join("no-sim"));
+            c.ssh_bin = PathBuf::from("false");
+            c.ssh_config = Some(c.home.join("no-ssh-config"));
+            c.local_models = Some(vec![]);
+            c.hf_hub = Some(c.home.join("hf"));
+            c.gh_bin = PathBuf::from("false");
+            c.docker_bin = PathBuf::from("false");
+            c.msb_bin = Some(c.home.join("no-msb"));
+            c.browser_root = c.home.join("no-browsers");
+            c.price_url = None;
+            c.npm_registry = None;
+            c.vault_key = VaultKey::File;
+            c.trial = Some(Trial { state, agent });
         }
         c
     }

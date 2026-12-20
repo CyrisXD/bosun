@@ -4,7 +4,14 @@ import type { UpdateState } from '../main/updates'
 const shell = {
   platform: process.platform,
   /** Address and token of the local daemon (started if needed). */
-  local: (demo = false) => ipcRenderer.invoke('bosun:local', demo) as Promise<{ url: string; token: string; stale?: { daemon: string; app: string } } | { error: string }>,
+  local: (mode: 'own' | 'demo' | 'trial' = 'own', agent = '') =>
+    ipcRenderer.invoke('bosun:local', mode, agent) as Promise<{ url: string; token: string; stale?: { daemon: string; app: string } } | { error: string }>,
+  /** Stop the trial daemon (the trial was left, or should start over). */
+  stopTrial: () => ipcRenderer.invoke('bosun:stop-trial') as Promise<void>,
+  /** `pnpm dev:fresh`: the app was started to try the first run, with Claude Code's stand-in in this state. */
+  fresh: process.env.BOSUN_FRESH ?? '',
+  /** Tests that are not about the first run start past it (`BOSUN_FIRST_RUN=off`). */
+  noFirstRun: process.env.BOSUN_FIRST_RUN === 'off',
   /** Stop the demo daemon (demo mode was switched off, or its data should start over). */
   stopDemo: () => ipcRenderer.invoke('bosun:stop-demo') as Promise<void>,
   /** Stop this computer's daemon and start everything again. `quiet`: the window only reloads. */

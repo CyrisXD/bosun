@@ -51,8 +51,16 @@ impl Fake {
     /// Without binaries at hand, a Linux machine without Docker cannot be installed (unless this
     /// Mac happens to have cargo-zigbuild).
     async fn start_bins(&self, home: &Path, bins: bool) -> bosund::Handle {
+        self.start_from(home, bins, None).await
+    }
+    /// As a packaged app: nothing to build from, the binaries come from a release at `url`.
+    async fn start_release(&self, home: &Path, url: &str) -> bosund::Handle {
+        self.start_from(home, false, Some(url.to_string())).await
+    }
+    async fn start_from(&self, home: &Path, bins: bool, release: Option<String>) -> bosund::Handle {
         let d = self.path().to_path_buf();
         start_with(home, move |c| {
+            c.release_url = release;
             c.ssh_bin = d.join("ssh");
             c.docker_bin = d.join("docker");
             c.ssh_config = Some(d.join("ssh_config"));
@@ -878,5 +886,121 @@ async fn remove_stops_whatever_runs_after_a_switch_cut_short() {
     }
     assert!(gone, "the background one is stopped too");
     assert!(!remote.join("Library/LaunchAgents/org.bosun.server.plist").exists());
+    h.stop().await;
+}
+
+/// A release's files on a local address: the Linux archive (the stand-in binaries) and its
+/// checksums. `sum` replaces the archive's real checksum.
+async fn release(dir: &Path, sum: Option<&str>) -> String {
+    use sha2::Digest;
+    let version = env!("CARGO_PKG_VERSION");
+    let name = format!("bosund-{version}-linux-x64.tar.gz");
+    let made = std::process::Command::new("tar")
+        .arg("-czf")
+        .arg(dir.join(&name))
+        .arg("-C")
+        .arg(fixture().join("bins/linux-amd64"))
+        .args(["bosund", "bosun"])
+        .status()
+        .unwrap();
+    assert!(made.success());
+    let real = hex::encode(sha2::Sha256::digest(std::fs::read(dir.join(&name)).unwrap()));
+    std::fs::write(dir.join("SHA256SUMS"), format!("{}  {name}\n", sum.unwrap_or(&real))).unwrap();
+    let dir = dir.to_path_buf();
+    let app = axum::Router::new().route(
+        "/{file}",
+        axum::routing::get(move |axum::extract::Path(file): axum::extract::Path<String>| {
+            let dir = dir.clone();
+            async move {
+                match std::fs::read(dir.join(&file)) {
+                    Ok(body) if !file.contains("..") => Ok(body),
+                    _ => Err(axum::http::StatusCode::NOT_FOUND),
+                }
+            }
+        }),
+    );
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let url = format!("http://{}", listener.local_addr().unwrap());
+    tokio::spawn(async move { axum::serve(listener, app).await.unwrap() });
+    url
+}
+
+#[tokio::test]
+async fn a_packaged_app_installs_the_releases_daemon_after_checking_it() {
+    let fake = Fake::new();
+    let files = tempfile::tempdir().unwrap();
+    let url = release(files.path(), None).await;
+    let home = tempfile::tempdir().unwrap();
+    let h = fake.start_release(home.path(), &url).await;
+    let c = client(&h).await;
+
+    // The plan says where the daemon comes from, and needs no build tools here.
+    let check = c.call("server.check", json!({ "target": "nodocker-box" })).await.unwrap();
+    assert_eq!(check["method"], "systemd", "{check}");
+    assert!(check["steps"][0].as_str().unwrap().contains("from this version's release"), "{check}");
+
+    let job = c.call("server.install", json!({ "target": "nodocker-box" })).await.unwrap();
+    let job = finished(&c, job["id"].as_str().unwrap()).await;
+    assert_eq!(job["state"], "done", "{job}");
+    let there = fake.remote("nodocker-box").join(".bosun-server/bin");
+    for name in ["bosund", "bosun"] {
+        assert_eq!(
+            std::fs::read(there.join(name)).unwrap(),
+            std::fs::read(fixture().join("bins/linux-amd64").join(name)).unwrap(),
+            "{name}"
+        );
+    }
+    // Kept for the next server; nothing of the fetch is left behind.
+    let kept = home.path().join("cache/releases").join(env!("CARGO_PKG_VERSION"));
+    assert!(kept.join("linux-amd64/bosund").is_file());
+    let left: Vec<String> = std::fs::read_dir(&kept)
+        .unwrap()
+        .map(|e| e.unwrap().file_name().to_string_lossy().into_owned())
+        .collect();
+    assert_eq!(left, ["linux-amd64"]);
+
+    // Docker: the image is built from those binaries, not from a source folder.
+    let job = c.call("server.install", json!({ "target": "linux-box" })).await.unwrap();
+    let job = finished(&c, job["id"].as_str().unwrap()).await;
+    assert_eq!(job["state"], "done", "{job}");
+    assert!(job["log"].to_string().contains("fetched before"), "{job}");
+    let local = std::fs::read_to_string(fake.path().join("local-docker/calls.log")).unwrap();
+    let build = local.lines().find(|l| l.starts_with("docker buildx build")).expect("built here");
+    let image = kept.join("image-amd64");
+    assert!(build.contains(&format!("-f {}", image.join("Dockerfile").display())), "{build}");
+    assert!(build.contains(&format!("-t bosund:{}-amd64 ", env!("CARGO_PKG_VERSION"))), "{build}");
+    assert!(build.trim_end().ends_with(&image.display().to_string()), "{build}");
+    assert!(image.join("bosund").is_file() && image.join("bosun").is_file());
+    assert!(
+        std::fs::read_to_string(image.join("Dockerfile")).unwrap().contains("COPY --chmod=755 bosund bosun")
+    );
+    h.stop().await;
+}
+
+#[tokio::test]
+async fn a_release_file_that_fails_its_checksum_is_not_installed() {
+    let fake = Fake::new();
+    let files = tempfile::tempdir().unwrap();
+    let url = release(files.path(), Some(&"0".repeat(64))).await;
+    let home = tempfile::tempdir().unwrap();
+    let h = fake.start_release(home.path(), &url).await;
+    let c = client(&h).await;
+    let job = c.call("server.install", json!({ "target": "nodocker-box" })).await.unwrap();
+    let job = finished(&c, job["id"].as_str().unwrap()).await;
+    assert_eq!(job["state"], "failed", "{job}");
+    assert!(job["error"].as_str().unwrap().contains("does not match the release's checksum"), "{job}");
+    assert!(!fake.remote("nodocker-box").join(".bosun-server/bin/bosund").exists());
+    let kept = home.path().join("cache/releases").join(env!("CARGO_PKG_VERSION"));
+    assert_eq!(std::fs::read_dir(&kept).map(|d| d.count()).unwrap_or(0), 0);
+
+    // A release that is not out (or no network): said plainly.
+    let gone = tempfile::tempdir().unwrap();
+    let h2 = fake.start_release(gone.path(), "http://127.0.0.1:9").await;
+    let c2 = client(&h2).await;
+    let job = c2.call("server.install", json!({ "target": "nodocker-box" })).await.unwrap();
+    let job = finished(&c2, job["id"].as_str().unwrap()).await;
+    assert_eq!(job["state"], "failed", "{job}");
+    assert!(job["error"].as_str().unwrap().contains("Could not get the checksums"), "{job}");
+    h2.stop().await;
     h.stop().await;
 }

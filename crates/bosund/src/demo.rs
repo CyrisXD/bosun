@@ -390,6 +390,7 @@ impl Seeder<'_> {
             template: None,
             approval_mode: None,
             hello: Some(false),
+            isolation: None,
         })
     }
 
@@ -414,6 +415,7 @@ impl Seeder<'_> {
             init_git: false,
             routines: false,
             hello: Some(false),
+            isolation: None,
         })?;
         Ok((added.project, added.bot))
     }

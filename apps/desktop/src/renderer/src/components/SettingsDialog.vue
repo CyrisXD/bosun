@@ -11,7 +11,7 @@ import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { FIELD, LIST } from '../lib/botEdit'
 import { SOUNDS, finishSound, finishSoundOn, playSound, setFinishSound, setFinishSoundOn } from '../lib/sounds'
 import { PAGES, type SettingEntry, type SettingsPage, searchSettings, settingKey } from '../lib/settingsIndex'
-import { app, restartAll, restartDemo, selectedHost, setConfirmClear, setDemo, setShowTools, setSideMode, setTheme } from '../store'
+import { app, restartAll, restartDemo, selectedHost, setConfirmClear, setDemo, setShowTools, setSideMode, setTheme, setTrial } from '../store'
 import AgentsSettings from './AgentsSettings.vue'
 import HostsSettings from './HostsSettings.vue'
 import ModelSourcesSettings from './ModelSourcesSettings.vue'
@@ -36,6 +36,8 @@ const service = ref('')
 const restartAsked = ref(false)
 
 // ---- this app's version and what is newer ----
+/** How Claude Code's stand-in starts out in a trial of the first run. */
+const trialAgent = ref(app.trial || 'ready')
 const version = window.bosunShell.version
 const versionHint = computed(() => {
   const u = app.update
@@ -229,8 +231,18 @@ const ITEM = 'flex h-8 w-full items-center gap-2.5 rounded-lg px-2 text-left'
                   <SettingsRow label="Start Bosun at login" :hint="service || 'Agents keep working while the window is closed.'">
                     <UiButton size="sm" @click="install">Install</UiButton>
                   </SettingsRow>
-                  <SettingsRow label="Demo mode" hint="Sample projects and chats. Yours are not touched.">
+                  <SettingsRow v-if="!app.trial" label="Demo mode" hint="Sample projects and chats. Yours are not touched.">
                     <input type="checkbox" class="switch" :checked="app.demo" :disabled="app.demoSwitching" aria-label="Demo mode" data-testid="demo-mode" @change="setDemo(($event.target as HTMLInputElement).checked)" />
+                  </SettingsRow>
+                  <SettingsRow v-if="!app.demo" label="Try the first run" hint="A fresh Bosun with a stand-in for Claude Code, to see what a new person sees. Yours is not touched.">
+                    <div class="flex items-center gap-2" data-setting="try-first-run">
+                      <select v-model="trialAgent" class="h-8 rounded-lg border border-input bg-transparent px-2 text-[13px] outline-none focus:border-ring" aria-label="How Claude Code starts out in the trial" data-testid="trial-agent">
+                        <option value="ready">Claude Code ready</option>
+                        <option value="signin">Claude Code signed out</option>
+                        <option value="missing">Claude Code not installed</option>
+                      </select>
+                      <UiButton size="sm" :disabled="app.demoSwitching" data-testid="trial-start" @click="setTrial(trialAgent)">{{ app.trial ? 'Start over' : 'Try it' }}</UiButton>
+                    </div>
                   </SettingsRow>
                   <SettingsRow v-if="app.demo" label="Start the demo over">
                     <UiButton size="sm" :disabled="app.demoSwitching" data-testid="demo-restart" @click="restartDemo">Start over</UiButton>

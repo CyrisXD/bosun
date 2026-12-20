@@ -6,6 +6,7 @@ import ClearChatDialog from './components/ClearChatDialog.vue'
 import CommandPalette from './components/CommandPalette.vue'
 import CreateBotDialog from './components/CreateBotDialog.vue'
 import CreateGroupDialog from './components/CreateGroupDialog.vue'
+import FirstRun from './components/FirstRun.vue'
 import GroupPanel from './components/GroupPanel.vue'
 import NewProjectDialog from './components/NewProjectDialog.vue'
 import PaneLayer from './components/PaneLayer.vue'
@@ -16,7 +17,7 @@ import SettingsSheet from './components/settings/SettingsSheet.vue'
 import Sidebar from './components/Sidebar.vue'
 import UsageView from './components/UsageView.vue'
 import { openShell } from './lib/shells'
-import { MAIN_BOT, allBots, app, modes, restartAll, selectedBot, selectedGroup, setDemo, setView, startMain, toggleExpanded, togglePanel, toggleRail } from './store'
+import { MAIN_BOT, allBots, app, modes, restartAll, selectedBot, selectedGroup, setDemo, setTrial, setView, startMain, toggleExpanded, togglePanel, toggleRail } from './store'
 import ChatStrip from './components/panel/ChatStrip.vue'
 import { sheet } from './lib/sheet'
 
@@ -31,6 +32,9 @@ setImageActions({
   },
   open: async (p) => window.bosunShell.openImage(p.alt || 'picture', await pictureBytes(p.url)),
 })
+
+/** `pnpm dev:fresh`: the whole run is a trial, so there is nothing to leave to. */
+const fresh = !!window.bosunShell.fresh
 
 // First run: the main bot is one way in. It is made when asked for.
 const mainWrong = ref('')
@@ -96,13 +100,23 @@ onBeforeUnmount(() => {
 </script>
 
 <template>
-  <div class="flex h-full" :data-ready="app.ready ? '1' : undefined" data-testid="app">
+  <div class="flex h-full flex-col" :data-ready="app.ready ? '1' : undefined" data-testid="app">
+    <!-- A trial says so on every screen, with the way out. -->
+    <div v-if="app.trial && app.ready" class="flex min-h-9 shrink-0 flex-wrap items-center justify-center gap-x-3 gap-y-1 border-b border-border bg-accent px-4 py-1 text-[13px]" data-testid="trial-bar" :data-agent="app.trial">
+      <span class="text-muted-foreground">Trying the first run: a fresh Bosun with a stand-in for Claude Code. Nothing here touches your own setup.</span>
+      <template v-if="!fresh">
+        <UiButton size="xs" variant="ghost" :disabled="app.demoSwitching" data-testid="trial-again" @click="setTrial(app.trial)">Start over</UiButton>
+        <UiButton size="xs" :disabled="app.demoSwitching" data-testid="trial-leave" @click="setTrial('')">Leave the trial</UiButton>
+      </template>
+    </div>
+    <div class="flex min-h-0 flex-1">
     <template v-if="app.ready">
       <main v-if="app.error" class="grid flex-1 place-items-center px-10 text-center" data-testid="daemon-error">
         <div>
           <p class="font-medium">Bosun could not start its daemon.</p>
           <p class="selectable mt-1 text-[13px] text-muted-foreground">{{ app.error }}</p>
-          <UiButton v-if="app.demo" class="mt-4" size="sm" data-testid="demo-leave" @click="setDemo(false)">Leave demo mode</UiButton>
+          <UiButton v-if="app.trial && !fresh" class="mt-4" size="sm" data-testid="trial-leave" @click="setTrial('')">Leave the trial</UiButton>
+          <UiButton v-else-if="app.demo" class="mt-4" size="sm" data-testid="demo-leave" @click="setDemo(false)">Leave demo mode</UiButton>
           <UiButton v-else class="mt-4" size="sm" :disabled="app.restarting" data-testid="daemon-restart" @click="restartAll">Restart Bosun</UiButton>
         </div>
       </main>
@@ -115,11 +129,12 @@ onBeforeUnmount(() => {
         <GroupPanel v-if="app.panelOpen && selectedGroup" />
         <RightPanel v-else-if="app.panelOpen && selectedBot" />
       </template>
+      <FirstRun v-else-if="!app.firstRunDone" />
       <main v-else class="drag grid flex-1 place-items-center" data-testid="empty">
         <div class="no-drag flex flex-col items-center">
           <BotFace state="sleeping" :size="96" />
           <p class="mt-6 text-[17px] leading-6 font-medium">No agents yet</p>
-          <p class="mt-1 text-muted-foreground">Add a project to get its project manager, or make an agent of your own.</p>
+          <p class="mt-1 max-w-[440px] text-center text-muted-foreground">An agent is a chat with an assistant that does the work itself. Add a project (a folder with your code) to get its project manager, or make an agent of your own.</p>
           <div class="mt-5 flex gap-2">
             <UiButton variant="primary" size="lg" data-testid="empty-new-project" @click="app.projectOpen = true">New project</UiButton>
             <UiButton size="lg" data-testid="empty-new-bot" @click="app.createOpen = true">New agent</UiButton>
@@ -127,9 +142,11 @@ onBeforeUnmount(() => {
           <p class="mt-6 text-[13px] text-muted-foreground">Or let the main agent set things up for you.</p>
           <UiButton class="mt-2" variant="outline" :disabled="mainBusy" data-testid="empty-main" @click="beginWithMain">Start with {{ MAIN_BOT.name }}</UiButton>
           <p v-if="mainWrong" class="mt-1 text-[13px] text-warning" data-testid="empty-main-error">{{ mainWrong }}</p>
+          <button type="button" class="mt-6 text-[13px] text-muted-foreground hover:text-foreground" data-testid="empty-guide" @click="app.firstRunDone = false">Show the setup steps</button>
         </div>
       </main>
     </template>
+    </div>
     <PaneLayer />
     <ImageViewer />
     <CreateBotDialog />

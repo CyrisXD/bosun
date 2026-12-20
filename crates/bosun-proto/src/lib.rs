@@ -423,6 +423,9 @@ proto! {
         /// Start a first turn in which the manager says hello. Default: yes.
         #[serde(default)]
         pub hello: Option<bool>,
+        /// Where the manager runs from its first turn on: "" (this computer), "sandboxed" or "vm".
+        #[serde(default)]
+        pub isolation: Option<String>,
     }
 
     pub struct ProjectAdded {
@@ -893,6 +896,9 @@ proto! {
         /// Start a first turn in which the bot says hello.
         #[serde(default)]
         pub hello: Option<bool>,
+        /// Where it runs from its first turn on: "" (this computer), "sandboxed" or "vm".
+        #[serde(default)]
+        pub isolation: Option<String>,
     }
 
     /// Fields left out stay as they are. `model`, `account` and `source` accept an empty string to

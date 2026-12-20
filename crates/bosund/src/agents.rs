@@ -823,6 +823,19 @@ impl Daemon {
             return Ok(j.clone());
         }
         let mut cmd = match &self.config.agent_installer {
+            // A trial installs nothing: the stand-in is put where Claude Code is looked for.
+            _ if self.config.trial.is_some() => {
+                let Some(trial) = self.config.trial.as_ref().filter(|_| harness == "claude") else {
+                    return Err(RpcErr::refused(
+                        "Only Claude Code can be tried here. Nothing is installed in a trial.",
+                    ));
+                };
+                let mut c = tokio::process::Command::new("/bin/sh");
+                c.args(["-c", r#"echo "Getting Claude Code (a stand-in: this is a trial)…"; sleep 2; mkdir -p "$(dirname "$2")" && cp "$1" "$2" && echo "added 1 package""#, "sh"])
+                    .arg(&trial.agent)
+                    .arg(&self.config.claude_bin);
+                c
+            }
             Some(prog) => {
                 let mut c = tokio::process::Command::new(prog);
                 c.args([action, harness]);

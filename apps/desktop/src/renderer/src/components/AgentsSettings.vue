@@ -4,10 +4,11 @@
 // in. Under it the agent's sign-ins: the one In use runs every bot on that agent unless a bot is
 // pinned to another. Model providers (OpenRouter, API keys) are listed below the cards; model
 // servers on this Mac have their own page, Local engines.
-import type { AgentSignIn, AgentStatus, SignIn } from '@bosun/client'
+import type { AgentSignIn } from '@bosun/client'
 import { UiButton } from '@bosun/ui'
 import { Copy, Download, ExternalLink, LoaderCircle, LogIn, Plus, RefreshCw, X } from 'lucide-vue-next'
 import { computed, ref, watch } from 'vue'
+import { planLabel, stateLine, useAgentSteps } from '../lib/agentSteps'
 import { ICON } from '../lib/botEdit'
 import { app, selectedHost } from '../store'
 import ModelSourcesSettings from './ModelSourcesSettings.vue'
@@ -24,47 +25,8 @@ watch(
   { immediate: true },
 )
 const agents = computed(() => host.value?.agents ?? [])
-const error = ref('')
-const busy = ref('')
+const { error, busy, signin, copied, signIn, cancelSignin, copyLink, openLink, next } = useAgentSteps(host)
 const removing = ref('')
-
-const PLAN: Record<string, string> = { max: 'Max', pro: 'Pro', plus: 'Plus', team: 'Team', enterprise: 'Enterprise', free: 'Free' }
-const planLabel = (plan: string): string => PLAN[plan] ?? plan.charAt(0).toUpperCase() + plan.slice(1)
-
-/** One line on where the agent stands. */
-function stateLine(a: AgentStatus): string {
-  if (a.state === 'missing') return 'Not installed'
-  const version = a.version ? `Installed ${a.version}` : 'Installed'
-  if (a.state === 'old') return `${version} · needs ${a.min_version} or newer`
-  const parts = [version]
-  if (a.update && a.latest) parts.push(`update to ${a.latest}`)
-  const used = a.signins.find((s) => s.in_use)
-  if (a.state === 'signin') parts.push(a.can_sign_in ? 'not signed in' : 'nothing to run yet')
-  else if (used?.email) parts.push(`signed in as ${used.email}${used.plan ? ` · ${planLabel(used.plan)}` : ''}`)
-  return parts.join(' · ')
-}
-/** The one next step, if there is one. */
-function next(a: AgentStatus): { label: string; run: () => void; primary: boolean } | null {
-  if (a.job?.state === 'running') return null
-  if (a.state === 'missing' && a.can_install) return { label: 'Install', run: () => job(a, 'install'), primary: true }
-  if (a.state === 'old' && a.can_install) return { label: 'Update', run: () => job(a, 'update'), primary: true }
-  if (a.state === 'signin' && a.can_sign_in) return { label: 'Sign in', run: () => signIn(a.harness, a.signins.find((s) => s.in_use)?.id ?? ''), primary: true }
-  if (a.state === 'ready' && a.update && a.can_install) return { label: 'Update', run: () => job(a, 'update'), primary: false }
-  return null
-}
-
-async function job(a: AgentStatus, action: 'install' | 'update'): Promise<void> {
-  const h = host.value
-  if (!h) return
-  error.value = ''
-  busy.value = a.harness
-  try {
-    await h.client.call(action === 'install' ? 'agent.install' : 'agent.update', { harness: a.harness })
-  } catch (e) {
-    error.value = (e as Error).message
-  }
-  busy.value = ''
-}
 
 async function use(harness: string, id: string): Promise<void> {
   error.value = ''
@@ -79,44 +41,6 @@ async function remove(s: AgentSignIn): Promise<void> {
   await host.value?.client.call('agent.signin.remove', { id: s.id }).catch((e: Error) => (error.value = e.message))
 }
 
-// ---- signing in: the agent's own login, followed here until it is done ----
-const signin = ref<SignIn | null>(null)
-const copied = ref(false)
-async function signIn(harness: string, id: string | null): Promise<void> {
-  const h = host.value
-  if (!h) return
-  error.value = ''
-  copied.value = false
-  try {
-    signin.value = id === null ? await h.client.call('agent.signin.add', { harness }) : await h.client.call('agent.signin.again', { harness, id })
-  } catch (e) {
-    error.value = (e as Error).message
-  }
-}
-// The daemon says `accounts` changed whenever a sign-in moves on.
-watch(
-  () => host.value?.accounts,
-  async () => {
-    const s = signin.value
-    if (!s || s.state !== 'waiting' || !host.value) return
-    signin.value = await host.value.client.call('account.signin.get', { id: s.id }).catch(() => s)
-  },
-)
-async function cancelSignin(): Promise<void> {
-  const s = signin.value
-  if (!s || !host.value) return
-  if (s.state !== 'waiting') {
-    signin.value = null
-    return
-  }
-  signin.value = await host.value.client.call('account.signin.cancel', { id: s.id }).catch(() => null)
-}
-async function copyLink(): Promise<void> {
-  if (!signin.value?.url) return
-  await navigator.clipboard.writeText(signin.value.url).catch(() => undefined)
-  copied.value = true
-}
-const openLink = (): void => void (signin.value?.url && window.bosunShell.openExternal(signin.value.url))
 const signinName = (harness: string): string => agents.value.find((a) => a.harness === harness)?.name ?? harness
 
 function signinNote(s: AgentSignIn): string {

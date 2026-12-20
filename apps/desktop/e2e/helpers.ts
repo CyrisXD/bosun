@@ -30,6 +30,8 @@ export async function launch(extraEnv: Record<string, string> = {}, sameHome?: s
   const env = {
     ...(process.env as Record<string, string>),
     BOSUN_E2E: '1',
+    // The first-run steps have their own test; every other test starts past them.
+    BOSUN_FIRST_RUN: 'off',
     BOSUN_HOME: join(home, 'home'),
     BOSUN_PORT: '0',
     // Never the owner's microsandbox: Isolated VM shows as not set up.

@@ -1336,6 +1336,7 @@ impl Daemon {
                         init_git,
                         routines: false,
                         hello: Some(false),
+                        isolation: None,
                     })
                     .map_err(msg)?;
                 Ok(format!(
@@ -1390,6 +1391,7 @@ impl Daemon {
                         template,
                         approval_mode: None,
                         hello: Some(false),
+                        isolation: None,
                     })
                     .map_err(msg)?;
                 // Walled in before it ever runs; if that fails, the half-made agent goes again.

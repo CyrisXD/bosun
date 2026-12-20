@@ -51,6 +51,12 @@ const IMAGE: &str = "bosund";
 const LOG_LINES: usize = 40;
 pub const DEFAULT_PORT: u16 = 7717;
 const VERSION: &str = env!("CARGO_PKG_VERSION");
+/// Where releases are published.
+const RELEASES: &str = "https://github.com/CyrisXD/bosun/releases/download";
+/// A daemon archive is tens of megabytes; more than this is not one.
+const RELEASE_MAX: u64 = 400 * 1024 * 1024;
+/// The image for a packaged app, which has the release's binaries and no source to build.
+const RELEASE_DOCKERFILE: &str = include_str!("../../../docker/bosund/Dockerfile.release");
 
 #[derive(Default)]
 pub struct Servers {
@@ -821,6 +827,8 @@ pub struct Local {
     /// Accept a loopback "Tailscale" address (tests' stand-in, as in `network.rs`).
     pub test_net: bool,
     pub have_bins: bool,
+    /// The binaries come from this version's release (a packaged app), not from a build here.
+    pub release: bool,
 }
 
 /// What the owner picked (the wizard, or the CLI's flags). `None`: the recommended one.
@@ -1052,14 +1060,20 @@ pub fn plan(target: &str, facts: &Facts, local: &Local, choice: &Choice) -> Serv
         (disk_mb > 0 && disk_mb < need)
             .then(|| format!("{host} has {disk_mb} MB free; this needs about {need} MB."))
     };
-    let same_chip = (arch != local.arch).then(|| {
-        format!(
-            "{host} has a different chip ({arch}) from this Mac ({}). Build bosund on {host} itself, or add it from a Mac with the same chip.",
-            local.arch
-        )
-    });
+    let same_chip = if local.release {
+        (arch != "arm64").then(|| {
+            format!("{host} is an Intel Mac, and Bosun has no release build for those yet. Build bosund on {host} itself from the source.")
+        })
+    } else {
+        (arch != local.arch).then(|| {
+            format!(
+                "{host} has a different chip ({arch}) from this Mac ({}). Build bosund on {host} itself, or add it from a Mac with the same chip.",
+                local.arch
+            )
+        })
+    };
     let triple = linux_triple(&arch);
-    let linux_build = (!local.zigbuild).then(|| {
+    let linux_build = (!local.zigbuild && !local.release).then(|| {
         format!(
             "This Mac cannot build bosund for Linux: it needs cargo-zigbuild and zig. Run `brew install zig && cargo install cargo-zigbuild && rustup target add {triple}`, then check again."
         )
@@ -1294,10 +1308,17 @@ pub fn plan(target: &str, facts: &Facts, local: &Local, choice: &Choice) -> Serv
 
     let stop_old = !installed_method.is_empty() && installed_method != chosen && chosen != "pair";
     let stop_line = stop_old.then(|| format!("Stop the {} install there", installed_method));
-    let build = if local.have_bins {
+    let build = if local.release {
+        "Get bosund from this version's release (checked against its checksum)"
+    } else if local.have_bins {
         "Build bosund on this Mac (release; seconds when it is up to date)"
     } else {
         "Build bosund on this Mac (release, a few minutes the first time)"
+    };
+    let linux_bins = if local.release {
+        format!("Get bosund for Linux ({arch}) from this version's release (checked against its checksum)")
+    } else {
+        format!("Build a static bosund for Linux ({arch}) on this Mac")
     };
     let mut steps: Vec<String> = match chosen.as_str() {
         "launchd" => vec![
@@ -1315,7 +1336,7 @@ pub fn plan(target: &str, facts: &Facts, local: &Local, choice: &Choice) -> Serv
             "Pair this app with it".into(),
         ],
         "nohup" => vec![
-            format!("Build a static bosund for Linux ({arch}) on this Mac"),
+            linux_bins.clone(),
             "Copy bosund and bosun to ~/.bosun-server/bin".into(),
             format!("Start it in the background with nohup, until {host} restarts"),
             format!("Listen for this app on {listen_words}, port {port}"),
@@ -1329,7 +1350,7 @@ pub fn plan(target: &str, facts: &Facts, local: &Local, choice: &Choice) -> Serv
         ],
         "systemd" => {
             let mut s = vec![
-                format!("Build a static bosund for Linux ({arch}) on this Mac"),
+                linux_bins.clone(),
                 "Copy bosund and bosun to ~/.bosun-server/bin".into(),
                 "Start it with systemd --user: it restarts if it stops".into(),
             ];
@@ -1686,18 +1707,21 @@ impl Daemon {
         // A test folder of binaries has Linux ones in `linux-<arch>/` when it has any.
         let zigbuild = match &self.config.server_bins {
             Some(dir) => dir.join(format!("linux-{remote_arch}")).is_dir(),
+            None if self.uses_release() => false,
             None => {
                 crate::localtools::find_program("cargo-zigbuild").is_some()
                     && crate::localtools::find_program("zig").is_some()
                     && rust_target_installed(&triple).await
             }
         };
+        let release = self.uses_release();
         Local {
             arch: local_arch(),
             docker,
             zigbuild,
             test_net: self.config.net_bin.is_some(),
-            have_bins: self.config.server_bins.is_some() || release_bins(None).is_some(),
+            have_bins: release || self.config.server_bins.is_some() || release_bins(None).is_some(),
+            release,
         }
     }
 
@@ -2002,7 +2026,7 @@ impl Daemon {
             }
             "docker" => {
                 self.server_step(id, "build", "running");
-                let root = repo_root();
+                let root = if self.uses_release() { None } else { repo_root() };
                 let rev = match &root {
                     Some(r) => git_rev(r).await,
                     None => None,
@@ -2126,12 +2150,118 @@ impl Daemon {
         Ok(())
     }
 
-    /// `bosund` and `bosun` to copy: the test folder's, else this repo's release build (built
-    /// first when it is missing), or a static Linux build through `cargo zigbuild`.
+    /// Do a server's binaries come from this version's release? Yes for a packaged app (no source
+    /// folder to build from), and whenever a release address is set.
+    fn uses_release(&self) -> bool {
+        self.config.server_bins.is_none() && (self.config.release_url.is_some() || repo_root().is_none())
+    }
+
+    fn release_dir(&self) -> PathBuf {
+        self.config.home.join("cache/releases").join(VERSION)
+    }
+
+    /// `bosund` and `bosun` of this version for a machine: this daemon's own files when the
+    /// machine is like this one, else the release's archive, fetched once, checked against the
+    /// release's `SHA256SUMS` and kept under the home.
+    async fn fetch_release(&self, id: &str, os: &str, arch: &str) -> Result<(PathBuf, PathBuf), String> {
+        let local_os = if cfg!(target_os = "macos") { "macos" } else { "linux" };
+        if os == local_os
+            && arch == local_arch()
+            && let Ok(me) = std::env::current_exe()
+            && let Some(cli) = me.parent().map(|d| d.join("bosun")).filter(|c| c.is_file())
+        {
+            return Ok((me, cli));
+        }
+        let dir = self.release_dir().join(format!("{os}-{arch}"));
+        let (bosund, bosun) = (dir.join("bosund"), dir.join("bosun"));
+        if bosund.is_file() && bosun.is_file() {
+            self.server_log(id, &format!("Using bosund {VERSION} for {os} ({arch}), fetched before."));
+            return Ok((bosund, bosun));
+        }
+        let base = match &self.config.release_url {
+            Some(u) => u.trim_end_matches('/').to_string(),
+            None => format!("{RELEASES}/v{VERSION}"),
+        };
+        let name = format!("bosund-{VERSION}-{os}-{}.tar.gz", if arch == "amd64" { "x64" } else { arch });
+        self.server_log(id, &format!("Getting {name}…"));
+        let client = reqwest::Client::builder()
+            .connect_timeout(Duration::from_secs(20))
+            .timeout(Duration::from_secs(900))
+            .build()
+            .map_err(|e| e.to_string())?;
+        let missing = |what: &str| {
+            format!(
+                "Could not get {what} from the Bosun {VERSION} release. Is this computer online, and is that release out?"
+            )
+        };
+        let sums = match client.get(format!("{base}/SHA256SUMS")).send().await {
+            Ok(r) if r.status().is_success() => r.text().await.map_err(|_| missing("the checksums"))?,
+            _ => return Err(missing("the checksums")),
+        };
+        let want = sums
+            .lines()
+            .filter_map(|l| l.split_once(char::is_whitespace))
+            .find(|(_, file)| file.trim().trim_start_matches('*') == name)
+            .map(|(sum, _)| sum.trim().to_lowercase())
+            .filter(|s| s.len() == 64 && s.chars().all(|c| c.is_ascii_hexdigit()))
+            .ok_or_else(|| format!("The Bosun {VERSION} release has no {name}."))?;
+        let mut res = match client.get(format!("{base}/{name}")).send().await {
+            Ok(r) if r.status().is_success() => r,
+            _ => return Err(missing(&name)),
+        };
+        // A folder of its own for the fetch, gone again however this ends.
+        struct Gone(PathBuf);
+        impl Drop for Gone {
+            fn drop(&mut self) {
+                let _ = std::fs::remove_dir_all(&self.0);
+            }
+        }
+        let tmp = Gone(self.release_dir().join(format!(".fetch-{}", uuid::Uuid::new_v4().simple())));
+        let out = tmp.0.join("out");
+        std::fs::create_dir_all(&out).map_err(|e| e.to_string())?;
+        let archive = tmp.0.join(&name);
+        {
+            use sha2::Digest;
+            use std::io::Write;
+            let mut file = std::fs::File::create(&archive).map_err(|e| e.to_string())?;
+            let mut hash = sha2::Sha256::new();
+            let mut size = 0u64;
+            while let Some(chunk) = res.chunk().await.map_err(|_| missing(&name))? {
+                size += chunk.len() as u64;
+                if size > RELEASE_MAX {
+                    return Err(format!("{name} is larger than a daemon should be; it was not used."));
+                }
+                hash.update(&chunk);
+                file.write_all(&chunk).map_err(|e| e.to_string())?;
+            }
+            if hex::encode(hash.finalize()) != want {
+                return Err(format!(
+                    "{name} does not match the release's checksum, so it was not used. Try again; if it happens again, report it."
+                ));
+            }
+        }
+        let mut cmd = Command::new("tar");
+        cmd.arg("-xzf").arg(&archive).arg("-C").arg(&out).args(["bosund", "bosun"]);
+        let ran = run(self, Some(id), cmd, None, Duration::from_secs(120), false).await?;
+        let whole = |f: &Path| f.symlink_metadata().map(|m| m.is_file()).unwrap_or(false);
+        if !ran.ok || !whole(&out.join("bosund")) || !whole(&out.join("bosun")) {
+            return Err(format!("{name} could not be unpacked."));
+        }
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::rename(&out, &dir).map_err(|e| format!("Could not keep the fetched bosund: {e}"))?;
+        Ok((bosund, bosun))
+    }
+
+    /// `bosund` and `bosun` to copy: the test folder's, a release's (see `uses_release`), else
+    /// this repo's release build (built first when it is missing), or a static Linux build
+    /// through `cargo zigbuild`.
     async fn server_bins(&self, id: &str, linux: bool, arch: &str) -> Result<(PathBuf, PathBuf), String> {
         if let Some(dir) = &self.config.server_bins {
             let dir = if linux { dir.join(format!("linux-{arch}")) } else { dir.clone() };
             return Ok((dir.join("bosund"), dir.join("bosun")));
+        }
+        if self.uses_release() {
+            return self.fetch_release(id, if linux { "linux" } else { "macos" }, arch).await;
         }
         let root = repo_root().ok_or_else(|| {
             "This Mac has no Bosun source folder to build bosund from. Run Bosun from its repository, then try again.".to_string()
@@ -2177,15 +2307,32 @@ impl Daemon {
             self.server_log(id, &format!("Using the image {tag} already on this Mac."));
             return Ok(ran.stdout.trim().to_string());
         }
-        let root = repo_root().ok_or_else(|| {
-            "This Mac has no Bosun source folder to build the image from. Run Bosun from its repository, then try again.".to_string()
-        })?;
+        let (root, dockerfile) = if self.uses_release() {
+            // No source here: the release's Linux binaries, in the same image as a source build's
+            // last stage.
+            let (bosund, bosun) = self.fetch_release(id, "linux", arch).await?;
+            let dir = self.release_dir().join(format!("image-{arch}"));
+            let put = || -> std::io::Result<()> {
+                std::fs::create_dir_all(&dir)?;
+                std::fs::write(dir.join("Dockerfile"), RELEASE_DOCKERFILE)?;
+                std::fs::copy(&bosund, dir.join("bosund"))?;
+                std::fs::copy(&bosun, dir.join("bosun"))?;
+                Ok(())
+            };
+            put().map_err(|e| format!("Could not lay out the image's files: {e}"))?;
+            (dir.clone(), dir.join("Dockerfile"))
+        } else {
+            let root = repo_root().ok_or_else(|| {
+                "This Mac has no Bosun source folder to build the image from. Run Bosun from its repository, then try again.".to_string()
+            })?;
+            let dockerfile = root.join("docker/bosund/Dockerfile");
+            (root, dockerfile)
+        };
         self.server_log(
             id,
             &format!("Building {tag} for linux/{arch}. The first build takes several minutes…"),
         );
         let mut cmd = Command::new(&self.config.docker_bin);
-        let dockerfile = root.join("docker/bosund/Dockerfile");
         cmd.args([
             "buildx",
             "build",
@@ -2450,6 +2597,20 @@ mod tests {
     use super::*;
 
     #[test]
+    fn the_release_image_is_the_source_images_last_stage() {
+        let last = |s: &str| {
+            s[s.rfind("\nFROM ").expect("a FROM")..]
+                .lines()
+                .filter(|l| !l.starts_with("COPY "))
+                .collect::<Vec<_>>()
+                .join("\n")
+        };
+        let source = include_str!("../../../docker/bosund/Dockerfile");
+        assert_eq!(last(RELEASE_DOCKERFILE), last(source));
+        assert!(RELEASE_DOCKERFILE.contains("COPY --chmod=755 bosund bosun /usr/local/bin/"));
+    }
+
+    #[test]
     fn targets_are_checked() {
         for ok in ["mini", "me@mini", "mini.tail1234.ts.net", "me@100.64.1.2", "box-1_a", "fe80::1"] {
             assert!(valid_target(ok), "{ok}");
@@ -2704,7 +2865,14 @@ mod tests {
     }
 
     fn local() -> Local {
-        Local { arch: "arm64".into(), docker: true, zigbuild: false, test_net: false, have_bins: true }
+        Local {
+            arch: "arm64".into(),
+            docker: true,
+            zigbuild: false,
+            test_net: false,
+            have_bins: true,
+            release: false,
+        }
     }
 
     fn at(port: u16) -> Choice {

@@ -1,0 +1,23 @@
+# syntax=docker/dockerfile:1
+# The Bosun daemon image from a release's Linux binaries (static, so they run on any base).
+# A packaged app builds this when it adds a Docker server: the folder holds this file, `bosund`
+# and `bosun`. Everything from `FROM` on is the last stage of `Dockerfile`; a test keeps them alike.
+
+FROM node:22-bookworm-slim
+# Agent CLIs to install with npm. Empty for a daemon with none.
+ARG AGENTS="@anthropic-ai/claude-code"
+RUN apt-get update \
+    && apt-get install -y --no-install-recommends ca-certificates curl git openssh-client tini \
+    && rm -rf /var/lib/apt/lists/* \
+    && if [ -n "$AGENTS" ]; then npm install -g $AGENTS && npm cache clean --force; fi \
+    && useradd --home-dir /data/home --shell /bin/bash bosun \
+    && mkdir -p /data/home && chown -R bosun:bosun /data
+COPY --chmod=755 bosund bosun /usr/local/bin/
+# Everything the daemon keeps (chats, vault, token) and the agents' own sign-ins live in /data.
+ENV BOSUN_HOME=/data HOME=/data/home BOSUN_BIND=0.0.0.0 BOSUN_PORT=7717 BOSUN_VAULT_KEY=file
+USER bosun
+WORKDIR /data
+VOLUME /data
+EXPOSE 7717
+HEALTHCHECK --interval=30s --timeout=3s CMD curl -fsS http://127.0.0.1:7717/health || exit 1
+ENTRYPOINT ["tini", "--", "bosund"]

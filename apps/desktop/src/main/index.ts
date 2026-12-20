@@ -4,7 +4,7 @@ import { tmpdir } from 'node:os'
 import { basename, join } from 'node:path'
 import { pathToFileURL } from 'node:url'
 import icon from '../../resources/icon.png?asset'
-import { bosunHome, daemonBinary, ensureLocalDaemon, stopDemoDaemon, demoWasUsed, stopLocalDaemon, stopOwnDaemon } from './daemon'
+import { bosunHome, daemonBinary, ensureLocalDaemon, stopDemoDaemon, stopTrialDaemon, trialAgent, demoWasUsed, stopLocalDaemon, stopOwnDaemon } from './daemon'
 import { loadHosts, saveHosts } from './hosts'
 import { installService } from './service'
 import { checkForUpdates, installUpdate, updateState, watchUpdates } from './updates'
@@ -95,9 +95,9 @@ function handle(channel: string, fn: (e: IpcMainInvokeEvent, ...args: any[]) => 
   })
 }
 
-handle('bosun:local', async (_e, demo: unknown) => {
+handle('bosun:local', async (_e, mode: unknown, agent: unknown) => {
   try {
-    return await ensureLocalDaemon(app.getAppPath(), process.resourcesPath, demo === true)
+    return await ensureLocalDaemon(app.getAppPath(), process.resourcesPath, mode === 'demo' || mode === 'trial' ? mode : 'own', trialAgent(agent))
   } catch (e) {
     return { error: (e as Error).message }
   }
@@ -107,11 +107,12 @@ handle('bosun:set-badge', (_e, n: unknown) => {
   app.setBadgeCount(count)
 })
 handle('bosun:stop-demo', () => stopDemoDaemon())
+handle('bosun:stop-trial', () => stopTrialDaemon())
 // Restart everything: this Mac's daemon (and the demo one) stops, then the app starts again and
 // starts a fresh daemon. In development the app reloads instead (electron-vite ends with it).
 // `quiet`: only the daemon starts again and the window reloads (after an update, when no agent is working).
 handle('bosun:restart-all', async (_e, quiet: unknown) => {
-  await Promise.all([stopLocalDaemon(), stopDemoDaemon()])
+  await Promise.all([stopLocalDaemon(), stopDemoDaemon(), stopTrialDaemon()])
   if (quiet === true || process.env.ELECTRON_RENDERER_URL || process.env.BOSUN_E2E) {
     for (const w of BrowserWindow.getAllWindows()) w.webContents.reloadIgnoringCache()
     return
@@ -444,5 +445,5 @@ app.on('will-quit', (e) => {
   e.preventDefault()
   demoStopped = true
   // exit, not quit: a second quit from inside will-quit is ignored and the app never ends.
-  void stopDemoDaemon().finally(() => app.exit(0))
+  void Promise.all([stopDemoDaemon(), stopTrialDaemon()]).finally(() => app.exit(0))
 })

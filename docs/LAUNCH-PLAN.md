@@ -44,6 +44,9 @@ Check: a test for each gap that fails before the fix; `pnpm check`; full e2e; Li
 
 ## Phase 2: packaging, releases and updates
 
+**Built 2026-12-20**; see "Launch phase 2" in `docs/STATUS.md`. Left: run the release workflow
+on GitHub, a clean-machine install, and the N to N+1 update with two real releases.
+
 1. **Build with electron-builder.** It bundles `bosund` and `bosun` into `Resources/`, the
    faces and the icon.
    - macOS: `.dmg` and `.zip` for arm64 (x64 if cheap).
@@ -71,6 +74,8 @@ Check: a release built on CI installs and runs on a clean macOS user account and
 VM. The update path runs from version N to N+1 on both.
 
 ## Phase 3: onboarding
+
+**Done 2026-12-20**; see "Launch phase 3" in `docs/STATUS.md`.
 
 1. **First run.** A short guided flow:
    1. What Bosun is: agents, projects, the main agent.

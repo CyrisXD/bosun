@@ -65,6 +65,11 @@ impl Daemon {
         model: &str,
         paste: bool,
     ) -> RpcResult<SignIn> {
+        if self.config.trial.is_some() {
+            return Err(RpcErr::refused(
+                "This is a trial, so nothing is signed in to. In the real setup this opens OpenRouter in your browser.",
+            ));
+        }
         // No agent: a model source every agent that fits can use.
         if !harness.is_empty()
             && (!matches!(harness, "claude" | "codex" | "pi" | "fake")

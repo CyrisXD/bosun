@@ -52,6 +52,7 @@ export const INDEX: SettingEntry[] = [
   { page: 'general', label: 'Restart Bosun', words: 'restart reload relaunch reboot daemon core' },
   { page: 'general', label: 'Version', words: 'update updates about release new beta check download' },
   { page: 'general', label: 'Demo mode', words: 'sample' },
+  { page: 'general', label: 'Try the first run', words: 'onboarding setup welcome trial new' },
   { page: 'appearance', label: 'Theme', words: 'dark light colour color' },
   { page: 'appearance', label: 'Still faces', words: 'static animation motion blink agent faces' },
   { page: 'appearance', label: 'Chat text size', words: 'font text size bigger larger smaller zoom accessibility read', anchor: 'text-size' },

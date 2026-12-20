@@ -108,41 +108,79 @@ function demoEnv(bin: string): Record<string, string> {
   }
 }
 
+/** Which daemon the app shows: the owner's, the demo's (sample data) or a trial's (a fresh home
+ * for trying the first run). The last two never touch the owner's data. */
+export type Mode = 'own' | 'demo' | 'trial'
+/** How Claude Code's stand-in starts out in a trial. */
+export type TrialAgent = 'ready' | 'signin' | 'missing'
+const TRIAL_AGENTS: readonly string[] = ['ready', 'signin', 'missing']
+export const trialAgent = (v: unknown): TrialAgent => (TRIAL_AGENTS.includes(v as string) ? (v as TrialAgent) : 'ready')
+
+/** The trial daemon's home: emptied each time a trial starts. */
+export function trialHome(): string {
+  return join(bosunHome(), 'trial')
+}
+
+/** What a trial daemon runs with: a fresh home, and a stand-in for Claude Code in the state asked for. */
+function trialEnv(bin: string, agent: TrialAgent): Record<string, string> {
+  const fake = join(dirname(bin), 'bosun-fake-harness')
+  if (!existsSync(fake)) throw new Error('Trying the first run needs the stand-in agent. Build it with `cargo build -p bosund`.')
+  return {
+    BOSUN_HOME: trialHome(),
+    BOSUN_TRIAL: agent,
+    BOSUN_PORT: '0',
+    BOSUN_FAKE_HARNESS: fake,
+    // The stand-in's "browser" finishes a sign-in by itself after a moment.
+    FAKE_SIGNIN_WAIT_MS: '2500',
+  }
+}
+
 /** Connect to the running local daemon or start one, then return its address and token. With
- * `demo`, the demo daemon instead: it seeds its own sample data and never touches the owner's. */
-export function ensureLocalDaemon(appPath: string, resourcesPath: string, demo = false): Promise<LocalHost> {
+ * `demo`, the demo daemon instead: it seeds its own sample data and never touches the owner's.
+ * With `trial`, a daemon on an empty home. */
+export function ensureLocalDaemon(appPath: string, resourcesPath: string, mode: Mode = 'own', agent: TrialAgent = 'ready'): Promise<LocalHost> {
   // A reload while a daemon is still starting (the demo seeds for a few seconds) waits for
   // that start instead of spawning a second daemon.
-  const key = demo ? 'demo' : 'own'
-  const pending = starting.get(key)
+  const pending = starting.get(mode)
   if (pending) return pending
-  if (demo) demoUsed = true
-  const p = startLocalDaemon(appPath, resourcesPath, demo).finally(() => starting.delete(key))
-  starting.set(key, p)
+  if (mode !== 'own') sideUsed = true
+  const p = startLocalDaemon(appPath, resourcesPath, mode, agent).finally(() => starting.delete(mode))
+  starting.set(mode, p)
   return p
 }
 
 const starting = new Map<string, Promise<LocalHost>>()
-/** Did this app run the demo? Then quitting stops it, so the next demo starts fresh. */
-let demoUsed = false
+/** Did this app run the demo or a trial? Then quitting stops them, so the next starts fresh. */
+let sideUsed = false
 
 export function demoWasUsed(): boolean {
-  return demoUsed
+  return sideUsed
 }
 
-async function startLocalDaemon(appPath: string, resourcesPath: string, demo: boolean): Promise<LocalHost> {
+/** A trial is started from nothing once per run of the app (and after `stopTrialDaemon`); a
+ * window that only reloads finds the one it had. */
+let trialFresh = true
+
+async function startLocalDaemon(appPath: string, resourcesPath: string, mode: Mode, agent: TrialAgent): Promise<LocalHost> {
+  const demo = mode !== 'own'
   if (!demo && process.env.BOSUN_URL && process.env.BOSUN_TOKEN) {
     return { url: process.env.BOSUN_URL, token: process.env.BOSUN_TOKEN }
   }
-  const home = demo ? demoHome() : bosunHome()
+  const home = mode === 'demo' ? demoHome() : mode === 'trial' ? trialHome() : bosunHome()
+  if (mode === 'trial' && trialFresh) await stopTrialDaemon()
   const running = readEndpoint(home)
   if (running && (await healthy(running.port))) return found(running, demo)
   const bin = daemonBinary(appPath, resourcesPath)
   if (!bin) throw new Error('Could not find the bosund binary. Build it with `cargo build -p bosund`.')
-  if (demo) rmSync(`${demoHome()}-error.log`, { force: true })
-  const env: Record<string, string | undefined> = { ...process.env, ...(demo ? demoEnv(bin) : { BOSUN_HOME: home }) }
-  // The owner's daemon is never a demo, whatever the shell that started the app set.
-  if (!demo) delete env.BOSUN_DEMO
+  if (mode === 'demo') rmSync(`${demoHome()}-error.log`, { force: true })
+  if (mode === 'trial') {
+    rmSync(home, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 })
+    trialFresh = false
+  }
+  const env: Record<string, string | undefined> = { ...process.env, ...(mode === 'demo' ? demoEnv(bin) : mode === 'trial' ? trialEnv(bin, agent) : { BOSUN_HOME: home }) }
+  // The owner's daemon is never a demo or a trial, whatever the shell that started the app set.
+  if (mode !== 'demo') delete env.BOSUN_DEMO
+  if (mode !== 'trial') delete env.BOSUN_TRIAL
   // Detached: the daemon outlives the app, so bots keep working with the window closed.
   const started = spawn(bin, [], { detached: true, stdio: 'ignore', env })
   started.unref()
@@ -158,6 +196,7 @@ async function startLocalDaemon(appPath: string, resourcesPath: string, demo: bo
     // bringing its own back), that one.
     if (ep && (ep.pid === pid || gone) && (await healthy(ep.port))) return found(ep, demo)
   }
+  if (mode === 'trial') throw new Error(`The trial daemon did not start. See ${join(home, 'logs', 'bosund.log')}.`)
   if (demo) {
     const why = readDemoError()
     throw new Error(`The demo daemon did not start${why ? `: ${why}` : '.'} See ${join(home, 'logs', 'bosund.log')}.`)
@@ -182,8 +221,18 @@ function readDemoError(): string {
 }
 
 /** Stop the demo daemon, if one runs. Its data goes when the next one starts. */
-export async function stopDemoDaemon(): Promise<void> {
-  const running = readEndpoint(demoHome())
+export function stopDemoDaemon(): Promise<void> {
+  return stopSideDaemon(demoHome())
+}
+
+/** Stop the trial daemon, if one runs. The next trial starts from nothing. */
+export async function stopTrialDaemon(): Promise<void> {
+  trialFresh = true
+  await stopSideDaemon(trialHome())
+}
+
+async function stopSideDaemon(home: string): Promise<void> {
+  const running = readEndpoint(home)
   // Only a daemon that answers on the port it wrote: a stale file may name a pid reused since.
   if (!running?.pid || !(await healthy(running.port))) return
   try {

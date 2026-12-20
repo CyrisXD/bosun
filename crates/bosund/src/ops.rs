@@ -138,6 +138,7 @@ impl Daemon {
         };
         let (account, source) = self.split_pick(p.account, p.source);
         let (account, source) = (account.filter(|a| !a.is_empty()), source.filter(|s| !s.is_empty()));
+        let settings = self.settings_at(p.isolation)?;
         let bot = Bot {
             id: new_id("bot"),
             kind: p.kind,
@@ -154,7 +155,7 @@ impl Daemon {
             source,
             project_id: None,
             approval_mode: p.approval_mode.unwrap_or(ApprovalMode::Ask),
-            settings: BotSettings::default(),
+            settings,
             chat_id: new_id("chat"),
             status: BotStatus::Idle,
             last_message: None,
@@ -185,6 +186,15 @@ impl Daemon {
             self.say_hello(&bot, "You were just made. Say hello to your owner in one or two short lines: who you are and what you can do for them. Use no tools.", "Hello. I'm ready when you are.");
         }
         Ok(bot)
+    }
+
+    /// A new bot's settings: the defaults, at the level it was made for. A level this machine
+    /// cannot run is refused before anything is made.
+    fn settings_at(&self, isolation: Option<String>) -> RpcResult<BotSettings> {
+        match isolation.filter(|l| !l.trim().is_empty()) {
+            Some(isolation) => self.clean_settings(BotSettings { isolation, ..Default::default() }, None),
+            None => Ok(BotSettings::default()),
+        }
     }
 
     pub fn update_bot(&self, p: BotUpdate) -> RpcResult<Bot> {
@@ -297,6 +307,7 @@ impl Daemon {
         if self.db.projects()?.iter().any(|x| x.path == full) {
             return Err(RpcErr::invalid("that folder is a project already"));
         }
+        let settings = self.settings_at(p.isolation.clone())?;
         if git_in(&dir, &["rev-parse", "--git-dir"]).is_none() {
             if !p.init_git {
                 return Err(RpcErr::refused(format!(
@@ -326,6 +337,7 @@ impl Daemon {
             created_at: now,
         };
         let mut bot = self.manager_for(&project);
+        bot.settings = settings;
         bot.harness = p.harness.filter(|h| !h.is_empty()).unwrap_or(bot.harness);
         bot.model = p.model.filter(|m| !m.is_empty());
         let (account, source) = self.split_pick(p.account, None);

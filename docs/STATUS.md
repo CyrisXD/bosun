@@ -26,6 +26,57 @@ Updated 2026-12-20. Launch work follows `docs/LAUNCH-PLAN.md` (v1 beta, phases 1
 
 The computer work that was not committed when phase 2 started is on `main`: `8aebffa` (desktops with a live screen, seats and control leases) and `b1fd87d` (M8 follow-up: shell and desktop in separate containers). There is no `wip/computers` branch. Nothing was pushed; the repo has no remote.
 
+## Launch phase 3: onboarding (done 2026-12-20)
+- **First run** (`FirstRun.vue`), shown until it is finished or skipped: what Bosun is; what runs
+  the agents (Claude Code, OpenRouter, or a model on this computer), with install and sign-in on
+  the same screen; the first agent (the main agent, or a project folder); where it works (this
+  computer, a sandbox, a VM, with the reason when a level can't run here, and a note on servers).
+  It ends in the new agent's chat, which says hello.
+- New agents and projects can start walled: `bot.create` and `project.add` take `isolation`
+  (`""`, `sandboxed`, `vm`); a level this machine can't run is refused before anything is made.
+- **Before the first message**: a chat whose agent is missing, too old or signed out shows a card
+  above the message box with the one next step (install, update, sign in), the same step as in
+  Settings > Agents (`AgentStep.vue`, `lib/agentSteps.ts`).
+- **Empty states**: the screen with no agents says what agents and projects are and has "Show
+  the setup steps".
+- **Try the first run** (Settings > General, and `pnpm dev:fresh`, `BOSUN_FRESH=missing|signin|ready`):
+  a throwaway daemon on `<home>/trial` with a stand-in Claude Code that starts missing, signed out
+  or ready. Installing only puts the stand-in in place; nothing real is installed, signed in to
+  or billed; OpenRouter's sign-in is off there. A bar at the top says it is a trial; "Leave"
+  returns to the owner's data, untouched.
+- Tests: `onboarding.spec.ts` (trial from a fresh start; trial from Settings and back; a real
+  first run with Claude Code missing, an OpenRouter sign-in, a project with a typed model, then the
+  fix-it card), `m2_agents.rs` (trial, isolation at creation). Screenshots: `first-run-*`,
+  `chat-agent-not-ready-*`.
+- Not covered by a test: the local-models branch of the first run (a trial has no local models;
+  the page it embeds is tested in `localmodels.spec.ts`).
+
+## Launch phase 2: packaging, releases, updates (2026-12-20)
+- `node scripts/package.mjs [--arch arm64|x64]` builds the daemon and the app and packs them with
+  electron-builder: macOS `.dmg` and `.zip` (arm64), Linux `.AppImage` and `.deb` (x64, arm64),
+  and `bosund-<version>-<os>-<arch>.tar.gz` (the daemon and CLI by themselves, for servers).
+  Linux binaries are static (musl, through `cargo zigbuild`), so they run on any distro.
+  `sh scripts/package-linux.sh <arch> [test]` does the Linux build in Docker from a Mac.
+- The app carries `bosund`, `bosun` and the demo's stand-in agent in its resources and starts its
+  own daemon; `packaged.spec.ts` (`BOSUN_PACKAGED=<path to the binary>`) checks that on the packed
+  app. Run on macOS arm64 and on Linux arm64 (in a container, under Xvfb).
+- **Updates** (`main/updates.ts`): the app checks GitHub Releases at start and every 6 hours.
+  An AppImage, and a macOS build signed with a Developer ID, fetch and install the update
+  themselves; the ad-hoc signed macOS build and a `.deb` say "Version X is out" with a Download
+  button. After an update the app stops the older daemon and starts its own (`updates.spec.ts`).
+- **Servers**: a packaged app installs a server's daemon from the same version's release
+  (`bosund-<version>-linux-<arch>.tar.gz`, checked against `SHA256SUMS`), not from a source
+  tree; its Docker image is built from those binaries. Settings > Servers offers "Update" on a
+  server older than this app.
+- **Start at login**: launchd on macOS, a `systemd --user` service (or an autostart entry) on Linux.
+- macOS builds are ad-hoc signed until there is a Developer ID; with `CSC_LINK` and the Apple
+  secrets set, the same build signs with the hardened runtime and notarizes.
+- `.github/workflows/release.yml` (on a `v*` tag: macOS arm64, Linux x64 and arm64, a draft
+  release with the files and `SHA256SUMS`) and `ci.yml` (`pnpm check` on macOS and Ubuntu).
+- **Not run yet**: the two workflows on GitHub; the packed app on a clean macOS account and a
+  real Linux desktop; an AppImage updating itself from one release to the next (needs two
+  published releases).
+
 ## Antigravity as an agent (2026-12-20)
 - New agent **Antigravity**: Google's `agy` CLI through `agy acp` (the Agent Client Protocol),
   learned from Rakazo's `antigravity-agent.ts`. It runs on this computer's own Google sign-in, so

@@ -74,7 +74,7 @@ use anyhow::Context;
 use bosun_proto::{BotStatus, HostInfo, PROTOCOL_VERSION};
 use tokio_util::sync::CancellationToken;
 
-pub use config::{Clock, Config, FakeClock, SystemClock, VaultKey};
+pub use config::{Clock, Config, FakeClock, SystemClock, Trial, VaultKey};
 pub use error::{RpcErr, RpcResult};
 
 /// The daemon version, from Cargo.
@@ -257,6 +257,15 @@ pub async fn start(config: Config) -> anyhow::Result<Handle> {
     }
     std::fs::create_dir_all(&config.home).with_context(|| format!("create {}", config.home.display()))?;
     std::fs::create_dir_all(config.logs_dir())?;
+    // A trial that starts out signed in: the stand-in's sign-in, written once.
+    if let (Some(trial), Some(dir)) = (&config.trial, &config.claude_config_dir)
+        && !dir.exists()
+    {
+        std::fs::create_dir_all(dir)?;
+        if trial.state == "ready" {
+            std::fs::write(dir.join(".fake-login"), "you@example.com\nmax\n")?;
+        }
+    }
     lock_home(&config.home);
     let db = db::Db::open(&config.db_path()).context("open database")?;
     lock_home(&config.home);

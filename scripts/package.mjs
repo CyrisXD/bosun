@@ -37,7 +37,7 @@ const has = (cmd, argv) => {
 }
 
 // Linux ships static (musl) binaries: one build runs on every distribution, and on servers.
-const zig = !mac && has('cargo', ['zigbuild', '--version'])
+const zig = !mac && has('cargo-zigbuild', ['--version'])
 const native = arch === process.arch
 const triple = mac ? `${cpu}-apple-darwin` : `${cpu}-unknown-linux-musl`
 let binDir

@@ -81,16 +81,25 @@ function firstWidth(): number {
   return PANEL_DEFAULT
 }
 /** Demo mode: the app shows the demo daemon's sample data instead of the owner's (see `setDemo`). */
-const DEMO = localStorage.getItem('bosun.demo') === '1'
-/** The left column's arrangement is kept apart in a demo, so the owner's folders stay as they were. */
-const SIDE_KEY = DEMO ? 'bosun.side.demo' : 'bosun.side'
+const DEMO_ON = localStorage.getItem('bosun.demo') === '1'
+/** A trial: the app shows a daemon on an empty home, to try the first run (see `setTrial`). The
+ * value is how Claude Code's stand-in starts out there: "ready", "signin" or "missing". */
+const TRIAL = window.bosunShell.fresh || localStorage.getItem('bosun.trial') || ''
+const DEMO = DEMO_ON && !TRIAL
+/** What the app keeps for itself is kept apart in a demo or a trial, so the owner's stays as it was. */
+const APART = TRIAL ? '.trial' : DEMO ? '.demo' : ''
+const SIDE_KEY = `bosun.side${APART}`
 export const SIDEBAR_MIN = 220
 export const SIDEBAR_MAX = 440
 
 export const app = reactive({
   ready: false,
   demo: DEMO,
-  /** A switch into or out of the demo is under way: the app is about to reload. */
+  /** In a trial: how Claude Code's stand-in started out ("ready", "signin" or "missing"). Else ''. */
+  trial: TRIAL,
+  /** The first-run steps were skipped or finished on this computer. A trial always starts with them. */
+  firstRunDone: !TRIAL && (window.bosunShell.noFirstRun || localStorage.getItem('bosun.firstRun') === 'done'),
+  /** A switch into or out of the demo or a trial is under way: the app is about to reload. */
   demoSwitching: false,
   /** Bosun is restarting (Settings › General): the app is about to start again. */
   restarting: false,
@@ -807,7 +816,7 @@ async function refresh(host: HostConn, topic: string): Promise<void> {
 }
 
 /** Where the app was when it last closed (kept apart in a demo). */
-const LAST_KEY = DEMO ? 'bosun.last.demo' : 'bosun.last'
+const LAST_KEY = `bosun.last${APART}`
 
 let startWaited = false
 const startAt = Date.now()
@@ -869,8 +878,8 @@ export function removeHost(key: string): void {
 }
 
 function saveHosts(): void {
-  // A demo shows only its own host; saving here would drop the owner's list.
-  if (app.demo) return
+  // A demo or a trial shows only its own host; saving here would drop the owner's list.
+  if (app.demo || app.trial) return
   void window.bosunShell.saveHosts(app.hosts.filter((h) => !h.local).map(({ key, url, token }) => ({ key, url, token })))
 }
 
@@ -926,7 +935,7 @@ async function linkServer(local: HostConn, server: HostConn): Promise<void> {
 }
 
 watchEffect(() => {
-  if (app.demo) return
+  if (app.demo || app.trial) return
   const local = app.hosts.find((h) => h.local)
   if (!local || local.state !== 'open') return
   if (!local.peers) {
@@ -1279,17 +1288,17 @@ export async function addProject(hostKey: string, params: Methods['project.add']
 export async function boot(): Promise<void> {
   setTheme(app.theme)
   applyChatLook()
-  const local = await window.bosunShell.local(app.demo)
+  const local = await window.bosunShell.local(app.trial ? 'trial' : app.demo ? 'demo' : 'own', app.trial)
   if ('error' in local) {
     app.error = local.error
     app.ready = true
     return
   }
-  const host = addHost({ key: app.demo ? 'demo' : 'local', url: local.url, token: local.token, local: true })
+  const host = addHost({ key: app.trial ? 'trial' : app.demo ? 'demo' : 'local', url: local.url, token: local.token, local: true })
   app.staleDaemon = local.stale ?? null
   void window.bosunShell.update().then((u) => (app.update = u))
   window.bosunShell.onUpdate((u) => (app.update = u))
-  if (!app.demo) for (const saved of await window.bosunShell.hosts().catch(() => [])) addHost({ ...saved, local: false })
+  if (!app.demo && !app.trial) for (const saved of await window.bosunShell.hosts().catch(() => [])) addHost({ ...saved, local: false })
   const off = host.client.on('changed', () => {
     off()
     offState()
@@ -1322,6 +1331,25 @@ export async function setDemo(on: boolean): Promise<void> {
   localStorage.setItem('bosun.demo', on ? '1' : '0')
   if (!on) await window.bosunShell.stopDemo()
   location.reload()
+}
+
+/** Try the first run: the app starts again on a daemon with an empty home, where Claude Code is a
+ * stand-in that starts out `agent` ("ready", "signin" or "missing"). `''` leaves the trial. The
+ * owner's data is not touched either way. */
+export async function setTrial(agent: string): Promise<void> {
+  if (app.demoSwitching) return
+  app.demoSwitching = true
+  await window.bosunShell.stopTrial()
+  if (agent) localStorage.setItem('bosun.trial', agent)
+  else localStorage.removeItem('bosun.trial')
+  for (const key of ['bosun.side.trial', 'bosun.last.trial']) localStorage.removeItem(key)
+  location.reload()
+}
+
+/** The first-run steps are over (finished or skipped): the plain empty screen shows from now on. */
+export function endFirstRun(): void {
+  app.firstRunDone = true
+  if (!app.trial) localStorage.setItem('bosun.firstRun', 'done')
 }
 
 /** Restart Bosun: this Mac's daemon stops and the app starts again with a fresh one. `quiet`:

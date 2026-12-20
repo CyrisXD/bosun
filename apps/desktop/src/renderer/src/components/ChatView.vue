@@ -7,6 +7,7 @@ import { DropdownMenuContent, DropdownMenuItem, DropdownMenuPortal, DropdownMenu
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { UiButton } from '@bosun/ui'
 import { RUNNING, app, canClear, clearError, selKey, togglePanel, chatKey, earlier, groupNeeds, isClearing, loadEarlier, requestClear, loadOlder, needsOf, needsYou, openWorker, selectChat, selectedBot, selectedChat, selectedChatId, selectedGroup, selectedHost, setView } from '../store'
+import AgentStep from './AgentStep.vue'
 import Composer from './Composer.vue'
 import QueuedMessages from './QueuedMessages.vue'
 import { live } from '../lib/usage'
@@ -34,6 +35,15 @@ const archived = computed(() => (app.sel ? earlier[chatKey(app.sel.host, selecte
 
 const bot = selectedBot
 const group = selectedGroup
+/** The agent this chat runs on, when it cannot answer yet: not installed, too old, or signed out
+ * with nothing else to run on. Said before the first message, with the one step that fixes it. */
+const unready = computed(() => {
+  const b = bot.value
+  const a = b && selectedHost.value?.agents.find((x) => x.harness === b.harness)
+  if (!b || !a || a.state === 'ready') return null
+  if (a.state === 'signin' && b.source) return null
+  return a
+})
 const title = computed(() => group.value?.name ?? bot.value?.name ?? '')
 /** The chat as sent: a message waiting behind a turn is only in the tray above the field, and
  * joins the chat when its turn starts (one place to see and act on it). */
@@ -319,6 +329,12 @@ watch(
         <span class="min-w-0 flex-1 truncate" :title="barNeed.text"><span class="font-medium text-warning">Needs you</span><span class="mx-1.5 text-faint-foreground">·</span>{{ barNeed.text }}</span>
         <span v-if="needsList.length > 1" class="shrink-0 text-muted-foreground" data-testid="needs-more">+{{ needsList.length - 1 }} more</span>
         <UiButton size="sm" variant="outline" class="bg-background" data-testid="needs-show" @click="showNeed">{{ barNeed.kind === 'card' ? 'Show' : 'Open terminal' }}</UiButton>
+      </div>
+    </div>
+    <div v-if="unready && selectedHost" class="mx-auto w-full max-w-[var(--chat-width,48rem)] px-6 pb-2" data-testid="agent-fix" :data-state="unready.state">
+      <div class="rounded-xl border border-warning/35 bg-warning/10 px-3.5 py-2">
+        <p class="text-[13px] font-medium">{{ unready.state === 'missing' ? `${unready.name} is not installed on ${selectedHost.info?.name ?? 'this computer'}` : unready.state === 'old' ? `${unready.name} is too old here` : `${unready.name} is not signed in` }}. {{ bot?.name }} cannot answer until it is.</p>
+        <AgentStep :host="selectedHost" :harness="unready.harness" />
       </div>
     </div>
     <QueuedMessages v-if="queuedMessages.length" :messages="queuedMessages" :edit="(t: string) => composer?.setText(t)" />

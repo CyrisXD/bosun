@@ -266,7 +266,11 @@ template: string | null, approval_mode: ApprovalMode | null,
 /**
  * Start a first turn in which the bot says hello.
  */
-hello: boolean | null, };
+hello: boolean | null, 
+/**
+ * Where it runs from its first turn on: "" (this computer), "sandboxed" or "vm".
+ */
+isolation: string | null, };
 
 /**
  * `project`: the manager of one project, made with it. `personal`: a general assistant with
@@ -1185,7 +1189,11 @@ routines: boolean,
 /**
  * Start a first turn in which the manager says hello. Default: yes.
  */
-hello: boolean | null, };
+hello: boolean | null, 
+/**
+ * Where the manager runs from its first turn on: "" (this computer), "sandboxed" or "vm".
+ */
+isolation: string | null, };
 
 export type ProjectAdded = { project: Project, bot: Bot, };
 

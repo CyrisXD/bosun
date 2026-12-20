@@ -46,5 +46,8 @@ export default {
     desktop: { entry: { Name: 'Bosun', StartupWMClass: 'Bosun' } },
   },
   // The package is `bosun`, not this workspace's name; the program stays `bosun-desktop`, beside the `bosun` CLI.
-  deb: { packageName: 'bosun', depends: ['libgtk-3-0', 'libnotify4', 'libnss3', 'libxss1', 'libxtst6', 'xdg-utils', 'libatspi2.0-0', 'libuuid1', 'libsecret-1-0'], recommends: ['git', 'bubblewrap'] },
+  // The sound library and `libgbm1` are not in electron-builder's own list, and the app does not
+  // start without them (a desktop has them; a lean install may not). The sound library by its new
+  // name first: on Ubuntu 24.04 a bare `libasound2` is met by an OSS stand-in, not the real one.
+  deb: { packageName: 'bosun', depends: ['libgtk-3-0', 'libnotify4', 'libnss3', 'libxss1', 'libxtst6', 'xdg-utils', 'libatspi2.0-0', 'libuuid1', 'libsecret-1-0', 'libasound2t64 | libasound2', 'libgbm1'], recommends: ['git', 'bubblewrap'] },
 }

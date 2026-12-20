@@ -58,6 +58,13 @@ The end-to-end run on a busy Mac then found two more, in the app:
   one more after it.
 - `pnpm check` passes on macOS and Linux; the full e2e passes twice in a row (83 passed).
 
+And the x64 package, tried for the first time (an x64 container on this Mac, emulated):
+- **The `.deb` did not ask for the sound library.** On a lean install the app would not start
+  (`libasound.so.2` missing). The package now needs `libasound2t64 | libasound2` (the new name
+  first: on Ubuntu 24.04 a bare `libasound2` is met by an OSS stand-in) and `libgbm1`. Checked by
+  dry run on Ubuntu 24.04 and Debian 12, and a lean Ubuntu 24.04 install has every library.
+- The packaged-app test passes on the x64 `.deb` (installed in Debian 12 x64) and again on arm64.
+
 ## Launch phases 6, 8 and 9: Linux desktop, the install count, reports, the launch pieces (2026-12-20)
 **Linux desktop (phase 6).** Looked at on a real Ubuntu 26.04 desktop (arm64, GNOME on Wayland),
 with the `.deb` built here.

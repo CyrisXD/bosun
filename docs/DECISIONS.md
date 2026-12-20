@@ -2355,3 +2355,12 @@ is found under the Codex folder Bosun gave the worker, by the worktree in the lo
 line, in the day folders since the worker started. Codex says the log's format may change, so
 lines that do not fit are skipped and a worker then simply shows no usage.
 
+
+## The vault key: a new one only when nothing can be lost (2026-12-21)
+The Keychain lets a program that may not read an item write over it, so "read failed, make a
+key, store it" destroys the old key. Two rules now, and both must hold before a key is made:
+the Keychain said the item does not exist (not any other error), and the vault has no entries.
+The second rule also covers a Keychain that wrongly answers "not found". The other choice was a
+marker file like Linux's (`vault.keyring`); the entries themselves are a marker that cannot be
+missing or stale, and need no migration for homes that exist. A refused read is an error the
+owner can act on (allow the prompt, restart), not something to recover from by itself.

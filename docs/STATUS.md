@@ -26,6 +26,35 @@ Updated 2026-12-20. Launch work follows `docs/LAUNCH-PLAN.md` (v1 beta, phases 1
 
 The computer work that was not committed when phase 2 started is on `main`: `8aebffa` (desktops with a live screen, seats and control leases) and `b1fd87d` (M8 follow-up: shell and desktop in separate containers). There is no `wip/computers` branch. Nothing was pushed; the repo has no remote.
 
+## The vault key is never replaced by a failed read (2026-12-21)
+
+Found on the owner's Mac: a chat on OpenRouter said "could not decrypt this vault entry". The
+daemon had been running for a day (an older build than the one that made the Keychain item);
+its first read of the vault key was refused, the code took that for "no key yet", made a new
+key and wrote it over the old one. Everything sealed with the old key (two OpenRouter keys, a
+connector's header) cannot be opened again; the Mac has no backup of its Keychain.
+
+- Checked with a throwaway Keychain item and two small programs: a program other than the
+  item's maker is refused the read (`-25293`) and can still write new data over the item with
+  no prompt. Every unsigned or ad-hoc build of `bosund` is "another program" to the Keychain.
+- Now (`vault::kept_key`): only `errSecItemNotFound` means there is no key, and a new key is
+  made only when the vault holds no entries. A read that failed says "The Keychain did not
+  give the vault's key (…). Allow Bosun to use it, or restart Bosun, and try again." A key
+  that is gone while entries exist says so and that they have to be added again. Nothing is
+  written in either case.
+- Linux was already safe: its keyring path leaves a marker file and never falls back to a new
+  key once the key went to the keyring.
+
+Tests: `a_keychain_that_does_not_answer_never_gets_a_new_key_written_over_the_old_one`.
+
+Not done:
+- An entry sealed with a lost key now says it can't be opened and to remove it and add it
+  again (was "could not decrypt this vault entry"), but only when it is used: Settings does
+  not mark such entries.
+- `pnpm dev` uses a daemon that is already running, and starts `target/release/bosund` before
+  `target/debug/bosund`: after a change to the daemon, build the release binary and restart the
+  daemon, or the app shows the old code.
+
 ## Codex, finished (2026-12-20)
 
 Codex is no longer "preview". Checked against the real Codex CLI 0.153.4 on the owner's

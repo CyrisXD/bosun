@@ -95,7 +95,9 @@ pub fn open(key: &[u8; 32], aad: &[u8], sealed: &[u8]) -> RpcResult<Vec<u8>> {
     let cipher = XChaCha20Poly1305::new_from_slice(key).map_err(RpcErr::internal)?;
     cipher
         .decrypt(&XNonce::from(nonce), Payload { msg: body, aad })
-        .map_err(|_| RpcErr::internal("could not decrypt this vault entry (wrong key or damaged data)"))
+        .map_err(|_| RpcErr::internal(
+                "this vault entry can't be opened: it was sealed with a key the vault no longer has, or it is damaged. Remove it and add it again",
+            ))
 }
 
 fn key_from_hex(text: &str) -> Option<[u8; 32]> {
@@ -162,26 +164,59 @@ pub(crate) fn ring_key(home: &std::path::Path, ring: &dyn crate::keyring::Ring) 
     }
 }
 
+/// The key the Keychain holds, or a new one, but only where a new one can cost nothing.
+///
+/// `read` gives `Ok(None)` when the Keychain answered and has no such item. A read that failed
+/// (the owner said no to the prompt, the Keychain is locked, macOS no longer knows this program)
+/// is never taken for "no key yet": a new key written over the old one would leave everything in
+/// the vault closed for good. `in_use` says the vault already holds entries, which only the key
+/// that sealed them can open, so a missing key is said and not replaced.
+pub(crate) fn kept_key(
+    read: impl FnOnce() -> Result<Option<Vec<u8>>, String>,
+    write: impl FnOnce(&[u8]) -> Result<(), String>,
+    in_use: bool,
+) -> RpcResult<[u8; 32]> {
+    match read() {
+        Ok(Some(stored)) => String::from_utf8(stored)
+            .ok()
+            .and_then(|t| key_from_hex(&t))
+            .ok_or_else(|| RpcErr::internal("the vault key in the Keychain is not valid")),
+        Ok(None) if in_use => Err(RpcErr::refused(
+            "The vault's key is no longer in the Keychain, so what the vault holds can't be opened. Remove those entries and add them again.",
+        )),
+        Ok(None) => {
+            let key: [u8; 32] = random()?;
+            write(hex::encode(key).as_bytes())
+                .map_err(|e| RpcErr::refused(format!("the Keychain did not store the vault key: {e}")))?;
+            Ok(key)
+        }
+        Err(e) => Err(RpcErr::refused(format!(
+            "The Keychain did not give the vault's key ({e}). Allow Bosun to use it, or restart Bosun, and try again."
+        ))),
+    }
+}
+
 /// The key in the login Keychain. macOS decides whether to ask the owner; nothing here gets
 /// around that prompt.
 #[cfg(target_os = "macos")]
-fn keychain_key(account: &str) -> RpcResult<[u8; 32]> {
+fn keychain_key(account: &str, in_use: bool) -> RpcResult<[u8; 32]> {
     use security_framework::passwords::{get_generic_password, set_generic_password};
     const SERVICE: &str = "Bosun Vault";
-    if let Ok(stored) = get_generic_password(SERVICE, account) {
-        return String::from_utf8(stored)
-            .ok()
-            .and_then(|t| key_from_hex(&t))
-            .ok_or_else(|| RpcErr::internal("the vault key in the Keychain is not valid"));
-    }
-    let key: [u8; 32] = random()?;
-    set_generic_password(SERVICE, account, hex::encode(key).as_bytes())
-        .map_err(|e| RpcErr::refused(format!("the Keychain did not store the vault key: {e}")))?;
-    Ok(key)
+    /// `errSecItemNotFound`: the one answer that means there is no key yet.
+    const NOT_FOUND: i32 = -25300;
+    kept_key(
+        || match get_generic_password(SERVICE, account) {
+            Ok(stored) => Ok(Some(stored)),
+            Err(e) if e.code() == NOT_FOUND => Ok(None),
+            Err(e) => Err(e.to_string()),
+        },
+        |key| set_generic_password(SERVICE, account, key).map_err(|e| e.to_string()),
+        in_use,
+    )
 }
 
 #[cfg(not(target_os = "macos"))]
-fn keychain_key(_account: &str) -> RpcResult<[u8; 32]> {
+fn keychain_key(_account: &str, _in_use: bool) -> RpcResult<[u8; 32]> {
     Err(RpcErr::refused("there is no Keychain on this system; use the key file"))
 }
 
@@ -456,7 +491,9 @@ impl Daemon {
         let key = match self.config.vault_key {
             _ if in_ring => ring_key(home, &crate::keyring::Desktop)?,
             VaultKey::File => file_key(&home.join("vault.key"))?,
-            VaultKey::Keychain => keychain_key(&home.display().to_string())?,
+            VaultKey::Keychain => {
+                keychain_key(&home.display().to_string(), !self.db.vault_rows()?.is_empty())?
+            }
         };
         *lock(&self.vault.key) = Some(key);
         Ok(key)
@@ -793,6 +830,46 @@ mod tests {
             self.items.lock().unwrap().push((attrs, secret.to_vec()));
             Ok(())
         }
+    }
+
+    #[test]
+    fn a_keychain_that_does_not_answer_never_gets_a_new_key_written_over_the_old_one() {
+        use super::kept_key;
+        use std::cell::Cell;
+        let hex_key = "ab".repeat(32);
+        let wrote = Cell::new(0);
+        let write = |_: &[u8]| {
+            wrote.set(wrote.get() + 1);
+            Ok(())
+        };
+        // The key is there: it is the one used, and nothing is written.
+        let key = kept_key(|| Ok(Some(hex_key.clone().into_bytes())), write, true).unwrap();
+        assert_eq!(key, [0xab; 32]);
+        // The read failed (a refused prompt, a locked Keychain): said, and the old key is left alone,
+        // with entries in the vault or without.
+        for in_use in [true, false] {
+            let err = kept_key(|| Err("User interaction is not allowed.".into()), write, in_use).unwrap_err();
+            assert!(err.message.contains("did not give the vault's key"), "{}", err.message);
+            assert!(err.message.contains("User interaction is not allowed"), "{}", err.message);
+        }
+        // No key, but the vault holds entries only the old key opens: said, not replaced.
+        let err = kept_key(|| Ok(None), write, true).unwrap_err();
+        assert!(err.message.contains("no longer in the Keychain"), "{}", err.message);
+        assert_eq!(wrote.get(), 0);
+        // No key and an empty vault: the first key is made and kept.
+        let kept = Cell::new(Vec::new());
+        let key = kept_key(
+            || Ok(None),
+            |k| {
+                kept.set(k.to_vec());
+                Ok(())
+            },
+            false,
+        )
+        .unwrap();
+        assert_eq!(kept.take(), hex::encode(key).into_bytes());
+        // A Keychain that does not keep the first key: said, with no key to seal under.
+        assert!(kept_key(|| Ok(None), |_| Err("no".into()), false).is_err());
     }
 
     #[test]

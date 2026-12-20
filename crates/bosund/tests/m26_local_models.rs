@@ -80,7 +80,7 @@ async fn a_bot_runs_on_a_local_model_server_for_free() {
     let mut far = add("qwen3-coder:30b");
     far["base_url"] = json!("https://models.example.com");
     let e = c.call("account.add", far).await.unwrap_err();
-    assert!(e.message.contains("must be on this Mac"), "{e:?}");
+    assert!(e.message.contains("must be on this computer"), "{e:?}");
     let account = c.call("account.add", add("qwen3-coder:30b")).await.unwrap();
     assert_eq!(account["vault_key"], "");
 

@@ -27,7 +27,7 @@ function wrapper(path: string, body: string): void {
 // The stand-in ssh runs the daemon's real remote scripts in a fake home with stand-in uname,
 // launchctl, docker… The owner's case: the alias `m1` reaches the Mac "mac-pro" as m1pro (its own
 // key), and mac-pro is on the tailnet too (fixtures/fake-ssh/local-net). mac-pro only lets m1pro
-// in. It is a Mac with this Mac's chip: the install copies this build's real bosund and bosun
+// in. It is a Mac with this computer's chip: the install copies this build's real bosund and bosun
 // there, the fake launchctl starts that real daemon, and the app pairs with it.
 async function setup() {
   const dir = mkdtempSync(join(tmpdir(), 'bosun-e2e-ssh-'))
@@ -101,11 +101,11 @@ test('add a server: the whole wizard, a refused key recovered through the alias,
     await expect(page.locator('[data-testid="server-step-tab"][data-step="machine"]')).toHaveAttribute('data-state', 'current')
     await themedShot(page, 'server-wizard-machine')
 
-    // 2. Connect, typed as its Tailscale name: ssh goes as this Mac's user and is refused. In
+    // 2. Connect, typed as its Tailscale name: ssh goes as this computer's user and is refused. In
     // place: the alias that reaches it, another user, and the ssh-copy-id command.
     await page.getByTestId('server-typed').fill('mac-pro.tail.ts.net')
     await page.getByTestId('server-connect').click()
-    await expect(page.getByTestId('server-refused')).toContainText('did not accept this Mac\'s SSH key for me')
+    await expect(page.getByTestId('server-refused')).toContainText('did not accept this computer\'s SSH key for me')
     await expect(page.getByTestId('server-use-alias')).toHaveAttribute('data-alias', 'm1')
     await expect(page.getByTestId('server-copy-id')).toHaveText('ssh-copy-id mac-pro.tail.ts.net')
     await expect(page.getByTestId('server-next')).toHaveCount(0)

@@ -1,4 +1,5 @@
-// Bosun launch page: serves the static page and takes email sign-ups into SQLite.
+// Bosun launch page: serves the static page, takes email sign-ups into SQLite, and counts the
+// installs in use (one row per install and day: a random id, the version, the OS and the chip).
 // No dependencies. Every response carries strict security headers; the page loads nothing
 // from other origins.
 import { createServer } from 'node:http'
@@ -31,7 +32,7 @@ const esc = (s) => String(s).replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`)
 // A cell starting with = + - @ would run as a formula in a spreadsheet.
 const cell = (s) => `"${(/^[=+\-@\t\r]/.test(s) ? `'${s}` : s).replace(/"/g, '""')}"`
 
-function adminPage(rows, who) {
+function adminPage(rows, who, used) {
   const list = rows.length
     ? rows.map((r) => `<tr><td>${esc(r.email)}</td><td><time datetime="${esc(r.created_at)}">${esc(r.created_at.replace('T', ' ').replace('Z', ' UTC'))}</time></td></tr>`).join('')
     : '<tr><td colspan="2" class="empty">No sign-ups yet.</td></tr>'
@@ -39,6 +40,11 @@ function adminPage(rows, who) {
 <meta name="robots" content="noindex, nofollow"><title>Sign-ups · Bosun</title><link rel="stylesheet" href="/admin.css"></head>
 <body><main><header><h1>Sign-ups <span>${rows.length}</span></h1><a class="btn" href="/admin/signups.csv" download>Download CSV</a></header>
 <table><thead><tr><th>Email</th><th>Signed up</th></tr></thead><tbody>${list}</tbody></table>
+<header><h1>Installs in use</h1></header>
+<p class="who">Today ${used.day} · 7 days ${used.week} · 30 days ${used.month}</p>
+<table><thead><tr><th>Version, system (30 days)</th><th>Installs</th></tr></thead><tbody>${
+    used.kinds.length ? used.kinds.map((k) => `<tr><td>${esc(k.version)} · ${esc(k.os)} ${esc(k.arch)}</td><td>${k.n}</td></tr>`).join('') : '<tr><td colspan="2" class="empty">None counted yet.</td></tr>'
+  }</tbody></table>
 <p class="who">Signed in as ${esc(who)}</p></main></body></html>`
 }
 
@@ -121,17 +127,56 @@ export function openDb(file) {
     CREATE TABLE IF NOT EXISTS signups (
       email TEXT PRIMARY KEY,
       created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%SZ','now'))
+    ) STRICT;
+    CREATE TABLE IF NOT EXISTS installs (
+      day TEXT NOT NULL,
+      id TEXT NOT NULL,
+      version TEXT NOT NULL,
+      os TEXT NOT NULL,
+      arch TEXT NOT NULL,
+      PRIMARY KEY (day, id)
     ) STRICT;`)
   return db
 }
 
-export function createApp({ db, origins = [], limit = limiter(), access = null, human = null }) {
+/**
+ * What the app's daily count may carry, and nothing else: a random id, the app's version, the OS
+ * and the chip. Null for anything that is not exactly that.
+ */
+export function cleanCount(data) {
+  if (!data || typeof data !== 'object' || Array.isArray(data)) return null
+  const { id, version, os, arch, ...rest } = data
+  if (Object.keys(rest).length) return null
+  if (typeof id !== 'string' || !/^[0-9a-f]{32}$/.test(id)) return null
+  if (typeof version !== 'string' || !/^\d{1,4}\.\d{1,4}\.\d{1,4}(-[a-z0-9.]{1,20})?$/.test(version)) return null
+  if (!['darwin', 'linux', 'win32'].includes(os) || !['arm64', 'x64'].includes(arch)) return null
+  return { id, version, os, arch }
+}
+
+export function createApp({ db, origins = [], limit = limiter(), countLimit = limiter({ perClient: 30, global: 200000 }), access = null, human = null, launched = false, today = () => new Date().toISOString().slice(0, 10) }) {
+  const count = db.prepare('INSERT OR IGNORE INTO installs (day, id, version, os, arch) VALUES (?, ?, ?, ?, ?)')
+  const active = db.prepare('SELECT COUNT(DISTINCT id) AS n FROM installs WHERE day > ?')
+  const byKind = db.prepare('SELECT version, os, arch, COUNT(DISTINCT id) AS n FROM installs WHERE day > ? GROUP BY version, os, arch ORDER BY n DESC, version DESC')
+  const since = (days) => new Date(Date.parse(today()) - days * 86400000).toISOString().slice(0, 10)
+  const installs = () => ({
+    day: active.get(since(1)).n,
+    week: active.get(since(7)).n,
+    month: active.get(since(30)).n,
+    kinds: byKind.all(since(30)),
+  })
   const insert = db.prepare('INSERT OR IGNORE INTO signups (email) VALUES (?)')
   const all = db.prepare('SELECT email, created_at FROM signups ORDER BY created_at DESC, email')
   const files = Object.fromEntries(
     Object.entries(FILES).flatMap(([p, [f, type]]) => {
       try {
-        return [[p, { body: readFileSync(join(ROOT, f)), type }]]
+        let body = readFileSync(join(ROOT, f))
+        // The page holds both faces: the sign-up form before the launch, the download button after.
+        if (p === '/' && launched) {
+          body = Buffer.from(
+            body.toString('utf8').replaceAll(/ data-when="before"/g, ' data-when="before" hidden').replaceAll(/ data-when="after" hidden/g, ' data-when="after"'),
+          )
+        }
+        return [[p, { body, type }]]
       } catch {
         return []
       }
@@ -169,7 +214,41 @@ export function createApp({ db, origins = [], limit = limiter(), access = null, 
           const day = new Date().toISOString().slice(0, 10)
           return send(res, 200, csv, 'text/csv; charset=utf-8', { ...private_, 'Content-Disposition': `attachment; filename="bosun-signups-${day}.csv"` })
         }
-        send(res, 200, adminPage(rows, who), 'text/html; charset=utf-8', private_)
+        send(res, 200, adminPage(rows, who, installs()), 'text/html; charset=utf-8', private_)
+      })
+      return
+    }
+
+    // The app's daily count. No address is stored, only used to turn a flood away.
+    if (path === '/api/count') {
+      if (req.method !== 'POST') return json(res, 405, { error: 'Use POST.' })
+      if (String(req.headers['content-type'] ?? '').split(';')[0].trim() !== 'application/json') return json(res, 415, { error: 'Send JSON.' })
+      if (!countLimit(String(req.headers['cf-connecting-ip'] ?? req.socket.remoteAddress ?? '?'))) return json(res, 429, { error: 'Too many.' })
+      let size = 0
+      const chunks = []
+      req.on('data', (c) => {
+        size += c.length
+        if (size > 512) {
+          json(res, 413, { error: 'Too large.' })
+          req.destroy()
+        } else chunks.push(c)
+      })
+      req.on('end', () => {
+        if (res.headersSent) return
+        let seen = null
+        try {
+          seen = cleanCount(JSON.parse(Buffer.concat(chunks).toString('utf8')))
+        } catch {
+          // Not JSON: refused below.
+        }
+        if (!seen) return json(res, 422, { error: 'Not a count.' })
+        try {
+          count.run(today(), seen.id, seen.version, seen.os, seen.arch)
+        } catch (err) {
+          console.error('count store failed', err.code ?? 'error')
+          return json(res, 500, { error: 'Try again later.' })
+        }
+        send(res, 204, '', 'text/plain', { 'Cache-Control': 'no-store' })
       })
       return
     }
@@ -252,7 +331,8 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
   const secret = process.env.TURNSTILE_SECRET
   const human = secret ? turnstileVerifier({ secret, hostname: new URL(origins[0] ?? 'https://localhost').hostname }) : null
   if (!human) console.warn('TURNSTILE_SECRET not set: sign-ups are not checked by Turnstile')
-  const server = createServer(createApp({ db, origins, access, human }))
+  // LAUNCHED=1 once the first release is out: the page offers the download instead of the sign-up.
+  const server = createServer(createApp({ db, origins, access, human, launched: process.env.LAUNCHED === '1' }))
   server.headersTimeout = 10_000
   server.requestTimeout = 15_000
   server.listen(port, () => console.log(`bosun landing on :${port}`))

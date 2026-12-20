@@ -1,5 +1,7 @@
 import { contextBridge, ipcRenderer, webUtils } from 'electron'
+import type { ReportDraft } from '../main/report'
 import type { UpdateState } from '../main/updates'
+import type { UsageState } from '../main/usage'
 
 const shell = {
   platform: process.platform,
@@ -29,6 +31,15 @@ const shell = {
     ipcRenderer.on('bosun:update', heard)
     return () => void ipcRenderer.off('bosun:update', heard)
   },
+  /** The count of installs in use: the owner's switch and exactly what is sent. */
+  usage: () => ipcRenderer.invoke('bosun:usage') as Promise<UsageState>,
+  setUsage: (on: boolean) => ipcRenderer.invoke('bosun:set-usage', on) as Promise<UsageState>,
+  /** What the window's last crash was ('' for none). Told once. */
+  crashed: () => ipcRenderer.invoke('bosun:crashed') as Promise<string>,
+  /** A problem report to read and edit: version, system, what happened, the end of the daemon log (secrets taken out). */
+  reportDraft: (what: string, daemon?: string) => ipcRenderer.invoke('bosun:report-draft', what, daemon) as Promise<ReportDraft>,
+  /** Open the report as a new GitHub issue in the browser. */
+  reportOpen: (title: string, body: string) => ipcRenderer.invoke('bosun:report-open', title, body) as Promise<void>,
   /** Remote hosts the owner added earlier. */
   hosts: () => ipcRenderer.invoke('bosun:hosts') as Promise<{ key: string; url: string; token: string }[]>,
   saveHosts: (list: { key: string; url: string; token: string }[]) => ipcRenderer.invoke('bosun:save-hosts', list) as Promise<void>,
@@ -74,6 +85,6 @@ const shell = {
   installService: () => ipcRenderer.invoke('bosun:install-service') as Promise<{ path: string } | { error: string }>,
 }
 
-export type { UpdateState }
+export type { ReportDraft, UpdateState, UsageState }
 export type BosunShell = typeof shell
 contextBridge.exposeInMainWorld('bosunShell', shell)

@@ -52,6 +52,9 @@ export const INDEX: SettingEntry[] = [
   { page: 'general', label: 'Restart Bosun', words: 'restart reload relaunch reboot daemon core' },
   { page: 'general', label: 'Version', words: 'update updates about release new beta check download' },
   { page: 'general', label: 'Demo mode', words: 'sample' },
+  { page: 'general', label: 'Count this install', words: 'usage telemetry analytics anonymous privacy tracking statistics ping' },
+  { page: 'general', label: 'Report a problem', words: 'bug crash issue github feedback error log' },
+  { page: 'general', label: 'About', words: 'licence license agpl source privacy beta github' },
   { page: 'general', label: 'Try the first run', words: 'onboarding setup welcome trial new' },
   { page: 'appearance', label: 'Theme', words: 'dark light colour color' },
   { page: 'appearance', label: 'Still faces', words: 'static animation motion blink agent faces' },
@@ -68,7 +71,7 @@ export const INDEX: SettingEntry[] = [
   { page: 'engines', label: 'Local engines', words: 'local models ollama lm studio splash this mac sources' },
   { page: 'vault', label: 'Vault entries', words: 'secrets api keys logins passwords cookies 2fa', anchor: '' },
   { page: 'hosts', label: 'Add a host', words: 'machines remote pairing link', anchor: '' },
-  { page: 'devices', label: 'Devices paired with this Mac', words: 'phone revoke' },
+  { page: 'devices', label: 'Devices paired with this computer', words: 'phone revoke' },
   { page: 'devices', label: 'What paired devices may do', words: 'shell terminal allow phone' },
   { page: 'devices', label: 'Pair a phone or another computer', words: 'qr code tailscale pairing' },
   { page: 'usage', label: 'Usage and budgets', words: 'cost spend money', anchor: '' },
@@ -80,7 +83,9 @@ export function searchSettings(query: string): { page: SettingsPage; entry: Sett
   if (!words.length) return []
   const hit = (text: string): boolean => words.every((w) => text.toLowerCase().includes(w))
   const pages = PAGES.filter((p) => hit(`${p.label} ${p.group}`)).map((page) => ({ page, entry: null }))
-  const rows = INDEX.filter((e) => hit(`${e.label} ${e.words ?? ''}`)).flatMap((entry) => {
+  // The iOS Simulator is only on a Mac.
+  const mac = typeof window === 'undefined' || window.bosunShell?.platform === 'darwin'
+  const rows = INDEX.filter((e) => (mac || e.label !== 'iOS Simulator') && hit(`${e.label} ${e.words ?? ''}`)).flatMap((entry) => {
     const page = PAGES.find((p) => p.id === entry.page)
     return page ? [{ page, entry }] : []
   })

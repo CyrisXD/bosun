@@ -119,7 +119,7 @@ impl Daemon {
         ["ANDROID_HOME", "ANDROID_SDK_ROOT"]
             .iter()
             .filter_map(|k| std::env::var_os(k).filter(|v| !v.is_empty()).map(PathBuf::from))
-            .chain([home_dir().join("Library/Android/sdk")])
+            .chain([home_dir().join("Library/Android/sdk"), home_dir().join("Android/Sdk")])
             .find(|p| p.is_dir())
     }
 
@@ -226,7 +226,8 @@ impl Daemon {
             job: self.sim_job("ios"),
         };
         if !cfg!(target_os = "macos") && self.config.sim_bin.is_none() {
-            p.state = "unavailable".into();
+            // Not on this system at all: the app and the agents' tools leave it out.
+            p.state = "absent".into();
             p.reason = "iOS simulators need a Mac with Xcode.".into();
             return p;
         }
@@ -303,7 +304,16 @@ impl Daemon {
             .map(String::from)
             .collect();
         if emulator.is_none() || self.sim_program("adb").is_none() || avds.is_empty() {
-            if self.sim_program("brew").is_none() {
+            if !cfg!(target_os = "macos") && self.config.sim_bin.is_none() {
+                // The one-click setup is Homebrew's, which has no Android tools off a Mac.
+                p.state = "unavailable".into();
+                p.reason = if emulator.is_none() {
+                    "Install Android Studio and make a virtual device in its Device Manager. Bosun uses it from there."
+                } else {
+                    "There is no Android virtual device yet. Make one in Android Studio's Device Manager."
+                }
+                .into();
+            } else if self.sim_program("brew").is_none() {
                 p.state = "unavailable".into();
                 p.reason =
                     "Install Homebrew (brew.sh) or Android Studio first; Bosun sets up the rest.".into();

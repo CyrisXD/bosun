@@ -20,13 +20,27 @@ use crate::Daemon;
 use crate::error::RpcResult;
 
 const KEY: &str = "vm_claude_token";
+/// When a token was made (ms), and when its owner was last told it is ending.
+const MADE: &str = "vm_claude_token_made";
+const WARNED: &str = "vm_claude_token_warned";
 /// What a setup token starts with.
 const PREFIX: &str = "sk-ant-oat01-";
+const DAY_MS: i64 = 86_400_000;
+/// How long a setup token lasts.
+const LIFE_DAYS: i64 = 365;
+/// A card says so from this many days before its end,
+const WARN_DAYS: i64 = 14;
+/// and again this often while nothing was done about it (a card left alone closes by then).
+const WARN_EVERY_MS: i64 = 3 * DAY_MS;
 
 /// Where the token of a sign-in is kept: `""` is this machine's own sign-in (every VM's, and
 /// sandboxed agents on it); an account id is a Bosun-made sign-in, for sandboxed agents on it.
 fn key_for(signin: &str) -> String {
-    if signin.is_empty() { KEY.to_string() } else { format!("{KEY}:{signin}") }
+    key_of(KEY, signin)
+}
+
+fn key_of(what: &str, signin: &str) -> String {
+    if signin.is_empty() { what.to_string() } else { format!("{what}:{signin}") }
 }
 
 impl Daemon {
@@ -47,7 +61,81 @@ impl Daemon {
     pub(crate) fn set_claude_token(&self, signin: &str, token: &str) -> RpcResult<()> {
         let key = key_for(signin);
         let sealed = crate::vault::seal(&self.vault_key()?, key.as_bytes(), token.as_bytes())?;
-        self.db.kv_set(&key, &base64::Engine::encode(&base64::engine::general_purpose::STANDARD, sealed))
+        self.db.kv_set(&key, &base64::Engine::encode(&base64::engine::general_purpose::STANDARD, sealed))?;
+        // A new year starts: cards that said the old one was ending have nothing left to ask.
+        self.db.kv_set(&key_of(MADE, signin), &self.now().to_string())?;
+        let _ = self.db.kv_take(&key_of(WARNED, signin));
+        for c in self.db.pending_cards().unwrap_or_default() {
+            if c.kind == "signin" && c.payload["renews"].as_str() == Some(signin) {
+                let _ = self.retire_card(&c.id, "gone");
+            }
+        }
+        Ok(())
+    }
+
+    /// Days until the setup token of `signin` ends, if there is one. A token from before its
+    /// date was kept counts from the day it is first asked about.
+    pub fn claude_token_days_left(&self, signin: &str) -> Option<i64> {
+        self.db.kv_get(&key_for(signin)).ok()??;
+        let made = self.db.kv_get(&key_of(MADE, signin)).ok().flatten().and_then(|t| t.parse::<i64>().ok());
+        let made = made.unwrap_or_else(|| {
+            let _ = self.db.kv_set(&key_of(MADE, signin), &self.now().to_string());
+            self.now()
+        });
+        Some(LIFE_DAYS - (self.now() - made).max(0) / DAY_MS)
+    }
+
+    /// After a walled Claude Code turn: when the setup token it ran on ends within two weeks, a
+    /// card in the chat says so, and its "Sign in again" makes the next one (the same step as
+    /// after a sign-out) while the old one still works. One card per token at a time; "Not now"
+    /// or leaving it alone brings it back a few days later. A token already past its end is the
+    /// signed-out card's business.
+    pub(crate) fn warn_token_ending(self: &Arc<Self>, chat_id: &str, bot: &bosun_proto::Bot) {
+        if !matches!(bot.harness.as_str(), "claude" | "fake") {
+            return;
+        }
+        let Ok(route) = self.route_for(bot) else { return };
+        if route.is_api() {
+            return;
+        }
+        let wall = self.isolation_of(bot);
+        let signin = if wall == crate::isolation::VM {
+            String::new()
+        } else if wall == crate::isolation::SANDBOXED {
+            route.account.as_ref().map(|a| a.id.clone()).unwrap_or_default()
+        } else {
+            return;
+        };
+        let Some(left) = self.claude_token_days_left(&signin).filter(|d| (1..=WARN_DAYS).contains(d)) else {
+            return;
+        };
+        let now = self.now();
+        let warned = key_of(WARNED, &signin);
+        let last = self.db.kv_get(&warned).ok().flatten().and_then(|t| t.parse::<i64>().ok());
+        if last.is_some_and(|at| now - at < WARN_EVERY_MS) {
+            return;
+        }
+        let payload = serde_json::json!({ "harness": bot.harness, "signin_id": signin, "renews": signin });
+        let harness = bot.harness.clone();
+        let (id, name) = (signin.clone(), route.name.clone());
+        let posted =
+            self.post_card_message(chat_id, &bot.id, "signin", payload, Some(now + WARN_EVERY_MS), |card| {
+                bosun_proto::Block::SignIn {
+                    card_id: card.into(),
+                    harness,
+                    signin_id: id,
+                    name,
+                    answer: None,
+                    url: String::new(),
+                    user_code: String::new(),
+                    paste: false,
+                    days_left: Some(left as u32),
+                }
+            });
+        if posted.is_ok() {
+            let _ = self.db.kv_set(&warned, &now.to_string());
+            self.refresh_waiting(&bot.id);
+        }
     }
 
     /// Run `claude setup-token` in a terminal for a sign-in card: inside a VM (`exec` is the

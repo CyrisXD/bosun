@@ -1,6 +1,6 @@
-//! Reaching this Mac from other devices: the daemon offers its Tailscale and local-network
+//! Reaching this computer from other devices: the daemon offers its Tailscale and local-network
 //! addresses (from stand-in `tailscale`, `route` and `ipconfig`), listens on the one picked, keeps
-//! that choice across a restart, keeps this Mac's own routes off it, and stops when asked.
+//! that choice across a restart, keeps this computer's own routes off it, and stops when asked.
 //! The "Tailscale" address here is `::1`, the one address a test can always listen on besides
 //! 127.0.0.1.
 
@@ -65,7 +65,7 @@ async fn the_owner_picks_an_address_and_paired_devices_reach_it() {
 
     // Only an offered address, and one it can listen on.
     let e = c.call("host.listen", json!({ "ip": "192.0.2.1" })).await.unwrap_err();
-    assert!(e.message.contains("not one of this Mac's addresses"), "{e:?}");
+    assert!(e.message.contains("not one of this computer's addresses"), "{e:?}");
     let e = c.call("host.listen", json!({ "ip": "10.255.255.254" })).await.unwrap_err();
     assert!(e.message.contains("could not listen on 10.255.255.254"), "{e:?}");
 
@@ -74,7 +74,7 @@ async fn the_owner_picks_an_address_and_paired_devices_reach_it() {
     assert_eq!(s["listening"], "::1");
     assert_eq!(s["error"], "");
     assert_eq!(http(port, "GET", "/health").await, 200);
-    // This Mac's own routes are not on the network listener; they still are on loopback.
+    // This computer's own routes are not on the network listener; they still are on loopback.
     assert_eq!(http(port, "POST", "/mcp/x").await, 404);
     assert_eq!(http(port, "POST", "/proxy/main/v1/messages").await, 404);
     assert_eq!(http(port, "POST", "/worker-hook/x/stop").await, 404);
@@ -84,9 +84,9 @@ async fn the_owner_picks_an_address_and_paired_devices_reach_it() {
     assert_eq!(url, format!("ws://[::1]:{port}/rpc"));
     let (phone, _token) = Client::pair(&url, &code, "Phone").await.unwrap();
     assert_eq!(phone.call("host.info", Value::Null).await.unwrap()["name"], "test-host");
-    // A paired device cannot move where this Mac listens.
+    // A paired device cannot move where this computer listens.
     let e = phone.call("host.listen", json!({ "ip": null })).await.unwrap_err();
-    assert!(e.message.contains("only this Mac"), "{e:?}");
+    assert!(e.message.contains("only this computer"), "{e:?}");
 
     // Stop: the listener closes, and so does the device's connection through it.
     let s = c.call("host.listen", json!({ "ip": null })).await.unwrap();
@@ -143,7 +143,7 @@ async fn a_kept_address_that_is_gone_is_not_opened_at_start() {
     let h = start_with(home.path(), move |c| c.net_bin = Some(b)).await;
     let s = client(&h).await.call("host.network", Value::Null).await.unwrap();
     assert_eq!(s["listening"], Value::Null);
-    assert!(s["error"].as_str().unwrap().contains("not one of this Mac's addresses"), "{s}");
+    assert!(s["error"].as_str().unwrap().contains("not one of this computer's addresses"), "{s}");
     assert_eq!(http(h.addr.port(), "GET", "/health").await, 0);
     h.stop().await;
 }

@@ -391,7 +391,7 @@ async fn a_bot_reads_its_own_skills_without_asking() {
     let item = c
         .call(
             "library.skill.write",
-            json!({ "text": "---\nname: draw\ndescription: Draw pictures on this Mac.\n---\n# Draw\n" }),
+            json!({ "text": "---\nname: draw\ndescription: Draw pictures on this computer.\n---\n# Draw\n" }),
         )
         .await
         .unwrap();

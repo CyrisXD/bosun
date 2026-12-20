@@ -152,7 +152,7 @@ async fn devices_know_who_added_them_lose_access_with_their_adder_and_can_be_lim
     // Only this machine changes what a device may do.
     for c in [&laptop, &phone] {
         let e = c.call("device.set_full_control", json!({ "id": ph_id, "on": false })).await.err().unwrap();
-        assert!(e.message.contains("only this Mac"), "{e:?}");
+        assert!(e.message.contains("only this computer"), "{e:?}");
     }
 
     // Limited: chat and reads work, changes and pairing do not.

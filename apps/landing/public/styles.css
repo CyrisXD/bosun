@@ -332,3 +332,17 @@ dialog video { display: block; width: 100%; height: auto; aspect-ratio: 16 / 9; 
 .soon svg { width: 0.9375rem; height: 0.9375rem; fill: currentColor; flex: none; }
 @media (max-height: 37rem) and (orientation: portrait) { .soon { margin-top: 1rem; } .soon h2 { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; } }
 @media (orientation: landscape) and (max-height: 34rem) { .soon { align-items: flex-start; margin-top: 0.875rem; } .soon h2 { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; } .soon ul { justify-content: flex-start; } }
+
+/* After launch: the download button in place of the sign-up form (the server shows one or the other). */
+[hidden] { display: none !important; }
+.get { width: 100%; max-width: 28rem; margin-top: clamp(1.25rem, 4svh, 2.5rem); display: flex; flex-direction: column; align-items: center; }
+.button {
+  display: inline-flex; align-items: center; height: 3.25rem; padding: 0 1.75rem; border-radius: 999px;
+  background: var(--cyan); color: #001318; font-size: 1.0625rem; font-weight: 650; text-decoration: none;
+  transition: background-color 0.2s, transform 0.2s cubic-bezier(0.16, 1, 0.3, 1);
+}
+.button:hover { background: #7aebff; }
+.button:active { transform: scale(0.97); }
+.button:focus-visible { outline: 2px solid #fff; outline-offset: 2px; }
+.get .note a { color: inherit; text-underline-offset: 2px; }
+.get .note a:hover { color: var(--ink); }

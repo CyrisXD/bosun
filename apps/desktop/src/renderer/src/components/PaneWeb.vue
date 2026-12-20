@@ -92,7 +92,8 @@ function where(): void {
   if (!isFront(e)) return
   window.clearTimeout(reportTimer)
   reportTimer = window.setTimeout(() => {
-    if (/^https?:/.test(e.url)) void props.host.client.call('pane.report', { bot_id: e.botId, url: e.url, title: e.title }).catch(() => {})
+    // Checked again: another tab may have come to the front in the meantime.
+    if (isFront(e) && /^https?:/.test(e.url)) void props.host.client.call('pane.report', { bot_id: e.botId, url: e.url, title: e.title }).catch(() => {})
   }, 250)
 }
 

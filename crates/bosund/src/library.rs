@@ -46,7 +46,7 @@ pub const BUILTINS: &[(&str, &str, &str)] = &[
     (
         "run",
         "Run commands",
-        "Start, stop and read a project's run commands (dev servers, tests) on this Mac.",
+        "Start, stop and read a project's run commands (dev servers, tests) on this computer.",
     ),
     ("devices", "Simulators", "Boot iOS simulators and Android emulators, install an app and use it."),
 ];
@@ -1687,12 +1687,12 @@ mod tests {
                 && !skill_name_ok("a/b")
                 && !skill_name_ok("")
         );
-        let t = "---\nname: draw\ndescription: >\n  Draw pictures\n  on this Mac.\n---\n# Draw\nbody\n";
+        let t = "---\nname: draw\ndescription: >\n  Draw pictures\n  on this computer.\n---\n# Draw\nbody\n";
         let fm = front_matter(t).unwrap();
         assert_eq!(fm["name"], "draw");
-        assert_eq!(fm["description"], "Draw pictures on this Mac.");
+        assert_eq!(fm["description"], "Draw pictures on this computer.");
         assert_eq!(body(t), "# Draw\nbody\n");
-        assert_eq!(describe(t, "x"), ("draw".into(), "Draw pictures on this Mac.".into()));
+        assert_eq!(describe(t, "x"), ("draw".into(), "Draw pictures on this computer.".into()));
     }
 
     #[test]

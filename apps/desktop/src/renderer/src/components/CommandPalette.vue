@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { keys } from '../lib/keys'
 import { computed, nextTick, ref, watch } from 'vue'
 import { allBots, app, canClear, modes, requestClear, selectBot, selectGroup, setTheme, setView, togglePanel } from '../store'
 import ModalShell from './ModalShell.vue'
@@ -19,7 +20,7 @@ const commands = computed<Command[]>(() => [
   { label: 'New project', run: () => (app.projectOpen = true) },
   { label: 'New agent', run: () => (app.createOpen = true) },
   ...(allBots.value.length > 1 ? [{ label: 'New group', run: () => (app.groupOpen = true) }] : []),
-  { label: 'Find in chat', hint: '⌘F', run: () => (app.findOpen = true) },
+  { label: 'Find in chat', hint: keys('⌘F'), run: () => (app.findOpen = true) },
   ...(canClear.value ? [{ label: 'Clear chat', hint: 'Save what matters to memory', run: requestClear }] : []),
   { label: app.panelOpen ? 'Hide panel' : 'Show panel', run: togglePanel },
   { label: 'Terminals', run: () => setView('terminal') },
@@ -27,7 +28,7 @@ const commands = computed<Command[]>(() => [
   { label: 'Computers', hint: 'Live screens', run: () => (app.computers = {}) },
   { label: 'Usage', hint: 'Cost and budgets', run: () => (app.usageOpen = true) },
   ...(modes.value.includes('device') ? [{ label: 'Simulator', hint: 'iOS and Android, in the panel', run: () => setView('device') }] : []),
-  { label: 'Settings', hint: '⌘,', run: () => (app.settingsOpen = true) },
+  { label: 'Settings', hint: keys('⌘,'), run: () => (app.settingsOpen = true) },
 ])
 const shown = computed(() => {
   const q = query.value.trim().toLowerCase()

@@ -321,7 +321,7 @@ async function addFiles(list: File[]): Promise<void> {
   const key = draftKey.value
   notice.value = ''
   for (const f of list) {
-    // A file on this Mac is attached where it is; anything else is sent to the host.
+    // A file on this computer is attached where it is; anything else is sent to the host.
     const onDisk = host.local ? window.bosunShell.pathOf(f) : ''
     const name = nameOf(f, !!onDisk)
     let path = onDisk

@@ -12,3 +12,6 @@ playwright-report/
 demo-shots/
 apps/desktop/release/
 apps/desktop/build/bin/
+
+# The patched microsandbox build (see third_party/microsandbox/README.md)
+third_party/microsandbox/.work/

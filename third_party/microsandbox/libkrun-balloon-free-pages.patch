@@ -1,0 +1,88 @@
+From f3eed37a2663c5e843e73241d2bc4a14e80dccb2 Mon Sep 17 00:00:00 2001
+From: Cyris <3248638+CyrisXD@users.noreply.github.com>
+Date: Tue, 15 Dec 2026 00:06:42 +1300
+Subject: [PATCH] balloon: give reported free pages back to macOS by replacing
+ them (port of libkrun #931)
+
+---
+ src/devices/src/virtio/balloon/device.rs | 57 ++++++++++++++++++++++++
+ 1 file changed, 57 insertions(+)
+
+diff --git a/src/devices/src/virtio/balloon/device.rs b/src/devices/src/virtio/balloon/device.rs
+index a9b37b62..26c16ad5 100644
+--- a/src/devices/src/virtio/balloon/device.rs
++++ b/src/devices/src/virtio/balloon/device.rs
+@@ -135,6 +135,10 @@ impl Balloon {
+                     "balloon: should release guest_addr={:?} host_addr={:p} len={}",
+                     desc.addr, host_addr, desc.len
+                 );
++                #[cfg(target_os = "macos")]
++                if reclaim_guest_pages(mem, desc.addr, desc.len) {
++                    continue;
++                }
+                 if let Err(e) = discard_guest_pages(host_addr, desc.len) {
+                     error!("balloon: failed to discard reported free pages: {e:?}");
+                 }
+@@ -172,6 +176,59 @@ fn discard_guest_pages(host_addr: *mut u8, len: u32) -> std::io::Result<()> {
+     }
+ }
+ 
++/// Reports smaller than this, or not aligned to it, are only madvise()d, so that the guest can't
++/// make the host split the stage-2 mapping of its RAM into small pieces. Linux reports 2 MiB
++/// blocks by default.
++#[cfg(target_os = "macos")]
++const RECLAIM_ALIGN: u64 = 2 << 20;
++
++/// Gives a reported range back to macOS by replacing its pages with fresh anonymous memory.
++///
++/// madvise() can't do it on macOS: pages the guest has written to through the stage-2 mapping
++/// stay in the process's footprint. This follows libkrun's `FreePageReportingMode::Replace`
++/// (libkrun PR #931), done here in the device thread: HVF's map calls work from any thread, and
++/// the guest doesn't touch a reported range before the report is used. Returns false when the
++/// range was left for madvise().
++#[cfg(target_os = "macos")]
++fn reclaim_guest_pages(mem: &GuestMemoryMmap, addr: vm_memory::GuestAddress, len: u32) -> bool {
++    let (gpa, size) = (addr.raw_value(), u64::from(len));
++    if size == 0 || gpa % RECLAIM_ALIGN != 0 || size % RECLAIM_ALIGN != 0 {
++        return false;
++    }
++    // One region only: mmap() over the end of a region would replace whatever comes after it.
++    let Ok(slice) = mem.get_slice(addr, len as usize) else {
++        return false;
++    };
++    let host = slice.ptr_guard_mut().as_ptr();
++    let vm = hvf::HvfVm {};
++    if let Err(e) = vm.unmap_memory(gpa, size) {
++        warn!("balloon: could not unmap a reported range: {e:?}");
++        return false;
++    }
++    // SAFETY: the range lies within one region of guest RAM, which the VMM owns; it stays
++    // mapped for the VMM's own accesses and reads as zeroes afterwards.
++    let ret = unsafe {
++        libc::mmap(
++            host.cast(),
++            len as usize,
++            libc::PROT_READ | libc::PROT_WRITE,
++            libc::MAP_FIXED | libc::MAP_PRIVATE | libc::MAP_ANON | libc::MAP_NORESERVE,
++            -1,
++            0,
++        )
++    };
++    if ret == libc::MAP_FAILED {
++        // XNU keeps the old pages when a MAP_FIXED mmap() fails.
++        error!("balloon: could not replace guest memory: {}", std::io::Error::last_os_error());
++    }
++    if let Err(e) = vm.map_memory(host as u64, gpa, size) {
++        // The guest would find a hole in its RAM: nothing safe is left to do.
++        error!("balloon: could not map reclaimed guest memory back: {e:?}");
++        std::process::abort();
++    }
++    ret != libc::MAP_FAILED
++}
++
+ #[cfg(windows)]
+ fn discard_guest_pages(host_addr: *mut u8, len: u32) -> std::io::Result<()> {
+     // The guest supplied these ranges through virtio-balloon free-page reporting, so the host can
+-- 
+2.54.0 (Apple Git-157)
+

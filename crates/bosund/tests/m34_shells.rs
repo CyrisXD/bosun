@@ -104,7 +104,7 @@ async fn shells_open_in_the_bots_folder_run_commands_and_close() {
     assert!(c.call("shell.list", json!({ "bot_id": bot_id })).await.unwrap().as_array().unwrap().is_empty());
     assert!(bosund::lock(&h.daemon.shells).is_empty());
 
-    // A paired device gets no shell until the owner allows it on this Mac, and cannot allow it.
+    // A paired device gets no shell until the owner allows it on this computer, and cannot allow it.
     let got = c.call("host.pair_link", Value::Null).await.unwrap();
     let (url, code) = bosun_proto::parse_pair_link(got["link"].as_str().unwrap()).unwrap();
     let (phone, _) = bosun_cli::Client::pair(&url, &code, "Phone").await.unwrap();

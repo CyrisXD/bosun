@@ -1,5 +1,5 @@
 //! What a bot can run, per agent and account, with the thinking levels each model takes: from
-//! the agent itself on its own sign-in, from OpenRouter's list, from a server on this Mac.
+//! the agent itself on its own sign-in, from OpenRouter's list, from a server on this computer.
 
 mod common;
 
@@ -91,10 +91,10 @@ async fn each_agent_and_account_offers_what_it_runs_and_how_it_thinks() {
     assert_eq!(efforts(&pi, "fake/fake-pi-1"), json!(["off", "minimal", "low", "medium", "high", "xhigh"]));
     assert_eq!(efforts(&pi, "fake/fake-pi-mini"), json!([]));
 
-    // A server on this Mac: only what it serves, and only a thinking model has levels.
+    // A server on this computer: only what it serves, and only a thinking model has levels.
     assert_eq!(
         (groups[1]["source"].as_str(), groups[1]["label"].as_str()),
-        (Some("ollama"), Some("On this Mac · Ollama"))
+        (Some("ollama"), Some("On this computer · Ollama"))
     );
     let local = groups[1]["models"].clone();
     let ids: Vec<&str> = local.as_array().unwrap().iter().map(|m| m["id"].as_str().unwrap()).collect();

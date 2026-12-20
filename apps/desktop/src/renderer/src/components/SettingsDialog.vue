@@ -3,6 +3,7 @@
 // headings and a search that finds any setting by name, and the open page right beside it (720 px
 // for forms, up to 1100 px for the Library). Below 900 px the nav folds into a menu button.
 // A bot's or a project's settings are not here; they are in the right panel.
+import { MOD } from '../lib/keys'
 import { UiButton, faceLook, faceStill, setFaceLook, setFaceStill } from '@bosun/ui'
 import { TEXT_LABELS, TEXT_SIZES, WIDTH_LABELS, WIDTHS, chatLook, setChatLines, setChatText, setChatWidth, type ChatWidth, type TextSize } from '../lib/chatLook'
 import { ArrowLeft, ArrowUpRight, Menu, Search, X } from 'lucide-vue-next'
@@ -21,7 +22,7 @@ import Segmented from './settings/Segmented.vue'
 import SettingsGroup from './settings/SettingsGroup.vue'
 import VaultSettings from './VaultSettings.vue'
 
-/** The daemon keeps it: the open chat's host, or this Mac's. */
+/** The daemon keeps it: the open chat's host, or this computer's. */
 /** The host whose local engines show: the open chat's, or the first. */
 const engineHost = computed(() => selectedHost.value ?? app.hosts[0] ?? null)
 const confirmClear = computed(() => (selectedHost.value ?? app.hosts.find((h) => h.local))?.settings?.confirm_clear_chat !== false)
@@ -52,7 +53,21 @@ const versionHint = computed(() => {
 })
 const checkUpdate = async (): Promise<void> => void (app.update = await window.bosunShell.checkUpdate())
 const installUpdate = (): void => void window.bosunShell.installUpdate()
+const openExternal = (url: string): void => void window.bosunShell.openExternal(url)
 const openRelease = (): void => void (app.update?.url && window.bosunShell.openExternal(app.update.url))
+
+// ---- the count of installs in use ----
+const usage = ref<Awaited<ReturnType<typeof window.bosunShell.usage>> | null>(null)
+watch(() => app.settingsOpen, (open) => open && void window.bosunShell.usage().then((u) => (usage.value = u)), { immediate: true })
+const setUsage = async (on: boolean): Promise<void> => void (usage.value = await window.bosunShell.setUsage(on))
+const usageHint = computed(() => {
+  const u = usage.value
+  if (!u) return ''
+  const what = `a random id${u.sends.id ? ` (${u.sends.id.slice(0, 8)}…)` : ''}, the version (${u.sends.version}), the system (${u.sends.os}) and the chip (${u.sends.arch})`
+  if (!u.on) return `Off: nothing is sent. On, it would send once a day ${what}. Nothing else.`
+  return `Once a day Bosun tells its own site that one install is in use: ${what}. Nothing else, and no address is kept.${u.active ? '' : ' A development build sends nothing.'}`
+})
+const SOURCE = 'https://github.com/CyrisXD/bosun'
 
 async function install(): Promise<void> {
   const r = await window.bosunShell.installService()
@@ -142,7 +157,7 @@ const ITEM = 'flex h-8 w-full items-center gap-2.5 rounded-lg px-2 text-left'
         <aside
           v-if="!narrow || navOpen" class="flex w-[240px] shrink-0 flex-col border-r border-border bg-sidebar"
           :class="narrow && 'fixed inset-y-0 left-0 z-20 w-[min(280px,85vw)]'" data-testid="settings-aside">
-          <div class="drag h-11 shrink-0" />
+          <div class="drag lights h-11 shrink-0" />
           <div class="px-3">
             <button type="button" class="flex h-8 items-center gap-2 rounded-lg px-2 text-[13px] text-muted-foreground hover:bg-accent hover:text-foreground" data-testid="settings-close" @click="app.settingsOpen = false">
               <ArrowLeft :size="14" :stroke-width="1.75" />Back
@@ -190,7 +205,7 @@ const ITEM = 'flex h-8 w-full items-center gap-2.5 rounded-lg px-2 text-left'
           </button>
         </aside>
         <main class="flex min-w-0 flex-1 flex-col">
-          <div class="drag h-11 shrink-0" />
+          <div class="drag lights h-11 shrink-0" />
           <div v-if="narrow" class="flex shrink-0 items-center gap-1 px-3 pb-1">
             <button
               type="button" class="flex h-8 items-center gap-2 rounded-lg px-2 text-[13px] text-muted-foreground hover:bg-accent hover:text-foreground" aria-label="Settings menu" :aria-expanded="navOpen"
@@ -255,7 +270,19 @@ const ITEM = 'flex h-8 w-full items-center gap-2.5 rounded-lg px-2 text-left'
                       <UiButton v-else size="sm" :disabled="!app.update || ['off', 'checking', 'downloading'].includes(app.update.status)" data-testid="update-check" @click="checkUpdate">Check for updates</UiButton>
                     </div>
                   </SettingsRow>
-                  <SettingsRow label="Restart Bosun" :hint="restartAsked ? 'Replies that are running now stop. Their chats stay.' : 'Stops Bosun on this Mac and starts it and the app again.'">
+                  <SettingsRow label="Count this install" :hint="usageHint">
+                    <input type="checkbox" class="switch" :checked="usage?.on ?? true" :disabled="!usage" aria-label="Count this install" data-testid="usage-count" @change="setUsage(($event.target as HTMLInputElement).checked)" />
+                  </SettingsRow>
+                  <SettingsRow label="Report a problem" hint="Drafts a GitHub issue with the version and the end of the log, secrets taken out. You read and edit it before anything is posted.">
+                    <UiButton size="sm" data-testid="report-problem" @click="app.report = ''">Report…</UiButton>
+                  </SettingsRow>
+                  <SettingsRow label="About" hint="Bosun is free software under the AGPL-3.0, and in beta: expect rough edges.">
+                    <div class="flex items-center gap-1.5">
+                      <UiButton size="sm" variant="ghost" data-testid="about-source" @click="openExternal(SOURCE)">Source</UiButton>
+                      <UiButton size="sm" variant="ghost" data-testid="about-privacy" @click="openExternal(`${SOURCE}/blob/main/docs/PRIVACY.md`)">Privacy</UiButton>
+                    </div>
+                  </SettingsRow>
+                  <SettingsRow label="Restart Bosun" :hint="restartAsked ? 'Replies that are running now stop. Their chats stay.' : 'Stops Bosun on this computer and starts it and the app again.'">
                     <UiButton v-if="app.restarting" size="sm" disabled data-testid="restart-all">Restarting…</UiButton>
                     <div v-else-if="restartAsked" class="flex items-center gap-1.5">
                       <UiButton size="sm" variant="ghost" data-testid="restart-cancel" @click="restartAsked = false">Cancel</UiButton>
@@ -283,7 +310,7 @@ const ITEM = 'flex h-8 w-full items-center gap-2.5 rounded-lg px-2 text-left'
                 </div>
                 <h4 class="pt-6 pb-2 text-[13px] font-medium">Chat</h4>
                 <div :class="LIST" data-testid="chat-look">
-                  <SettingsRow label="Text size" hint="Messages and the box you type in. ⌘+ and ⌘- zoom the whole app.">
+                  <SettingsRow label="Text size" :hint="`Messages and the box you type in. ${MOD} with + and ${MOD} with - zoom the whole app.`">
                     <Segmented
                       :model-value="chatLook.text" label="Text size" :options="(Object.keys(TEXT_SIZES) as TextSize[]).map((v) => ({ value: v, label: TEXT_LABELS[v], attrs: { 'data-chat-text': v } }))"
                       @update:model-value="setChatText" />

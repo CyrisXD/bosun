@@ -39,7 +39,7 @@ export async function scanQr(): Promise<string | null> {
   if (!native) return null
   const { CapacitorBarcodeScanner, CapacitorBarcodeScannerTypeHint } = await import('@capacitor/barcode-scanner')
   try {
-    const result = await CapacitorBarcodeScanner.scanBarcode({ hint: CapacitorBarcodeScannerTypeHint.QR_CODE, scanInstructions: 'Point at the code in Settings, Hosts on your Mac' })
+    const result = await CapacitorBarcodeScanner.scanBarcode({ hint: CapacitorBarcodeScannerTypeHint.QR_CODE, scanInstructions: 'Point at the code in Settings, Hosts on your computer' })
     return result.ScanResult || null
   } catch {
     return null

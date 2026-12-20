@@ -23,7 +23,7 @@ const agent = computed(() => props.host.agents.find((a) => a.harness === props.b
 const signins = computed(() => (agent.value?.signins ?? []).filter((s) => s.id))
 const inUse = computed(() => agent.value?.signins.find((s) => s.in_use))
 const pinned = computed(() => props.bot.account ?? '')
-/** A model from an API key or this Mac does not use a sign-in at all. */
+/** A model from an API key or this computer does not use a sign-in at all. */
 const onSource = computed(() => !!props.bot.source)
 
 function setPin(on: boolean): void {

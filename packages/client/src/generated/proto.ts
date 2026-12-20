@@ -151,8 +151,8 @@ export type AppSettings = {
  */
 confirm_clear_chat: boolean, 
 /**
- * Paired devices (a phone, another Mac) may open and use shells on this Mac. Off by
- * default; only this Mac can change it.
+ * Paired devices (a phone, another Mac) may open and use shells on this computer. Off by
+ * default; only this computer can change it.
  */
 device_shells: boolean, };
 
@@ -219,7 +219,12 @@ user_code: string,
 /**
  * Claude Code in a VM: the page ends with a code to paste back on the card.
  */
-paste: boolean, } | { "type": "cleared", title: string, summary: string, path: string, count: number, } | { "type": "library_added", item_id: string, 
+paste: boolean, 
+/**
+ * Not signed out yet: the sign-in walled agents run on ends in this many days, and
+ * "Sign in again" makes a new one ahead of time. No turn waits on the card.
+ */
+days_left: number | null, } | { "type": "cleared", title: string, summary: string, path: string, count: number, } | { "type": "library_added", item_id: string, 
 /**
  * "skill", "mcp" or "tool".
  */
@@ -232,7 +237,7 @@ export type Bot = { id: string, kind: BotKind, name: string, colour: string, ins
  */
 account: string | null, 
 /**
- * Where its model runs when not on the agent's sign-in: a server on this Mac ("ollama",
+ * Where its model runs when not on the agent's sign-in: a server on this computer ("ollama",
  * "splash", "lmstudio") or an API-key source's id (see [`ModelGroup`]). `null`: the sign-in.
  */
 source: string | null, project_id: string | null, approval_mode: ApprovalMode, settings: BotSettings, 
@@ -1034,7 +1039,7 @@ export type Message = { id: string, chat_id: string, seq: number, role: Role, bo
 export type MessageStatus = "streaming" | "done" | "error";
 
 /**
- * The models an agent can run from one place: its sign-in, a server on this Mac, OpenRouter
+ * The models an agent can run from one place: its sign-in, a server on this computer, OpenRouter
  * or an API key. Picking a model from a group picks its `source` too.
  */
 export type ModelGroup = { 
@@ -1048,12 +1053,12 @@ source: string,
  */
 kind: string, 
 /**
- * "Claude subscription", "On this Mac · Ollama", "OpenRouter", "Anthropic API key".
+ * "Claude subscription", "On this computer · Ollama", "OpenRouter", "Anthropic API key".
  */
 label: string, models: Array<ServedModel>, };
 
 /**
- * A place models run from other than an agent's sign-in, for Settings: a server on this Mac
+ * A place models run from other than an agent's sign-in, for Settings: a server on this computer
  * (found by itself), OpenRouter or an API key.
  */
 export type ModelSource = { 
@@ -1447,7 +1452,7 @@ harness: string, name: string, path: string, version: string,
 signed_in: boolean | null, };
 
 /**
- * Other ways in, after a machine refused this Mac's key.
+ * Other ways in, after a machine refused this computer's key.
  */
 export type ServerAlternatives = { 
 /**
@@ -1463,7 +1468,7 @@ hostname: string,
  */
 aliases: Array<ServerMachine>, 
 /**
- * The command that adds this Mac's key there.
+ * The command that adds this computer's key there.
  */
 copy_id: string, };
 
@@ -1584,7 +1589,7 @@ alias: string,
  */
 hostname: string, port: number, 
 /**
- * Who `ssh` logs in as there (`ssh -G`): the alias's `User`, else this Mac's user.
+ * Who `ssh` logs in as there (`ssh -G`): the alias's `User`, else this computer's user.
  */
 user: string, 
 /**
@@ -1751,8 +1756,9 @@ export type SimPlatform = {
  */
 platform: string, 
 /**
- * "ready", "setup" (one click away: Bosun can install what is missing) or
- * "unavailable" (needs something Bosun cannot install, said in `reason`).
+ * "ready", "setup" (one click away: Bosun can install what is missing),
+ * "unavailable" (needs something Bosun cannot install, said in `reason`) or "absent"
+ * (this system can never have it, like iOS simulators off a Mac: not shown).
  */
 state: string, 
 /**

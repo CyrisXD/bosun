@@ -162,9 +162,9 @@ async fn a_refused_key_offers_the_alias_another_user_and_the_copy_command() {
     std::fs::create_dir_all(fake.path().join("remote/mac-pro")).unwrap();
     std::fs::write(fake.path().join("remote/mac-pro/users"), "m1pro\n").unwrap();
 
-    // Its Tailscale name connects as this Mac's user, and is refused.
+    // Its Tailscale name connects as this computer's user, and is refused.
     let e = c.call("server.check", json!({ "target": "mac-pro.tail.ts.net" })).await.unwrap_err();
-    assert!(e.message.contains("did not accept this Mac's SSH key"), "{e}");
+    assert!(e.message.contains("did not accept this computer's SSH key"), "{e}");
     let alt = c.call("server.alternatives", json!({ "target": "mac-pro.tail.ts.net" })).await.unwrap();
     assert_eq!((alt["user"].as_str(), alt["hostname"].as_str()), (Some("me"), Some("mac-pro.tail.ts.net")));
     assert_eq!(
@@ -265,11 +265,14 @@ async fn the_check_says_what_it_found_and_what_to_do() {
     }
     assert_eq!(fake.calls(), before);
 
-    // No Docker on this Mac: say so before anything is sent.
+    // No Docker on this computer: say so before anything is sent.
     std::fs::create_dir_all(fake.path().join("local-docker")).unwrap();
     std::fs::write(fake.path().join("local-docker/off"), "").unwrap();
     let linux = c.call("server.check", json!({ "target": "linux-box", "method": "docker" })).await.unwrap();
-    assert!(linux["blockers"][0].as_str().unwrap().contains("Docker is not running on this Mac"), "{linux}");
+    assert!(
+        linux["blockers"][0].as_str().unwrap().contains("Docker is not running on this computer"),
+        "{linux}"
+    );
 
     // Every ssh call: no password prompt, no agent or port forwarding, the target after `--`.
     let calls = fake.calls();

@@ -5,6 +5,7 @@
 // open at a time. A fold that means nothing for this kind of chat is left out. Each folded card
 // says what is set, so most of the time nobody has to open it. Long edits (instructions, memory, routines) open in a sheet over the chat
 // (lib/sheet.ts); the summaries are lib/summaries.ts.
+import { keys } from '../../lib/keys'
 import type { BotLibrary } from '@bosun/client'
 import { untilTime } from '@bosun/ui/lib/time'
 import { ArrowDown, Box, ArrowUp, ChartColumn, Cpu, Database, FileText, GitBranch, KeyRound, ListChecks, MessagesSquare, FolderGit2, Repeat, Search, ShieldCheck, TriangleAlert, Wrench, X } from 'lucide-vue-next'
@@ -151,7 +152,7 @@ const memorySummary = computed(() => (memoryText.value === null ? '' : memoryLin
       <div class="flex items-center gap-1" data-testid="panel-head-tools">
         <button
           type="button" class="no-drag grid size-7 shrink-0 place-items-center rounded-md text-muted-foreground hover:bg-accent hover:text-foreground focus-visible:bg-accent focus-visible:outline-none"
-          aria-label="Filter sections" title="Filter sections (⌘F)" data-testid="panel-filter-open" @click="app.panelFilter = app.panelFilter ?? ''">
+          aria-label="Filter sections" :title="`Filter sections (${keys('⌘F')})`" data-testid="panel-filter-open" @click="app.panelFilter = app.panelFilter ?? ''">
           <Search :size="14" :stroke-width="1.75" />
         </button>
       </div>

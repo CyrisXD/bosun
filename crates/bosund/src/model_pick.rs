@@ -14,7 +14,7 @@ pub struct Pick {
     pub source: String,
     /// The model's exact id in that place; `None`: the place's default.
     pub model: Option<String>,
-    /// "OpenRouter", "On this Mac · Splash", "Pi’s own sign-ins and keys".
+    /// "OpenRouter", "On this computer · Splash", "Pi’s own sign-ins and keys".
     pub label: String,
 }
 
@@ -95,7 +95,7 @@ pub fn pick_in(groups: &[ModelGroup], model: Option<&str>, source: Option<&str>)
         let g = match hits.as_slice() {
             [] => {
                 return Err(format!(
-                    "this agent has no model source called {named:?}. It can run from: {}. A server on this Mac \
+                    "this agent has no model source called {named:?}. It can run from: {}. A server on this computer \
                      shows only while it runs; the owner adds OpenRouter and keys in Settings › Models.",
                     places(groups)
                 ));
@@ -214,7 +214,7 @@ impl Daemon {
         match source.filter(|s| !s.is_empty()) {
             None => crate::agents::signin_label(harness).to_string(),
             Some(s) if crate::localmodels::is_local(s) => {
-                format!("On this Mac · {}", crate::localmodels::name_of(s))
+                format!("On this computer · {}", crate::localmodels::name_of(s))
             }
             Some(s) => self
                 .db
@@ -244,7 +244,7 @@ mod tests {
     fn fleet() -> Vec<ModelGroup> {
         vec![
             group("", "signin", "Pi’s own sign-ins and keys", &["splash/qwen3-4b", "anthropic/claude-x"]),
-            group("splash", "local", "On this Mac · Splash", &["qwen3-4b"]),
+            group("splash", "local", "On this computer · Splash", &["qwen3-4b"]),
             group("acct_or", "openrouter", "OpenRouter", &["qwen/qwen3-4b", "openai/gpt-x"]),
         ]
     }
@@ -254,7 +254,7 @@ mod tests {
         let p = pick_in(&fleet(), Some("qwen3-4b"), Some("OpenRouter")).unwrap();
         assert_eq!((p.source.as_str(), p.model.as_deref()), ("acct_or", Some("qwen/qwen3-4b")));
         let p = pick_in(&fleet(), Some("qwen3-4b"), Some("splash")).unwrap();
-        assert_eq!((p.source.as_str(), p.label.as_str()), ("splash", "On this Mac · Splash"));
+        assert_eq!((p.source.as_str(), p.label.as_str()), ("splash", "On this computer · Splash"));
         let p = pick_in(&fleet(), Some("Qwen3-4B"), Some("this mac")).unwrap();
         assert_eq!(p.source, "splash");
         let p = pick_in(&fleet(), None, Some("openrouter")).unwrap();

@@ -3,7 +3,7 @@
 // (installed, its version, who is signed in) and offers the one next step: Install, Update or Sign
 // in. Under it the agent's sign-ins: the one In use runs every bot on that agent unless a bot is
 // pinned to another. Model providers (OpenRouter, API keys) are listed below the cards; model
-// servers on this Mac have their own page, Local engines.
+// servers on this computer have their own page, Local engines.
 import type { AgentSignIn } from '@bosun/client'
 import { UiButton } from '@bosun/ui'
 import { Copy, Download, ExternalLink, LoaderCircle, LogIn, Plus, RefreshCw, X } from 'lucide-vue-next'
@@ -41,6 +41,11 @@ async function remove(s: AgentSignIn): Promise<void> {
   await host.value?.client.call('agent.signin.remove', { id: s.id }).catch((e: Error) => (error.value = e.message))
 }
 
+/** Harnesses that work but are not finished, and what is missing. */
+const PREVIEW: Record<string, string> = {
+  codex: 'Chats work. Workers that report back, some request cards and worker usage are not finished.',
+  antigravity: 'Chats work on this computer. Not yet behind a wall (sandbox or VM).',
+}
 const signinName = (harness: string): string => agents.value.find((a) => a.harness === harness)?.name ?? harness
 
 function signinNote(s: AgentSignIn): string {
@@ -63,7 +68,7 @@ const CARD = 'rounded-xl border border-border px-4 py-3'
         <div v-for="a in agents" :key="a.harness" :class="CARD" data-testid="agent-card" :data-harness="a.harness" :data-state="a.state">
           <div class="flex min-h-9 items-center gap-3">
             <span class="min-w-0 flex-1">
-              <span class="block font-medium">{{ a.name }}</span>
+              <span class="flex items-center gap-2 font-medium">{{ a.name }}<span v-if="PREVIEW[a.harness]" class="rounded-md border border-border px-1.5 py-0.5 text-[11px] leading-4 text-muted-foreground" :title="PREVIEW[a.harness]" data-testid="agent-preview">Preview</span></span>
               <span class="block truncate text-[13px] leading-[18px] text-muted-foreground" data-testid="agent-state">{{ stateLine(a) }}</span>
             </span>
             <UiButton

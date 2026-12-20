@@ -679,10 +679,10 @@ pub async fn dispatch(
         "host.network" => ok(d.network_status().await),
         "host.isolation" => ok(d.isolation_support()),
         "host.vm_setup" => ok(d.vm_setup().await?),
-        // Where this Mac listens is the owner's call on the Mac itself, not a paired device's.
+        // Where this computer listens is the owner's call on the Mac itself, not a paired device's.
         "host.listen" => {
             if conn.is_some_and(|c| c.device_id().is_some()) {
-                return Err(RpcErr::refused("only this Mac can change where it listens"));
+                return Err(RpcErr::refused("only this computer can change where it listens"));
             }
             #[derive(Deserialize)]
             struct P {
@@ -691,16 +691,16 @@ pub async fn dispatch(
             let P { ip } = p(params)?;
             ok(d.network_listen(ip.as_deref()).await?)
         }
-        // Adding a server runs `ssh` with the owner's keys: this Mac's own app and CLI only, never
+        // Adding a server runs `ssh` with the owner's keys: this computer's own app and CLI only, never
         // a paired device (and bots have no tool for it).
         m if m.starts_with("server.") && conn.is_some_and(|c| c.device_id().is_some() || !c.local_peer) => {
-            Err(RpcErr::refused("only this Mac can add or remove servers"))
+            Err(RpcErr::refused("only this computer can add or remove servers"))
         }
         "server.targets" => ok(d.server_targets().await),
-        // The servers this host looks after hold a token of this host's own: only this Mac's app
+        // The servers this host looks after hold a token of this host's own: only this computer's app
         // and CLI hand them over or take them away.
         m if m.starts_with("peer.") && conn.is_some_and(|c| c.device_id().is_some() || !c.local_peer) => {
-            Err(RpcErr::refused("only this Mac links the servers its Bosun looks after"))
+            Err(RpcErr::refused("only this computer links the servers its Bosun looks after"))
         }
         "peer.list" => ok(d.peers()),
         "peer.add" => {
@@ -835,10 +835,10 @@ pub async fn dispatch(
         }
         "pair" => Err(RpcErr::refused("this connection is already paired")),
         "device.list" => ok(d.devices()?),
-        // Which devices may do everything is this Mac's call, as where it listens is.
+        // Which devices may do everything is this computer's call, as where it listens is.
         "device.set_full_control" => {
             if conn.is_some_and(|c| c.device_id().is_some() || !c.local_peer) {
-                return Err(RpcErr::refused("only this Mac can change what a device may do"));
+                return Err(RpcErr::refused("only this computer can change what a device may do"));
             }
             #[derive(Deserialize)]
             struct P {
@@ -920,14 +920,14 @@ pub async fn dispatch(
         "command.stop" => ok(d.stop_command(p(params)?)?),
         "command.log" => ok(d.command_log(p(params)?)?),
         "command.suggest" => ok(d.suggest_commands(&p::<ProjectP>(params)?.project_id)?),
-        // The owner's own shells. This Mac's app and CLI may open them; a paired device only when
-        // the owner turned on "Allow shells from paired devices" on this Mac.
+        // The owner's own shells. This computer's app and CLI may open them; a paired device only when
+        // the owner turned on "Allow shells from paired devices" on this computer.
         m if m.starts_with("shell.")
             && conn.is_some_and(|c| c.device_id().is_some())
             && !d.app_settings().device_shells =>
         {
             Err(RpcErr::refused(
-                "shells from paired devices are off; turn them on in Settings › Devices on this Mac",
+                "shells from paired devices are off; turn them on in Settings › Devices on this computer",
             ))
         }
         "shell.list" => ok(d.list_shells(&p::<BotP>(params)?.bot_id)),
@@ -1209,7 +1209,7 @@ pub async fn dispatch(
                 provider: Option<String>,
                 #[serde(default)]
                 model: Option<String>,
-                /// OpenRouter shows a code to paste instead of coming back to this Mac.
+                /// OpenRouter shows a code to paste instead of coming back to this computer.
                 #[serde(default)]
                 paste: bool,
             }
@@ -1289,11 +1289,11 @@ pub async fn dispatch(
             let VaultSetTotp { id, totp_seed } = p(params)?;
             ok(d.vault_set_totp(&id, totp_seed)?)
         }
-        // The browsers are this Mac's: their cookies are read here, for this Mac's app only.
+        // The browsers are this computer's: their cookies are read here, for this computer's app only.
         "cookies.import" | "cookies.browsers"
             if conn.is_some_and(|c| c.device_id().is_some() || !c.local_peer) =>
         {
-            Err(RpcErr::refused("only this Mac can read its browsers' cookies"))
+            Err(RpcErr::refused("only this computer can read its browsers' cookies"))
         }
         "cookies.browsers" => ok(d.cookie_browsers()),
         "cookies.import" => {
@@ -1517,9 +1517,9 @@ pub async fn dispatch(
         "chat.compact" => ok(d.compact_chat(&p::<ChatP>(params)?.chat_id).await?),
         "settings.get" => ok(d.app_settings()),
         "settings.set" => {
-            // Whether devices may open shells is this Mac's call, as where it listens is.
+            // Whether devices may open shells is this computer's call, as where it listens is.
             if params.get("device_shells").is_some() && conn.is_some_and(|c| c.device_id().is_some()) {
-                return Err(RpcErr::refused("only this Mac can allow shells from paired devices"));
+                return Err(RpcErr::refused("only this computer can allow shells from paired devices"));
             }
             ok(d.set_app_settings(params)?)
         }

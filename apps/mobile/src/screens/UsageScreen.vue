@@ -116,7 +116,7 @@ const budgets = computed(() =>
           </div>
         </div>
       </section>
-      <p class="px-4 pt-6 pb-8 text-[13px] leading-[18px] text-faint-foreground">Charged: what a provider or an agent reported, or tokens at list price. Budgets do not count what a subscription covers. Set budgets in Bosun on your Mac.</p>
+      <p class="px-4 pt-6 pb-8 text-[13px] leading-[18px] text-faint-foreground">Charged: what a provider or an agent reported, or tokens at list price. Budgets do not count what a subscription covers. Set budgets in Bosun on your computer.</p>
     </template>
   </div>
 </template>

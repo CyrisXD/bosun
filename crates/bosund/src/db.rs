@@ -379,6 +379,14 @@ impl Db {
             c.query_row("DELETE FROM kv WHERE key = ?1 RETURNING value", [key], |r| r.get(0)).optional()
         })
     }
+    /// Every entry whose key starts with `prefix`.
+    pub fn kv_prefix(&self, prefix: &str) -> RpcResult<Vec<(String, String)>> {
+        self.with(|c| {
+            c.prepare("SELECT key, value FROM kv WHERE substr(key, 1, length(?1)) = ?1")?
+                .query_map([prefix], |r| Ok((r.get(0)?, r.get(1)?)))?
+                .collect()
+        })
+    }
     pub fn kv_set(&self, key: &str, value: &str) -> RpcResult<()> {
         self.with(|c| {
             c.execute(

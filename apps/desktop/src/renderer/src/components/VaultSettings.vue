@@ -12,6 +12,8 @@ import SettingsGroup from './settings/SettingsGroup.vue'
 
 const host = computed(() => selectedHost.value ?? app.hosts[0] ?? null)
 const KIND: Record<string, string> = { api_key: 'API key', login: 'Login', cookies: 'Cookies' }
+/** Who asks before a browser's cookie password is read: the Keychain, or the desktop's keyring. */
+const onMac = window.bosunShell.platform === 'darwin'
 const error = ref('')
 /** The entry whose delete is being asked. */
 const asking = ref('')
@@ -151,7 +153,7 @@ const field = 'selectable h-8 min-w-0 flex-1 basis-[160px] rounded-lg border bor
           <input v-model="pick.sites" :class="field" placeholder="Sites, like github.com linear.app" aria-label="Sites" />
           <UiButton variant="primary" type="submit" :disabled="!pick.sites.trim() || !pick.profile">Import</UiButton>
         </div>
-        <p class="text-[13px] leading-[18px] text-muted-foreground">macOS asks for your password once. Only the sites you name are copied.</p>
+        <p class="text-[13px] leading-[18px] text-muted-foreground">{{ onMac ? 'macOS asks for your password once.' : 'Your keyring may ask to be unlocked.' }} Only the sites you name are copied.</p>
       </template>
     </form>
     <p v-if="error" class="mt-2 text-[13px] text-destructive" data-testid="vault-error">{{ error }}</p>

@@ -44,7 +44,7 @@ async function paste(): Promise<void> {
     <div class="scroll flex-1 overflow-y-auto px-5 pt-6 pb-10">
       <h1 v-if="!app.hosts.length" class="text-[28px] leading-[34px] font-medium">Bosun</h1>
       <p class="mt-2 text-[15px] leading-[21px] text-muted-foreground">
-        On your Mac, open Bosun, then Settings, Hosts, and make a pairing link. Scan its code or paste the link here. This phone gets its own access, which you can revoke there.
+        On your computer, open Bosun, then Settings, Hosts, and make a pairing link. Scan its code or paste the link here. This phone gets its own access, which you can revoke there.
       </p>
       <UiButton v-if="canScan" variant="primary" block class="mt-6 !h-12 !text-[16px]" data-testid="pair-scan" :disabled="busy" @click="scan">
         <ScanLine :size="18" :stroke-width="1.75" class="mr-2" />Scan the code

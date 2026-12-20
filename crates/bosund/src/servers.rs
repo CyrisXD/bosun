@@ -1,4 +1,4 @@
-//! Add a server: install `bosund` on another machine over SSH, then pair this Mac's app with it.
+//! Add a server: install `bosund` on another machine over SSH, then pair this computer's app with it.
 //!
 //! Everything runs from the owner's Mac with the system `ssh` and the owner's own keys. Bosun never
 //! asks for a password (`BatchMode=yes`), never forwards the agent, X11 or ports, never sends this
@@ -10,7 +10,7 @@
 //!
 //! The check says which ways of running it are possible there; the owner picks one (the app's
 //! wizard, or `bosun server add --method`), and the install checks again before doing it:
-//! - **launchd** (macOS, same chip as this Mac): this Mac's release `bosund` and `bosun` copied to
+//! - **launchd** (macOS, same chip as this computer): this computer's release `bosund` and `bosun` copied to
 //!   `~/.bosun-server/bin`, started by a per-user launchd agent.
 //! - **systemd** (Linux, when `cargo zigbuild` can cross-build here): a static binary and a
 //!   `systemd --user` service, with lingering when the owner asks and the machine allows it.
@@ -177,17 +177,17 @@ pub fn ssh_failure(target: &str, stderr: &str) -> String {
     let low = stderr.to_lowercase();
     if low.contains("permission denied") || low.contains("too many authentication failures") {
         format!(
-            "{target} did not accept this Mac's SSH key, and Bosun never types a password. In Terminal run `ssh-copy-id {target}` (or add your key there), then try again."
+            "{target} did not accept this computer's SSH key, and Bosun never types a password. In Terminal run `ssh-copy-id {target}` (or add your key there), then try again."
         )
     } else if low.contains("remote host identification has changed") {
         format!(
-            "{target}'s host key has CHANGED since this Mac last saw it. That can mean someone is in between. Check with whoever runs {}; if the change is expected, run `ssh-keygen -R {}` and try again.",
+            "{target}'s host key has CHANGED since this computer last saw it. That can mean someone is in between. Check with whoever runs {}; if the change is expected, run `ssh-keygen -R {}` and try again.",
             host_part(target),
             host_part(target)
         )
     } else if low.contains("host key verification failed") {
         format!(
-            "This Mac does not know {target}'s host key yet. Compare its fingerprint with the one on that machine and trust it, or run `ssh {target}` once in Terminal."
+            "This computer does not know {target}'s host key yet. Compare its fingerprint with the one on that machine and trust it, or run `ssh {target}` once in Terminal."
         )
     } else if low.contains("could not resolve") || low.contains("name or service not known") {
         format!("No machine called {} was found. Check the name, or that Tailscale is on.", host_part(target))
@@ -438,7 +438,7 @@ fn with_peer(row: &mut ServerMachine, p: &Peer) {
 }
 
 /// Aliases that reach the same machine as `target` (which `ssh -G` resolved to `hostname`), for
-/// when that machine refused this Mac's key: another user or key may get in.
+/// when that machine refused this computer's key: another user or key may get in.
 pub fn alternatives(target: &str, hostname: &str, machines: &[ServerMachine]) -> Vec<ServerMachine> {
     let names = [hostname.to_lowercase(), host_part(target).to_lowercase()];
     let short = |n: &str| n.split('.').next().unwrap_or("").to_string();
@@ -465,7 +465,7 @@ fn tailscale_ip(ip: IpAddr) -> bool {
 // ---- remote scripts: fixed text, values only as "$1", "$2"… ----
 
 /// Common to every script: macOS ssh sessions have a short `PATH`. (`BOSUN_MAC_PATH` is only for
-/// the tests' stand-in remote, which must not find this Mac's own Homebrew programs.)
+/// the tests' stand-in remote, which must not find this computer's own Homebrew programs.)
 const PREFIX: &str = r#"umask 077
 [ "$(uname -s)" = Darwin ] && PATH="$PATH:${BOSUN_MAC_PATH-/opt/homebrew/bin:/usr/local/bin:/Applications/Tailscale.app/Contents/MacOS}"
 B="$HOME/.bosun-server"
@@ -816,7 +816,7 @@ impl Facts {
     }
 }
 
-/// What this Mac can do for an install.
+/// What this computer can do for an install.
 #[derive(Debug, Clone, Default)]
 pub struct Local {
     pub arch: String,
@@ -1067,7 +1067,7 @@ pub fn plan(target: &str, facts: &Facts, local: &Local, choice: &Choice) -> Serv
     } else {
         (arch != local.arch).then(|| {
             format!(
-                "{host} has a different chip ({arch}) from this Mac ({}). Build bosund on {host} itself, or add it from a Mac with the same chip.",
+                "{host} has a different chip ({arch}) from this computer ({}). Build bosund on {host} itself, or add it from a Mac with the same chip.",
                 local.arch
             )
         })
@@ -1075,7 +1075,7 @@ pub fn plan(target: &str, facts: &Facts, local: &Local, choice: &Choice) -> Serv
     let triple = linux_triple(&arch);
     let linux_build = (!local.zigbuild && !local.release).then(|| {
         format!(
-            "This Mac cannot build bosund for Linux: it needs cargo-zigbuild and zig. Run `brew install zig && cargo install cargo-zigbuild && rustup target add {triple}`, then check again."
+            "This computer cannot build bosund for Linux: it needs cargo-zigbuild and zig. Run `brew install zig && cargo install cargo-zigbuild && rustup target add {triple}`, then check again."
         )
     });
     let mut methods: Vec<ServerMethod> = match os.as_str() {
@@ -1144,7 +1144,7 @@ pub fn plan(target: &str, facts: &Facts, local: &Local, choice: &Choice) -> Serv
                     }
                     .or_else(|| {
                         (!local.docker).then(|| {
-                            "Docker is not running on this Mac, and the image is built here. Start Docker Desktop or OrbStack, then check again.".to_string()
+                            "Docker is not running on this computer, and the image is built here. Start Docker Desktop or OrbStack, then check again.".to_string()
                         })
                     })
                     .or_else(|| small(3000)),
@@ -1311,14 +1311,14 @@ pub fn plan(target: &str, facts: &Facts, local: &Local, choice: &Choice) -> Serv
     let build = if local.release {
         "Get bosund from this version's release (checked against its checksum)"
     } else if local.have_bins {
-        "Build bosund on this Mac (release; seconds when it is up to date)"
+        "Build bosund on this computer (release; seconds when it is up to date)"
     } else {
-        "Build bosund on this Mac (release, a few minutes the first time)"
+        "Build bosund on this computer (release, a few minutes the first time)"
     };
     let linux_bins = if local.release {
         format!("Get bosund for Linux ({arch}) from this version's release (checked against its checksum)")
     } else {
-        format!("Build a static bosund for Linux ({arch}) on this Mac")
+        format!("Build a static bosund for Linux ({arch}) on this computer")
     };
     let mut steps: Vec<String> = match chosen.as_str() {
         "launchd" => vec![
@@ -1343,7 +1343,7 @@ pub fn plan(target: &str, facts: &Facts, local: &Local, choice: &Choice) -> Serv
             "Pair this app with it".into(),
         ],
         "docker" => vec![
-            format!("Build the bosund image for linux/{arch} on this Mac (reused when it is there)"),
+            format!("Build the bosund image for linux/{arch} on this computer (reused when it is there)"),
             format!("Send the image to {host} over SSH"),
             format!("Run it in Docker (restarts with Docker), published on {listen_words}, port {port}"),
             "Pair this app with it".into(),
@@ -1673,7 +1673,7 @@ impl Daemon {
         ServerTargets { machines: merge_targets(&aliases, &peers) }
     }
 
-    /// After a machine refused this Mac's key: who ssh tried as, aliases that reach the same
+    /// After a machine refused this computer's key: who ssh tried as, aliases that reach the same
     /// machine, and the command that adds the key there.
     pub async fn server_alternatives(&self, target: &str) -> RpcResult<ServerAlternatives> {
         if !valid_target(target) {
@@ -2205,10 +2205,6 @@ impl Daemon {
             .map(|(sum, _)| sum.trim().to_lowercase())
             .filter(|s| s.len() == 64 && s.chars().all(|c| c.is_ascii_hexdigit()))
             .ok_or_else(|| format!("The Bosun {VERSION} release has no {name}."))?;
-        let mut res = match client.get(format!("{base}/{name}")).send().await {
-            Ok(r) if r.status().is_success() => r,
-            _ => return Err(missing(&name)),
-        };
         // A folder of its own for the fetch, gone again however this ends.
         struct Gone(PathBuf);
         impl Drop for Gone {
@@ -2220,25 +2216,19 @@ impl Daemon {
         let out = tmp.0.join("out");
         std::fs::create_dir_all(&out).map_err(|e| e.to_string())?;
         let archive = tmp.0.join(&name);
-        {
-            use sha2::Digest;
-            use std::io::Write;
-            let mut file = std::fs::File::create(&archive).map_err(|e| e.to_string())?;
-            let mut hash = sha2::Sha256::new();
-            let mut size = 0u64;
-            while let Some(chunk) = res.chunk().await.map_err(|_| missing(&name))? {
-                size += chunk.len() as u64;
-                if size > RELEASE_MAX {
-                    return Err(format!("{name} is larger than a daemon should be; it was not used."));
-                }
-                hash.update(&chunk);
-                file.write_all(&chunk).map_err(|e| e.to_string())?;
+        use crate::fetch::FetchErr;
+        match crate::fetch::fetch_checked(&format!("{base}/{name}"), &archive, &want, RELEASE_MAX).await {
+            Ok(()) => {}
+            Err(FetchErr::Unreachable) => return Err(missing(&name)),
+            Err(FetchErr::TooLarge) => {
+                return Err(format!("{name} is larger than a daemon should be; it was not used."));
             }
-            if hex::encode(hash.finalize()) != want {
+            Err(FetchErr::Mismatch) => {
                 return Err(format!(
                     "{name} does not match the release's checksum, so it was not used. Try again; if it happens again, report it."
                 ));
             }
+            Err(FetchErr::Io(e)) => return Err(e),
         }
         let mut cmd = Command::new("tar");
         cmd.arg("-xzf").arg(&archive).arg("-C").arg(&out).args(["bosund", "bosun"]);
@@ -2264,10 +2254,11 @@ impl Daemon {
             return self.fetch_release(id, if linux { "linux" } else { "macos" }, arch).await;
         }
         let root = repo_root().ok_or_else(|| {
-            "This Mac has no Bosun source folder to build bosund from. Run Bosun from its repository, then try again.".to_string()
+            "This computer has no Bosun source folder to build bosund from. Run Bosun from its repository, then try again.".to_string()
         })?;
         let cargo = crate::localtools::find_program("cargo").ok_or_else(|| {
-            "Rust (cargo) is not installed on this Mac. Install it with rustup, then try again.".to_string()
+            "Rust (cargo) is not installed on this computer. Install it with rustup, then try again."
+                .to_string()
         })?;
         if linux {
             let triple = linux_triple(arch);
@@ -2295,7 +2286,7 @@ impl Daemon {
             .ok_or_else(|| "The build finished but bosund is not in target/release.".into())
     }
 
-    /// The image's id on this Mac, built first when it is not here.
+    /// The image's id on this computer, built first when it is not here.
     async fn docker_image(&self, id: &str, tag: &str, arch: &str, reuse: bool) -> Result<String, String> {
         let inspect = |d: &Daemon| {
             let mut cmd = Command::new(&d.config.docker_bin);
@@ -2304,7 +2295,7 @@ impl Daemon {
         };
         let ran = run(self, None, inspect(self), None, Duration::from_secs(30), false).await?;
         if reuse && ran.ok && !ran.stdout.trim().is_empty() {
-            self.server_log(id, &format!("Using the image {tag} already on this Mac."));
+            self.server_log(id, &format!("Using the image {tag} already on this computer."));
             return Ok(ran.stdout.trim().to_string());
         }
         let (root, dockerfile) = if self.uses_release() {
@@ -2323,7 +2314,7 @@ impl Daemon {
             (dir.clone(), dir.join("Dockerfile"))
         } else {
             let root = repo_root().ok_or_else(|| {
-                "This Mac has no Bosun source folder to build the image from. Run Bosun from its repository, then try again.".to_string()
+                "This computer has no Bosun source folder to build the image from. Run Bosun from its repository, then try again.".to_string()
             })?;
             let dockerfile = root.join("docker/bosund/Dockerfile");
             (root, dockerfile)
@@ -2428,7 +2419,7 @@ impl Daemon {
         }
         match out.status.code() {
             Some(0) if saved_ok => Ok(()),
-            Some(0) => Err("docker save failed on this Mac.".into()),
+            Some(0) => Err("docker save failed on this computer.".into()),
             Some(255) => Err(ssh_failure(target, &stderr)),
             _ => Err(format!("{} could not load the image.", host_part(target))),
         }
@@ -2960,7 +2951,7 @@ mod tests {
         assert_eq!(c.method, "docker");
         let no_local = Local { docker: false, ..local() };
         let c = plan("pi@nas", &f, &no_local, &with("docker", ""));
-        assert!(c.blockers[0].contains("Docker is not running on this Mac"), "{c:?}");
+        assert!(c.blockers[0].contains("Docker is not running on this computer"), "{c:?}");
 
         // No Docker there, no Linux build here: nothing is possible, each says what to do.
         let f = facts("os=Linux\narch=x86_64\nuser=pi\ndocker=missing\nsystemd=yes\nlan=10.0.0.9");

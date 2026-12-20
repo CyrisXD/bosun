@@ -1,7 +1,7 @@
 //! What a bot can run, for the model menus: the models an agent can run on an account (or on
 //! its own sign-in), each with the thinking levels it takes. The agents say for themselves where
 //! they can (Claude Code's `initialize` answer, Codex's `model/list`, Pi's `--list-models`),
-//! OpenRouter's list says which of its models think, and a server on this Mac lists what it
+//! OpenRouter's list says which of its models think, and a server on this computer lists what it
 //! serves.
 
 use std::path::{Path, PathBuf};

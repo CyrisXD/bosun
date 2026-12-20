@@ -272,6 +272,101 @@ async fn a_sandboxed_bot_has_an_agent_folder_of_its_own() {
     h.stop().await;
 }
 
+/// A setup token lasts a year. Two weeks before its end a card in the chat says so; "Not now"
+/// brings it back a few days later, and "Sign in again" makes the next token while the old one
+/// still works, which starts a new year.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_sign_in_near_its_end_is_renewed_from_a_card() {
+    if !cfg!(target_os = "macos") && !linux_sandbox_works() {
+        return;
+    }
+    const DAY: i64 = 86_400_000;
+    let (home, mine) = (tempfile::tempdir().unwrap(), tempfile::tempdir().unwrap());
+    let dir = mine.path().join("claude");
+    std::fs::create_dir_all(&dir).unwrap();
+    let start =
+        std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_millis() as i64;
+    let clock = bosund::FakeClock::new(start);
+    let ticks = clock.clone();
+    let h = start_with(home.path(), |c| {
+        c.claude_config_dir = Some(dir);
+        c.clock = ticks;
+    })
+    .await;
+    let c = client(&h).await;
+    let bot = make_bot(&c, "Walled").await;
+    let id = bot["id"].as_str().unwrap().to_string();
+    let chat = bot["chat_id"].as_str().unwrap().to_string();
+    let mut settings = bot["settings"].clone();
+    settings["isolation"] = json!("sandboxed");
+    c.call("bot.update", json!({ "id": id, "settings": settings })).await.unwrap();
+    let cards = || async {
+        let all = c.call("chat.messages", json!({ "chat_id": chat })).await.unwrap();
+        all.as_array().unwrap().iter().filter_map(|m| block(m, "sign_in").cloned()).collect::<Vec<_>>()
+    };
+    let sign_in = |card_id: String| {
+        let c = &c;
+        let chat = &chat;
+        async move {
+            c.call("card.answer", json!({ "card_id": card_id, "answer": "signin" })).await.unwrap();
+            eventually(|| async {
+                let all = c.call("chat.messages", json!({ "chat_id": chat })).await.unwrap();
+                all.as_array()
+                    .unwrap()
+                    .iter()
+                    .filter_map(|m| block(m, "sign_in"))
+                    .any(|b| b["card_id"] == card_id.as_str() && b["paste"] == true)
+                    .then_some(())
+            })
+            .await;
+            c.call("card.answer", json!({ "card_id": card_id, "answer": "code:fake-code-ok" }))
+                .await
+                .unwrap();
+        }
+    };
+
+    // Signed out: the first token is made from the turn's own card.
+    say(&c, &chat, "hello").await;
+    let own = home.path().join("bots").join(&id).join("agent").join("claude");
+    std::fs::write(own.join("signed-out"), "").unwrap();
+    c.call("chat.subscribe", json!({ "chat_id": chat })).await.unwrap();
+    c.call("chat.send", json!({ "chat_id": chat, "text": "hello again" })).await.unwrap();
+    let first = eventually(|| async { cards().await.into_iter().next() }).await;
+    assert!(first["days_left"].is_null(), "{first}");
+    sign_in(first["card_id"].as_str().unwrap().to_string()).await;
+    wait_done(&c, &chat).await;
+
+    // Most of a year on, nothing is said; fourteen days before the end a card is.
+    clock.advance(300 * DAY);
+    say(&c, &chat, "still fine").await;
+    tokio::time::sleep(std::time::Duration::from_millis(300)).await;
+    assert_eq!(cards().await.len(), 1);
+    clock.advance(51 * DAY + 3_600_000);
+    say(&c, &chat, "nearly a year").await;
+    let soon = eventually(|| async { cards().await.into_iter().nth(1) }).await;
+    assert_eq!(soon["days_left"], 14, "{soon}");
+    assert!(soon["answer"].is_null(), "{soon}");
+
+    // "Not now": no second card on the next turn, one again three days later.
+    c.call("card.answer", json!({ "card_id": soon["card_id"], "answer": "stop" })).await.unwrap();
+    say(&c, &chat, "later").await;
+    tokio::time::sleep(std::time::Duration::from_millis(300)).await;
+    assert_eq!(cards().await.len(), 2);
+    clock.advance(3 * DAY);
+    say(&c, &chat, "three days on").await;
+    let again = eventually(|| async { cards().await.into_iter().nth(2) }).await;
+    assert_eq!(again["days_left"], 11, "{again}");
+
+    // "Sign in again" makes the next token in one step; nothing more is asked after it.
+    sign_in(again["card_id"].as_str().unwrap().to_string()).await;
+    eventually(|| async { (cards().await[2]["answer"] == "signed_in").then_some(()) }).await;
+    let reply = text_of(&say(&c, &chat, "a new year").await);
+    assert!(!reply.contains("Not logged in"), "{reply}");
+    tokio::time::sleep(std::time::Duration::from_millis(300)).await;
+    assert_eq!(cards().await.len(), 3);
+    h.stop().await;
+}
+
 /// What a sandboxed agent writes in its own folders can't carry the wall further: a link put in
 /// place of its agent folder is removed before the next run (and the folder can't be moved
 /// during one), a nested `.git` (whose config the owner's `git status` would run) is refused or
@@ -574,7 +669,7 @@ fn calls(bin: &tempfile::TempDir) -> String {
     std::fs::read_to_string(bin.path().join("calls")).unwrap_or_default()
 }
 
-/// One real turn of `harness` in its own VM on a small model from this Mac's Ollama (through
+/// One real turn of `harness` in its own VM on a small model from this computer's Ollama (through
 /// Bosun's proxy, the one local port the VM may use). Needs microsandbox, Ollama and
 /// `ollama pull qwen2.5:0.5b`; spends no quota.
 async fn real_vm_turn_on_ollama(harness: &str) {

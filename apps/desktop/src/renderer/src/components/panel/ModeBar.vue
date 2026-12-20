@@ -2,6 +2,7 @@
 // The right panel's modes, as icons at the start of the panel's own top row. The open one sits on
 // the accent fill. A mode a bot opened something in while the owner was busy elsewhere carries a
 // dot until it is looked at. Hiding the panel is the chat header's toggle (or ⌘.).
+import { keys } from '../../lib/keys'
 import { FolderTree, GitBranch, Globe, LayoutList, type LucideIcon, Monitor, Smartphone, SquareTerminal } from 'lucide-vue-next'
 import { computed } from 'vue'
 import { type PanelMode, app, mode, modes, selKey, setView } from '../../store'
@@ -23,7 +24,7 @@ const dots = computed(() => app.modeDots[selKey.value] ?? [])
     <button
       v-for="(m, i) in modes" :key="m" type="button"
       class="relative grid size-7 place-items-center rounded-md transition-colors duration-150 hover:text-foreground focus-visible:bg-accent focus-visible:outline-none"
-      :class="mode === m ? 'bg-accent text-foreground' : 'text-muted-foreground hover:bg-secondary'" :aria-label="ICON[m].label" :title="`${ICON[m].label} (⌘${i + 1})`"
+      :class="mode === m ? 'bg-accent text-foreground' : 'text-muted-foreground hover:bg-secondary'" :aria-label="ICON[m].label" :title="`${ICON[m].label} (${keys('⌘')}${i + 1})`"
       :aria-pressed="mode === m" :data-testid="`mode-${m}`" :data-dot="dots.includes(m) || undefined" @click="setView(m)">
       <component :is="ICON[m].icon" :size="15" :stroke-width="mode === m ? 2 : 1.75" />
       <i v-if="dots.includes(m)" class="absolute top-1 right-1 size-1.5 rounded-full bg-foreground ring-2 ring-sidebar" data-testid="mode-dot" />

@@ -1,6 +1,6 @@
 // "Add a server" (Settings › Hosts): a guided flow. Machine → Connect (the check over SSH, host
 // key and sign-in recovery in place) → How it runs (method, network, port) → Review → Install →
-// Done. The work runs in this Mac's daemon (`server.*`); this keeps the flow's state outside the
+// Done. The work runs in this computer's daemon (`server.*`); this keeps the flow's state outside the
 // component, so leaving Settings mid-install and coming back shows where it is, the choices stay
 // when going back, and the pairing still happens.
 import type { Server, ServerAlternatives, ServerCheck, ServerJob, ServerMachine } from '@bosun/client'
@@ -34,13 +34,13 @@ export const flow = reactive({
   linger: false,
   job: null as ServerJob | null,
   error: '',
-  /** The machine refused this Mac's key: other ways in. */
+  /** The machine refused this computer's key: other ways in. */
   refused: null as ServerAlternatives | null,
   /** The app's key for the host once it is paired. */
   hostKey: '',
-  /** Servers this Mac installed (to offer "Stop and remove from server"). */
+  /** Servers this computer installed (to offer "Stop and remove from server"). */
   servers: [] as Server[],
-  /** The target's host key, when this Mac does not know it yet: shown so the owner can trust it. */
+  /** The target's host key, when this computer does not know it yet: shown so the owner can trust it. */
   unknownKey: null as HostKey | null,
   /** Closed while installing: the install and the pairing go on; Settings shows a line to reopen. */
   hidden: false,
@@ -133,7 +133,7 @@ export async function connect(target = flow.target): Promise<void> {
     flow.error = (e as Error).message
     if (flow.error.includes('does not know')) {
       flow.unknownKey = await l.client.call('server.hostkey', { target: flow.target }).catch(() => null)
-    } else if (flow.error.includes("did not accept this Mac's SSH key")) {
+    } else if (flow.error.includes("did not accept this computer's SSH key")) {
       flow.refused = await l.client.call('server.alternatives', { target: flow.target }).catch(() => null)
     }
   } finally {

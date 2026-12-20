@@ -1,5 +1,6 @@
 <script setup lang="ts">
 // The right panel in Source control: the selected commit and the files it changed.
+import { MOD } from '../../lib/keys'
 import { computed } from 'vue'
 import { showDiff, src } from '../../lib/source'
 import { fullTime } from '@bosun/ui/lib/time'
@@ -20,7 +21,7 @@ function open(path?: string): void {
 
 <template>
   <p v-if="!detail && !comparing" class="px-5 text-[13px] text-muted-foreground" data-testid="panel-source-empty">
-    {{ src.picked.length === 1 ? 'Reading the commit…' : 'Select a commit to see what it changed. Hold ⌘ and click a second one to compare the two.' }}
+    {{ src.picked.length === 1 ? 'Reading the commit…' : `Select a commit to see what it changed. Hold ${MOD} and click a second one to compare the two.` }}
   </p>
   <template v-else>
     <div v-if="detail" class="px-5 pb-4" data-testid="panel-commit" :data-id="detail.commit.id">

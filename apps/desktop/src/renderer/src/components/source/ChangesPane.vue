@@ -1,6 +1,7 @@
 <script setup lang="ts">
 // The left pane of Source control: the branch and what it follows (fetch, pull, push, merge,
 // rebase), what is in conflict, staged and changed, the commit box and the stash.
+import { keys } from '../../lib/keys'
 import type { GitFile } from '@bosun/client'
 import { UiButton } from '@bosun/ui'
 import { Archive, ArchiveRestore, ArrowDown, ArrowUp, Check, GitBranch, GitMerge, Minus, Plus, RefreshCw, Undo2, X } from 'lucide-vue-next'
@@ -233,7 +234,7 @@ const ROW_ICON = 'grid size-6 shrink-0 place-items-center rounded-md text-muted-
         <UiButton size="sm" variant="ghost" @click="confirmPush = false">Cancel</UiButton>
       </div>
       <div v-else-if="!op" class="mt-2 flex gap-1.5">
-        <UiButton size="sm" variant="primary" class="flex-1" data-testid="commit" :disabled="!staged.length || !message.trim() || src.busy" :title="staged.length ? 'Commit what is staged (⌘↩)' : 'Stage a file first'" @click="doCommit(false)">Commit</UiButton>
+        <UiButton size="sm" variant="primary" class="flex-1" data-testid="commit" :disabled="!staged.length || !message.trim() || src.busy" :title="staged.length ? `Commit what is staged (${keys('⌘↩')})` : 'Stage a file first'" @click="doCommit(false)">Commit</UiButton>
         <UiButton size="sm" data-testid="commit-push" :disabled="!staged.length || !message.trim() || src.busy" @click="confirmPush = true">Commit and push</UiButton>
       </div>
       <p v-if="src.note && !src.error" class="mt-2 flex items-start gap-1 text-[13px] leading-[18px] text-muted-foreground" data-testid="source-note">

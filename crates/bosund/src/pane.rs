@@ -45,6 +45,9 @@ const MAX_FILE: u64 = 64 * 1024 * 1024;
 /// Console errors given back with a page.
 const MAX_ERRORS: usize = 10;
 
+/// Where an open pane's page is written down (`kv`), by bot.
+const KEPT: &str = "pane:";
+
 #[derive(Default)]
 struct PaneState {
     open: bool,
@@ -533,6 +536,51 @@ impl Daemon {
         ))
     }
 
+    /// Write down the page a pane shows, so it is there again after a restart; or that it is closed.
+    fn pane_keep(&self, bot_id: &str) {
+        let page = {
+            let panes = lock(&self.panes.by_bot);
+            panes
+                .get(bot_id)
+                .filter(|s| s.open)
+                .map(|s| json!({ "url": s.url, "title": s.title }).to_string())
+        };
+        let key = format!("{KEPT}{bot_id}");
+        let done = match page {
+            Some(page) => self.db.kv_set(&key, &page),
+            None => self.db.kv_take(&key).map(|_| ()),
+        };
+        if let Err(e) = done {
+            tracing::warn!("could not keep the pane of {bot_id}: {}", e.message);
+        }
+    }
+
+    /// At start: each pane shows the page it had. An address is read again as if it were typed,
+    /// so one that no longer opens (a deleted file, a deleted agent) is dropped.
+    pub fn restore_panes(&self) {
+        for (key, page) in self.db.kv_prefix(KEPT).unwrap_or_default() {
+            let bot_id = &key[KEPT.len()..];
+            let page: Value = serde_json::from_str(&page).unwrap_or_default();
+            let target = self.pane_project(bot_id).ok().and_then(|project| {
+                self.pane_target(project.as_ref(), page["url"].as_str().unwrap_or("")).ok()
+            });
+            match target {
+                Some(t) => {
+                    let mut panes = lock(&self.panes.by_bot);
+                    let s = panes.entry(bot_id.to_string()).or_default();
+                    s.open = true;
+                    s.url = t.url;
+                    s.src = t.src;
+                    s.title = page["title"].as_str().unwrap_or("").to_string();
+                    s.rev += 1;
+                }
+                None => {
+                    let _ = self.db.kv_take(&key);
+                }
+            }
+        }
+    }
+
     fn pane_show(&self, bot_id: &str, t: &Target) -> Pane {
         {
             let mut panes = lock(&self.panes.by_bot);
@@ -543,6 +591,7 @@ impl Daemon {
             s.title.clear();
             s.rev += 1;
         }
+        self.pane_keep(bot_id);
         self.hub.changed(format!("pane:{bot_id}"));
         self.pane_of(bot_id)
     }
@@ -565,6 +614,7 @@ impl Daemon {
             was
         };
         if was_open {
+            self.pane_keep(bot_id);
             self.hub.changed(format!("pane:{bot_id}"));
         }
         Ok(self.pane_of(bot_id))
@@ -577,13 +627,17 @@ impl Daemon {
             return Err(RpcErr::invalid("too long"));
         }
         let Ok(t) = self.pane_target(project.as_ref(), &p.url) else { return Ok(()) };
-        let mut panes = lock(&self.panes.by_bot);
-        let s = panes.entry(p.bot_id.clone()).or_default();
-        if s.open {
+        {
+            let mut panes = lock(&self.panes.by_bot);
+            let s = panes.entry(p.bot_id.clone()).or_default();
+            if !s.open || (s.url == t.url && s.title == p.title) {
+                return Ok(());
+            }
             s.url = t.url;
             s.src = t.src;
             s.title = p.title;
         }
+        self.pane_keep(&p.bot_id);
         Ok(())
     }
 

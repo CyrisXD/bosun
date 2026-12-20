@@ -15,4 +15,4 @@ export const SUPPORT_LINKS: SupportLink[] = [
 ]
 
 /** Where the Feedback button sends people: new issues on Bosun's GitHub repository. */
-export const FEEDBACK_URL = 'https://github.com/CyrisXD/bosun/issues/new'
+export const FEEDBACK_URL = 'https://github.com/CyrisXD/bosun/issues/new/choose'

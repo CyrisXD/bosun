@@ -18,6 +18,7 @@ pub mod demo;
 pub mod devices;
 pub mod egress;
 pub mod error;
+pub mod fetch;
 pub mod files;
 pub mod git;
 pub mod gitlog;
@@ -27,6 +28,7 @@ pub mod harness;
 pub mod hub;
 pub mod images;
 pub mod isolation;
+pub mod keyring;
 pub mod library;
 pub mod library_import;
 pub mod localmodels;
@@ -74,7 +76,7 @@ use anyhow::Context;
 use bosun_proto::{BotStatus, HostInfo, PROTOCOL_VERSION};
 use tokio_util::sync::CancellationToken;
 
-pub use config::{Clock, Config, FakeClock, SystemClock, Trial, VaultKey};
+pub use config::{Clock, Config, FakeClock, MsbRelease, SystemClock, Trial, VaultKey};
 pub use error::{RpcErr, RpcResult};
 
 /// The daemon version, from Cargo.
@@ -333,6 +335,7 @@ pub async fn start(config: Config) -> anyhow::Result<Handle> {
         tracing::warn!("moving skills and MCP servers into the library: {}", e.message);
     }
     daemon.watch_projects();
+    daemon.restore_panes();
     daemon.trust_projects();
 
     let listener = tokio::net::TcpListener::bind((config.bind, config.port))

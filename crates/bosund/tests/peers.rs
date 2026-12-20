@@ -145,6 +145,6 @@ async fn a_paired_device_cannot_link_servers() {
         ("peer.remove", json!({ "id": "x" })),
     ] {
         let e = phone.call(m, p).await.unwrap_err();
-        assert!(e.message.contains("only this Mac"), "{m}: {e}");
+        assert!(e.message.contains("only this computer"), "{m}: {e}");
     }
 }

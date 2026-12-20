@@ -369,7 +369,7 @@ impl Daemon {
                 managed: ours.iter().any(|d| d.file_name().is_some_and(|n| n == m.repo)),
                 warning: if mem > 0 && mem < m.min_memory {
                     format!(
-                        "Needs about {} of memory; this Mac has {}, so it will be slow.",
+                        "Needs about {} of memory; this computer has {}, so it will be slow.",
                         gb(m.min_memory),
                         gb(mem)
                     )
@@ -383,7 +383,7 @@ impl Daemon {
         Ok(vec![LocalTool {
             id: IMAGES.into(),
             name: "Image generation".into(),
-            summary: "Concept art, game and UI assets, illustrations. Made on this Mac in seconds, free and offline."
+            summary: "Concept art, game and UI assets, illustrations. Made on this computer in seconds, free and offline."
                 .into(),
             model: shown.name.into(),
             download_bytes: shown.bytes,
@@ -736,10 +736,10 @@ Settings → Tools.
         Ok(format!(
             "---
 name: local-image-generation
-description: Make images on this Mac, free and offline, with {name} (mflux): concept art, game and UI assets, illustrations{edits}. Use for any image request.
+description: Make images on this computer, free and offline, with {name} (mflux): concept art, game and UI assets, illustrations{edits}. Use for any image request.
 ---
 
-# Image generation on this Mac
+# Image generation on this computer
 
 Runs on this Mac with mflux (Apple MLX) and the {name} model. No account, no cost, no
 network. Installed by Bosun (Settings → Tools), where the owner picks the model. The model

@@ -503,3 +503,63 @@ async fn a_project_bot_adds_and_starts_run_commands_with_the_owners_say() {
     assert!(text.contains("Only a project's agent"), "{text}");
     h.stop().await;
 }
+
+/// A pane's page is there again after the daemon restarts; a closed pane stays closed, and a
+/// page that no longer opens is dropped.
+#[tokio::test]
+async fn an_open_pane_shows_its_page_again_after_a_restart() {
+    let tmp = tempfile::tempdir().unwrap();
+    let (home, repo) = (tmp.path().join("home"), tmp.path().join("repo"));
+    repo_at(&repo);
+    let h = start(&home).await;
+    let c = client(&h).await;
+    let add = |name: &'static str, path: std::path::PathBuf| {
+        let c = &c;
+        async move {
+            c.call("project.add", json!({ "path": path, "name": name, "hello": false, "init_git": true }))
+                .await
+                .unwrap()["bot"]["id"]
+                .as_str()
+                .unwrap()
+                .to_string()
+        }
+    };
+    let kept = add("Kept", repo.clone()).await;
+    for name in ["closed", "gone"] {
+        std::fs::create_dir_all(tmp.path().join(name)).unwrap();
+        std::fs::write(tmp.path().join(name).join("page.html"), "<title>Page</title>page").unwrap();
+    }
+    let closed = add("Closed", tmp.path().join("closed")).await;
+    let gone = add("Gone", tmp.path().join("gone")).await;
+    c.call("pane.open", json!({ "bot_id": kept, "url": "index.html" })).await.unwrap();
+    // The owner followed a link: where the page is now is what comes back.
+    c.call(
+        "pane.report",
+        json!({ "bot_id": kept, "url": format!("{}/files/x/nope", base(&h)), "title": "ignored" }),
+    )
+    .await
+    .unwrap();
+    c.call("pane.open", json!({ "bot_id": kept, "url": "dist/index.html" })).await.unwrap();
+    let page = c.call("pane.get", json!({ "bot_id": kept })).await.unwrap();
+    let at = format!("{}{}", base(&h), page["src"].as_str().unwrap());
+    c.call("pane.report", json!({ "bot_id": kept, "url": at, "title": "Built" })).await.unwrap();
+    c.call("pane.open", json!({ "bot_id": closed, "url": "page.html" })).await.unwrap();
+    c.call("pane.close", json!({ "bot_id": closed })).await.unwrap();
+    c.call("pane.open", json!({ "bot_id": gone, "url": "page.html" })).await.unwrap();
+    drop(c);
+    h.stop().await;
+    std::fs::remove_file(tmp.path().join("gone/page.html")).unwrap();
+
+    let h = start(&home).await;
+    let c = client(&h).await;
+    let pane = c.call("pane.get", json!({ "bot_id": kept })).await.unwrap();
+    assert_eq!(pane["open"], true, "{pane}");
+    assert_eq!(pane["url"], "dist/index.html", "{pane}");
+    assert_eq!(pane["title"], "Built", "{pane}");
+    // Its file is served again, at an address made for this run.
+    let body = reqwest::get(format!("{}{}", base(&h), pane["src"].as_str().unwrap())).await.unwrap();
+    assert_eq!(body.text().await.unwrap(), "<title>Built</title>built page");
+    assert_eq!(c.call("pane.get", json!({ "bot_id": closed })).await.unwrap()["open"], false);
+    assert_eq!(c.call("pane.get", json!({ "bot_id": gone })).await.unwrap()["open"], false);
+    h.stop().await;
+}

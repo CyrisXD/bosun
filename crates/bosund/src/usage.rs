@@ -908,13 +908,13 @@ impl Daemon {
                 if !(base.starts_with("https://") || base.starts_with("http://")) {
                     return Err(RpcErr::invalid("the base URL must start with https:// or http://"));
                 }
-                // "On this Mac, no cost" must be true: a server elsewhere is an OpenAI-compatible
+                // "On this computer, no cost" must be true: a server elsewhere is an OpenAI-compatible
                 // account, which is charged and counted.
                 if local {
                     let host = reqwest::Url::parse(&base).ok().and_then(|u| u.host_str().map(str::to_string));
                     if !matches!(host.as_deref(), Some("127.0.0.1" | "localhost" | "[::1]" | "::1")) {
                         return Err(RpcErr::invalid(
-                            "a local model server must be on this Mac (127.0.0.1). For one elsewhere, use an OpenAI-compatible account.",
+                            "a local model server must be on this computer (127.0.0.1). For one elsewhere, use an OpenAI-compatible account.",
                         ));
                     }
                 }

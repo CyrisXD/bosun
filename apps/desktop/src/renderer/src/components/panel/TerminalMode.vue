@@ -3,6 +3,7 @@
 // the live terminals of this chat's workers and run commands behind a picker. One at a time.
 // A shell starts in the bot's folder (the project's, or the bot's own); a middle click or its X
 // closes it, and `exit` in it does too.
+import { keys } from '../../lib/keys'
 import { UiButton } from '@bosun/ui'
 import { Check, ChevronDown, Plus, SquareTerminal, X } from 'lucide-vue-next'
 import { DropdownMenuContent, DropdownMenuItem, DropdownMenuLabel, DropdownMenuPortal, DropdownMenuRoot, DropdownMenuTrigger } from 'reka-ui'
@@ -115,7 +116,7 @@ const ITEM = 'flex h-8 cursor-default items-center gap-2 rounded-lg px-2.5 outli
         </div>
         <button
           type="button" class="grid size-7 shrink-0 place-items-center rounded-md text-muted-foreground hover:bg-secondary hover:text-foreground focus-visible:bg-accent focus-visible:outline-none"
-          :aria-label="`Open a shell in ${where}`" :title="`New shell in ${where} (⌘\`)`" data-testid="shell-new" @click="openShell">
+          :aria-label="`Open a shell in ${where}`" :title="`New shell in ${where} (${keys('⌘')}\`)`" data-testid="shell-new" @click="openShell">
           <Plus :size="15" :stroke-width="1.75" />
         </button>
         <span v-if="others.length" class="mx-1 h-4 w-px shrink-0 bg-border" aria-hidden="true" />

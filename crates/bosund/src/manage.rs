@@ -287,7 +287,7 @@ fn isolation_line(level: &str) -> String {
     )
 }
 
-const SOURCE_ARG: &str = "Where the model runs, as model_list names it: signin, openrouter, a server on this Mac \
+const SOURCE_ARG: &str = "Where the model runs, as model_list names it: signin, openrouter, a server on this computer \
      (ollama, splash, lmstudio) or a key source's id. Give it whenever the owner named a place. A model that runs \
      from several places needs it: ask the owner which, never guess.";
 
@@ -814,7 +814,7 @@ impl Daemon {
     }
 
     /// Is this source an API key the owner pays for per use? Not the sign-in (""), not a server on
-    /// this Mac. An id Bosun does not know counts as paid, so a doubt asks.
+    /// this computer. An id Bosun does not know counts as paid, so a doubt asks.
     fn is_paid_source(&self, source: &str) -> bool {
         if source.is_empty() || crate::localmodels::is_local(source) {
             return false;

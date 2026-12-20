@@ -107,7 +107,7 @@ async fn signing_in_with_openrouter_makes_an_account_that_runs() {
     seen.lock().unwrap().challenge = query(url, "code_challenge").unwrap();
     let back = back.replace("localhost", "127.0.0.1");
 
-    // A page that rebinds a name of its own to this Mac is not answered, nor kept by the browser.
+    // A page that rebinds a name of its own to this computer is not answered, nor kept by the browser.
     let host =
         back.trim_start_matches("http://").split('/').next().unwrap().replace("127.0.0.1", "evil.test");
     let r = reqwest::Client::new()

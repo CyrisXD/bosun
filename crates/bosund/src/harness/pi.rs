@@ -45,7 +45,7 @@ pub struct PiApi {
 }
 
 /// The API Pi speaks to a provider: Anthropic's own, OpenAI's Responses, or chat completions
-/// (OpenRouter, any compatible server, and the model servers on this Mac).
+/// (OpenRouter, any compatible server, and the model servers on this computer).
 pub fn api_for(provider: &str) -> &'static str {
     match provider {
         "anthropic" => "anthropic-messages",

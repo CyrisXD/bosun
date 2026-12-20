@@ -144,7 +144,7 @@ pub(super) fn tool_defs() -> Vec<Value> {
         ),
         tool(
             "model_list",
-            "Where an agent's models run (its sign-in, OpenRouter, servers on this Mac, API keys) and the models each \
+            "Where an agent's models run (its sign-in, OpenRouter, servers on this computer, API keys) and the models each \
              has. Look here before you give an agent a model, and pass the place as `source` to bot_create or bot_update.",
             json!({ "harness": s("claude, codex or pi. Defaults to the owner's default."),
                 "search": s("Only models whose id has this, e.g. qwen.") }),

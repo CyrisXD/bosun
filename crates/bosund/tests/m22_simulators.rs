@@ -283,7 +283,7 @@ async fn without_xcode_or_homebrew_it_says_what_to_install() {
     h.stop().await;
 }
 
-/// The real thing, on this Mac: serve-sim installed by the one-click setup, a real iPhone
+/// The real thing, on this computer: serve-sim installed by the one-click setup, a real iPhone
 /// simulator, and a bot (the fake harness, so no quota) using its tools to read the screen, tap
 /// by ref, type and open a link. Run with `BOSUN_SMOKE_REAL_SIM=1` (name a device with
 /// `BOSUN_SMOKE_SIM`, else the first iPhone).

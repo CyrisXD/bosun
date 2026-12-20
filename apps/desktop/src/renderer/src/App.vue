@@ -12,6 +12,7 @@ import NewProjectDialog from './components/NewProjectDialog.vue'
 import PaneLayer from './components/PaneLayer.vue'
 import RightPanel from './components/RightPanel.vue'
 import ComputersOverlay from './components/ComputersOverlay.vue'
+import ReportDialog from './components/ReportDialog.vue'
 import SettingsDialog from './components/SettingsDialog.vue'
 import SettingsSheet from './components/settings/SettingsSheet.vue'
 import Sidebar from './components/Sidebar.vue'
@@ -118,6 +119,7 @@ onBeforeUnmount(() => {
           <UiButton v-if="app.trial && !fresh" class="mt-4" size="sm" data-testid="trial-leave" @click="setTrial('')">Leave the trial</UiButton>
           <UiButton v-else-if="app.demo" class="mt-4" size="sm" data-testid="demo-leave" @click="setDemo(false)">Leave demo mode</UiButton>
           <UiButton v-else class="mt-4" size="sm" :disabled="app.restarting" data-testid="daemon-restart" @click="restartAll">Restart Bosun</UiButton>
+          <p class="mt-3"><button type="button" class="no-drag text-[13px] text-muted-foreground hover:text-foreground" data-testid="daemon-report" @click="app.report = `Bosun could not start its daemon. ${app.error}`">Report this</button></p>
         </div>
       </main>
       <template v-else-if="allBots.length">
@@ -155,6 +157,7 @@ onBeforeUnmount(() => {
     <CommandPalette />
     <ClearChatDialog />
     <SettingsDialog />
+    <ReportDialog />
     <SettingsSheet />
     <ComputersOverlay />
     <UsageView />

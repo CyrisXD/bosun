@@ -218,7 +218,10 @@ async fn models_are_grouped_by_where_they_run() {
         .iter()
         .map(|g| (g["source"].as_str().unwrap(), g["kind"].as_str().unwrap(), g["label"].as_str().unwrap()))
         .collect();
-    assert_eq!(kinds, [("", "signin", "Claude subscription"), ("ollama", "local", "On this Mac · Ollama")]);
+    assert_eq!(
+        kinds,
+        [("", "signin", "Claude subscription"), ("ollama", "local", "On this computer · Ollama")]
+    );
     assert_eq!(groups[0]["models"][0]["id"], "fake-deep");
     assert_eq!(groups[1]["models"][0]["id"], "qwen-small");
     assert_eq!(groups[1]["models"][0]["efforts"], json!([]), "Ollama says it does not think");
@@ -295,7 +298,7 @@ async fn a_pick_runs_through_the_proxy_on_its_source() {
     let rows = c.call("usage.list", json!({ "from": 0 })).await.unwrap();
     assert_eq!(rows[0]["account"], "Anthropic API key");
 
-    // A server on this Mac: picked by its kind, its account made the first time.
+    // A server on this computer: picked by its kind, its account made the first time.
     c.call("bot.update", json!({ "id": bot["id"], "source": "ollama", "model": "qwen-small" }))
         .await
         .unwrap();
@@ -303,7 +306,7 @@ async fn a_pick_runs_through_the_proxy_on_its_source() {
     assert!(text.contains("api 200: local pong") && text.contains("qwen-small"), "{text}");
     let made: Vec<Value> = c.call("account.list", json!({})).await.unwrap().as_array().unwrap().clone();
     let mac: Vec<&Value> = made.iter().filter(|a| a["provider"] == "ollama").collect();
-    assert_eq!((mac.len(), mac[0]["name"].as_str()), (1, Some("Ollama on this Mac")));
+    assert_eq!((mac.len(), mac[0]["name"].as_str()), (1, Some("Ollama on this computer")));
     // Picked again: the same account.
     say(&c, chat, "again").await;
     assert_eq!(c.call("account.list", json!({})).await.unwrap().as_array().unwrap().len(), made.len());
@@ -667,8 +670,8 @@ async fn the_main_bot_puts_a_bot_on_the_source_the_owner_named() {
 
     // It can see where each model runs.
     let list = text_of(&say(&c, chat, r#"[[show:model_list {"harness":"fake","search":"qwen"}]]"#).await);
-    assert!(list.contains("On this Mac · Ollama (source: ollama): qwen-small"), "{list}");
-    assert!(list.contains("On this Mac · Splash (source: splash): qwen-small"), "{list}");
+    assert!(list.contains("On this computer · Ollama (source: ollama): qwen-small"), "{list}");
+    assert!(list.contains("On this computer · Splash (source: splash): qwen-small"), "{list}");
 
     // Both servers have the model and no place is named: nothing is made, it is told to ask.
     let text = text_of(
@@ -691,13 +694,13 @@ async fn the_main_bot_puts_a_bot_on_the_source_the_owner_named() {
         )
         .await,
     );
-    assert!(text.contains("It runs qwen-small from On this Mac · Ollama"), "{text}");
+    assert!(text.contains("It runs qwen-small from On this computer · Ollama"), "{text}");
     let b = bot_named("Qwen").await.unwrap();
     assert_eq!((b["source"].as_str(), b["model"].as_str()), (Some("ollama"), Some("qwen-small")));
 
     // Moving it names the new place; a place without the model is refused.
     let text = text_of(&say(&c, chat, r#"[[show:bot_update {"bot":"Qwen","source":"splash"}]]"#).await);
-    assert!(text.contains("from On this Mac · Splash"), "{text}");
+    assert!(text.contains("from On this computer · Splash"), "{text}");
     assert_eq!(bot_named("Qwen").await.unwrap()["source"], "splash");
     let text = text_of(
         &say(&c, chat, r#"[[show:bot_update {"bot":"Qwen","model":"qwen-small","source":"signin"}]]"#).await,

@@ -44,7 +44,7 @@ export interface HostConn {
   queued: Record<string, string[]>
   /** Clients paired with this host. */
   devices: Device[]
-  /** This Mac only: the servers its main bot looks after (null until read). */
+  /** This computer only: the servers its main bot looks after (null until read). */
   peers: Peer[] | null
   /** Settings the daemon keeps for every app (null until read). */
   settings: AppSettings | null
@@ -108,6 +108,10 @@ export const app = reactive({
   /** This computer's daemon is older than the app: the app was updated while it ran. */
   staleDaemon: null as { daemon: string; app: string } | null,
   error: '',
+  /** A problem report is being written: what went wrong, as the app saw it ('' when the owner just wants to report something). */
+  report: null as string | null,
+  /** The window stopped by itself and came back: what the main process saw. */
+  crashed: '',
   hosts: [] as HostConn[],
   /** What is open: a bot's chat, or a group (then `botId` is empty). */
   sel: null as { host: string; botId: string; groupId?: string } | null,
@@ -914,20 +918,20 @@ export async function pairHost(link: string): Promise<void> {
   saveHosts()
 }
 
-// ---- one Bosun across servers: this Mac's main bot looks after every server the app is connected to ----
+// ---- one Bosun across servers: this computer's main bot looks after every server the app is connected to ----
 
 /** Servers whose link failed this run, with why. Each is tried once a run. */
 export const linkErrors = reactive<Record<string, string>>({})
 const linking = new Set<string>()
 let readingPeers = false
 
-/** Is this server looked after by this Mac's main bot? Then its own main bot is not shown. */
+/** Is this server looked after by this computer's main bot? Then its own main bot is not shown. */
 export function managedHere(host: HostConn): boolean {
   const local = app.hosts.find((h) => h.local)
   return !host.local && !!host.info && !!local?.peers?.some((p) => p.id === host.info!.id)
 }
 
-/** Give this Mac's daemon access of its own to a server: a pairing link made there, handed over. */
+/** Give this computer's daemon access of its own to a server: a pairing link made there, handed over. */
 async function linkServer(local: HostConn, server: HostConn): Promise<void> {
   const address = server.url.replace(/^wss?:\/\//, '').replace(/\/rpc$/, '')
   const made = await server.client.call('host.pair_link', { address })
@@ -957,7 +961,7 @@ watchEffect(() => {
   }
 })
 
-/** This Mac's main bot stops looking after a server the app drops. */
+/** This computer's main bot stops looking after a server the app drops. */
 function unlinkServer(host: HostConn): void {
   const local = app.hosts.find((h) => h.local)
   linking.delete(host.key)
@@ -1236,7 +1240,7 @@ export async function setConfirmClear(on: boolean): Promise<void> {
   host.settings = await host.client.call('settings.set', { confirm_clear_chat: on })
 }
 
-/** Let paired devices open shells on this Mac (only this Mac's own app may change it). */
+/** Let paired devices open shells on this computer (only this computer's own app may change it). */
 export async function setDeviceShells(on: boolean): Promise<void> {
   const host = app.hosts.find((h) => h.local)
   if (!host) return
@@ -1288,6 +1292,7 @@ export async function addProject(hostKey: string, params: Methods['project.add']
 export async function boot(): Promise<void> {
   setTheme(app.theme)
   applyChatLook()
+  void window.bosunShell.crashed().then((c) => (app.crashed = c))
   const local = await window.bosunShell.local(app.trial ? 'trial' : app.demo ? 'demo' : 'own', app.trial)
   if ('error' in local) {
     app.error = local.error
@@ -1311,12 +1316,12 @@ export async function boot(): Promise<void> {
   // Never a blank window: a daemon that refuses the app, or never answers, is said so.
   const offState = host.client.on('state', (state) => {
     if (state !== 'unauthorized') return
-    app.error = "This Mac's Bosun refused the app's key. Restart Bosun to make a new one."
+    app.error = "This computer's Bosun refused the app's key. Restart Bosun to make a new one."
     app.ready = true
   })
   const slow = setTimeout(() => {
     if (app.ready) return
-    app.error = "This Mac's Bosun is not answering."
+    app.error = "This computer's Bosun is not answering."
     app.ready = true
   }, 20_000)
 }
@@ -1352,7 +1357,7 @@ export function endFirstRun(): void {
   if (!app.trial) localStorage.setItem('bosun.firstRun', 'done')
 }
 
-/** Restart Bosun: this Mac's daemon stops and the app starts again with a fresh one. `quiet`:
+/** Restart Bosun: this computer's daemon stops and the app starts again with a fresh one. `quiet`:
  * only the daemon starts again and the window reloads. */
 export async function restartAll(quiet = false): Promise<void> {
   if (app.restarting) return

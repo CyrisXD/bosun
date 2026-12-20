@@ -2,14 +2,14 @@
 # A stand-in for `ssh` in tests. It never connects anywhere: it runs the command it was given in a
 # fake "remote" home under $FAKE_SSH_ROOT/<host>, with stand-in programs first on PATH.
 # The host name picks what the remote is like:
-#   mac*      macOS, this Mac's chip, Tailscale (its address is ::1, named localhost); its login
+#   mac*      macOS, this computer's chip, Tailscale (its address is ::1, named localhost); its login
 #             shell finds a Claude Code (signed in when ~/.fake/claude-signed-in exists)
 #   linux*    Linux x86_64 with Docker usable, on a private network (10.0.0.9)
 #   denied*   Linux with Docker that this user cannot use
 #   nodocker* Linux without Docker, with systemd (lingering: ~/.fake/linger-allowed lets this user
 #             turn it on; ~/.fake/linger means it is on)
-#   locked*   refuses this Mac's key
-#   hostkey*  a host key this Mac does not know, until it is in the known_hosts file passed with
+#   locked*   refuses this computer's key
+#   hostkey*  a host key this computer does not know, until it is in the known_hosts file passed with
 #             -o UserKnownHostsFile=… (then Linux with Docker, as linux*)
 # A MagicDNS name (<host>.<tailnet>.ts.net) is the same machine as <host>.
 # $FAKE_SSH_ROOT/<host>/users, when there: the only users whose key it accepts (one a line).

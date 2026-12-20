@@ -2253,3 +2253,74 @@ The day the ID exists, nothing changes in the code.
 - Only commands that wait on a remote are killed when given up on (two minutes). A local write
   is left to finish, so no `index.lock` is left behind.
 
+
+
+## microsandbox: pinned downloads, our own patched build (2026-12-20)
+Set up used to run microsandbox's install script from the network. Now the version, the file
+per machine and its SHA-256 are in `vm.rs`, and the daemon does the download, the check and the
+unpacking itself (`fetch.rs`, shared with server installs). The patched `msb` is a second,
+optional download from Bosun's own release: if it is missing or wrong the stock runtime is used,
+because a VM that leaks memory is better than no VM. Updating microsandbox is a code change:
+new version, new checksums, a rebuilt patch.
+
+## Browser tabs: the app keeps the list, the daemon keeps the front page (2026-12-20)
+Tabs are a thing of one window, so their list lives in the app (localStorage). What an agent's
+pane shows is state the daemon owns (agents read and drive it), so that one page is in the
+daemon's `kv` table and is checked again by the same rules before it is shown after a restart.
+Background tabs come back asleep (title only) and load when clicked: no page loads the owner
+did not ask for.
+
+## Setup-token expiry: a date we keep, a card after a turn (2026-12-20)
+Claude Code does not say when a setup token ends, so Bosun counts a year from when it stored
+it. The warning is a sign-in card with `days_left`, posted after a turn that ran on the token
+(not on a timer: an owner who is not using walled agents has nothing to renew). No turn waits
+on it, it closes itself after three days, and renewing early is the ordinary
+`claude setup-token` step. A token already past its end is left to the signed-out card.
+
+## Linux vault key: the keyring when there is one, never a silent new key (2026-12-20)
+On a Linux desktop the vault key goes to the Secret Service, like the Keychain on macOS. A
+server has none, so the key file stays the fallback and what installs and tests ask for
+(`BOSUN_VAULT_KEY=file`). The risk of a fallback is a second key: the keyring is locked one
+morning, Bosun makes a file key, and the vault cannot be read. So a marker file records that
+this home's key is in the keyring; from then on a keyring that does not answer is an error the
+owner sees ("unlock it and try again"), not a reason to make a key. A home with a key file
+keeps using it.
+
+## Linux cookies: read what the browser wrote (2026-12-20)
+Chromium on Linux seals a cookie with the keyring's "<Browser> Safe Storage" password (`v11`)
+or, when it found no keyring at start, with the fixed password "peanuts" (`v10`). Bosun tries
+by the value's prefix, so a profile with both kinds imports whole. The keyring is asked by the
+item's label, as the browsers store it; a missing item is not an error until a `v11` value
+needs it.
+
+## Linux window: the desktop's title bar, no tray (2026-12-20)
+The Mac window draws its own top (hidden title bar, traffic lights inset). On Linux that would
+mean drawing window buttons that match no desktop, so the window keeps the desktop's title bar
+and hides the menu bar (Alt shows it). A tray icon was in the plan and is left out: GNOME shows
+none without an extension, the daemon does not need the app to keep working, and the launcher
+opens the window again.
+
+## The app's names: `Bosun` and `bosun`, not `desktop` (2026-12-20)
+The workspace package is called `desktop`, and Electron and electron-builder took that for the
+data folder (`~/Library/Application Support/desktop`, `~/.config/desktop`) and the Debian
+package. `productName` and the deb's `packageName` fix both before anyone outside has them. An
+old data folder's files are moved into the new one on first start (file by file, because the
+crash handler has made the new folder by then). Only window state and saved hosts live there;
+the daemon's data is in `~/.bosun` and does not move.
+
+## Install count: our own page's server, four fields, off forgets (2026-12-20)
+The plan named a Cloudflare Worker and a ride on the update check. The update check goes to
+GitHub, so it cannot carry anything, and the launch page already has a small server with
+SQLite behind Cloudflare: the count is one more route there, with tests, and no new thing to
+deploy. The app's side lives in the Electron main process (it is about this install of the
+app, not about a daemon; servers do not count). The id is random, kept in the app's data
+folder, shown in Settings, and deleted when the switch goes off. The server refuses a body
+with any other field, so the code cannot grow a fifth by accident.
+
+## Problem reports: a draft the owner posts (2026-12-20)
+No crash service: the report is text the app writes and the owner sends, as a GitHub issue
+opened in their browser. Redaction is by shape (home folders, sign-in parts and query strings
+of addresses, named secrets, key prefixes, anything 32 or more opaque characters, emails,
+other machines' addresses) and errs toward removing. An issue address has a length limit, so a
+long report loses its oldest log lines; Copy gives the whole text.
+

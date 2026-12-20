@@ -47,7 +47,7 @@ test('a second host is added with a pairing link and both hosts chat', async () 
     await expect(page.locator('[data-testid="host-row"][data-host="Mini"]')).toContainText('Online')
     await expect(page.getByTestId('settings')).not.toContainText(link.split('code=')[1]!)
     // On the other host this app is a device of its own, online.
-    // This Mac's own Bosun pairs too, to look after Mini's bots: a device of its own there.
+    // This computer's own Bosun pairs too, to look after Mini's bots: a device of its own there.
     const appDevices = () => mini.rpc<{ id: string; name: string; online: boolean }[]>('device.list').filter((d) => !d.name.startsWith('Main Bosun on'))
     const paired = appDevices()
     expect(paired.map((d) => [d.name, d.online])).toEqual([['Bosun on Studio', true]])
@@ -147,7 +147,7 @@ function netFakes(): string {
   return dir
 }
 
-test('a device pairs with this Mac from the QR code, and revoking it drops its connection', async () => {
+test('a device pairs with this computer from the QR code, and revoking it drops its connection', async () => {
   const net = netFakes()
   const t = await launch({ BOSUN_NET_BIN: net })
   const { page, rpc } = t
@@ -177,7 +177,7 @@ test('a device pairs with this Mac from the QR code, and revoking it drops its c
     await expect(page.getByTestId('pair-listening')).toHaveCount(0)
     await shot(page, 'pair-options.png')
 
-    // One click: this Mac listens there, and the code shows.
+    // One click: this computer listens there, and the code shows.
     await page.getByTestId('pair-make').click()
     await expect(page.getByTestId('pair-expires')).toContainText('once, for the next 15 minutes')
     await expect(page.getByTestId('pair-listening')).toContainText('[::1]')
@@ -228,9 +228,9 @@ test('a device pairs with this Mac from the QR code, and revoking it drops its c
   }
 })
 
-// One Bosun across servers: a server added to the app is linked to this Mac's daemon, its own main
-// bot leaves the list, and this Mac's main bot makes a bot there. Removing the server unlinks it.
-test('this Mac’s main agent looks after a server the app adds', async () => {
+// One Bosun across servers: a server added to the app is linked to this computer's daemon, its own main
+// bot leaves the list, and this computer's main bot makes a bot there. Removing the server unlinks it.
+test('this computer’s main agent looks after a server the app adds', async () => {
   const t = await launch()
   const mini = await secondDaemon('Mini')
   const { app, page, rpc } = t

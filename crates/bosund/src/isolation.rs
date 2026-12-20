@@ -840,7 +840,7 @@ impl Daemon {
     pub fn isolation_support(&self) -> IsolationSupport {
         let sandboxed = if cfg!(target_os = "macos") {
             (!Path::new("/usr/bin/sandbox-exec").exists())
-                .then(|| "This Mac has no sandbox-exec.".to_string())
+                .then(|| "This computer has no sandbox-exec.".to_string())
         } else if cfg!(target_os = "linux") {
             match which("bwrap") {
                 None => Some("Install the `bubblewrap` package on this machine first.".into()),

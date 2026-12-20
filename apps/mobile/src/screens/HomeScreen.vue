@@ -183,7 +183,7 @@ async function onEnd(): Promise<void> {
     </section>
 
     <p v-if="loading && !rows.length" class="px-4 pt-10 text-center text-muted-foreground">Connecting…</p>
-    <p v-else-if="empty" class="px-4 pt-10 text-center text-[15px] leading-[21px] text-muted-foreground" data-testid="home-empty">No bots yet. Make one in Bosun on your Mac and it shows up here.</p>
+    <p v-else-if="empty" class="px-4 pt-10 text-center text-[15px] leading-[21px] text-muted-foreground" data-testid="home-empty">No bots yet. Make one in Bosun on your computer and it shows up here.</p>
     <div class="h-6" />
   </div>
 </template>

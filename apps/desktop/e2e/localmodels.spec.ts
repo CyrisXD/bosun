@@ -11,7 +11,7 @@ interface Row {
   model?: string
 }
 
-test('a model served on this Mac is a model source by itself, picked in the run menu, and costs nothing', async () => {
+test('a model served on this computer is a model source by itself, picked in the run menu, and costs nothing', async () => {
   // A stand-in Ollama: one model with its context, and the Messages API.
   const ollama = createServer((req, res) => {
     let body = ''
@@ -37,7 +37,7 @@ test('a model served on this Mac is a model source by itself, picked in the run 
     // Found by itself: a source on the Local engines page, nothing to add.
     const sources = page.getByTestId('model-sources')
     const ollamaRow = sources.locator('[data-testid="model-source"][data-kind="local"][data-id="ollama"]')
-    await expect(ollamaRow).toContainText('Ollama on this Mac')
+    await expect(ollamaRow).toContainText('Ollama on this computer')
     await expect(ollamaRow.getByTestId('model-source-detail')).toHaveText('Running · 2 models')
     // Splash is there but not answering: it can be started (never from a test, which says so).
     const splashRow = sources.locator('[data-testid="model-source"][data-id="splash"]')
@@ -50,16 +50,16 @@ test('a model served on this Mac is a model source by itself, picked in the run 
     await page.locator('[data-testid="bot-row"][data-bot="Local"]').click()
     await page.getByTestId('quick-run').click()
     const menu = page.getByTestId('quick-run-menu')
-    await expect(menu.getByTestId('quick-model-group')).toHaveText(['Claude subscription', 'On this Mac · Ollama'])
+    await expect(menu.getByTestId('quick-model-group')).toHaveText(['Claude subscription', 'On this computer · Ollama'])
     const qwen = menu.locator('[data-model="qwen3-coder:30b"][data-source="ollama"]')
     await expect(qwen).toContainText(/\d+K context/)
     await shot(page, 'run-picker-groups.png')
     // Tabs narrow the list to one kind of place before searching.
     const tabs = menu.getByTestId('quick-model-tabs').getByRole('tab')
-    await expect(tabs).toHaveText(['All', 'Sign-in', 'This Mac'])
+    await expect(tabs).toHaveText(['All', 'Sign-in', 'This computer'])
     await menu.locator('[data-tab="local"]').click()
     await expect(menu.locator('[data-tab="local"]')).toHaveAttribute('aria-selected', 'true')
-    await expect(menu.getByTestId('quick-model-group')).toHaveText(['On this Mac · Ollama'])
+    await expect(menu.getByTestId('quick-model-group')).toHaveText(['On this computer · Ollama'])
     await menu.locator('[data-tab="local"]').press('ArrowLeft')
     await expect(menu.locator('[data-tab="signin"]')).toBeFocused()
     await expect(menu.getByTestId('quick-model-group')).toHaveText(['Claude subscription'])
@@ -69,7 +69,7 @@ test('a model served on this Mac is a model source by itself, picked in the run 
     await expect.poll(() => rpc<Row & { source: string | null }>('bot.get', { id: bot.id })).toMatchObject({ source: 'ollama', model: 'qwen3-coder:30b' })
     await expect(page.getByTestId('quick-run')).toHaveAttribute('data-source', 'ollama')
     // Where it runs is on the chip, not only in a tooltip.
-    await expect(page.getByTestId('quick-run').getByTestId('run-source')).toHaveText('Ollama on this Mac')
+    await expect(page.getByTestId('quick-run').getByTestId('run-source')).toHaveText('Ollama on this computer')
     await page.keyboard.press('Escape')
 
     // A bot on it answers from the local model, and the turn costs nothing.

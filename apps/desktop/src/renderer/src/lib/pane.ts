@@ -2,14 +2,16 @@
 //
 // The owner can open more tabs. The host knows one page per bot: the active tab's. A bot's tools
 // act on the active tab, a page a bot opens loads there, and switching tabs tells the host where
-// the pane is now. The other tabs are this app's own and live until they are closed.
+// the pane is now. The other tabs are this app's own and live until they are closed. They are
+// kept across a restart: each comes back with its title and loads again when it is brought to
+// the front, through the host like any address the owner types.
 //
 // The host holds what each pane should show; this file follows it. A pane that is open has a
 // live browser here even while its bot is not on screen, so the bot can still read its page or
 // take a picture of it: a bot's tool asks the host, the host queues a request, and this app
 // takes it, carries it out in the pane's browser and answers.
 import type { Pane, PaneRequest } from '@bosun/client'
-import { reactive } from 'vue'
+import { reactive, watch } from 'vue'
 import { type HostConn, app, attention, onChanged, selectedBot, selectedHost, setView } from '../store'
 import { APP_DEVICE, shown, toHost, toLoad } from './paneUrl'
 
@@ -44,6 +46,8 @@ export interface LivePane {
   shownRev: number
   /** A new tab with nothing loaded yet. */
   blank?: boolean
+  /** A tab from before a restart: the address it opens when it comes to the front. */
+  asleep?: string
 }
 
 /** Open tabs of this app's panes, by tab key: `host:bot` for a pane's first tab, `host:bot#n` for more. */
@@ -72,6 +76,69 @@ const deviceOrigin = (src: string): string => {
   }
 }
 
+// ---- tabs kept across restarts ----
+
+interface SavedTabs {
+  list: { address: string; title: string }[]
+  active: number
+}
+const SAVED = 'bosun.paneTabs'
+/** Each bot's tabs as last seen, by `host:bot`. Only bots with two or more are in it. */
+const saved: Record<string, SavedTabs> = (() => {
+  try {
+    const v: unknown = JSON.parse(localStorage.getItem(SAVED) ?? '{}')
+    return v && typeof v === 'object' ? (v as Record<string, SavedTabs>) : {}
+  } catch {
+    return {}
+  }
+})()
+/** Sample data and trials keep nothing. */
+const keeps = (): boolean => !app.demo && !app.trial
+function remember(): void {
+  if (!keeps()) return
+  for (const [bk, t] of Object.entries(tabs)) {
+    const host = app.hosts.find((h) => bk.startsWith(`${h.key}:`))
+    const list = t.list.flatMap((k) => {
+      const e = panes[k]
+      const address = e?.asleep ?? (e && host && e.url ? shown(host, e.url) : '')
+      return e && address ? [{ key: k, address, title: e.title }] : []
+    })
+    if (list.length > 1) saved[bk] = { list: list.map(({ address, title }) => ({ address, title })), active: Math.max(0, list.findIndex((x) => x.key === t.active)) }
+    else delete saved[bk]
+  }
+  localStorage.setItem(SAVED, JSON.stringify(saved))
+}
+/** A bot's pane is seen for the first time since the app started: its other tabs come back, asleep. */
+function wake(host: HostConn, pane: Pane): { list: string[]; active: string } {
+  const bk = botKey(host, pane.bot_id)
+  const was = keeps() ? saved[bk] : undefined
+  const list = Array.isArray(was?.list) ? was.list.filter((x) => x && typeof x.address === 'string' && x.address) : []
+  if (list.length < 2) return { list: [bk], active: bk }
+  const front = Math.min(Math.max(0, Number(was?.active) || 0), list.length - 1)
+  const keys = list.map((x, i) => {
+    if (i === front) return bk
+    const key = `${bk}#${++tabSeq}`
+    panes[key] = {
+      key,
+      hostKey: host.key,
+      botId: pane.bot_id,
+      pane: { bot_id: pane.bot_id, open: true, url: '', src: 'about:blank', title: '', rev: pane.rev },
+      url: '',
+      title: String(x.title || x.address),
+      loading: false,
+      failed: '',
+      errors: [],
+      canBack: false,
+      canForward: false,
+      shownRev: pane.rev,
+      blank: true,
+      asleep: x.address,
+    }
+    return key
+  })
+  return { list: keys, active: bk }
+}
+
 function place(host: HostConn, pane: Pane): void {
   // Another machine's host may not point this computer's browser at this computer's own
   // servers: only at one the owner opened here first.
@@ -81,9 +148,14 @@ function place(host: HostConn, pane: Pane): void {
   if (!pane.open) {
     for (const k of tabs[bk]?.list ?? [bk]) delete panes[k]
     delete tabs[bk]
+    // A closed pane has no tabs to bring back.
+    if (keeps() && saved[bk]) {
+      delete saved[bk]
+      localStorage.setItem(SAVED, JSON.stringify(saved))
+    }
     return
   }
-  const t = (tabs[bk] ??= { list: [bk], active: bk })
+  const t = (tabs[bk] ??= wake(host, pane))
   const key = t.active
   const old = panes[key]
   if (old) {
@@ -150,6 +222,13 @@ export function switchTab(host: HostConn, botId: string, key: string): void {
   e.shownRev = rev
   e.pane = { ...e.pane, rev }
   t.active = key
+  // A tab from before a restart loads now, as if its address were typed.
+  if (e.asleep) {
+    const address = e.asleep
+    e.asleep = undefined
+    void openInPane(host, botId, address).then((wrong) => wrong && (e.failed = wrong))
+    return
+  }
   reportTab(host, e)
 }
 
@@ -261,3 +340,14 @@ onChanged((hostKey, topic) => {
   // After a reconnect the host may have changed its mind about any pane.
   if (topic === '*') for (const p of Object.values(panes)) if (p.hostKey === hostKey && isFront(p)) void syncPane(host, p.botId)
 })
+
+// Tabs and where they are, written down a moment after they change.
+let saving = 0
+watch(
+  () => Object.entries(tabs).map(([bk, t]) => [bk, t.active, ...t.list.map((k) => `${panes[k]?.asleep ?? panes[k]?.url ?? ''}\n${panes[k]?.title ?? ''}`)]),
+  () => {
+    window.clearTimeout(saving)
+    saving = window.setTimeout(remember, 300)
+  },
+  { deep: true },
+)

@@ -47,6 +47,11 @@ button {
 .no-drag {
   -webkit-app-region: no-drag;
 }
+/* The strip above the sidebar is room for a Mac's window buttons, which sit on the page. Other
+   systems draw their own title bar, so there it is only a little air. */
+html:not([data-platform='darwin']) .lights {
+  height: 8px;
+}
 
 /* Focus never draws the system's outline: fields show it as a stronger border (their own
    `focus:border-ring`), and a control reached by keyboard gets a quiet fill. */

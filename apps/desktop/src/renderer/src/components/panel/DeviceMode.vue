@@ -22,7 +22,7 @@ const busy = ref('')
 const error = ref('')
 const text = ref('')
 
-const platforms = computed<SimPlatform[]>(() => (status.value ? [status.value.ios, status.value.android] : []))
+const platforms = computed<SimPlatform[]>(() => (status.value ? [status.value.ios, status.value.android].filter((p) => p.state !== 'absent') : []))
 const devices = computed<SimDevice[]>(() => platforms.value.flatMap((p) => p.devices))
 /** The agent's device, else a booted one, else the first. */
 const pick = computed(() => {
@@ -38,7 +38,7 @@ const needsSetup = computed(() => {
 })
 /** Nothing to show at all: no Xcode and no Android tools, or nothing set up yet. */
 const missing = computed(() => (status.value && !devices.value.length ? platforms.value : []))
-// The stream is on the host's own 127.0.0.1: only this Mac's app can open it.
+// The stream is on the host's own 127.0.0.1: only this computer's app can open it.
 const stream = computed(() => (host.value?.local && view.value?.id === pick.value ? view.value.stream_url : ''))
 const input = computed(() => !!view.value?.input && view.value.id === pick.value)
 

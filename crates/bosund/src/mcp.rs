@@ -590,6 +590,10 @@ pub async fn call_tool(d: &Arc<Daemon>, ctx: &TurnCtx, name: &str, args: Value) 
             let mut out = String::new();
             for p in [&st.ios, &st.android] {
                 let label = if p.platform == "ios" { "iOS simulators" } else { "Android emulators" };
+                if p.state == "absent" {
+                    out.push_str(&format!("{label}: not on this computer. {}\n", p.reason));
+                    continue;
+                }
                 if p.state == "unavailable" || (p.state == "setup" && p.devices.is_empty()) {
                     out.push_str(&format!(
                         "{label}: not available. {} The owner can set it up in Settings, Tools.\n",

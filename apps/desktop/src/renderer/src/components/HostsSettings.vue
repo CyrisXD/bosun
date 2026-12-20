@@ -3,8 +3,8 @@
 // Mac is always there; others are added over SSH ("Add a server", which installs Bosun there) or
 // from a pairing link copied on that machine. Each other host has a red X: its dialog removes the
 // connection, or for a server added over SSH also stops Bosun there or removes it completely. Devices
-// (`part="devices"`): the devices paired with this Mac, each with its own access that can be taken
-// away, and pairing another one by picking how it reaches this Mac (Tailscale, or this network).
+// (`part="devices"`): the devices paired with this computer, each with its own access that can be taken
+// away, and pairing another one by picking how it reaches this computer (Tailscale, or this network).
 // Nothing is typed.
 import type { Device, NetworkOption, NetworkStatus } from '@bosun/client'
 import { UiButton } from '@bosun/ui'
@@ -43,7 +43,7 @@ async function add(): Promise<void> {
   }
 }
 
-// ---- servers this Mac installed over SSH: stop and remove them there ----
+// ---- servers this computer installed over SSH: stop and remove them there ----
 watch(() => local.value?.state, (s) => void (props.part === 'hosts' && s === 'open' && loadServers()), { immediate: true })
 const serverOf = (id?: string): Server | null => (id ? flow.servers.find((s) => s.host_id === id) ?? null : null)
 /** Bosun there is older than on this computer: a server added from here is updated from here. */
@@ -56,7 +56,7 @@ function update(server: Server): void {
 const removing = ref('')
 const removingHost = computed(() => app.hosts.find((h) => h.key === removing.value) ?? null)
 
-// ---- how other devices reach this Mac ----
+// ---- how other devices reach this computer ----
 const net = ref<NetworkStatus | null>(null)
 const choice = ref('')
 const chosen = computed(() => net.value?.options.find((o) => o.ip === choice.value) ?? null)
@@ -82,7 +82,7 @@ async function stopListening(): Promise<void> {
   net.value = (await local.value?.client.call('host.listen', { ip: null }).catch((e: Error) => ((note.value = e.message), null))) ?? net.value
 }
 
-// ---- a link for this Mac: works once, for 15 minutes ----
+// ---- a link for this computer: works once, for 15 minutes ----
 const making = ref(false)
 const note = ref('')
 const made = ref<{ link: string; expires_at: number; loopback_only: boolean; warning: string | null } | null>(null)
@@ -118,7 +118,7 @@ async function copyLink(): Promise<void> {
   note.value = 'Copied.'
 }
 
-// ---- devices paired with this Mac ----
+// ---- devices paired with this computer ----
 const devices = computed(() => local.value?.devices ?? [])
 /** The device whose "Revoke" waits for a second click. */
 const revoking = ref('')
@@ -146,8 +146,8 @@ async function revoke(d: Device): Promise<void> {
       <div v-for="h in app.hosts" :key="h.key" :class="ROW" data-testid="host-row" :data-host="h.info?.name" :data-state="h.state">
         <i class="size-1.5 shrink-0 rounded-full" :class="h.state === 'open' ? 'bg-success' : h.state === 'unauthorized' ? 'bg-destructive' : 'bg-faint-foreground'" />
         <span class="min-w-0 flex-1 truncate">{{ h.info?.name ?? h.url.replace(/^wss?:\/\/|\/rpc$/g, '') }}</span>
-        <span class="shrink-0 truncate text-[13px] text-muted-foreground">{{ [h.local ? 'This Mac' : h.url.replace(/^wss?:\/\/|\/rpc$/g, ''), STATE[h.state]].join(' · ') }}</span>
-        <span v-if="managedHere(h)" class="shrink-0 text-[13px] text-success" data-testid="host-managed" title="Bosun on this Mac can manage its agents">Managed here</span>
+        <span class="shrink-0 truncate text-[13px] text-muted-foreground">{{ [h.local ? 'This computer' : h.url.replace(/^wss?:\/\/|\/rpc$/g, ''), STATE[h.state]].join(' · ') }}</span>
+        <span v-if="managedHere(h)" class="shrink-0 text-[13px] text-success" data-testid="host-managed" title="Bosun on this computer can manage its agents">Managed here</span>
         <span v-else-if="linkErrors[h.key]" class="shrink-0 cursor-help text-[13px] text-warning" data-testid="host-link-error" :title="linkErrors[h.key]">Not managed here</span>
         <template v-if="older(h)">
           <UiButton v-if="serverOf(h.info?.id)" size="xs" data-testid="host-update" :title="`Bosun there is ${h.info?.version}. Install ${local?.info?.version} over it; its chats and settings stay.`" @click="update(serverOf(h.info?.id)!)">Update</UiButton>
@@ -174,7 +174,7 @@ async function revoke(d: Device): Promise<void> {
     <RemoveHostDialog :host="removingHost" :server="serverOf(removingHost?.info?.id)" @close="removing = ''" />
   </SettingsGroup>
 
-    <SettingsGroup v-if="part === 'devices' && local" title="Devices paired with this Mac" hint="Phones and computers that can use this Mac's agents. Each has its own access.">
+    <SettingsGroup v-if="part === 'devices' && local" title="Devices paired with this computer" hint="Phones and computers that can use this computer's agents. Each has its own access.">
       <p v-if="!devices.length" :class="EMPTY" data-testid="devices-empty">None yet. Pair one below.</p>
       <div v-else :class="LIST" data-testid="devices">
         <div v-for="d in devices" :key="d.id" :class="ROW" data-testid="device-row" :data-device="d.name" :data-online="d.online">
@@ -194,7 +194,7 @@ async function revoke(d: Device): Promise<void> {
 
     <SettingsGroup v-if="part === 'devices' && local" title="What paired devices may do">
       <div :class="LIST">
-        <SettingsRow label="Allow shells from paired devices" hint="A paired phone or computer may open an interactive terminal on this Mac. Off: only this Mac opens one. Run commands from project settings are not affected.">
+        <SettingsRow label="Allow shells from paired devices" hint="A paired phone or computer may open an interactive terminal on this computer. Off: only this computer opens one. Run commands from project settings are not affected.">
           <input
             type="checkbox" class="switch" :checked="local.settings?.device_shells === true" aria-label="Allow shells from paired devices" data-testid="device-shells"
             @change="setDeviceShells(($event.target as HTMLInputElement).checked)" />
@@ -202,8 +202,8 @@ async function revoke(d: Device): Promise<void> {
       </div>
     </SettingsGroup>
 
-    <SettingsGroup v-if="part === 'devices' && local" title="Pair a phone or another computer" hint="Pick how it will reach this Mac. Bosun listens there for paired devices only.">
-      <div v-if="net" class="flex flex-col gap-2" role="radiogroup" aria-label="How it reaches this Mac" data-testid="pair-options">
+    <SettingsGroup v-if="part === 'devices' && local" title="Pair a phone or another computer" hint="Pick how it will reach this computer. Bosun listens there for paired devices only.">
+      <div v-if="net" class="flex flex-col gap-2" role="radiogroup" aria-label="How it reaches this computer" data-testid="pair-options">
         <button
           v-for="o in net.options" :key="o.ip" type="button" role="radio" :aria-checked="o.ip === choice" data-testid="pair-option" :data-kind="o.kind"
           class="flex items-start gap-3 rounded-xl border px-3.5 py-3 text-left transition-colors" :class="o.ip === choice ? 'border-ring bg-accent' : 'border-border hover:bg-accent/50'"
@@ -229,17 +229,17 @@ async function revoke(d: Device): Promise<void> {
           <UiButton v-if="net.tailscale === 'missing'" size="sm" @click="openTailscale">Get Tailscale</UiButton>
           <UiButton size="sm" variant="ghost" data-testid="pair-recheck" @click="loadNet">Check again</UiButton>
         </div>
-        <p v-if="!net.options.length && net.tailscale === 'running'" :class="EMPTY">This Mac has no address other devices can reach right now.</p>
+        <p v-if="!net.options.length && net.tailscale === 'running'" :class="EMPTY">This computer has no address other devices can reach right now.</p>
         <p v-if="net.error" class="text-[13px] text-destructive" data-testid="pair-net-error">{{ net.error }}</p>
         <div class="flex items-center gap-3 pt-1">
           <UiButton variant="primary" :disabled="!chosen || making" data-testid="pair-make" @click="makeLink">
             <LoaderCircle v-if="making" :size="14" class="animate-spin motion-reduce:animate-none" />{{ made ? 'Make a new code' : 'Show pairing code' }}
           </UiButton>
-          <span v-if="listeningOn" class="min-w-0 flex-1 truncate text-[13px] text-muted-foreground" data-testid="pair-listening">Paired devices reach this Mac at {{ listeningOn.address }}.</span>
+          <span v-if="listeningOn" class="min-w-0 flex-1 truncate text-[13px] text-muted-foreground" data-testid="pair-listening">Paired devices reach this computer at {{ listeningOn.address }}.</span>
           <UiButton v-if="listeningOn" size="sm" variant="ghost" data-testid="pair-stop" @click="stopListening">Stop</UiButton>
         </div>
       </div>
-      <p v-else :class="EMPTY">Looking for this Mac's addresses…</p>
+      <p v-else :class="EMPTY">Looking for this computer's addresses…</p>
       <div v-if="made && code" class="mt-3 flex items-start gap-4 rounded-xl border border-border p-4" data-testid="pair-card">
         <svg :viewBox="`0 0 ${code.size} ${code.size}`" class="size-40 shrink-0 rounded-md" shape-rendering="crispEdges" role="img" aria-label="QR code of the pairing link" data-testid="pair-qr">
           <rect :width="code.size" :height="code.size" fill="#fff" />

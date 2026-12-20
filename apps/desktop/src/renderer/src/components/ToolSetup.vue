@@ -26,7 +26,7 @@ const removing = ref('')
 const busy = ref('')
 
 const simState = ref<SimStatus | null>(null)
-const simList = computed(() => (props.tool || !simState.value ? [] : [simState.value.ios, simState.value.android]))
+const simList = computed(() => (props.tool || !simState.value ? [] : [simState.value.ios, simState.value.android].filter((p) => p.state !== 'absent')))
 const simName = (platform: string): string => (platform === 'ios' ? 'iOS Simulator' : 'Android Emulator')
 async function loadSims(): Promise<void> {
   simState.value = (await host.value?.client.call('sim.status').catch(() => null)) ?? simState.value

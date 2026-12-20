@@ -3,6 +3,7 @@
 // and its top row at the chat header's height: the mode icons, the open mode's tools (teleported
 // into `#panel-head`: the browser's address, file tabs, the terminal tabs) and the expand button.
 // A mode's small extra (the Overview's filter) goes in `#panel-head-end`, beside expand.
+import { keys } from '../../lib/keys'
 import { Maximize2, Minimize2 } from 'lucide-vue-next'
 import { computed, ref, watch } from 'vue'
 import { slot } from '../../lib/pane'
@@ -67,7 +68,7 @@ watch(
           <div id="panel-head-end" class="no-drag flex shrink-0 items-center" />
           <button
             type="button" class="no-drag grid size-7 shrink-0 place-items-center rounded-md text-muted-foreground hover:bg-accent hover:text-foreground focus-visible:bg-accent focus-visible:outline-none"
-            :aria-label="app.panelExpanded ? 'Give the chat its room back' : 'Give the panel the whole window'" :title="app.panelExpanded ? 'Back to the chat (⌘⇧.)' : 'Whole window (⌘⇧.)'"
+            :aria-label="app.panelExpanded ? 'Give the chat its room back' : 'Give the panel the whole window'" :title="app.panelExpanded ? `Back to the chat (${keys('⌘⇧.')})` : `Whole window (${keys('⌘⇧.')})`"
             :aria-pressed="app.panelExpanded" data-testid="panel-expand" @click="toggleExpanded">
             <Minimize2 v-if="app.panelExpanded" :size="14" :stroke-width="1.75" />
             <Maximize2 v-else :size="14" :stroke-width="1.75" />

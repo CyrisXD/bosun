@@ -2,6 +2,7 @@ import { mount } from '@vue/test-utils'
 import { afterEach, beforeEach, expect, test, vi } from 'vitest'
 import { nextTick } from 'vue'
 import { ApprovalCard, DecisionCard, cardFailed } from '../index'
+import SignInCard from './SignInCard.vue'
 
 beforeEach(() => vi.useFakeTimers())
 afterEach(() => vi.useRealTimers())
@@ -85,4 +86,20 @@ test('a question the owner replied to instead shows that, with no buttons', () =
   const card = mount(DecisionCard, { props: { cardId: 'card_q', question: 'Who gets the skills?', options: ['Game Lead', 'Concept Artist'], answer: 'skipped' } })
   expect(card.findAll('button')).toHaveLength(0)
   expect(card.text()).toContain('You replied instead')
+})
+
+test('a sign-in card that warns ahead of time says how long is left and can wait', async () => {
+  const card = mount(SignInCard, { props: { cardId: 'card_s', agent: 'Claude Code', name: '', answer: null, daysLeft: 9 } })
+  expect(card.text()).toContain('Sign-in ends soon')
+  expect(card.get('[data-testid="signin-card-text"]').text()).toContain('ends in 9 days')
+  expect(card.get('[data-testid="signin-stop"]').text()).toBe('Not now')
+  await card.get('[data-testid="signin-again"]').trigger('click')
+  expect(card.emitted('answer')).toEqual([['card_s', 'signin']])
+  await card.setProps({ answer: 'signed_in' })
+  expect(card.get('[data-testid="signin-answer"]').text()).toBe('Signed in again, good for another year')
+
+  // Without days left it is the signed-out card, as before.
+  const out = mount(SignInCard, { props: { cardId: 'card_t', agent: 'Claude Code', name: '', answer: null } })
+  expect(out.text()).toContain('Signed out')
+  expect(out.get('[data-testid="signin-stop"]').text()).toBe('Stop')
 })

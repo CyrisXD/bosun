@@ -114,68 +114,89 @@ switch were already built.
 
 ## Phase 5: ship the VM experience we built
 
-1. **Ship our patched microsandbox** (the build that gives memory back to the machine) from our
-   own GitHub release.
+Built 2026-12-20 (see `docs/STATUS.md`). Left for the owner: publish the patched build
+(`sh third_party/microsandbox/build.sh publish`, once the repo is public).
+
+1. [x] **Ship our patched microsandbox** (the build that gives memory back to the machine) from
+   our own GitHub release.
    - "Set up" installs it, with checksums.
    - Track upstream issue #1938 and switch back to stock once it ships there.
    - It is Apache-2.0; keep its licence and our patch in the repo.
-2. **Browser tabs kept across restarts** for VM and computer browsers.
-3. **Setup-token expiry.** Show a card 14 days before the year runs out, and "Sign in again"
+2. [x] **Browser tabs kept across restarts** for VM and computer browsers.
+3. [x] **Setup-token expiry.** Show a card 14 days before the year runs out, and "Sign in again"
    then redoes it in one step.
-4. Linux: VMs on KVM run end to end on a real Linux machine.
+4. [x] Linux: VMs on KVM run end to end on a real Linux machine (Ubuntu 26.04 arm64 with KVM:
+   Set up installed the runtime, and a VM was made, got its agents and ran Claude Code up to
+   its sign-in card). Not run on x86_64.
 
 ## Phase 6: Linux desktop parity
 
-- Run the packaged app on a real Linux desktop (Ubuntu 24.04 or later and Fedora, x64 and
-  arm64), not only in containers.
-- Vault key: libsecret (GNOME Keyring or KWallet) when present, else the 0600 key file
-  (as today).
-- Cookie import on Linux: Chromium browsers there seal cookies with a key from libsecret or
-  the fixed "peanuts" key. Today import is macOS only.
-- Simulators: Android only on Linux. The iOS cards are hidden.
-- Look and feel: no traffic lights, a window menu, and a tray icon where the desktop has one.
+Built 2026-12-20 and looked at on Ubuntu 26.04 (arm64, GNOME). Not looked at: Fedora, x86_64 on
+a real desktop, KWallet.
+
+- [x] Run the packaged app on a real Linux desktop (Ubuntu 26.04 arm64; x64 and Fedora only in
+  containers).
+- [x] Vault key: the desktop's keyring (GNOME Keyring or KWallet) when present, else the 0600
+  key file.
+- [x] Cookie import on Linux: both the keyring key and the fixed "peanuts" key.
+- [x] Simulators: Android only on Linux. The iOS cards are hidden.
+- [x] Look and feel: no traffic lights, the desktop's title bar, the menu behind Alt. No tray
+  icon (see `docs/DECISIONS.md`).
 
 ## Phase 7: real-use test pass
 
 A checklist run with real accounts (the owner signs in; I prepare each step and check the result):
 
-1. Vault key in the Keychain (and libsecret on Linux).
-2. Cookie import from a real browser profile.
-3. Start at login (launchd, systemd).
+1. Vault key in the Keychain (and libsecret on Linux). *Linux done 2026-12-20: GNOME Keyring on
+   Ubuntu 26.04 (`BOSUN_SMOKE_KEYRING=1`). macOS: open Settings › Vault on the packaged app and
+   add an entry; macOS asks for the login password once.*
+2. Cookie import from a real browser profile. *Linux done 2026-12-20: Chromium 159 (snap), both
+   key kinds. macOS: Settings › Vault › Import cookies, pick a Chrome profile and a site.*
+3. Start at login (launchd, systemd). *Settings › General › Start Bosun at login, then log out
+   and in: `bosun rpc host.info` answers with the app closed.*
 4. A full connector sign-in with a real account (Linear or Notion).
 5. Usage and cost against a real provider (an OpenRouter key; compare with OpenRouter's own page).
 6. Interactive Claude Code workers on a real project, from start to PR.
 7. One Bosun across servers: link a real server and make, message and change an agent there
    from this Mac's main agent.
-8. A sandboxed agent and a VM agent doing a real task each.
-9. A local model (Ollama) as an agent for a real chat.
+8. A sandboxed agent and a VM agent doing a real task each. *Up to the sign-in card done on
+   macOS and on Ubuntu with KVM; the task itself needs the owner's Claude sign-in.*
+9. A local model (Ollama) as an agent for a real chat. *Ollama is installed on the Mac with no
+   model: `ollama pull qwen2.5:0.5b`, then the first run's "A model on this computer".*
 10. Phone app: pair, chat, cards, coming back after sleep.
 
 Every failure is fixed before launch, or written in the release notes as a known issue.
 
 ## Phase 8: usage count and crash reports
 
-1. **Anonymous usage count.** Once a day, the app sends a random install id (not tied to the
-   person or machine), the app version, the OS and arch, and nothing else. It goes to a small
-   Cloudflare Worker on our domain that only counts. The update check from phase 2 can carry it,
-   so there is one request, not two.
+Built 2026-12-20 (see `docs/STATUS.md`). Left for the owner: deploy the launch page so the
+count has somewhere to go.
+
+1. [x] **Anonymous usage count.** Once a day, the app sends a random install id (not tied to
+   the person or machine), the app version, the OS and arch, and nothing else, to the launch
+   page's own server, which only counts.
    - Off with one switch in Settings > General, which says exactly what is sent.
-   - The README and a privacy note say the same.
-2. **Crash reports, opt-in, through GitHub issues.**
+   - The README and `docs/PRIVACY.md` say the same.
+2. [x] **Crash reports, opt-in, through GitHub issues.**
    - After a crash or an error screen, "Report this" builds an issue body: version, OS, what
-     happened, and the last lines of the app and daemon logs, with secrets and paths redacted.
+     happened, and the last lines of the daemon log, with secrets and paths redacted.
    - The person sees and edits the whole text before it opens as a new issue in the browser.
      Nothing is sent automatically.
    - Electron's crash dumps stay local; the report names where they are.
 
 ## Phase 9: launch
 
-1. The BETA label everywhere, and an About window with version, licence and links.
-2. README: what Bosun is, screenshots, the teaser, install steps for macOS and Linux, the
+Prepared 2026-12-20. The steps that publish something are the owner's.
+
+1. [x] The BETA label, and About with version, licence and links.
+2. [x] README: what Bosun is, a screenshot, the teaser, install steps for macOS and Linux, the
    first-open steps for the unsigned Mac build, privacy, build from source, contributing.
-3. The launch page (bosun.sudolabs.nz) gets download buttons that point at the latest release.
-4. Make the repo public, then issue templates (bug, feature) that the crash report fills.
-5. Tag `v0.1.0-beta.1`, let CI build, check the files on clean machines, then publish.
+3. [x] The launch page (bosun.sudolabs.nz) has a download button for after the launch
+   (`LAUNCHED=1`).
+4. [ ] **Owner:** make the repo public. [x] Issue templates (bug, idea) are in place.
+5. [ ] **Owner:** publish the patched microsandbox (`sh third_party/microsandbox/build.sh publish`),
+   tag `v0.1.0-beta.1`, let CI build, check the files on clean machines, publish the release,
+   then set `LAUNCHED=1` and deploy the launch page.
 
 ## Parked (decide later)
 

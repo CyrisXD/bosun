@@ -1,0 +1,51 @@
+name: Bug report
+description: Something in Bosun is broken or behaves wrongly.
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for the report. In the app, **Settings › General › Report a problem** fills most of this in for you.
+        Issues are public: take out anything private.
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened
+      description: What went wrong, and what you expected instead.
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: What I was doing
+      description: The steps that lead to it, if you know them.
+  - type: input
+    id: version
+    attributes:
+      label: Bosun version
+      description: Settings › General › Version.
+      placeholder: 0.1.0-beta.1
+    validations:
+      required: true
+  - type: dropdown
+    id: os
+    attributes:
+      label: System
+      options:
+        - macOS (Apple silicon)
+        - Linux x64
+        - Linux arm64
+        - Other
+    validations:
+      required: true
+  - type: input
+    id: agent
+    attributes:
+      label: Agent
+      description: What runs the agent, if it matters (Claude Code, OpenRouter, a local model, Codex, Antigravity).
+  - type: textarea
+    id: log
+    attributes:
+      label: The end of the daemon log
+      description: "`~/.bosun/logs/bosund.log`. Take out keys, tokens and anything private."
+      render: text

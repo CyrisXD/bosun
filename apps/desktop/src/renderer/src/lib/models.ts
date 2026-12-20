@@ -1,5 +1,5 @@
 // What a bot can run, for the model menus: per agent, the models it runs grouped by where they
-// run (its sign-in, a server on this Mac, OpenRouter, an API key) and the thinking levels each
+// run (its sign-in, a server on this computer, OpenRouter, an API key) and the thinking levels each
 // takes, as the daemon finds them. The list is a help, never a limit: any name can still be typed.
 import { reactive } from 'vue'
 import type { ModelGroup, ServedModel } from '@bosun/client'
@@ -51,12 +51,12 @@ export function choicesOf(host: HostConn | null | undefined, harness: string, so
 
 const LOCAL: Record<string, string> = { ollama: 'Ollama', splash: 'Splash', lmstudio: 'LM Studio' }
 
-/** Where a bot's model runs, short, so it is never hidden: "OpenRouter", "Splash on this Mac",
+/** Where a bot's model runs, short, so it is never hidden: "OpenRouter", "Splash on this computer",
  * "Anthropic API key". `''` on the agent's own sign-in. */
 export function sourceName(host: HostConn | null | undefined, harness: string, source: string | null | undefined): string {
   if (!source) return ''
   const g = (groupsOf(host, harness) ?? []).find((x) => x.source === source)
-  if (g?.kind === 'local' || LOCAL[source]) return `${g?.label.replace(/^On this Mac · /, '') ?? LOCAL[source] ?? source} on this Mac`
+  if (g?.kind === 'local' || LOCAL[source]) return `${g?.label.replace(/^On this computer · /, '') ?? LOCAL[source] ?? source} on this computer`
   return g?.label ?? 'a model source'
 }
 

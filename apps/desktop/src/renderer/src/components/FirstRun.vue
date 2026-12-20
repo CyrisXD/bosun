@@ -152,7 +152,7 @@ const FIELD = 'selectable h-8 min-w-0 flex-1 rounded-lg border border-input bg-t
       <!-- 1: what Bosun is -->
       <section v-if="step === 1" class="flex flex-col items-center text-center" data-testid="first-run-welcome">
         <BotFace state="idle" :size="88" />
-        <h1 class="mt-6 text-[22px] leading-7 font-semibold">Welcome to Bosun</h1>
+        <h1 class="mt-6 flex items-center gap-2 text-[22px] leading-7 font-semibold">Welcome to Bosun<span class="rounded-md border border-border px-1.5 py-0.5 text-[11px] leading-4 font-medium text-muted-foreground" data-testid="first-run-beta">Beta</span></h1>
         <p class="mt-1 text-muted-foreground">AI agents that work on your own computers, and one app to run them.</p>
         <ul class="mt-7 flex w-full flex-col gap-4 text-left">
           <li class="flex gap-3">
@@ -168,6 +168,9 @@ const FIELD = 'selectable h-8 min-w-0 flex-1 rounded-lg border border-input bg-t
             <span><span class="font-medium">{{ MAIN_BOT.name }}, the main agent.</span> <span class="text-muted-foreground">One agent that sets up and looks after the others. Tell it what you want and it makes the agents for it.</span></span>
           </li>
         </ul>
+        <p class="mt-7 w-full text-left text-[12px] leading-[17px] text-muted-foreground" data-testid="first-run-privacy">
+          Your agents, chats and files stay on your own computers. Once a day Bosun counts this install on its site: a random id, the version and the system, nothing else. Settings › General turns that off.
+        </p>
       </section>
 
       <!-- 2: what runs the agents -->

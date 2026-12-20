@@ -44,5 +44,6 @@ export default {
     executableName: 'bosun-desktop',
     desktop: { entry: { Name: 'Bosun', StartupWMClass: 'Bosun' } },
   },
-  deb: { depends: ['libgtk-3-0', 'libnotify4', 'libnss3', 'libxss1', 'libxtst6', 'xdg-utils', 'libatspi2.0-0', 'libuuid1', 'libsecret-1-0'], recommends: ['git', 'bubblewrap'] },
+  // The package is `bosun`, not this workspace's name; the program stays `bosun-desktop`, beside the `bosun` CLI.
+  deb: { packageName: 'bosun', depends: ['libgtk-3-0', 'libnotify4', 'libnss3', 'libxss1', 'libxtst6', 'xdg-utils', 'libatspi2.0-0', 'libuuid1', 'libsecret-1-0'], recommends: ['git', 'bubblewrap'] },
 }

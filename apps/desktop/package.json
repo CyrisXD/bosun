@@ -1,5 +1,7 @@
 {
   "name": "desktop",
+  "productName": "Bosun",
+  "desktopName": "bosun-desktop.desktop",
   "version": "0.1.0-beta.1",
   "private": true,
   "description": "Run and manage AI coding agents on your own machines",

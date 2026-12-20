@@ -1,6 +1,7 @@
 <script setup lang="ts">
-// One quiet line above the list's buttons when the app has something to say about its own
-// version: a newer one is out or ready, or the daemon still runs the version before an update.
+// One quiet line above the list's buttons when the app has something to say about itself: a
+// newer version is out or ready, the daemon still runs the version before an update, or the
+// window stopped by itself and came back.
 import { UiButton } from '@bosun/ui'
 import { computed, ref } from 'vue'
 import { app, restartAll } from '../store'
@@ -11,6 +12,7 @@ const notice = computed(() => {
   if (u?.status === 'ready' && u.self) return { kind: 'ready', text: `Version ${u.version} is ready.`, action: 'Restart to update' }
   if (u?.status === 'available' && u.url) return { kind: 'available', text: `Version ${u.version} is out.`, action: 'Download' }
   if (app.staleDaemon) return { kind: 'stale', text: asked.value ? 'Replies that are running will stop.' : 'Bosun was updated.', action: asked.value ? 'Restart now' : 'Restart to finish' }
+  if (app.crashed) return { kind: 'crashed', text: 'Bosun stopped and came back.', action: 'Report this' }
   return null
 })
 
@@ -18,7 +20,10 @@ function act(): void {
   const n = notice.value
   if (n?.kind === 'ready') void window.bosunShell.installUpdate()
   else if (n?.kind === 'available') void window.bosunShell.openExternal(app.update!.url!)
-  else if (n?.kind === 'stale') {
+  else if (n?.kind === 'crashed') {
+    app.report = app.crashed
+    app.crashed = ''
+  } else if (n?.kind === 'stale') {
     if (asked.value) void restartAll(true)
     else asked.value = true
   }

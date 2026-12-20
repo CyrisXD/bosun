@@ -1,5 +1,5 @@
 #!/bin/sh
-# This Mac's tailnet, for tests: a Linux machine last seen days ago, a phone (not offered), and the
+# This computer's tailnet, for tests: a Linux machine last seen days ago, a phone (not offered), and the
 # Mac "mac-pro" that the SSH alias m1 reaches.
 cat <<'JSON'
 {"BackendState":"Running","Self":{},"Peer":{

@@ -85,12 +85,14 @@ PORT=$((9222 + N))
 if ! pgrep -f -- "--remote-debugging-port=$PORT( |\$)" >/dev/null; then
   rm -f "$PROFILE"/Singleton*
   cd "$HOME"
+  # The tabs it had when the computer last stopped come back; a new profile starts on an empty page.
+  if [ -n "$(ls -A "$PROFILE/Default/Sessions" 2>/dev/null)" ]; then FIRST="--restore-last-session"; else FIRST="about:blank"; fi
   nohup chromium --no-sandbox --test-type --disable-gpu --disable-dev-shm-usage \
     --no-first-run --no-default-browser-check --password-store=basic \
     --disable-session-crashed-bubble --hide-crash-restore-bubble \
     --window-position=0,0 --window-size=1280,800 --start-maximized \
     --remote-debugging-address=127.0.0.1 --remote-debugging-port=$PORT \
-    --user-data-dir="$PROFILE" about:blank >"$RUN/chromium-$N.log" 2>&1 &
+    --user-data-dir="$PROFILE" "$FIRST" >"$RUN/chromium-$N.log" 2>&1 &
 fi
 i=0
 until [ -S "$VIEW" ]; do

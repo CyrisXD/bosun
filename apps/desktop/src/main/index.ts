@@ -1,17 +1,40 @@
 import { app, BrowserWindow, clipboard, dialog, ipcMain, type IpcMainInvokeEvent, Menu, MenuItem, type MenuItemConstructorOptions, nativeTheme, session, shell, webContents } from 'electron'
-import { existsSync, mkdirSync, writeFileSync } from 'node:fs'
-import { tmpdir } from 'node:os'
-import { basename, join } from 'node:path'
+import { existsSync, mkdirSync, readdirSync, renameSync, rmSync, writeFileSync } from 'node:fs'
+import { homedir, tmpdir } from 'node:os'
+import { basename, dirname, join } from 'node:path'
 import { pathToFileURL } from 'node:url'
 import icon from '../../resources/icon.png?asset'
 import { bosunHome, daemonBinary, ensureLocalDaemon, stopDemoDaemon, stopTrialDaemon, trialAgent, demoWasUsed, stopLocalDaemon, stopOwnDaemon } from './daemon'
 import { loadHosts, saveHosts } from './hosts'
+import { buildReport, issueUrl } from './report'
 import { installService } from './service'
 import { checkForUpdates, installUpdate, updateState, watchUpdates } from './updates'
+import { loadUsage, setUsage, type UsageState, usageSends, watchUsage } from './usage'
 import { APP_VERSION } from './version'
 
 // The main process stays thin: window, deep links, daemon launch. Everything else is in the daemon.
 const started = Date.now()
+
+// Before the first release the app's own data folder (saved hosts, window state) was named after
+// this workspace, "desktop". It is "Bosun" now: a folder from then is taken along, once.
+function adoptOldData(): void {
+  if (process.argv.some((a) => a.startsWith('--user-data-dir'))) return
+  const now = app.getPath('userData')
+  const old = join(dirname(now), 'desktop')
+  if (now === old || existsSync(join(now, 'Local Storage')) || !existsSync(join(old, 'Local Storage'))) return
+  try {
+    // The new folder may be there already (the crash handler makes it before this runs): what
+    // it has stays, everything else moves over.
+    mkdirSync(now, { recursive: true })
+    for (const name of readdirSync(old)) {
+      if (!existsSync(join(now, name))) renameSync(join(old, name), join(now, name))
+    }
+    rmSync(old, { recursive: true, force: true })
+  } catch {
+    // Left where it is: the app starts with fresh window state, and no data of the daemon's is lost.
+  }
+}
+adoptOldData()
 /** The browser pane's own cookie jar and storage, apart from the app's. */
 const PANE_PARTITION = 'persist:bosun-pane'
 /** Under the desktop tests the app stays in the background: no Dock icon, never takes focus. */
@@ -32,6 +55,8 @@ function createWindow(): void {
     backgroundColor: nativeTheme.shouldUseDarkColors ? '#0b0c0e' : '#ffffff',
     titleBarStyle: 'hiddenInset',
     trafficLightPosition: { x: 16, y: 16 },
+    // Linux: the desktop's own title bar, and the menu bar away until Alt is pressed.
+    autoHideMenuBar: true,
     icon,
     show: !QUIET,
     // `webviewTag`: the browser pane. What a pane's page may be is fixed in `will-attach-webview` below.
@@ -108,7 +133,7 @@ handle('bosun:set-badge', (_e, n: unknown) => {
 })
 handle('bosun:stop-demo', () => stopDemoDaemon())
 handle('bosun:stop-trial', () => stopTrialDaemon())
-// Restart everything: this Mac's daemon (and the demo one) stops, then the app starts again and
+// Restart everything: this computer's daemon (and the demo one) stops, then the app starts again and
 // starts a fresh daemon. In development the app reloads instead (electron-vite ends with it).
 // `quiet`: only the daemon starts again and the window reloads (after an update, when no agent is working).
 handle('bosun:restart-all', async (_e, quiet: unknown) => {
@@ -192,7 +217,7 @@ handle('bosun:copied-pair-link', async () => {
   const text = (await clipboard.readText()).trim()
   return /^bosun:\/\/pair\/\S+$/.test(text) ? text : null
 })
-handle('bosun:open-external', (_e, url: string) => {
+function openInBrowser(url: string): void {
   if (!/^https?:/.test(url)) return
   // Tests never open the owner's browser: they read what would have opened.
   if (process.env.BOSUN_E2E) {
@@ -201,7 +226,54 @@ handle('bosun:open-external', (_e, url: string) => {
     return
   }
   void shell.openExternal(url)
+}
+handle('bosun:open-external', (_e, url: string) => openInBrowser(url))
+
+// The count of installs in use (see usage.ts). A development build and the tests count nothing,
+// unless a test names a stand-in site of its own.
+const USAGE_URL = process.env.BOSUN_USAGE_URL ?? 'https://bosun.sudolabs.nz/api/count'
+const USAGE_ACTIVE = Boolean(process.env.BOSUN_USAGE_URL) || (app.isPackaged && !process.env.BOSUN_E2E)
+function usageState(): UsageState {
+  const dir = app.getPath('userData')
+  return { on: loadUsage(dir).on, active: USAGE_ACTIVE, sends: usageSends(dir, APP_VERSION) }
+}
+handle('bosun:usage', () => usageState())
+handle('bosun:set-usage', (_e, on: unknown) => {
+  setUsage(app.getPath('userData'), on === true)
+  return usageState()
 })
+
+// A problem report (see report.ts): drafted here, read and edited by the owner, then opened as a
+// new GitHub issue in their browser. Nothing is sent by the app itself.
+let crashed = ''
+let reloadedAt = 0
+app.on('render-process-gone', (_e, wc, details) => {
+  if (wc.getType() !== 'window' || details.reason === 'clean-exit') return
+  crashed = `Bosun's window stopped by itself (${details.reason}, exit code ${details.exitCode}).`
+  // Bring the window back, but not in a loop.
+  if (Date.now() - reloadedAt < 30_000) return
+  reloadedAt = Date.now()
+  wc.reload()
+})
+/** What the last crash of the window was, told once. */
+handle('bosun:crashed', () => {
+  const was = crashed
+  crashed = ''
+  return was
+})
+handle('bosun:report-draft', (_e, what: unknown, daemon: unknown) =>
+  buildReport({
+    what: typeof what === 'string' ? what.slice(0, 2000) : '',
+    version: APP_VERSION,
+    daemon: typeof daemon === 'string' ? daemon.slice(0, 40) : undefined,
+    os: `${process.platform} ${process.getSystemVersion()}`,
+    arch: process.arch,
+    bosunHome: bosunHome(),
+    userHome: homedir(),
+    dumps: app.getPath('crashDumps'),
+  }),
+)
+handle('bosun:report-open', (_e, title: unknown, body: unknown) => openInBrowser(issueUrl(String(title ?? '').slice(0, 200), String(body ?? '').slice(0, 20_000))))
 handle('bosun:install-service', async () => {
   const bin = daemonBinary(app.getAppPath(), process.resourcesPath)
   if (!bin) return { error: 'Could not find the bosund binary.' }
@@ -429,6 +501,8 @@ void app.whenReady().then(() => {
   }
   createWindow()
   watchUpdates()
+  // Ten minutes in: a person on their first run has had the time to find the switch.
+  if (USAGE_ACTIVE) watchUsage(app.getPath('userData'), USAGE_URL, APP_VERSION, process.env.BOSUN_USAGE_URL ? 500 : 10 * 60_000)
   app.on('activate', () => {
     if (BrowserWindow.getAllWindows().length === 0) createWindow()
   })

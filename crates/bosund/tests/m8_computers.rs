@@ -22,6 +22,29 @@ const MIN: i64 = 60_000;
 
 type Ws = tokio_tungstenite::WebSocketStream<tokio_tungstenite::MaybeTlsStream<tokio::net::TcpStream>>;
 
+/// A web server on this machine for the real desktop's browser, which opens web pages only:
+/// `page(html)` is the address of a page with that body. The container reaches this machine by
+/// Docker's own name for it (`BOSUN_TEST_DOCKER_HOST` names another, such as the bridge's
+/// address on Linux).
+async fn pages() -> impl Fn(&str) -> String {
+    async fn show(
+        q: axum::extract::Query<std::collections::HashMap<String, String>>,
+    ) -> axum::response::Html<String> {
+        axum::response::Html(q.get("h").cloned().unwrap_or_default())
+    }
+    let listener = tokio::net::TcpListener::bind("0.0.0.0:0").await.unwrap();
+    let port = listener.local_addr().unwrap().port();
+    tokio::spawn(async move {
+        let _ = axum::serve(listener, axum::Router::new().route("/", axum::routing::get(show))).await;
+    });
+    let host = std::env::var("BOSUN_TEST_DOCKER_HOST").unwrap_or_else(|_| {
+        if cfg!(target_os = "macos") { "host.docker.internal".into() } else { "172.17.0.1".into() }
+    });
+    move |html: &str| {
+        reqwest::Url::parse_with_params(&format!("http://{host}:{port}/"), [("h", html)]).unwrap().to_string()
+    }
+}
+
 async fn automation_bot(c: &bosun_cli::Client, name: &str) -> Value {
     c.call("bot.create", json!({ "name": name, "colour": "#2fd9c4", "kind": "automation" }))
         .await
@@ -544,7 +567,10 @@ async fn a_real_desktop_is_watched_driven_and_shared() {
     }
 
     // Open a page with two buttons, read it, and post a screenshot.
-    let page = "data:text/html,<title>Hello</title><h1>Hello from Bosun</h1><button id=a style='font-size:40px' onclick=\\\"document.title='A'\\\">Alpha</button> <button id=b style='font-size:40px' onclick=\\\"document.title='B'\\\">Beta</button>";
+    let web = pages().await;
+    let page = web(
+        "<title>Hello</title><h1>Hello from Bosun</h1><button id=a style='font-size:40px' onclick=\"document.title='A'\">Alpha</button> <button id=b style='font-size:40px' onclick=\"document.title='B'\">Beta</button>",
+    );
     let done = say(
         &c,
         chat,
@@ -649,7 +675,9 @@ async fn a_real_desktop_is_watched_driven_and_shared() {
     assert!(!text_of(&done).to_lowercase().contains("cookies and"), "{}", text_of(&done));
 
     // A file the browser downloads reaches the shell only when the daemon carries it across.
-    let link = "data:text/html,<title>Files</title><a id=d download='report.txt' href='data:text/plain,hello-download'>get</a>";
+    let link = web(
+        "<title>Files</title><a id=d download='report.txt' href='data:text/plain,hello-download'>get</a>",
+    );
     say(
         &c,
         chat,
@@ -718,8 +746,12 @@ async fn a_real_desktop_is_watched_driven_and_shared() {
     let snap = h.daemon.sandbox.snapshot(&name, "test").await.unwrap();
     assert_eq!(snap, format!("bosun/snapshot:{name}-test"));
 
-    // Idle: the computer stops and the open screen closes. Its files are there when it starts again.
-    tokio::time::sleep(Duration::from_millis(20)).await;
+    // Idle: the computer stops and the open screen closes. Its files are there when it starts
+    // again, and so is the page its browser was on (the browser writes that down every few seconds).
+    let stays = web("<title>Stays</title>still here");
+    let done = say(&c, chat, &format!(r#"[[show:browser_open {{"url":"{stays}"}}]]"#)).await;
+    assert!(text_of(&done).contains("Opened: Stays"), "{}", text_of(&done));
+    tokio::time::sleep(Duration::from_secs(8)).await;
     assert_eq!(h.daemon.reap_idle_computers().await, 1);
     assert_eq!(h.daemon.sandbox.state(&name).await.unwrap(), State::Stopped);
     assert_eq!(h.daemon.sandbox.state(&screen_box).await.unwrap(), State::Stopped);
@@ -729,8 +761,17 @@ async fn a_real_desktop_is_watched_driven_and_shared() {
         c.call("computer.screen", json!({ "bot_id": robo["id"] })).await.is_err(),
         "watching does not wake it"
     );
-    let done = say(&c, chat, r#"[[show:computer_exec {"command":"cat /data/note.txt"}]] [[show:browser_open {"url":"data:text/html,<title>Back</title>again"}]]"#).await;
+    let back = web("<title>Back</title>again");
+    let done = say(
+        &c,
+        chat,
+        &format!(
+            r#"[[show:computer_exec {{"command":"cat /data/note.txt"}}]] [[show:browser_read {{}}]] [[show:browser_open {{"url":"{back}"}}]]"#
+        ),
+    )
+    .await;
     assert!(text_of(&done).contains("computer_exec → kept"), "{}", text_of(&done));
+    assert!(text_of(&done).contains("still here"), "{}", text_of(&done));
     assert!(text_of(&done).contains("Opened: Back"), "{}", text_of(&done));
     assert_eq!(h.daemon.sandbox.state(&name).await.unwrap(), State::Running);
 
@@ -740,7 +781,8 @@ async fn a_real_desktop_is_watched_driven_and_shared() {
     for (bot, word) in [(&ada, "Apple"), (&ben, "Banana")] {
         c.call("computer.set_mode", json!({ "bot_id": bot["id"], "mode": "team" })).await.unwrap();
         let open = format!(
-            r#"[[show:browser_open {{"url":"data:text/html,<title>{word}</title>{word}"}}]] [[show:computer_exec {{"command":"pwd && echo {word} > mine.txt"}}]]"#
+            r#"[[show:browser_open {{"url":"{}"}}]] [[show:computer_exec {{"command":"pwd && echo {word} > mine.txt"}}]]"#,
+            web(&format!("<title>{word}</title>{word}"))
         );
         let done = say(&c, bot["chat_id"].as_str().unwrap(), &open).await;
         assert!(text_of(&done).contains(&format!("Opened: {word}")), "{}", text_of(&done));
@@ -898,10 +940,13 @@ async fn sign_in_codes_are_filled_without_the_bot_seeing_them() {
     page("<form><input type=password></form>").await;
     let done = say(&c, chat, r#"[[show:browser_fill_code {"vault":"Authed"}]]"#).await;
     assert!(text_of(&done).contains("no one-time code field"), "{}", text_of(&done));
+    let elsewhere = pages().await("<input name=otp>");
     let done = say(
         &c,
         chat,
-        r#"[[do:browser_open {"url":"data:text/html,<input name=otp>"}]] [[show:browser_fill_code {"vault":"Authed"}]]"#,
+        &format!(
+            r#"[[do:browser_open {{"url":"{elsewhere}"}}]] [[show:browser_fill_code {{"vault":"Authed"}}]]"#
+        ),
     )
     .await;
     assert!(text_of(&done).contains("may only be filled in on https://example.com"), "{}", text_of(&done));

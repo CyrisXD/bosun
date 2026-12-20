@@ -2,13 +2,13 @@
 //!
 //! A bot picks an agent, a model and a thinking level. Where the model runs follows from the
 //! pick: the agent's sign-in (the one marked in use on this machine, or a sign-in the bot is
-//! pinned to), a model server on this Mac (found by itself), OpenRouter or an API key. The last
+//! pinned to), a model server on this computer (found by itself), OpenRouter or an API key. The last
 //! three are *model sources*; they still run through Bosun's proxy, so cost, budgets and keeping
 //! keys away from the agent stay as they were.
 //!
 //! Under the hood sign-ins and API sources are still rows of the `accounts` table: a sign-in is a
 //! `login` row of its agent, an API source an `api` row (machine-wide when its agent is empty).
-//! A server on this Mac gets a row of its own the first time a bot runs on it.
+//! A server on this computer gets a row of its own the first time a bot runs on it.
 //!
 //! This module also finds the agents themselves: installed or not, their version, whether a
 //! newer one is out, and who is signed in; and installs or updates them with their own installer.
@@ -406,7 +406,7 @@ impl Daemon {
         })
     }
 
-    /// The account row a server on this Mac runs through, made the first time it is needed.
+    /// The account row a server on this computer runs through, made the first time it is needed.
     pub fn local_source(&self, kind: &str, harness: &str) -> RpcResult<Account> {
         let accounts = self.db.accounts()?;
         let mine = |a: &&Account| a.kind == "api" && a.provider == kind;
@@ -417,7 +417,7 @@ impl Daemon {
             return Ok(a.clone());
         }
         let base = self.local_place(kind);
-        let name = format!("{} on this Mac", crate::localmodels::name_of(kind));
+        let name = format!("{} on this computer", crate::localmodels::name_of(kind));
         let a = Account {
             id: new_id("acct"),
             name,
@@ -498,7 +498,7 @@ impl Daemon {
             groups.push(ModelGroup {
                 source: s.kind.clone(),
                 kind: "local".into(),
-                label: format!("On this Mac · {}", s.name),
+                label: format!("On this computer · {}", s.name),
                 models,
             });
         }
@@ -973,6 +973,7 @@ impl Daemon {
             url: String::new(),
             user_code: String::new(),
             paste: false,
+            days_left: None,
         });
         let Ok(card_id) = card else {
             return After::Stop(format!("{} is not signed in.", agent_name(&bot.harness)));

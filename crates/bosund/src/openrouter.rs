@@ -1,7 +1,7 @@
 //! Sign in with OpenRouter: OpenRouter's own PKCE sign-in gives Bosun a key, which goes straight
 //! into the vault and becomes an API account. The owner never copies a key.
 //!
-//! On this Mac the browser comes back to the daemon (`/openrouter/callback`, local only). From
+//! On this computer the browser comes back to the daemon (`/openrouter/callback`, local only). From
 //! another device the page shows a code instead, which the app sends with `account.signin.code`.
 
 use std::sync::Arc;
@@ -273,7 +273,7 @@ async fn callback(
         )
             .into_response()
     };
-    // Only a browser on this Mac, addressing the daemon by a loopback name (not a rebound one).
+    // Only a browser on this computer, addressing the daemon by a loopback name (not a rebound one).
     let port = d.addr.get().map(|a| a.port()).unwrap_or(0);
     let host = headers.get(axum::http::header::HOST).and_then(|h| h.to_str().ok()).unwrap_or("");
     let host_ok = [format!("localhost:{port}"), format!("127.0.0.1:{port}")].iter().any(|h| h == host);

@@ -49,7 +49,7 @@ watch(
 )
 const why = (l: Level): string | null => (l === 'sandboxed' ? (support.value?.sandboxed ?? null) : l === 'vm' ? (support.value?.vm ?? null) : null)
 
-// The VM level only lacks microsandbox: one button installs it with its own installer.
+// The VM level only lacks microsandbox: one button installs the pinned release, checksums checked.
 const settingUp = ref(false)
 const setupError = ref('')
 async function setUp(): Promise<void> {
@@ -128,7 +128,7 @@ async function addSite(): Promise<void> {
 
     <SettingsGroup
       v-if="level === 'vm'" title="Its computer's size"
-      hint="The most it may use. Memory it isn't using goes back to this Mac. A change applies on its next message, with a quick restart.">
+      hint="The most it may use. Memory it isn't using goes back to this computer. A change applies on its next message, with a quick restart.">
       <template #more>
         <p>About 1 GB is plenty for an agent that chats and runs small scripts. Give it 2 GB if it uses a browser, and 4 GB or more to build and run big projects.</p>
       </template>

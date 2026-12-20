@@ -1,7 +1,7 @@
 <script setup lang="ts">
 // Removing a host, from its red X in Settings → Hosts. Three ways, picked in one dialog:
 // only the connection (nothing changes on that machine), stop Bosun there (its bots and chats
-// stay), or remove Bosun there completely. The last two need a server this Mac installed over
+// stay), or remove Bosun there completely. The last two need a server this computer installed over
 // SSH; removing it completely is confirmed by typing the machine's name.
 import type { Server } from '@bosun/client'
 import { UiButton } from '@bosun/ui'

@@ -3,6 +3,7 @@
 // the files opened from it, as small tabs in the panel's top row. Narrow, the tree sits above the
 // editor; wide, beside it. ⌘P finds a file by name, ⌘S saves. A file the bot or a worker changes
 // reloads by itself when its tab has no edits, and asks when it has.
+import { keys } from '../../lib/keys'
 import { UiButton } from '@bosun/ui'
 import { FileText, Search, X } from 'lucide-vue-next'
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
@@ -104,7 +105,7 @@ onBeforeUnmount(() => window.removeEventListener('keydown', key))
           </button>
         </div>
       </div>
-      <button type="button" class="grid size-7 shrink-0 place-items-center rounded-md text-muted-foreground hover:bg-accent hover:text-foreground" aria-label="Find a file" title="Find a file (⌘P)" data-testid="file-find" @click="find">
+      <button type="button" class="grid size-7 shrink-0 place-items-center rounded-md text-muted-foreground hover:bg-accent hover:text-foreground" aria-label="Find a file" :title="`Find a file (${keys('⌘P')})`" data-testid="file-find" @click="find">
         <Search :size="14" :stroke-width="1.75" />
       </button>
     </div>
@@ -136,7 +137,7 @@ onBeforeUnmount(() => window.removeEventListener('keydown', key))
       <div v-else class="grid flex-1 place-items-center px-6 text-center" data-testid="files-empty">
         <div class="flex max-w-[260px] flex-col items-center">
           <FileText :size="26" :stroke-width="1.25" class="text-faint-foreground" />
-          <p class="mt-3 text-[13px] text-muted-foreground">Open a file from the tree, or press ⌘P to find one by name.</p>
+          <p class="mt-3 text-[13px] text-muted-foreground">Open a file from the tree, or press {{ keys('⌘P') }} to find one by name.</p>
         </div>
       </div>
     </div>

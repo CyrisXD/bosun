@@ -1,7 +1,7 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { createServer } from 'node:http'
-import { createApp, limiter, normaliseEmail, openDb } from './server.mjs'
+import { cleanCount, createApp, limiter, normaliseEmail, openDb } from './server.mjs'
 
 async function start(opts = {}) {
   const db = openDb(':memory:')
@@ -213,4 +213,58 @@ test('turnstile: sign-ups need a passing check; failures store nothing', async (
   const form = await post(s.base, 'email=b%40x.com', { 'Content-Type': 'application/x-www-form-urlencoded' })
   assert.equal(form.headers.get('location'), '/?check=1')
   await s.close()
+})
+
+test('count: one row per install and day, exactly four fields, nothing else kept', async () => {
+  const db = openDb(':memory:')
+  let day = '2027-01-05'
+  const server = createServer(createApp({ db, origins: ['https://bosun.sudolabs.nz'], today: () => day }))
+  await new Promise((r) => server.listen(0, '127.0.0.1', r))
+  const base = `http://127.0.0.1:${server.address().port}`
+  const count = (body, headers = {}) =>
+    fetch(`${base}/api/count`, { method: 'POST', headers: { 'Content-Type': 'application/json', ...headers }, body: typeof body === 'string' ? body : JSON.stringify(body) })
+  const a = { id: 'a'.repeat(32), version: '0.1.0-beta.1', os: 'darwin', arch: 'arm64' }
+  const b = { id: 'b'.repeat(32), version: '0.1.0', os: 'linux', arch: 'x64' }
+  assert.equal((await count(a)).status, 204)
+  assert.equal((await count(a)).status, 204)
+  assert.equal((await count(b)).status, 204)
+  day = '2027-01-06'
+  assert.equal((await count(a)).status, 204)
+  assert.deepEqual(
+    db.prepare('SELECT * FROM installs ORDER BY day, id').all().map((r) => ({ ...r })),
+    [{ day: '2027-01-05', ...a }, { day: '2027-01-05', ...b }, { day: '2027-01-06', ...a }],
+  )
+  // Anything more, less or other than the four fields is refused.
+  for (const bad of [{ ...a, email: 'x@y.nz' }, { ...a, id: 'short' }, { ...a, id: 'A'.repeat(32) }, { ...a, version: '<b>' }, { ...a, os: 'beos' }, { ...a, arch: 'mips' }, { id: a.id }, [a], 'null', 'not json'])
+    assert.equal((await count(bad)).status, 422, JSON.stringify(bad))
+  assert.equal(cleanCount({ ...a, extra: 1 }), null)
+  assert.equal((await count('x'.repeat(600))).status, 413)
+  assert.equal((await fetch(`${base}/api/count`)).status, 405)
+  assert.equal((await count(JSON.stringify(a), { 'Content-Type': 'text/plain' })).status, 415)
+  assert.equal(db.prepare('SELECT COUNT(*) AS n FROM installs').get().n, 3)
+  await new Promise((r) => server.close(r))
+})
+
+test('count: a flood from one client is turned away', async () => {
+  const db = openDb(':memory:')
+  const server = createServer(createApp({ db, countLimit: limiter({ perClient: 2 }) }))
+  await new Promise((r) => server.listen(0, '127.0.0.1', r))
+  const base = `http://127.0.0.1:${server.address().port}`
+  const send = (n) => fetch(`${base}/api/count`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ id: String(n).repeat(32), version: '1.0.0', os: 'linux', arch: 'arm64' }) })
+  assert.deepEqual([(await send(1)).status, (await send(2)).status, (await send(3)).status], [204, 204, 429])
+  await new Promise((r) => server.close(r))
+})
+
+test('the page offers the sign-up before the launch and the download after', async () => {
+  const before = await start()
+  const a = await (await fetch(`${before.base}/`)).text()
+  assert.match(a, /<form id="notify" data-when="before" /)
+  assert.match(a, /<div class="get" data-when="after" hidden>/)
+  await before.close()
+  const after = await start({ launched: true })
+  const b = await (await fetch(`${after.base}/`)).text()
+  assert.match(b, /<form id="notify" data-when="before" hidden /)
+  assert.match(b, /<div class="get" data-when="after">\s*<a class="button" href="https:\/\/github\.com\/CyrisXD\/bosun\/releases">/)
+  assert.doesNotMatch(b, /data-when="after" hidden/)
+  await after.close()
 })

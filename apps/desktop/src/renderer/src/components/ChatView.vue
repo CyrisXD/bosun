@@ -1,5 +1,6 @@
 <script setup lang="ts">
 // The chat: header, a windowed message list, find bar and composer.
+import { keys } from '../lib/keys'
 import { limitLine } from '../lib/limit'
 import type { Message } from '@bosun/client'
 import { ChevronDown, ChevronUp, Ellipsis, Eraser, PanelRight, Search, X } from 'lucide-vue-next'
@@ -281,7 +282,7 @@ watch(
         <button
           type="button" class="relative grid size-8 place-items-center rounded-lg hover:bg-accent hover:text-foreground focus-visible:bg-accent focus-visible:outline-none"
           :class="app.panelOpen ? 'text-foreground' : 'text-muted-foreground'" :aria-label="app.panelOpen ? 'Hide the panel' : 'Show the panel'"
-          :title="`${app.panelOpen ? 'Hide' : 'Show'} the panel (⌘.)`" :aria-pressed="app.panelOpen" data-testid="panel-toggle" :data-dot="panelNews || undefined" @click="togglePanel">
+          :title="`${app.panelOpen ? 'Hide' : 'Show'} the panel (${keys('⌘.')})`" :aria-pressed="app.panelOpen" data-testid="panel-toggle" :data-dot="panelNews || undefined" @click="togglePanel">
           <PanelRight :size="16" :stroke-width="1.75" />
           <i v-if="panelNews" class="absolute top-1.5 right-1.5 size-1.5 rounded-full bg-foreground ring-2 ring-background" data-testid="panel-toggle-dot" />
         </button>

@@ -303,10 +303,7 @@ pub fn find_msb(configured: Option<&Path>) -> Option<PathBuf> {
     if let Some(p) = configured {
         return Some(p.to_path_buf());
     }
-    let home = std::env::var_os("MSB_HOME")
-        .map(PathBuf::from)
-        .or_else(|| std::env::var_os("HOME").map(|h| PathBuf::from(h).join(".microsandbox")));
-    if let Some(p) = home.map(|h| h.join("bin/msb")).filter(|p| p.is_file()) {
+    if let Some(p) = msb_home().map(|h| h.join("bin/msb")).filter(|p| p.is_file()) {
         return Some(p);
     }
     crate::isolation::which("msb")
@@ -314,8 +311,134 @@ pub fn find_msb(configured: Option<&Path>) -> Option<PathBuf> {
 
 /// Why a VM can't run when only the runtime is missing (`host.vm_setup` fixes it).
 pub const NEEDS_MSB: &str = "Needs the microsandbox runtime: set it up first.";
-/// microsandbox's own installer: `msb` into `~/.microsandbox/bin`, where `find_msb` looks.
-const MSB_INSTALL: &str = "curl -fsSL https://install.microsandbox.dev | sh";
+/// The microsandbox release Bosun is tested against. "Set up" installs exactly this one, each
+/// file checked against the SHA-256 written here.
+const MSB_VERSION: &str = "0.9.0-rc.2";
+const MSB_RELEASES: &str = "https://github.com/superradcompany/microsandbox/releases/download";
+/// Its bundle (`msb` and `libkrunfw`) per machine, as microsandbox names them.
+const MSB_BUNDLES: &[(&str, &str)] = &[
+    ("darwin-aarch64", "8aff732f1514d9b02b82cfc8b93244368601355e75d901d64fab546eb59a383c"),
+    ("linux-aarch64", "705abb4a6740f5d1d337a71ae4479687c8df730602f05b85c9579df687a140aa"),
+    ("linux-x86_64", "65843c3bfd732aa82b746217b0735f1df1605a0b470a76bc75fe9a019af50f3d"),
+];
+/// Bosun's own `msb` for Apple silicon, which gives a VM's freed memory back to the Mac
+/// (`third_party/microsandbox`). It takes the stock one's place; without it VMs still run.
+const MSB_PATCHED: (&str, &str) = (
+    "https://github.com/CyrisXD/bosun/releases/download/microsandbox-0.9.0-rc.2-bosun.1/msb-darwin-aarch64",
+    "4cfb6dd362c83e89fdb70179b117df2dbad7ec1ae1239c77e4b271e5386e0088",
+);
+/// More than any of these files weighs.
+const MSB_MAX: u64 = 200 * 1024 * 1024;
+
+/// The folder microsandbox lives in: `$MSB_HOME`, else `~/.microsandbox`.
+fn msb_home() -> Option<PathBuf> {
+    std::env::var_os("MSB_HOME")
+        .map(PathBuf::from)
+        .or_else(|| std::env::var_os("HOME").map(|h| PathBuf::from(h).join(".microsandbox")))
+}
+
+/// The release for this machine, or `None` where microsandbox has no build.
+fn pinned_msb() -> Option<crate::config::MsbRelease> {
+    let os = if cfg!(target_os = "macos") { "darwin" } else { "linux" };
+    let arch = if cfg!(target_arch = "aarch64") { "aarch64" } else { "x86_64" };
+    let target = format!("{os}-{arch}");
+    let (_, sha) = MSB_BUNDLES.iter().find(|(t, _)| *t == target)?;
+    Some(crate::config::MsbRelease {
+        bundle_url: format!("{MSB_RELEASES}/v{MSB_VERSION}/microsandbox-{target}.tar.gz"),
+        bundle_sha: sha.to_string(),
+        patched: (target == "darwin-aarch64").then(|| (MSB_PATCHED.0.to_string(), MSB_PATCHED.1.to_string())),
+    })
+}
+
+/// Put a file in place under a new name first, so a running `msb` keeps its old one.
+fn place(from: &Path, to: &Path, mode: u32) -> Result<(), String> {
+    use std::os::unix::fs::PermissionsExt;
+    let tmp =
+        to.with_file_name(format!(".{}.new", to.file_name().and_then(|n| n.to_str()).unwrap_or("file")));
+    let done = std::fs::copy(from, &tmp)
+        .and_then(|_| std::fs::set_permissions(&tmp, std::fs::Permissions::from_mode(mode)))
+        .and_then(|_| std::fs::rename(&tmp, to));
+    done.map_err(|e| {
+        let _ = std::fs::remove_file(&tmp);
+        format!("could not write {}: {e}", to.display())
+    })
+}
+
+fn link(target: &str, at: &Path) -> Result<(), String> {
+    let _ = std::fs::remove_file(at);
+    std::os::unix::fs::symlink(target, at).map_err(|e| format!("could not link {}: {e}", at.display()))
+}
+
+/// Fetch a microsandbox release, check it, and lay it out as its own installer does: `bin/msb`
+/// (also as `microsandbox`), `lib/libkrunfw.*` with its short names. Gives whether Bosun's own
+/// `msb` went in.
+async fn install_msb(release: &crate::config::MsbRelease, home: &Path) -> Result<bool, String> {
+    use crate::fetch::{FetchErr, fetch_checked};
+    use std::os::unix::fs::{DirBuilderExt, PermissionsExt};
+    let said = |what: &str, e: FetchErr| match e {
+        FetchErr::Unreachable => format!("{what} could not be downloaded. Is this computer online?"),
+        FetchErr::TooLarge => format!("{what} is larger than it should be; it was not used"),
+        FetchErr::Mismatch => format!("{what} does not match its checksum, so it was not used"),
+        FetchErr::Io(e) => e,
+    };
+    if !home.exists() {
+        std::fs::DirBuilder::new().recursive(true).mode(0o700).create(home).map_err(|e| e.to_string())?;
+    }
+    struct Gone(PathBuf);
+    impl Drop for Gone {
+        fn drop(&mut self) {
+            let _ = std::fs::remove_dir_all(&self.0);
+        }
+    }
+    let tmp = Gone(home.join(format!(".bosun-setup-{}", uuid::Uuid::new_v4().simple())));
+    let out = tmp.0.join("out");
+    std::fs::create_dir_all(&out).map_err(|e| e.to_string())?;
+    let bundle = tmp.0.join("bundle.tar.gz");
+    fetch_checked(&release.bundle_url, &bundle, &release.bundle_sha, MSB_MAX)
+        .await
+        .map_err(|e| said("microsandbox", e))?;
+    let mut tar = Command::new("tar");
+    tar.arg("-xzf").arg(&bundle).arg("-C").arg(&out);
+    let ran = bounded(tar, std::time::Duration::from_secs(120)).await?;
+    // Only plain files are taken from it: a link inside could point anywhere.
+    let whole = |f: &Path| f.symlink_metadata().map(|m| m.is_file()).unwrap_or(false);
+    let firmware = std::fs::read_dir(&out)
+        .map_err(|e| e.to_string())?
+        .flatten()
+        .map(|e| e.file_name().to_string_lossy().into_owned())
+        .find(|n| n.starts_with("libkrunfw.") && whole(&out.join(n)));
+    let (true, true, Some(firmware)) = (ran.status.success(), whole(&out.join("msb")), firmware) else {
+        return Err("microsandbox's download could not be unpacked".into());
+    };
+    let (bin, lib) = (home.join("bin"), home.join("lib"));
+    for dir in [&bin, &lib] {
+        std::fs::create_dir_all(dir)
+            .and_then(|_| std::fs::set_permissions(dir, std::fs::Permissions::from_mode(0o755)))
+            .map_err(|e| format!("could not make {}: {e}", dir.display()))?;
+    }
+    place(&out.join(&firmware), &lib.join(&firmware), 0o644)?;
+    match firmware.strip_prefix("libkrunfw.so.") {
+        // Linux: libkrunfw.so.5.6.1, found as libkrunfw.so.5 and libkrunfw.so.
+        Some(version) => {
+            let abi = format!("libkrunfw.so.{}", version.split('.').next().unwrap_or(version));
+            link(&firmware, &lib.join(&abi))?;
+            link(&abi, &lib.join("libkrunfw.so"))?;
+        }
+        // macOS: libkrunfw.5.dylib, found as libkrunfw.dylib.
+        None => link(&firmware, &lib.join("libkrunfw.dylib"))?,
+    }
+    place(&out.join("msb"), &bin.join("msb"), 0o755)?;
+    link("msb", &bin.join("microsandbox"))?;
+    let Some((url, sha)) = &release.patched else { return Ok(false) };
+    let patched = tmp.0.join("msb.patched");
+    if let Err(e) = fetch_checked(url, &patched, sha, MSB_MAX).await {
+        tracing::warn!("{}; the stock one stays", said("Bosun's build of microsandbox", e));
+        return Ok(false);
+    }
+    place(&out.join("msb"), &bin.join("msb.stock"), 0o755)?;
+    place(&patched, &bin.join("msb"), 0o755)?;
+    Ok(true)
+}
 
 /// Why this machine can't run a VM, or `None` when it can.
 pub fn vm_unsupported(configured: Option<&Path>) -> Option<String> {
@@ -656,8 +779,8 @@ impl Daemon {
 }
 
 impl Daemon {
-    /// Install the microsandbox runtime with its own installer, when it is all a VM lacks here.
-    /// `BOSUN_MSB_INSTALL` stands in for the installer in tests.
+    /// Install the microsandbox runtime, when it is all a VM lacks here: the release pinned above,
+    /// checked against its checksums.
     pub async fn vm_setup(&self) -> RpcResult<bosun_proto::IsolationSupport> {
         let now = self.isolation_support();
         if !now.vm_setup {
@@ -667,18 +790,18 @@ impl Daemon {
             };
         }
         let _one = INSTALL_MSB.lock().await;
-        let script = std::env::var("BOSUN_MSB_INSTALL").unwrap_or_else(|_| MSB_INSTALL.into());
-        tracing::info!("installing the microsandbox runtime");
-        let mut run = Command::new("sh");
-        run.args(["-c", &script]);
-        let out = bounded(run, std::time::Duration::from_secs(600))
+        let release = self
+            .config
+            .msb_release
+            .clone()
+            .or_else(pinned_msb)
+            .ok_or_else(|| RpcErr::refused("microsandbox has no build for this machine"))?;
+        let home = msb_home().ok_or_else(|| RpcErr::internal("this account has no home folder"))?;
+        tracing::info!("installing the microsandbox runtime into {}", home.display());
+        let patched = install_msb(&release, &home)
             .await
-            .map_err(|e| RpcErr::internal(format!("the microsandbox installer failed: {e}")))?;
-        if !out.status.success() {
-            let err = String::from_utf8_lossy(&out.stderr);
-            let line = err.lines().rev().find(|l| !l.trim().is_empty()).unwrap_or("it failed").trim();
-            return Err(RpcErr::internal(format!("could not install microsandbox: {line}")));
-        }
+            .map_err(|e| RpcErr::internal(format!("could not install microsandbox: {e}")))?;
+        tracing::info!("microsandbox is installed ({})", if patched { "Bosun's build" } else { "stock" });
         self.hub.changed("isolation".to_string());
         let after = self.isolation_support();
         match &after.vm {

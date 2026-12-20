@@ -1,5 +1,5 @@
-//! How other devices reach this Mac. The daemon always listens on loopback for this Mac's own app
-//! and CLI. To pair a phone or another machine, the owner picks one of this Mac's addresses (its
+//! How other devices reach this computer. The daemon always listens on loopback for this computer's own app
+//! and CLI. To pair a phone or another machine, the owner picks one of this computer's addresses (its
 //! Tailscale address, or its address on the local network) and the daemon also listens there:
 //! only there, never on every interface, and only for the routes a paired device uses.
 //!
@@ -36,8 +36,8 @@ pub struct Network {
 #[derive(Clone)]
 pub struct NetStop(pub CancellationToken);
 
-/// Paths only this Mac's own processes use: agents' tools, worker hooks, the model proxy, and
-/// OpenRouter's sign-in coming back in this Mac's browser. They carry their own secrets, and
+/// Paths only this computer's own processes use: agents' tools, worker hooks, the model proxy, and
+/// OpenRouter's sign-in coming back in this computer's browser. They carry their own secrets, and
 /// still have no business on the network.
 fn local_only(path: &str) -> bool {
     ["/mcp/", "/mcp-ext/", "/worker-hook/", "/proxy/", "/openrouter/"].iter().any(|p| path.starts_with(p))
@@ -145,7 +145,7 @@ pub(crate) fn tailscale_range(ip: IpAddr) -> bool {
     }
 }
 
-/// This Mac's address on the network its default route uses (Wi-Fi or Ethernet).
+/// This computer's address on the network its default route uses (Wi-Fi or Ethernet).
 async fn lan(d: &Daemon) -> Option<IpAddr> {
     let ip = match output(d, "route", &["-n", "get", "default"]).await {
         Some(route) => {
@@ -167,7 +167,7 @@ fn linux_src(out: &str) -> Option<IpAddr> {
 }
 
 impl Daemon {
-    /// The ways other devices could reach this Mac, and which one it listens on.
+    /// The ways other devices could reach this computer, and which one it listens on.
     pub async fn network_status(&self) -> NetworkStatus {
         let (ts_state, ts) = tailscale(self).await;
         let mut options = vec![];
@@ -204,7 +204,7 @@ impl Daemon {
         }
     }
 
-    /// Listen on one of this Mac's addresses as well as loopback, or stop (`None`). The address
+    /// Listen on one of this computer's addresses as well as loopback, or stop (`None`). The address
     /// must be one `network_status` offers. The choice is kept for the next start.
     pub async fn network_listen(self: &Arc<Self>, ip: Option<&str>) -> RpcResult<NetworkStatus> {
         match ip {
@@ -216,7 +216,7 @@ impl Daemon {
                 let offered = self.network_status().await.options.iter().any(|o| o.ip == ip);
                 let ip: IpAddr = ip.parse().map_err(|_| RpcErr::invalid("not an IP address"))?;
                 if !offered {
-                    return Err(RpcErr::refused("that is not one of this Mac's addresses right now"));
+                    return Err(RpcErr::refused("that is not one of this computer's addresses right now"));
                 }
                 self.open_network(ip).await.map_err(RpcErr::refused)?;
                 self.db.kv_set(KEY, &ip.to_string())?;
@@ -232,7 +232,7 @@ impl Daemon {
         let Some(ip) = self.db.kv_get(KEY).ok().flatten().and_then(|s| s.parse::<IpAddr>().ok()) else {
             return;
         };
-        // Only if it is still one of this Mac's own ways in: another network can hand out the
+        // Only if it is still one of this computer's own ways in: another network can hand out the
         // same private address, and that network was never chosen.
         if self.try_kept_network(ip).await {
             return;
@@ -259,7 +259,7 @@ impl Daemon {
     async fn try_kept_network(self: &Arc<Self>, ip: IpAddr) -> bool {
         if !self.network_status().await.options.iter().any(|o| o.ip == ip.to_string()) {
             *lock(&self.network.error) = format!(
-                "{ip} is not one of this Mac's addresses right now, so nothing listens there. Pick again."
+                "{ip} is not one of this computer's addresses right now, so nothing listens there. Pick again."
             );
             return false;
         }

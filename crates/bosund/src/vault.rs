@@ -111,6 +111,57 @@ fn file_key(path: &std::path::Path) -> RpcResult<[u8; 32]> {
     Ok(key)
 }
 
+/// The key on Linux: in the desktop's keyring when there is one, else in the key file.
+///
+/// What the home already uses stays: a `vault.key` file is read as before, and a home whose key
+/// went to the keyring (it leaves the marker `vault.keyring`) never falls back to a new file key,
+/// which could not open what the old one sealed. It says the keyring is locked or gone instead.
+pub(crate) fn ring_key(home: &std::path::Path, ring: &dyn crate::keyring::Ring) -> RpcResult<[u8; 32]> {
+    let file = home.join("vault.key");
+    if file.exists() {
+        return file_key(&file);
+    }
+    let marker = home.join("vault.keyring");
+    let kept = marker.exists();
+    let account = home.display().to_string();
+    let attrs = [("service", "Bosun Vault"), ("account", account.as_str())];
+    let mark = || {
+        let _ = crate::write_private(&marker, "The vault's key is in this desktop's keyring.\n");
+    };
+    match ring.find(&attrs) {
+        Ok(Some(secret)) => {
+            let key = String::from_utf8(secret)
+                .ok()
+                .and_then(|t| key_from_hex(&t))
+                .ok_or_else(|| RpcErr::internal("the vault key in the keyring is not valid"))?;
+            if !kept {
+                mark();
+            }
+            Ok(key)
+        }
+        Ok(None) if kept => Err(RpcErr::refused(
+            "The vault's key is no longer in this desktop's keyring, so the vault can't be opened.",
+        )),
+        Ok(None) => {
+            let key: [u8; 32] = random()?;
+            match ring.store("Bosun Vault", &attrs, hex::encode(key).as_bytes()) {
+                Ok(()) => {
+                    mark();
+                    Ok(key)
+                }
+                Err(e) => {
+                    tracing::warn!("the keyring did not keep the vault key ({e}); using vault.key");
+                    file_key(&file)
+                }
+            }
+        }
+        Err(e) if kept => Err(RpcErr::refused(format!(
+            "The keyring that holds the vault's key is locked or not running ({e}). Unlock it and try again."
+        ))),
+        Err(_) => file_key(&file),
+    }
+}
+
 /// The key in the login Keychain. macOS decides whether to ask the owner; nothing here gets
 /// around that prompt.
 #[cfg(target_os = "macos")]
@@ -397,9 +448,15 @@ impl Daemon {
         if let Some(key) = *lock(&self.vault.key) {
             return Ok(key);
         }
+        let home = &self.config.home;
+        // On Linux a home whose key is in the keyring keeps it there, however it is started.
+        let in_ring = cfg!(target_os = "linux")
+            && (self.config.vault_key == VaultKey::Keychain
+                || (home.join("vault.keyring").exists() && !home.join("vault.key").exists()));
         let key = match self.config.vault_key {
-            VaultKey::File => file_key(&self.config.home.join("vault.key"))?,
-            VaultKey::Keychain => keychain_key(&self.config.home.display().to_string())?,
+            _ if in_ring => ring_key(home, &crate::keyring::Desktop)?,
+            VaultKey::File => file_key(&home.join("vault.key"))?,
+            VaultKey::Keychain => keychain_key(&home.display().to_string())?,
         };
         *lock(&self.vault.key) = Some(key);
         Ok(key)
@@ -709,6 +766,83 @@ impl Daemon {
 
 #[cfg(test)]
 mod tests {
+    /// An item's attributes and its secret.
+    type Kept = (Vec<(String, String)>, Vec<u8>);
+
+    /// A keyring that can be told to stop answering.
+    #[derive(Default)]
+    struct FakeRing {
+        items: std::sync::Mutex<Vec<Kept>>,
+        down: std::sync::atomic::AtomicBool,
+    }
+
+    impl crate::keyring::Ring for FakeRing {
+        fn find(&self, attrs: &[(&str, &str)]) -> Result<Option<Vec<u8>>, String> {
+            if self.down.load(std::sync::atomic::Ordering::SeqCst) {
+                return Err("no keyring".into());
+            }
+            let want: Vec<(String, String)> =
+                attrs.iter().map(|(k, v)| (k.to_string(), v.to_string())).collect();
+            Ok(self.items.lock().unwrap().iter().find(|(a, _)| *a == want).map(|(_, s)| s.clone()))
+        }
+        fn store(&self, _label: &str, attrs: &[(&str, &str)], secret: &[u8]) -> Result<(), String> {
+            if self.down.load(std::sync::atomic::Ordering::SeqCst) {
+                return Err("no keyring".into());
+            }
+            let attrs = attrs.iter().map(|(k, v)| (k.to_string(), v.to_string())).collect();
+            self.items.lock().unwrap().push((attrs, secret.to_vec()));
+            Ok(())
+        }
+    }
+
+    #[test]
+    fn the_key_goes_to_the_keyring_when_there_is_one_and_stays_where_it_is() {
+        use super::ring_key;
+        use std::sync::atomic::Ordering;
+        // A keyring: the key is kept there, the same one each time, and no key file is written.
+        let (home, ring) = (tempfile::tempdir().unwrap(), FakeRing::default());
+        let key = ring_key(home.path(), &ring).unwrap();
+        assert_eq!(ring_key(home.path(), &ring).unwrap(), key);
+        assert!(!home.path().join("vault.key").exists() && home.path().join("vault.keyring").exists());
+        // The keyring is locked or gone later: no new key is made in a file, the vault says why.
+        ring.down.store(true, Ordering::SeqCst);
+        let e = ring_key(home.path(), &ring).unwrap_err();
+        assert!(e.message.contains("locked or not running"), "{}", e.message);
+        assert!(!home.path().join("vault.key").exists());
+        // The item was removed from the keyring: said too, not replaced.
+        ring.down.store(false, Ordering::SeqCst);
+        ring.items.lock().unwrap().clear();
+        assert!(ring_key(home.path(), &ring).unwrap_err().message.contains("no longer in"));
+
+        // No keyring: the key file, as before. A keyring that turns up later does not take over.
+        let (home, ring) = (tempfile::tempdir().unwrap(), FakeRing::default());
+        ring.down.store(true, Ordering::SeqCst);
+        let key = ring_key(home.path(), &ring).unwrap();
+        assert!(home.path().join("vault.key").exists() && !home.path().join("vault.keyring").exists());
+        ring.down.store(false, Ordering::SeqCst);
+        assert_eq!(ring_key(home.path(), &ring).unwrap(), key);
+        assert!(ring.items.lock().unwrap().is_empty());
+    }
+
+    /// The session's real keyring: `BOSUN_SMOKE_KEYRING=1 cargo test -p bosund --lib keyring`
+    /// on a Linux desktop. Leaves nothing behind.
+    #[test]
+    fn smoke_the_real_keyring_keeps_and_gives_back_the_key() {
+        if std::env::var("BOSUN_SMOKE_KEYRING").as_deref() != Ok("1") {
+            return;
+        }
+        use crate::keyring::Ring;
+        let home = tempfile::tempdir().unwrap();
+        let probe = crate::keyring::Desktop.find(&[("service", "Bosun Vault"), ("account", "nobody")]);
+        assert_eq!(probe, Ok(None), "the keyring did not answer");
+        let key = super::ring_key(home.path(), &crate::keyring::Desktop).unwrap();
+        assert!(home.path().join("vault.keyring").exists(), "the key went to a file");
+        assert_eq!(super::ring_key(home.path(), &crate::keyring::Desktop).unwrap(), key);
+        let account = home.path().display().to_string();
+        crate::keyring::forget(&[("service", "Bosun Vault"), ("account", &account)]).unwrap();
+        assert!(super::ring_key(home.path(), &crate::keyring::Desktop).is_err());
+    }
+
     #[test]
     fn vault_requests_keep_their_shape() {
         use super::{Cookie, cookie_matches, encodings, header_allowed};

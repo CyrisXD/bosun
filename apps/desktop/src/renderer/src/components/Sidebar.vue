@@ -4,6 +4,7 @@
 // hidden. Beside it the main bot pinned at the top, the search, and the section picked in the
 // rail: its folders and rows (projects with their manager, bots, automations, groups). A search
 // looks through every section. The sort, what is folded and the picked section belong to this desktop.
+import { keys } from '../lib/keys'
 import { avatarOf } from '../lib/avatars'
 import type { Bot, Group, Project, SideLayout, SideSection, Worker } from '@bosun/client'
 import { BotFace, faceForStatus } from '@bosun/ui'
@@ -200,7 +201,7 @@ watch(
 const mains = computed(() =>
   app.hosts
     .map((host) => ({ host, bot: host.bots.find((b) => b.kind === 'main') ?? null }))
-    // A server this Mac's main bot looks after has no main bot of its own here: one Bosun for all.
+    // A server this computer's main bot looks after has no main bot of its own here: one Bosun for all.
     .filter((m) => (m.bot || m.host.state === 'open') && !managedHere(m.host)),
 )
 const starting = ref<string[]>([])
@@ -618,7 +619,7 @@ const ICON_BUTTON = 'grid size-8 shrink-0 place-items-center rounded-lg text-mut
 
     <!-- The sections rail: a tile a section, the one on screen lit; + makes another. -->
     <div v-if="app.rail" class="flex shrink-0 flex-col" :style="{ width: `${RAIL}px` }" data-testid="section-rail" @dragend="endDrag">
-      <div class="drag h-11 shrink-0" />
+      <div class="drag lights h-11 shrink-0" />
       <!-- The divider starts below the title bar: the window buttons sit across it. -->
       <div ref="rail" class="scroll flex min-h-0 flex-1 flex-col items-center gap-1 border-r border-border px-2 pt-1 pb-2">
         <div role="tablist" aria-orientation="vertical" aria-label="Sections" class="flex w-full flex-col items-center gap-1">
@@ -672,7 +673,7 @@ const ICON_BUTTON = 'grid size-8 shrink-0 place-items-center rounded-lg text-mut
     </div>
 
     <div class="flex min-w-0 flex-1 flex-col">
-      <div class="drag h-11 shrink-0" />
+      <div class="drag lights h-11 shrink-0" />
       <!-- The main bot: always here, above the search and the list. -->
       <div v-if="mains.length" class="px-2 pb-2" data-testid="main-rows">
         <RowMenu v-for="m in mains" :key="m.host.key" :items="mainMenu(m)">
@@ -899,10 +900,10 @@ const ICON_BUTTON = 'grid size-8 shrink-0 place-items-center rounded-lg text-mut
       <div class="flex h-11 shrink-0 items-center px-3">
         <button
           type="button" data-testid="rail-toggle" :class="ICON_BUTTON" :aria-label="app.rail ? 'Hide sections' : 'Show sections'" :aria-pressed="app.rail"
-          :title="`${app.rail ? 'Hide' : 'Show'} sections (⌘⇧S)`" @click="toggleRail()">
+          :title="`${app.rail ? 'Hide' : 'Show'} sections (${keys('⌘⇧S')})`" @click="toggleRail()">
           <component :is="app.rail ? PanelLeftClose : PanelLeftOpen" :size="16" :stroke-width="1.75" />
         </button>
-        <button type="button" data-testid="open-settings" :class="ICON_BUTTON" aria-label="Settings" title="Settings (⌘,)" @click="app.settingsOpen = true">
+        <button type="button" data-testid="open-settings" :class="ICON_BUTTON" aria-label="Settings" :title="`Settings (${keys('⌘,')})`" @click="app.settingsOpen = true">
           <Settings :size="16" :stroke-width="1.75" />
         </button>
         <button type="button" data-testid="open-usage" :class="ICON_BUTTON" aria-label="Usage" title="Usage" @click="app.usageOpen = true">
@@ -913,6 +914,12 @@ const ICON_BUTTON = 'grid size-8 shrink-0 place-items-center rounded-lg text-mut
         </button>
         <button type="button" data-testid="open-support" :class="ICON_BUTTON" aria-label="Support Bosun" title="Support Bosun" @click="supportOpen = true">
           <Heart :size="16" :stroke-width="1.75" />
+        </button>
+        <button
+          type="button" data-testid="beta-tag" title="Bosun is in beta: expect rough edges. Version and updates are in Settings."
+          class="ml-auto rounded-md border border-border px-1.5 py-0.5 text-[11px] leading-4 font-medium text-muted-foreground hover:text-foreground"
+          @click="((app.settingsTab = 'general'), (app.settingsOpen = true))">
+          Beta
         </button>
       </div>
     </div>

@@ -243,7 +243,7 @@ async function stopSideDaemon(home: string): Promise<void> {
   for (let i = 0; i < 50 && (await healthy(running.port)); i++) await new Promise((r) => setTimeout(r, 100))
 }
 
-/** Stop this Mac's daemon, whoever started it, and wait until it is gone. The next
+/** Stop this computer's daemon, whoever started it, and wait until it is gone. The next
  * `ensureLocalDaemon` starts a fresh one. A daemon the app was pointed at (`BOSUN_URL`) is left
  * alone. Returns whether one was stopped. */
 export async function stopLocalDaemon(): Promise<boolean> {

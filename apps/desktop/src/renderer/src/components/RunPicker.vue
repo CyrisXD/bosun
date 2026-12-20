@@ -1,6 +1,6 @@
 <script setup lang="ts">
 // What runs the bot, in one menu that opens upward: agent, then the models that agent can run
-// grouped by where they run (its sign-in, a server on this Mac, OpenRouter, an API key), then the
+// grouped by where they run (its sign-in, a server on this computer, OpenRouter, an API key), then the
 // thinking levels that model takes. Tabs over the models narrow them to one kind of place before
 // searching. Picking a model picks where it runs too, and the chip always says where. The agent is tried
 // out here; picking a model or a thinking level saves them all at once.
@@ -63,7 +63,7 @@ const modelNow = computed(() =>
 const TABS: { kind: string; label: string }[] = [
   { kind: 'signin', label: 'Sign-in' },
   { kind: 'openrouter', label: 'OpenRouter' },
-  { kind: 'local', label: 'This Mac' },
+  { kind: 'local', label: 'This computer' },
   { kind: 'key', label: 'API keys' },
 ]
 const tab = ref('all')

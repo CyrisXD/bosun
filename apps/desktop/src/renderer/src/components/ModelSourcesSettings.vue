@@ -1,7 +1,7 @@
 <script setup lang="ts">
-// Where models run besides an agent's own sign-in: model servers on this Mac (found by themselves),
+// Where models run besides an agent's own sign-in: model servers on this computer (found by themselves),
 // OpenRouter and API keys. Any agent that fits can use any of them; a bot picks one with its model.
-// `part`: "local" is the Local engines page (servers on this Mac); "remote" is OpenRouter and API
+// `part`: "local" is the Local engines page (servers on this computer); "remote" is OpenRouter and API
 // keys, under the harnesses.
 import type { ModelSource, SignIn } from '@bosun/client'
 import { UiButton } from '@bosun/ui'
@@ -122,7 +122,7 @@ const field = 'h-8 min-w-0 rounded-lg border border-input bg-transparent px-2 te
 <template>
   <SettingsGroup
     :title="part === 'local' ? undefined : 'Model providers'"
-    :hint="part === 'local' ? `Model servers on ${host.local ? 'this Mac' : host.info?.name ?? 'this host'}, found by themselves. An agent picks one with its model.` : 'OpenRouter and API keys: other places a model can run. An agent picks one with its model.'"
+    :hint="part === 'local' ? `Model servers on ${host.local ? 'this computer' : host.info?.name ?? 'this host'}, found by themselves. An agent picks one with its model.` : 'OpenRouter and API keys: other places a model can run. An agent picks one with its model.'"
     data-testid="model-sources" :data-part="part"
     v-bind="part === 'local' ? { 'data-setting': 'local-engines' } : {}">
     <template #action>
@@ -133,7 +133,7 @@ const field = 'h-8 min-w-0 rounded-lg border border-input bg-transparent px-2 te
     <div v-if="sources.length" :class="LIST">
       <div v-for="s in sources" :key="s.id" class="flex min-h-11 items-center gap-3 px-4 py-1.5" data-testid="model-source" :data-kind="s.kind" :data-id="s.id" :data-ready="s.ready">
         <span class="min-w-0 flex-1">
-          <span class="block truncate">{{ s.kind === 'local' ? `${s.name} on this Mac` : s.name }}</span>
+          <span class="block truncate">{{ s.kind === 'local' ? `${s.name} on this computer` : s.name }}</span>
           <span class="block truncate text-[13px] leading-[18px] text-muted-foreground" data-testid="model-source-detail">{{ detail(s) }}</span>
         </span>
         <template v-if="s.kind === 'local'">

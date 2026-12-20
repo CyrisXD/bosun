@@ -623,7 +623,7 @@ impl Daemon {
                         }
                         if bot.harness == "pi" {
                             let m = model.clone().unwrap_or_else(|| a.model.clone());
-                            // A model on this Mac says its context and whether it sees pictures;
+                            // A model on this computer says its context and whether it sees pictures;
                             // a provider's are left to Pi's defaults (and pictures assumed).
                             let (context, images) = if crate::localmodels::is_local(&a.provider) {
                                 match self.local_model(&a.provider, &crate::usage::api_base(a), &m).await {
@@ -1082,6 +1082,10 @@ impl Daemon {
             // The fake agent stands in for Claude Code in tests.
             if error.is_none() && matches!(bot.harness.as_str(), "claude" | "fake") {
                 self.compact_when_quiet(&spec.chat_id, &bot.id, context);
+            }
+            // A year's sign-in near its end: say so here, while it still works.
+            if error.is_none() {
+                self.warn_token_ending(&spec.chat_id, &bot);
             }
         }
         self.hub.changed(format!("chat:{}", spec.chat_id));

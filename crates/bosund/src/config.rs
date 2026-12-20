@@ -45,7 +45,7 @@ impl Clock for FakeClock {
 /// Where the vault's key is kept.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum VaultKey {
-    /// The macOS login Keychain.
+    /// The macOS login Keychain; on Linux the desktop's keyring when there is one, else the file.
     Keychain,
     /// `vault.key` in the home dir, readable by the owner only.
     File,
@@ -121,7 +121,7 @@ pub struct Config {
     pub suggest_home: Option<PathBuf>,
     /// Hugging Face's model cache. `None` = `HF_HUB_CACHE`, `HF_HOME/hub` or `~/.cache/huggingface/hub`.
     pub hf_hub: Option<PathBuf>,
-    /// Free disk for model downloads, instead of asking `df` (tests: not this Mac's own disk).
+    /// Free disk for model downloads, instead of asking `df` (tests: not this computer's own disk).
     pub free_disk: Option<u64>,
     /// What opens a sign-in page in the browser (`open` on macOS). `None` = never open one:
     /// tests, demos, `BOSUN_OPEN=off`.
@@ -131,6 +131,8 @@ pub struct Config {
     pub docker_bin: PathBuf,
     /// microsandbox's `msb`, when not found by itself (`BOSUN_MSB`).
     pub msb_bin: Option<PathBuf>,
+    /// Where "Set up" gets microsandbox from, in place of the releases pinned in `vm.rs` (tests).
+    pub msb_release: Option<MsbRelease>,
     /// `bosund` itself, for the relay inside a Linux sandbox (`bosund net-relay`). `None` (tests
     /// that set no other): Sandboxed is refused on Linux.
     pub self_bin: Option<PathBuf>,
@@ -163,6 +165,16 @@ pub struct Config {
 }
 
 pub const DEFAULT_PORT: u16 = 7717;
+
+/// A microsandbox release to install: its bundle (`msb` and `libkrunfw`), and for Apple silicon
+/// Bosun's own `msb` that goes in its place. Each is used only when its SHA-256 matches.
+#[derive(Clone, Debug)]
+pub struct MsbRelease {
+    pub bundle_url: String,
+    pub bundle_sha: String,
+    /// `(url, sha256)`.
+    pub patched: Option<(String, String)>,
+}
 
 /// See [`Config::trial`].
 #[derive(Clone, Debug)]
@@ -213,13 +225,15 @@ impl Config {
             docker_bin: PathBuf::from("docker"),
             // Tests never find the owner's microsandbox: a VM test points this at a fake.
             msb_bin: None,
+            msb_release: None,
             self_bin: None,
             computer_idle_ms: 10 * 60 * 1000,
             sandbox: None,
+            // Where browsers keep their profiles: on Linux they are spread under the home folder.
             browser_root: std::env::var_os("HOME")
                 .map(PathBuf::from)
                 .unwrap_or_default()
-                .join("Library/Application Support"),
+                .join(if cfg!(target_os = "macos") { "Library/Application Support" } else { "" }),
             safe_storage_password: None,
             price_url: None,
             openrouter_url: "https://openrouter.ai".into(),
@@ -252,7 +266,7 @@ impl Config {
         c.vault_key = match std::env::var("BOSUN_VAULT_KEY").as_deref() {
             Ok("file") => VaultKey::File,
             Ok("keychain") => VaultKey::Keychain,
-            _ if cfg!(target_os = "macos") => VaultKey::Keychain,
+            _ if cfg!(any(target_os = "macos", target_os = "linux")) => VaultKey::Keychain,
             _ => VaultKey::File,
         };
         if let Some(msb) = std::env::var_os("BOSUN_MSB") {

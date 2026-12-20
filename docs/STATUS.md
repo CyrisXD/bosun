@@ -26,6 +26,116 @@ Updated 2026-12-20. Launch work follows `docs/LAUNCH-PLAN.md` (v1 beta, phases 1
 
 The computer work that was not committed when phase 2 started is on `main`: `8aebffa` (desktops with a live screen, seats and control leases) and `b1fd87d` (M8 follow-up: shell and desktop in separate containers). There is no `wip/computers` branch. Nothing was pushed; the repo has no remote.
 
+## Launch phases 6, 8 and 9: Linux desktop, the install count, reports, the launch pieces (2026-12-20)
+**Linux desktop (phase 6).** Looked at on a real Ubuntu 26.04 desktop (arm64, GNOME on Wayland),
+with the `.deb` built here.
+- **Vault key in the desktop's keyring.** On Linux the vault's key now goes to the Secret
+  Service (GNOME Keyring, KWallet) when there is one, as it goes to the Keychain on macOS; with
+  none (a server, a desktop without a default keyring) it stays the 0600 key file. A home that
+  already has a key file keeps it. Once the key is in the keyring a marker says so, and a
+  keyring that is then locked or has lost the key refuses the vault with the reason instead of
+  quietly making a new key. Pure Rust (`secret-service`), so the static builds stay static.
+- **Cookie import on Linux.** Chrome, Chromium, Brave, Edge and Vivaldi profiles are found in
+  `~/.config`, the Chromium snap and Flatpak folders. Values sealed with the keyring's
+  "Safe Storage" password (`v11`) and with the fixed one a browser uses without a keyring
+  (`v10`) both open. Run for real: Chromium 159 (snap) on Ubuntu, a cookie of each kind imported
+  into the vault.
+- **Simulators.** iOS is not offered off a Mac (a new `absent` state hides its cards and the
+  agent's tool says "not on this computer"); Android looks in `~/Android/Sdk` too and says how
+  to get an emulator when there is none.
+- **Words and keys.** "this Mac" is "this computer" everywhere (the app runs on both); key hints
+  read Ctrl, Shift, Alt and Enter off a Mac.
+- **The window.** The desktop's own title bar, the menu bar hidden until Alt, no gap for the
+  traffic lights. No tray icon: the daemon keeps working when the window is closed, and the
+  app's icon opens it again.
+- **Names.** The package is `bosun` (it was `desktop`, from the workspace's name), the app's
+  data folder is `Bosun` (it was `desktop`; an old folder's files are moved over once), and the
+  window is tied to its launcher entry (`desktopName`).
+- Not done: Fedora and x86_64 were not looked at on a real desktop (the x64 packages are built
+  and their daemon is static); KWallet was not run, only GNOME Keyring.
+
+**The install count (phase 8).** Once a day the app posts to `bosun.sudolabs.nz/api/count`: a
+random id made on the computer, the version, the OS and the chip. Nothing else.
+- Settings › General › "Count this install" shows the exact values and turns it off; off throws
+  the id away. The first count waits ten minutes after start. The first run says so in one line.
+- A development build, the tests and a daemon on a server send nothing.
+- The endpoint is in the launch page's server (`apps/landing/server.mjs`): one row per id and
+  day, anything beyond the four fields refused, no address stored, a per-client limit. `/admin`
+  shows installs in use today, in 7 and in 30 days, by version and system.
+  **Owner step:** deploy the launch page (`apps/landing/deploy.sh`); until then the app's
+  request gets a 404 and is tried again the next day.
+
+**Problem reports (phase 8).** Nothing is sent by itself. "Report this" (on the "could not start
+its daemon" screen, after the window crashed and came back, and in Settings › General) drafts
+an issue: version, system, what happened, the last 40 lines of the daemon log with home
+folders, addresses, emails, keys and tokens taken out. The owner reads and edits it, and
+"Open on GitHub" opens it in the browser as a new issue. Crash dumps stay on the computer.
+A window that stops by itself is started again (once per 30 s at most) and says so.
+
+**Launch pieces (phase 9).**
+- "Beta" tag in the list's footer and on the welcome step; the version row and About already
+  said beta. Codex and Antigravity carry a "Preview" tag in Settings › Agents with what is
+  missing. Settings › General has About (licence, Source, Privacy).
+- README rewritten for a first visitor: what it is, install on macOS (with the steps for the
+  unsigned build) and Linux, a server, privacy, build from source, contributing.
+  `docs/PRIVACY.md` lists everything that leaves a computer.
+- Issue templates: bug (the fields the app's report fills), idea, and a pointer to private
+  security reports.
+- The launch page has a second face: with `LAUNCHED=1` it shows "Download the beta" (the
+  releases page) in place of the sign-up form.
+- **Owner steps, in order:** make the repo public; `sh third_party/microsandbox/build.sh publish`;
+  push the tag `v0.1.0-beta.1` (CI builds a draft release); check the files; publish the
+  release; set `LAUNCHED=1` for the launch page and deploy it.
+
+- Tests: `vault` (the key goes to a keyring and stays where it is; a real-keyring smoke test
+  under `BOSUN_SMOKE_KEYRING=1`, passed on GNOME Keyring), `cookies` (both Linux formats),
+  `apps/desktop` unit tests for the count, the report (redaction, the draft, the address) and
+  the key hints, `e2e/report.spec.ts` (the count arrives once with four fields and the switch
+  turns it off; a report is drafted, edited and opened), the launch page's tests (the count
+  endpoint, the launched face). The Linux arm64 package was rebuilt and its packaged test passes.
+
+## Launch phase 5: the VM pieces (2026-12-20)
+- **The runtime is installed by Bosun itself, checked.** "Set up" no longer pipes microsandbox's
+  install script into a shell. It downloads the pinned release (`0.9.0-rc.2`) for this machine
+  from microsandbox's GitHub release, checks its SHA-256 against the one in the source, unpacks
+  it into a scratch folder and takes only `msb` and the firmware into `~/.microsandbox`. A wrong
+  checksum installs nothing and leaves nothing behind.
+- **Our patched `msb`** (gives a VM's freed memory back to the machine; `third_party/microsandbox`
+  has the patch, the build script and the licence) is fetched from Bosun's own release
+  `microsandbox-0.9.0-rc.2-bosun.1`, checked the same way, and put in place of the stock one
+  (kept as `msb.stock`). Apple silicon only: the leak it fixes is in the macOS backend. If that
+  download fails the stock runtime stays and a line in the log says so.
+  **Owner step:** the release does not exist yet. `sh third_party/microsandbox/build.sh publish`
+  makes it (the repo must be public for others to download it). Until then Set up installs stock.
+  Upstream issue #1938 is still open; when it ships, drop the patch and the second download.
+- **Browser tabs are kept across restarts.** The app's browser pane: the app remembers each
+  agent's tabs (address and title, not for the demo or a trial) and the daemon keeps the front
+  page per agent in its database, so after a restart the pane opens on the same page with the
+  other tabs beside it; those load when clicked. Addresses are checked again when restored, and
+  one that may no longer open is dropped. A computer's Chromium starts with its last session
+  when it has one. Fixed on the way: a tab no longer in front could overwrite the page the
+  daemon held for the pane.
+- **A sign-in that is about to end says so.** A walled Claude Code agent runs on a one-year setup
+  token. Bosun now notes when a token was made (one from before counts from today). From 14
+  days before its end, the next turn of an agent on it leaves a card in that chat: "Sign-in ends
+  soon… ends in 9 days", with "Sign in again" (the same one step as after a sign-out: open the
+  page, paste the code) and "Not now". One card per token at a time; left alone or put off, it
+  comes back three days later. A new token closes the other cards and starts a new year.
+- **KVM on real Linux**: on Ubuntu 26.04 arm64 with `/dev/kvm`, the daemon's own Set up
+  (`host.vm_setup`) installed the pinned runtime into `~/.microsandbox`, and the real-VM smoke
+  test (`smoke_real_vm_runs_claude_code_inside`) made a VM, installed the agents in it and ran
+  Claude Code inside up to Bosun's sign-in card (254 s, first run). The Linux machine was itself
+  a VM on this Mac with nested virtualisation, so KVM was real but the hardware was not; x86_64
+  was not run.
+- Tests: `vm_setup` (a stand-in release: wrong checksum refused, a bad patched build keeps
+  stock, a good one lays out `msb`, `msb.stock` and the firmware links;
+  `BOSUN_SMOKE_REAL_INSTALL=1` fetches the real pins: passed on macOS arm64 and Ubuntu 26.04
+  arm64), `pane` (a page is shown again after a restart), `e2e/browser-tabs.spec.ts`,
+  `isolation` (`a_sign_in_near_its_end_is_renewed_from_a_card`, on a clock the test moves), a
+  card unit test. The real-Docker desktop test (`m8_computers`, ignored by default) had been
+  broken since the browser stopped opening `data:` pages; it now serves its pages over http and
+  passes, with the tab restore in it.
+
 ## Launch phase 4: source control with a remote, and conflicts (done 2026-12-20)
 - Source control gained a row under the branch: what it follows and how far apart they are
   ("origin/main · 1 behind, 1 ahead"), with Fetch, Pull and Push. Pull asks "merge or rebase?"

@@ -3,7 +3,7 @@
 // config and Tailscale, merged, or typed) → Connect (the check, with host-key trust and sign-in
 // recovery in place, then what is there) → How it runs (one card per way, the network and port)
 // → Review (the exact steps, where files go, how to remove it) → Install → Done. The work is in
-// this Mac's daemon (lib/addServer.ts); the pairing link never reaches the screen.
+// this computer's daemon (lib/addServer.ts); the pairing link never reaches the screen.
 import { UiButton } from '@bosun/ui'
 import type { ServerAgent, ServerMachine } from '@bosun/client'
 import { Check, CircleDashed, Copy, KeyRound, LoaderCircle, Minus, Server as ServerIcon, X } from 'lucide-vue-next'
@@ -202,7 +202,7 @@ const H = 'pb-2 text-[13px] font-medium'
       <!-- 1. Machine -->
       <template v-if="flow.stage === 'machine'">
         <p class="pb-3 text-[13px] leading-[18px] text-muted-foreground">
-          A Mac or Linux machine this Mac reaches over SSH with its key. Nothing asks for a password.
+          A Mac or Linux machine this computer reaches over SSH with its key. Nothing asks for a password.
         </p>
         <div v-if="!flow.machines" :class="EMPTY">Reading your SSH config and tailnet…</div>
         <div v-else-if="flow.machines.length" class="scroll max-h-[300px] overflow-y-auto" :class="LIST" role="radiogroup" aria-label="Machine" data-testid="server-choices">
@@ -238,7 +238,7 @@ const H = 'pb-2 text-[13px] font-medium'
 
         <!-- An unknown host key: compare and trust it here. -->
         <div v-else-if="flow.unknownKey" class="text-[13px] leading-[18px]" data-testid="server-hostkey">
-          <p class="flex items-center gap-2"><KeyRound :size="13" class="shrink-0 text-muted-foreground" />This Mac has not connected to {{ shown(flow.target) }} before.</p>
+          <p class="flex items-center gap-2"><KeyRound :size="13" class="shrink-0 text-muted-foreground" />This computer has not connected to {{ shown(flow.target) }} before.</p>
           <p class="mt-1.5 text-muted-foreground">Its {{ flow.unknownKey.key_type.replace(/^ssh-|-sha2-nistp256$/g, '').toUpperCase() }} key fingerprint:</p>
           <code class="selectable mt-1 block break-all font-mono text-xs" data-testid="server-fingerprint">{{ flow.unknownKey.fingerprint }}</code>
           <p class="mt-1.5 text-faint-foreground">On that machine, <code :class="CODE">ssh-keygen -lf /etc/ssh/ssh_host_{{ flow.unknownKey.key_type === 'ssh-ed25519' ? 'ed25519' : flow.unknownKey.key_type === 'ssh-rsa' ? 'rsa' : 'ecdsa' }}_key.pub</code> shows the same text if it is the right machine.</p>
@@ -254,7 +254,7 @@ const H = 'pb-2 text-[13px] font-medium'
         <div v-else-if="flow.refused" class="text-[13px] leading-[18px]" data-testid="server-refused">
           <p class="flex items-start gap-2">
             <KeyRound :size="13" class="mt-0.5 shrink-0 text-destructive" />
-            <span>{{ shown(flow.target) }} did not accept this Mac's SSH key for <b class="font-medium">{{ flow.refused.user || 'your user' }}</b>. Bosun never types a password.</span>
+            <span>{{ shown(flow.target) }} did not accept this computer's SSH key for <b class="font-medium">{{ flow.refused.user || 'your user' }}</b>. Bosun never types a password.</span>
           </p>
           <template v-if="flow.refused.aliases.length">
             <h4 class="pb-2 pt-4 font-medium">Your SSH config reaches it another way</h4>
@@ -274,7 +274,7 @@ const H = 'pb-2 text-[13px] font-medium'
             <span class="text-muted-foreground">@{{ shown(flow.target) }}</span>
             <UiButton size="sm" :disabled="!/^[A-Za-z0-9._-]+$/.test(otherUser.trim())" data-testid="server-as-user" @click="asUser">Connect</UiButton>
           </form>
-          <h4 class="pb-2 pt-4 font-medium">Or add this Mac's key there</h4>
+          <h4 class="pb-2 pt-4 font-medium">Or add this computer's key there</h4>
           <p class="text-muted-foreground">In Terminal, run this once (it asks for that machine's password), then check again.</p>
           <div class="mt-2 flex flex-wrap items-center gap-2">
             <code :class="CODE" data-testid="server-copy-id">{{ flow.refused.copy_id }}</code>
@@ -399,7 +399,7 @@ const H = 'pb-2 text-[13px] font-medium'
                 <code v-if="fileParts(f).path" :class="CODE">{{ fileParts(f).path }}</code><span class="text-muted-foreground">{{ fileParts(f).what }}</span>
               </li>
             </ul>
-            <p class="mt-2 text-[13px] leading-[18px] text-faint-foreground">Only under the home folder of {{ r.user }}, no sudo. This Mac's tokens, keys and vault stay here.</p>
+            <p class="mt-2 text-[13px] leading-[18px] text-faint-foreground">Only under the home folder of {{ r.user }}, no sudo. This computer's tokens, keys and vault stay here.</p>
           </template>
           <h4 class="pt-5" :class="H">To remove it later</h4>
           <p class="text-[13px] leading-[18px] text-muted-foreground" data-testid="server-remove-hint">

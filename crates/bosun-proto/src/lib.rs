@@ -693,8 +693,8 @@ proto! {
         /// Ask before clearing a chat.
         #[serde(default = "yes")]
         pub confirm_clear_chat: bool,
-        /// Paired devices (a phone, another Mac) may open and use shells on this Mac. Off by
-        /// default; only this Mac can change it.
+        /// Paired devices (a phone, another Mac) may open and use shells on this computer. Off by
+        /// default; only this computer can change it.
         #[serde(default)]
         pub device_shells: bool,
     }
@@ -866,7 +866,7 @@ proto! {
         /// A sign-in this bot is pinned to ("Use a specific sign-in"), by account id. `null`: the
         /// sign-in in use for its agent.
         pub account: Option<String>,
-        /// Where its model runs when not on the agent's sign-in: a server on this Mac ("ollama",
+        /// Where its model runs when not on the agent's sign-in: a server on this computer ("ollama",
         /// "splash", "lmstudio") or an API-key source's id (see [`ModelGroup`]). `null`: the sign-in.
         #[serde(default)]
         pub source: Option<String>,
@@ -1207,6 +1207,10 @@ proto! {
             /// Claude Code in a VM: the page ends with a code to paste back on the card.
             #[serde(default)]
             paste: bool,
+            /// Not signed out yet: the sign-in walled agents run on ends in this many days, and
+            /// "Sign in again" makes a new one ahead of time. No turn waits on the card.
+            #[serde(default)]
+            days_left: Option<u32>,
         },
         /// The chat was cleared here: what the bot saved (`summary`, about 300 words, its first
         /// line is `title`), the file it is in (`path`), and how many messages were archived.
@@ -1415,7 +1419,7 @@ proto! {
         /// Where `ssh` really goes (`ssh -G`): its host name and port.
         pub hostname: String,
         pub port: u16,
-        /// Who `ssh` logs in as there (`ssh -G`): the alias's `User`, else this Mac's user.
+        /// Who `ssh` logs in as there (`ssh -G`): the alias's `User`, else this computer's user.
         pub user: String,
         /// "macOS" or "linux" from Tailscale; "" when not known yet.
         pub os: String,
@@ -1430,7 +1434,7 @@ proto! {
         pub last_seen: Option<i64>,
     }
 
-    /// Other ways in, after a machine refused this Mac's key.
+    /// Other ways in, after a machine refused this computer's key.
     pub struct ServerAlternatives {
         /// Who `ssh` tried to log in as.
         pub user: String,
@@ -1438,7 +1442,7 @@ proto! {
         pub hostname: String,
         /// SSH config aliases that reach the same machine (another user or key).
         pub aliases: Vec<ServerMachine>,
-        /// The command that adds this Mac's key there.
+        /// The command that adds this computer's key there.
         pub copy_id: String,
     }
 
@@ -1809,7 +1813,7 @@ proto! {
         pub started_at: i64,
     }
 
-    /// The models an agent can run from one place: its sign-in, a server on this Mac, OpenRouter
+    /// The models an agent can run from one place: its sign-in, a server on this computer, OpenRouter
     /// or an API key. Picking a model from a group picks its `source` too.
     pub struct ModelGroup {
         /// "" (the agent's sign-in), a local server's kind ("ollama", "splash", "lmstudio"), or
@@ -1817,12 +1821,12 @@ proto! {
         pub source: String,
         /// "signin", "local", "openrouter" or "key".
         pub kind: String,
-        /// "Claude subscription", "On this Mac · Ollama", "OpenRouter", "Anthropic API key".
+        /// "Claude subscription", "On this computer · Ollama", "OpenRouter", "Anthropic API key".
         pub label: String,
         pub models: Vec<ServedModel>,
     }
 
-    /// A place models run from other than an agent's sign-in, for Settings: a server on this Mac
+    /// A place models run from other than an agent's sign-in, for Settings: a server on this computer
     /// (found by itself), OpenRouter or an API key.
     pub struct ModelSource {
         /// As [`ModelGroup::source`].
@@ -1859,8 +1863,9 @@ proto! {
     pub struct SimPlatform {
         /// "ios" or "android".
         pub platform: String,
-        /// "ready", "setup" (one click away: Bosun can install what is missing) or
-        /// "unavailable" (needs something Bosun cannot install, said in `reason`).
+        /// "ready", "setup" (one click away: Bosun can install what is missing),
+        /// "unavailable" (needs something Bosun cannot install, said in `reason`) or "absent"
+        /// (this system can never have it, like iOS simulators off a Mac: not shown).
         pub state: String,
         /// What is missing or wrong. Empty when ready.
         pub reason: String,

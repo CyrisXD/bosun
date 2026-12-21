@@ -34,7 +34,21 @@ export default {
       LSMinimumSystemVersion: '13.0',
     },
   },
-  dmg: { sign: false },
+  // The install window: our own picture (build/dmg-background.svg, drawn to background.png and
+  // its @2x by scripts/dmg-background.mjs), the app on the left and Applications on the right,
+  // where the picture's arrow points. The volume is called Bosun, not Bosun 0.1.0-arm64.
+  dmg: {
+    sign: false,
+    title: '${productName}',
+    background: 'build/background.png',
+    window: { width: 660, height: 420 },
+    iconSize: 112,
+    iconTextSize: 13,
+    contents: [
+      { x: 180, y: 190, type: 'file' },
+      { x: 480, y: 190, type: 'link', path: '/Applications' },
+    ],
+  },
   linux: {
     category: 'Development',
     // One file per size the icon theme knows: a lone 1024 px picture lands in a folder no desktop looks in.

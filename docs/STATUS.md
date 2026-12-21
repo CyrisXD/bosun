@@ -26,6 +26,27 @@ Updated 2026-12-20. Launch work follows `docs/LAUNCH-PLAN.md` (v1 beta, phases 1
 
 The computer work that was not committed when phase 2 started is on `main`: `8aebffa` (desktops with a live screen, seats and control leases) and `b1fd87d` (M8 follow-up: shell and desktop in separate containers). There is no `wip/computers` branch. Nothing was pushed; the repo has no remote.
 
+## Developer ID signing, made ready (2026-12-22)
+
+The owner bought the Apple Developer membership. The build already signed and notarized when a
+Developer ID was in the environment (never run: there was none). Added before the first signed
+build:
+- `node scripts/package.mjs --sign`: takes the "Developer ID Application" certificate from this
+  Mac's keychain and notarizes with the notarytool profile `bosun-notary` (or
+  `APPLE_KEYCHAIN_PROFILE`). No secret is in the environment or the repo. It stops at once, with
+  the Xcode steps, when the keychain has no such certificate.
+- A signed Mac build is checked by the script: `codesign --verify --deep --strict`, Gatekeeper
+  (`spctl --assess`) and the stapled ticket (`stapler validate`).
+- `bosund-<version>-macos-<arch>.tar.gz` (what "Add a server" gives a Mac) takes the signed
+  daemon and CLI out of the app, so a server's daemon is the same program to its Keychain from
+  one version to the next.
+- Entitlement `com.apple.security.automation.apple-events`: under the hardened runtime an
+  agent's AppleScript is refused without it, whatever the owner allowed.
+
+Not done: no signed build has been made (the certificate and the notary profile are the
+owner's to create); the release workflow's secrets are not set; the README still describes
+the unsigned first open; no Homebrew cask.
+
 ## The vault key is never replaced by a failed read (2026-12-21)
 
 Found on the owner's Mac: a chat on OpenRouter said "could not decrypt this vault entry". The

@@ -3,8 +3,9 @@
 //
 // macOS signing: with a Developer ID in the environment (CSC_LINK or CSC_NAME, as electron-builder
 // reads them) the build is signed with the hardened runtime and notarized (APPLE_ID,
-// APPLE_APP_SPECIFIC_PASSWORD, APPLE_TEAM_ID, or an API key). Without one it is signed ad hoc:
-// it runs, but Gatekeeper asks the first time (see the README).
+// APPLE_APP_SPECIFIC_PASSWORD, APPLE_TEAM_ID, or an API key, or a notarytool profile in
+// APPLE_KEYCHAIN_PROFILE). `node scripts/package.mjs --sign` sets these from this Mac's keychain.
+// Without one it is signed ad hoc: it runs, but Gatekeeper asks the first time (see the README).
 const developerId = Boolean(process.env.CSC_LINK || process.env.CSC_NAME)
 
 export default {

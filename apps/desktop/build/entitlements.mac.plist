@@ -1,8 +1,11 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
-<!-- Used only for a Developer ID build (hardened runtime). Electron's V8 needs the first two. -->
+<!-- Used only for a Developer ID build (hardened runtime). Electron's V8 needs the first two.
+     The last lets an agent the owner allowed send Apple Events (AppleScript): under the hardened
+     runtime they are refused without it, whatever the owner answered. -->
 <plist version="1.0"><dict>
   <key>com.apple.security.cs.allow-jit</key><true/>
   <key>com.apple.security.cs.allow-unsigned-executable-memory</key><true/>
   <key>com.apple.security.cs.disable-library-validation</key><true/>
+  <key>com.apple.security.automation.apple-events</key><true/>
 </dict></plist>

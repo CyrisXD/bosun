@@ -1,38 +1,27 @@
 <svg xmlns="http://www.w3.org/2000/svg" width="660" height="420" viewBox="0 0 660 420">
   <!-- The install window of the Mac disk image. Rendered to background.png and background@2x.png
-       by scripts/dmg-background.mjs. The app sits at (180, 190), Applications at (480, 190).
-       Finder writes the names under the icons in black whatever the background is, so each icon
-       stands on a light tile that reaches under its name. -->
+       by scripts/dmg-background.mjs. The app sits at (180, 190), Applications at (480, 190). -->
   <defs>
     <linearGradient id="base" x1="0" y1="0" x2="0" y2="1">
       <stop offset="0" stop-color="#14161b"/>
       <stop offset="1" stop-color="#0b0c0e"/>
     </linearGradient>
-    <radialGradient id="glow" cx="180" cy="200" r="250" gradientUnits="userSpaceOnUse">
-      <stop offset="0" stop-color="#8aa8ff" stop-opacity="0.26"/>
-      <stop offset="0.5" stop-color="#8aa8ff" stop-opacity="0.07"/>
+    <radialGradient id="glow" cx="180" cy="190" r="230" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#8aa8ff" stop-opacity="0.20"/>
+      <stop offset="0.55" stop-color="#8aa8ff" stop-opacity="0.05"/>
       <stop offset="1" stop-color="#8aa8ff" stop-opacity="0"/>
     </radialGradient>
-    <linearGradient id="tile" x1="0" y1="0" x2="0" y2="1">
-      <stop offset="0" stop-color="#f6f7fb"/>
-      <stop offset="1" stop-color="#e4e7f0"/>
-    </linearGradient>
-    <linearGradient id="trail" x1="282" y1="0" x2="372" y2="0" gradientUnits="userSpaceOnUse">
+    <linearGradient id="trail" x1="276" y1="0" x2="376" y2="0" gradientUnits="userSpaceOnUse">
       <stop offset="0" stop-color="#8aa8ff" stop-opacity="0"/>
-      <stop offset="1" stop-color="#8aa8ff" stop-opacity="0.9"/>
+      <stop offset="1" stop-color="#8aa8ff" stop-opacity="0.75"/>
     </linearGradient>
   </defs>
   <rect width="660" height="420" fill="url(#base)"/>
   <rect width="660" height="420" fill="url(#glow)"/>
-  <!-- The tiles: 168 x 188, the icon in the upper part and its name on the lower edge. -->
-  <g fill="url(#tile)" stroke="#ffffff" stroke-opacity="0.9" stroke-width="1">
-    <rect x="96.5" y="108.5" width="167" height="187" rx="26"/>
-    <rect x="396.5" y="108.5" width="167" height="187" rx="26"/>
-  </g>
   <!-- The way across: a line that brightens towards Applications, and an arrow head. -->
-  <g fill="none" stroke-linecap="round" stroke-linejoin="round" stroke-width="2.5">
-    <path d="M284 190 H372" stroke="url(#trail)"/>
-    <path d="M364 180 L376 190 L364 200" stroke="#8aa8ff" stroke-opacity="0.9"/>
+  <g fill="none" stroke-linecap="round" stroke-linejoin="round">
+    <path d="M276 190 H376" stroke="url(#trail)" stroke-width="2"/>
+    <path d="M368 180 L380 190 L368 200" stroke="#8aa8ff" stroke-opacity="0.75" stroke-width="2"/>
   </g>
-  <text x="330" y="352" text-anchor="middle" font-family="system-ui, -apple-system, 'Helvetica Neue', sans-serif" font-size="14" fill="#ffffff" fill-opacity="0.62">Drag Bosun to Applications</text>
+  <text x="330" y="344" text-anchor="middle" font-family="system-ui, -apple-system, 'Helvetica Neue', sans-serif" font-size="14" fill="#ffffff" fill-opacity="0.62">Drag Bosun to Applications</text>
 </svg>

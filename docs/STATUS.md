@@ -29,18 +29,18 @@ The computer work that was not committed when phase 2 started is on `main`: `8ae
 ## The Mac disk image's install window (2026-12-22)
 
 It was electron-builder's default: a pale window, small icons low down, the volume called
-"Bosun 0.1.0-beta.1-arm64". Now: 660 x 420 in the app's dark colours with a soft glow, the app
-and Applications at 112 px each on a light tile, an arrow between them and "Drag Bosun to
+"Bosun 0.1.0-beta.1-arm64". Now: 660 x 420 in the app's dark colours with a soft glow behind
+the app, the app and Applications at 112 px, an arrow between them and "Drag Bosun to
 Applications" under them. The volume is called "Bosun".
 - The picture is `apps/desktop/build/dmg-background.svg`, drawn to `background.png` and
   `background@2x.png` by `scripts/dmg-background.mjs` (Electron, offscreen, so the size is exact
   on any screen). Both pictures are in the repo; the script is only for a change to the SVG.
-- The tiles are there because Finder writes the names under the icons in black on any
-  background of our own, in light and dark appearance (seen here on macOS 26 in dark
-  appearance with a dark picture and with a black colour; the DropDMG manual says the same).
+- Known and left as it is, the owner's choice: Finder writes the names under the icons in
+  black on any background of our own, so "Bosun" and "Applications" are hard to read on the
+  dark picture. A version with a light tile under each icon fixed that and the owner preferred
+  the plain dark one.
 - Looked at on a disk image built from the local app (`electron-builder --prepackaged … --mac
-  dmg`), in Finder. Not yet built by the release workflow, and not seen in light appearance or
-  on an older macOS.
+  dmg`), in Finder, in dark appearance. Not yet built by the release workflow.
 
 ## Developer ID signing, made ready (2026-12-22)
 

@@ -27,18 +27,10 @@ Get the files from the [latest release](https://github.com/CyrisXD/bosun/release
 ### macOS (Apple silicon)
 
 1. Download `Bosun-<version>-mac-arm64.dmg`, open it and drag Bosun to Applications.
-2. Open Bosun. The beta is not signed with an Apple Developer ID yet, so macOS stops it the
-   first time: press **Done**, open **System Settings › Privacy & Security**, scroll to
-   "Bosun was blocked" and press **Open Anyway**.
+2. Open Bosun. It is signed and checked by Apple (notarized), so macOS asks only the usual
+   "downloaded from the internet" question the first time.
 
-   Or, in a terminal:
-
-   ```bash
-   xattr -dr com.apple.quarantine /Applications/Bosun.app
-   ```
-
-Until the build is signed, Bosun tells you when a new version is out and you download it the
-same way.
+Bosun updates itself: it tells you when a new version is ready and restarts into it.
 
 ### Linux (x64 and arm64)
 

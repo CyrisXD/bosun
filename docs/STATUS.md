@@ -43,9 +43,24 @@ build:
 - Entitlement `com.apple.security.automation.apple-events`: under the hardened runtime an
   agent's AppleScript is refused without it, whatever the owner allowed.
 
-Not done: no signed build has been made (the certificate and the notary profile are the
-owner's to create); the release workflow's secrets are not set; the README still describes
-the unsigned first open; no Homebrew cask.
+**First signed build (2026-12-22).** The owner made the certificate and set the five secrets
+(`CSC_LINK`, `CSC_KEY_PASSWORD`, `APPLE_ID`, `APPLE_APP_SPECIFIC_PASSWORD`, `APPLE_TEAM_ID`); the
+Release workflow, run by hand on `main` (`a0c2d2a`), passed on macOS arm64 and Linux x64 and
+arm64. Its Mac files, downloaded and checked here without running them:
+- The app: Developer ID, hardened runtime, notarized ("accepted, source=Notarized Developer
+  ID"), ticket stapled, the four entitlements.
+- `bosund`, `bosun` and the stand-in agent inside it: Developer ID, hardened runtime, each known
+  by its name and the team, not by the build, so the Keychain should not ask again after an
+  update (not yet seen on a real update).
+- The server tarball holds the same signed `bosund` and `bosun`.
+- The `.dmg` itself is not signed and has no ticket (electron-builder's default): Gatekeeper
+  judges the app inside, which passes.
+The README now says the Mac app is signed and updates itself.
+
+Not done: a download and first open on a clean Mac account; the N to N+1 self-update (it needs
+two published releases); no macOS x64 build; no local notary profile (`--sign` on this Mac
+signs but cannot notarize until `bosun-notary` exists; releases do not need it); no Homebrew
+cask.
 
 ## The vault key is never replaced by a failed read (2026-12-21)
 

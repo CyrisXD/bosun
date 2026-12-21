@@ -62,8 +62,9 @@ on GitHub, a clean-machine install, and the N to N+1 update with two real releas
      signature exists, it switches to a full self-update. The code is the same for both.
    - Updates restart the daemon cleanly: the app stops `bosund`, swaps it, and starts the new
      one. A daemon on a server that is older than the app says so and offers to update it.
-4. **Unsigned macOS builds for now.** They are ad-hoc signed, and the README says how to open
-   them the first time. When the Apple Developer ID comes:
+4. **Signed macOS builds** since 2026-12-22 (the Developer ID was bought; the release workflow
+   signs and notarizes, see "Developer ID signing" in STATUS). Left: the Homebrew cask. The
+   plan was:
    - sign with the hardened runtime and the entitlements the daemon needs (Keychain, Seatbelt,
      VMs);
    - notarize and staple;
@@ -191,7 +192,7 @@ Prepared 2026-12-20. The steps that publish something are the owner's.
 
 1. [x] The BETA label, and About with version, licence and links.
 2. [x] README: what Bosun is, a screenshot, the teaser, install steps for macOS and Linux, the
-   first-open steps for the unsigned Mac build, privacy, build from source, contributing.
+   first open on a Mac (signed since 2026-12-22), privacy, build from source, contributing.
 3. [x] The launch page (bosun.sudolabs.nz) has a download button for after the launch
    (`LAUNCHED=1`).
 4. [ ] **Owner:** make the repo public. [x] Issue templates (bug, idea) are in place.
